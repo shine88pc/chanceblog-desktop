@@ -188,3 +188,10 @@ $env:PYTHONUTF8 = "1"; $env:PYTHONPATH = "src"                             # 이
 
 - 앱 코드가 쓰는 바깥 패키지는 화면 도구 PySide6 하나뿐이고 나머지는 표준 라이브러리입니다. PySide6 가 없어도 명령줄과 대부분의 시험은 돕니다(화면 시험은 건너뜁니다).
 - 도구 표(`scripts/`·`packaging/`)와 막혔을 때 보는 표는 [`docs/MIGRATION.md`](docs/MIGRATION.md) §6-4·§6-5 에 있습니다. **새 PC 에서 처음부터 끝까지 따라 해 본 기록은 아직 없습니다**(확인 못 한 곳은 그 문서에 '확인 못 함' 으로 적었습니다).
+
+## 라이선스
+
+- 이 프로그램(ChanceBlog Desktop) 자체의 소스와, 설치 파일·압축 파일에 든 이 앱의 코드는 **MIT 라이선스**입니다 — [`LICENSE`](LICENSE) 를 보세요(결정 D-13).
+- 화면 부품 **Qt(PySide6)** 는 LGPL-3.0 조건으로 쓰며, 위 MIT 라이선스는 Qt 와 다른 제3자 구성 요소에는 적용되지 않습니다. 설치한 폴더(또는 압축을 푼 폴더)의 `LICENSES` 폴더에 라이선스 전문과 제3자 고지(`THIRD_PARTY_NOTICES.md`)가 있고, Qt 파일은 `_internal/PySide6` 안에 따로 들어 있어 바꿔 끼울 수 있습니다. Qt 소스를 받는 곳과 소스를 요청하는 방법도 그 고지문에 있습니다.
+- 이 저장소 안에서도 `ocr_addon/data/ppocrv5_korean_dict.txt`(글자 읽기 추가 도구용 글자 사전)는 PaddleOCR 계열 저장소의 목록을 그대로 옮긴 것이라 위 MIT 라이선스의 대상이 아니며 출처의 라이선스를 따릅니다(출처 저장소 카드의 표기는 Apache-2.0 입니다). 출처 기록은 같은 폴더의 `ppocrv5_korean_dict.provenance.json` 에 있습니다.
+- 법률 자문이 아니라 사실 안내입니다.

@@ -196,7 +196,7 @@ def _build_template(path):
     path = Path(path)
     for relative in ("vendor/VENDOR.json", "vendor/pipeline/__init__.py", "vendor/pipeline/console.py", "vendor/pipeline/gates.py",
                      "vendor/pipeline/secret_patterns.py", "vendor/scripts/verify_pages_deploy.py", "packaging/requirements-package.txt",
-                     "packaging/LICENSES/LGPL-3.0.txt", "packaging/LICENSES/GPL-3.0.txt"):
+                     "packaging/LICENSES/LGPL-3.0.txt", "packaging/LICENSES/GPL-3.0.txt", "LICENSE"):
         write(path / relative, (ROOT / relative).read_bytes(), binary=True)
     write(path / "VERSION", VERSION + "\n")
     write(path / "src" / "chanceblog_desktop" / "__init__.py", "")

@@ -1,7 +1,7 @@
 """저장소 뼈대 시험 — 문서·설정이 서로 어긋나거나 비밀이 새지 않게, 운영자가 정한 범위가 문서에서 빠지지 않게 잡는다. 네트워크·시크릿 없이 돈다.
 
 코드보다 먼저 문서·규칙을 두었으므로 시험이 지키는 것은 다음이다:
-  1) 필요한 파일이 있다(AGENTS.md·CLAUDE.md·docs 7개·CI·VERSION·CHANGELOG·.env.example).
+  1) 필요한 파일이 있다(AGENTS.md·CLAUDE.md·docs 7개·CI·VERSION·LICENSE·CHANGELOG·.env.example).
   2) 문서 속 상대 링크가 실제 파일을 가리키고, 문서가 부르는 결정 번호(D-nn)가 `docs/DECISIONS.md` 에 있다.
   3) VERSION 이 의미 있는 버전 번호이고 CHANGELOG 맨 위와 같다.
   4) `.gitignore` 가 비밀·사용자 데이터·빌드 산출물을 막고, `.env.example` 에는 변수 이름만 있으며, 추적되는 글에 키 모양 문자열이 없다.
@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workflow_golden as golden  # noqa: E402  (ci.yml·package.yml 을 구조로 읽는 허용 목록 규칙 — AS-S2 권고-7, D-693)
 
 DOCS = ("ARCHITECTURE", "DECISIONS", "MIGRATION", "PLATFORM_POLICY", "RELEASE", "SECURITY", "TROUBLESHOOTING")
-TOP = ("README.md", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "VERSION", ".gitignore", ".env.example", ".github/workflows/ci.yml")
+TOP = ("README.md", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "VERSION", "LICENSE", ".gitignore", ".env.example", ".github/workflows/ci.yml")        # `LICENSE` — 앱 자체의 라이선스(MIT, 결정 D-13)
 KEY_SHAPES = (
     r"AIza[0-9A-Za-z_-]{35}",                              # 구글·Gemini 키
     r"(?:ghp|gho|ghs|ghu)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}",   # GitHub 토큰

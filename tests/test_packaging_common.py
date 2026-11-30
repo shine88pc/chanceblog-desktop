@@ -26,7 +26,7 @@ class NamesTest(unittest.TestCase):
         for old in ("개인 PC 제한 시험용", "공개 배포용이 아닙니다", "personal-pc-preview"):          # 1.0.0 은 개인 PC 제한 시험용이 아니다(점검표 E02·E03)
             self.assertNotIn(old, pc.NOTICE_LONG + " ".join(pc.CHANNELS), old)
         self.assertEqual((pc.INFO_JSON, pc.INFO_MD, pc.SUMS_NAME, pc.LICENSES_DIR), ("PACKAGE_INFO.json", "PACKAGE_INFO.md", "SHA256SUMS", "LICENSES"))
-        self.assertEqual(pc.LICENSE_FILES, ("LGPL-3.0.txt", "GPL-3.0.txt", "PYTHON-LICENSE.txt", "PYINSTALLER-COPYING.txt", "THIRD_PARTY_NOTICES.md"))
+        self.assertEqual(pc.LICENSE_FILES, ("LGPL-3.0.txt", "GPL-3.0.txt", "PYTHON-LICENSE.txt", "PYINSTALLER-COPYING.txt", "THIRD_PARTY_NOTICES.md", "LICENSE.txt"))        # 끝의 `LICENSE.txt` 는 앱 자체의 라이선스(MIT, 결정 D-13)
         self.assertEqual(pc.FILES_EXCLUDED_FROM_LIST, ("PACKAGE_INFO.json", "PACKAGE_INFO.md"))
 
     def test_the_channel_follows_the_shape_of_the_version(self):

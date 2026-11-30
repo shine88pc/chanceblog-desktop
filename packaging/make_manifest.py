@@ -60,7 +60,7 @@ LIMITS = (
     "Qt(PySide6) 안에 들어 있는 제3자 구성 요소(libpng·FreeType·HarfBuzz·zlib 등)의 고지는 Qt 공식 문서를 따르며, 이 묶음의 LICENSES 폴더가 그 전문을 모두 담았다고 보장하지 않습니다(법률 판단이 아닙니다).",
     "의존성 잠금 파일은 정확한 버전을 못박았지만 배포 파일(wheel)의 해시는 담지 못했습니다(빌드 PC 의 네트워크 금지) — 대신 설치된 파일 내용의 지문(RECORD 해시 요약)을 기록했습니다.",
     "같은 커밋·같은 잠금 파일의 도구·같은 Python 이고 묶음에 들어가는 DLL 이 같은 곳(가상환경·기본 Python·Windows 폴더)에서 오면 같은 압축 파일이 나오도록 만들었습니다 — 그 밖의 폴더(빌드 PC 의 PATH 에 있는 다른 프로그램 등)에서 온 DLL 이 있으면 빌드가 거절합니다. 다른 PC 에서 같은 해시가 나오는지는 시험하지 못했습니다(Windows 시스템 DLL 의 버전·zlib·Python 패치 버전이 다르면 달라질 수 있습니다).",
-    "앱 자체의 라이선스는 아직 정해지지 않았습니다(D-13).",
+    "앱 자체의 라이선스는 MIT 입니다(결정 D-13, 묶음 안 LICENSES 폴더의 LICENSE.txt). 묶음 안 제3자 구성 요소는 각자의 라이선스를 따릅니다(제3자 고지와 LICENSES 폴더).",
 )
 _REQ_LINE = re.compile(r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)==(?P<version>[0-9A-Za-z.+!_-]+)(?P<hashes>(?:\s+--hash=sha256:[0-9a-f]{64})*)\s*$")
 _ROLE_LINE = re.compile(r"^#\s*\[(?P<role>[a-z]+)\]")

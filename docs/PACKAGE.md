@@ -44,7 +44,7 @@ python -m venv ..\chanceblog-package-venv
 | `_internal/` | PyInstaller 가 모은 Python 런타임(`python312.dll`·표준 모듈 `.pyd`)·PySide6(Qt DLL·플러그인: `platforms/qwindows.dll`·`imageformats/qjpeg·qwebp·qsvg`) — 전부 별개 파일이다 |
 | `vendor/` | chanceblog 에서 한 글자도 바꾸지 않고 가져온 파일(`VENDOR.json` 해시와 같다) |
 | `VERSION` | 버전 번호 한 줄(줄 끝 LF) |
-| `LICENSES/` | `LGPL-3.0.txt`·`GPL-3.0.txt`·`PYTHON-LICENSE.txt`·`PYINSTALLER-COPYING.txt`·`THIRD_PARTY_NOTICES.md` |
+| `LICENSES/` | `LGPL-3.0.txt`·`GPL-3.0.txt`·`PYTHON-LICENSE.txt`·`PYINSTALLER-COPYING.txt`·`THIRD_PARTY_NOTICES.md`·`LICENSE.txt`(앱 자체의 라이선스 — 저장소 맨 위 `LICENSE` 를 바이트 그대로 복사) |
 | `PACKAGE_INFO.md`·`PACKAGE_INFO.json` | 묶음 안 사본(§4) |
 
 ## 4. 정보 파일 — 운영자가 요구한 여덟 가지
@@ -78,7 +78,7 @@ python -m venv ..\chanceblog-package-venv
 | `version_file` | `VERSION` 이 앱이 찾는 자리(실행 파일 옆)에 있고 번호 모양이며 정보 파일의 버전과 같다 |
 | `package_info` | `PACKAGE_INFO.json`·`.md` 가 있고 채널·미서명·`trial`(참·거짓)·커밋 40자리·깨끗함·문구·파일 목록이 맞다 |
 | `file_hashes` | 정보 파일의 파일별 SHA-256 목록과 실제 파일이 모두 같다(압축 해제 실패·백신 격리로 빠진 파일을 찾는다) |
-| `licenses` | `LICENSES/` 의 다섯 파일이 있고 LGPL·GPL 전문과 고지문의 핵심 문장이 있다 |
+| `licenses` | `LICENSES/` 의 여섯 파일이 있고 LGPL·GPL 전문, 앱 자체의 라이선스(MIT)와 고지문의 핵심 문장이 있다 |
 | `vendor_core` | 앱이 찾는 `vendor/` 자리가 실제 자리와 같고 `VENDOR.json` 해시가 같고 모듈이 불러와지며 그 파일들이 쓰는 표준 모듈이 묶음에 있다 |
 | `capabilities` | 소스 상수 스위치(외부 쓰기 `EXTERNAL_WRITE`·`BLOGGER_OAUTH_INPUT`·인터넷 접속 다섯 — `LOCAL_OCR` 는 알림 줄)에서 **켜진 것의 집합이 출하 표(`packaging/pkgcommon.py` 의 `SHIPPED_OPEN_SWITCHES`)와 정확히 같다** — 표 밖이 켜졌거나 표의 것이 꺼졌거나 상수가 없으면 실패. 지금 표는 비어 있어 모두 `False` 여야 한다(D-722). 모듈이 없어도 실패 — '모듈이 없음'과 '모듈은 있는데 안에서 가져오기 실패'는 다른 글로 알리고 `--allow-missing-gate` 는 앞의 것만 넘긴다 |
 | `tls` | 보안 접속(TLS) 부품 — `ssl` 이 불러와지고 기본 보안 환경이 만들어지며 윈도 신뢰 저장소에서 루트를 읽는다. 접속은 하지 않고 출하 표(`SHIPPED_OPEN_SWITCHES`)가 비어 있는 동안은 **실패해도 알림일 뿐 빌드를 거절하지 않는다** — 표에 스위치가 하나라도 오르면 실패 조건이 되고 빌드는 `tls` 줄이 없는 묶음도 거절한다(묶음에서 `_ssl`·`libssl` 이 빠진 것을 빨리 알리려는 점검 — D-415 의 쌍둥이, D-723·D-738) |
@@ -98,11 +98,13 @@ python -m venv ..\chanceblog-package-venv
 
 묶음 안 `LICENSES/THIRD_PARTY_NOTICES.md` 에 구성 요소 표가 있고, 전문은 같은 폴더에 있다.
 
-- **PySide6(Qt for Python)·Shiboken6·Qt 6 는 LGPL 이다.** 패키지의 라이선스 표기는 `LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only` 이고 이 묶음은 **LGPL-3.0 조건**으로 쓴다. 지키는 것: 라이선스 전문(`LGPL-3.0.txt`, LGPL-3.0 이 GPL-3.0 의 조건을 포함하므로 `GPL-3.0.txt` 도) 동봉 · **동적 링크**(Qt DLL·PySide6 모듈이 `_internal/PySide6` 안에 별개 파일로 있어 같은 버전의 파일로 바꿔 끼울 수 있다 — 한 파일로 합치지 않았다) · 소스를 얻는 방법 안내(Qt 프로젝트·PySide 프로젝트) · 이 앱이 Qt·PySide6 를 고치지 않았다는 사실.
+- **PySide6(Qt for Python)·Shiboken6·Qt 6 는 LGPL 이다.** 패키지의 라이선스 표기는 `LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only` 이고 이 묶음은 **LGPL-3.0 조건**으로 쓴다. 지키는 것: 라이선스 전문(`LGPL-3.0.txt`, LGPL-3.0 이 GPL-3.0 의 조건을 포함하므로 `GPL-3.0.txt` 도) 동봉 · **동적 링크**(Qt DLL·PySide6 모듈이 `_internal/PySide6` 안에 별개 파일로 있어 같은 버전의 파일로 바꿔 끼울 수 있다 — 한 파일로 합치지 않았다) · 소스 제공(고지문에 정확한 Qt·PySide6 판과 받는 곳 — `download.qt.io` 의 같은 판 소스 압축 파일 이름 — 과 '이 판을 받을 수 있는 동안과 그 뒤 3년 동안 요청하면 소스를 보낸다' 는 서면 제안을 적는다. Qt 공식 안내가 Qt 쪽 소스로 가는 링크만으로는 부족하다고 해서 링크 안내만 있던 것을 바꿨다) · 이 앱이 Qt·PySide6 를 고치지 않았다는 사실. 판 번호는 빌드가 잠금 파일의 값으로 채우고 `X.Y.Z`(앞자리 0 없는 숫자 셋)가 아니면(`6.12` 같은 두 자리·`rc1` 꼬리표·네 자리 포함) 소스 위치를 지어내지 않고 빌드를 거절한다. 소스 압축 파일 자체는 공식 주소에서 받아 크기·md5·SHA-256 목록과 함께 저장소 밖에 보관하고 이 저장소에는 올리지 않는다.
+- **앱 자체의 라이선스는 MIT 다**(결정 D-13, 저작권자 표기 `Copyright (c) 2026 ChanceBlog`). 저장소 맨 위 `LICENSE` 를 빌드가 `LICENSES/LICENSE.txt` 로 바이트 그대로 복사하고 `--selftest` 의 `licenses` 점검이 그 내용을 본다(저장소의 `.gitattributes` 가 `LICENSE -text` 로 줄바꿈 변환을 막는다). 이 라이선스는 Qt·PySide6 같은 제3자 구성 요소에는 적용되지 않고, 고지문도 그렇게 적으며 받은 사람이 Qt 부분을 바꾸거나 분석하는 일을 이 앱의 조건이 막지 않는다고 적는다. 고지문 끝의 옛 '재배포 금지' 안내 줄(앱 라이선스가 정해지지 않은 동안의 임시 문장)은 없어졌고, 시험이 되돌아오지 않게 지킨다.
+- **Qt 안 제3자 부품의 문장**: 고지문의 'Qt 안에 들어 있는 제3자 부품' 절이 libjpeg-turbo(Independent JPEG Group 문장)와 FreeType(FreeType Team 문장)을 적고 부품별 고지(`qt_attribution.json`)가 있는 Qt 소스 안의 폴더를 알린다. expat·zlib·libmpdec 은 Python 이 싣는 것으로 표에 줄을 더했다.
 - **OpenSSL**: Python 이 싣는 `libssl-3.dll`·`libcrypto-3.dll`(Apache-2.0)뿐이다. 이 DLL 과 Python 표준 `ssl` 은 **이 앱의 접속 틀(`net/`)이 보안 접속(TLS)에 쓴다**(스위치가 모두 꺼진 지금은 접속하지 않는다) — 인증서는 윈도 신뢰 저장소를 쓰고 앱은 인증서 묶음을 싣지 않는다(D-737). Qt 네트워크 파이썬 모듈(QtNetwork)·TLS 플러그인과 그 `-x64` OpenSSL 은 묶음에서 뺐다(앱이 쓰지 않는다 — 독립 검증 전에는 빌드 PC 의 PATH 에 있던 다른 프로그램의 DLL 이 들어 있었다, D-415).
 - **Python 런타임**(PSF License)·**PyInstaller 부트로더**(GPL-2.0 와 '비공개 프로그램도 만들 수 있게 하는' 예외)의 라이선스 전문도 동봉한다.
 - 전문의 출처: 이 PC 에 설치된 Git for Windows 의 라이선스 폴더에 있던 FSF 원문을 한 글자도 바꾸지 않고 복사했다(`packaging/LICENSES/SOURCES.txt` 에 크기·SHA-256). 공식 배포처의 원문과 대조는 하지 못했다.
-- **알려진 한계**: Qt 안의 제3자 구성 요소(libpng·FreeType·HarfBuzz 등)와 Python 이 싣는 DLL(OpenSSL 등)의 개별 고지는 각 프로젝트 문서를 따르며 이 묶음이 모두 담았다고 보장하지 않는다. 앱 자체의 라이선스는 아직 정해지지 않았다(D-13) — 그래서 라이선스가 정해지기 전에는 이 묶음을 다시 배포하지 말라고 안내한다.
+- **알려진 한계**: Qt 안의 제3자 구성 요소(libpng·FreeType·HarfBuzz·libwebp·libtiff 등)와 Python 이 싣는 DLL(OpenSSL 등)의 개별 고지는 각 프로젝트 문서를 따르며 이 묶음이 모두 담았다고 보장하지 않는다 — 위 두 문장(Independent JPEG Group·FreeType Team) 말고 BSD 계열 부품의 저작권 문구 전문은 이 폴더에 없다. 묶음에 실제로 든 Qt 파일의 전체 목록은 아직 보지 못했고, Qt 소스 압축 파일 네 개는 이름 목록만 읽었다(`qtbase`·`qtimageformats` 의 `src/3rdparty` 아래에 부품별 폴더와 `qt_attribution.json` 이 있음을 확인했을 뿐 그 내용과 고지문의 대조는 하지 않았다).
 
 ## 9. 지우는 방법
 
@@ -110,7 +112,7 @@ python -m venv ..\chanceblog-package-venv
 
 ## 10. 한계와 다음 일
 
-- **서명이 없다.** SmartScreen 평판은 서명해도 수 주가 걸리며, 스마트 앱 컨트롤은 서명 없는 프로그램을 막을 수 있다. 서명 서비스(SignPath 등)는 D-13(라이선스 결정)을 기다린다. 이 묶음을 만든 PC 와 운영자 PC 의 스마트 앱 컨트롤 상태는 확인하지 못했다.
+- **서명이 없다.** SmartScreen 평판은 서명해도 수 주가 걸리며, 스마트 앱 컨트롤은 서명 없는 프로그램을 막을 수 있다. 서명 서비스(SignPath 등)는 앱 라이선스가 MIT 로 정해졌지만(D-13) 신청 여부와 시점을 따로 정한다 — 신청 조건(Qt 처럼 상용과 이중으로 제공되는 부품을 받아 주는지 등)은 확인하지 않았다. 이 묶음을 만든 PC 와 운영자 PC 의 스마트 앱 컨트롤 상태는 확인하지 못했다.
 - **아이콘이 없다**(PyInstaller 기본 아이콘). 윈도 버전 정보(속성 → 자세히)에는 제품 이름·버전과 설명 칸의 '코드 서명 없음' 이 들어 있다.
 - **묶음 점검의 한계**: DLL 출처 검사는 PyInstaller 가 적은 출처 글을 `..`·슬래시·대소문자를 풀어 견줄 뿐(D-443) 바로가기·정션을 따라가 실제 위치를 확인하지 않고, 금지 이름 점검은 정확한 이름(OpenSSL `-x64` 쌍은 이름 꼴)만 봐서 낯선 이름은 걸러 내지 못한다 — 넓은 그물은 출처 검사 몫이다. 깨끗함 검사(D-441)도 파일의 크기·수정 시각을 같게 맞춰 git 의 상태 캐시를 속이는 수정은 보지 않는다.
 - 업데이트·롤백·마이그레이션 코드가 없다(새 버전은 새로 풀어서 쓴다 — 데이터 폴더는 같고, 백업·복원 화면이 있는 Package 에서는 그 기능으로 옮긴다).
