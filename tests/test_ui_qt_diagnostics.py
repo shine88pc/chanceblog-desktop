@@ -42,7 +42,7 @@ if HAVE:
 import service_support as support  # noqa: E402
 from chanceblog_desktop.service import connections as cn  # noqa: E402
 
-VERSION = VersionInfo("v0.1.0-preview.1", "file", "abcdef0", "개인 PC 제한 시험용, 미서명 Package")
+VERSION = VersionInfo("v0.1.0-preview.1", "file", "abcdef0", "코드 서명 없음")
 PLAIN = VersionInfo("v0.1.0-preview.1", "file")
 ENV = {"windows_build": 22631, "scale_percent": 150}
 EXPECTED = "ChanceBlog Desktop 진단 정보\nversion: v0.1.0-preview.1\ncommit: abcdef0\nwindows_build: 22631\ndisplay_scale: 150%\nlast_error_code: none"
@@ -277,7 +277,7 @@ class ErrorStateTest(Base):
         labels = self.labels(window)
         self.assertIn("버전", labels)
         self.assertIn("v0.1.0-preview.1 · 커밋 abcdef0", labels)
-        self.assertIn("개인 PC 제한 시험용, 미서명 Package", labels)
+        self.assertIn("코드 서명 없음", labels)
         self.assertEqual(self.accordions(window), {})                                                  # 접이식 묶음이 아니라 바로 보이는 카드
         button = self.copy_buttons(window)[0]
         self.assertTrue(button.isVisible())

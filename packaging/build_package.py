@@ -88,7 +88,7 @@ def zip_date_time(epoch):
 
 
 def version_file_text(version, trial=False):
-    """PyInstaller 가 실행 파일에 넣는 윈도 버전 정보(속성 → 자세히) — 시험판·개인 시험용 미서명 표시(시험 빌드면 '시험 빌드' 도)."""
+    """PyInstaller 가 실행 파일에 넣는 윈도 버전 정보(속성 → 자세히) — 설명 칸에 '코드 서명 없음' 표시(시험 빌드면 '시험 빌드' 도)."""
     numbers = [int(part) for part in re.findall(r"\d+", re.split(r"[-+]", version, maxsplit=1)[0])][:3]
     numbers += [0] * (4 - len(numbers))
     tuple_text = ", ".join(str(number) for number in numbers)
@@ -364,7 +364,7 @@ def notices_text(version, packages, commit):
         "## 알려진 한계", "",
         "- Qt 안에 들어 있는 제3자 구성 요소(libpng·FreeType·HarfBuzz·zlib·PCRE2 등)와 위 표 아래쪽 네 줄(OpenSSL·libffi 등·VC++ 런타임·Mesa)의 고지는 각 프로젝트의 문서를 따르며, 이 폴더가 그 전문을 모두 담았다고 보장하지 않습니다(표도 빠진 것이 있을 수 있습니다).",
         "- 이 묶음의 모든 DLL·확장 모듈은 빌드한 PC 의 가상환경·기본 Python·Windows 폴더에서 왔습니다(그 밖의 폴더에서 온 것이 있으면 빌드가 거절합니다).",
-        "- ChanceBlog Desktop 자체의 라이선스는 아직 정해지지 않았습니다(D-13). 개인 시험용이며 다시 배포하지 마세요.",
+        "- ChanceBlog Desktop 자체의 라이선스는 아직 정해지지 않았습니다(D-13). 라이선스가 정해지기 전에는 이 묶음을 다시 배포하지 마세요.",
         "- LGPL-3.0·GPL-3.0 전문은 이 묶음을 만든 PC 에 설치된 Git for Windows 의 라이선스 폴더에 있던 FSF 원문을 한 글자도 바꾸지 않고 복사한 것입니다(출처와 해시는 저장소의 packaging/LICENSES/SOURCES.txt).", ""]
     return "\n".join(lines)
 

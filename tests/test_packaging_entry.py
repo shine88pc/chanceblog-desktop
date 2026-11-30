@@ -291,6 +291,14 @@ class PackageInfoCheckTest(unittest.TestCase):
         for needle in (ps.VERSION, ps.FAKE_COMMIT[:7], pc.NOTICE):
             self.assertIn(needle, result.text)
 
+    def test_the_channel_pair_check_passes_a_stable_and_a_candidate_info_and_fails_when_the_channels_are_swapped(self):
+        for version, other in (("1.0.0", "rc"), ("1.0.0-rc.1", "stable")):                         # 정식은 stable·후보는 rc — 짝이 어긋나면 진짜 1.0.0 빌드의 자가 점검이 실패한다(A7 독립 검증 권고)
+            with self.subTest(version=version):
+                info = json.loads(mm.render_json(ps.sample_info("inner", version=version)))
+                self.assertEqual(ge.check_package_info(self.root, info, True).status, "ok")
+                info["channel"] = other
+                self.assertEqual(ge.check_package_info(self.root, info, True).status, "fail")
+
     def test_each_wrong_field_is_caught(self):
         mutations = {
             "trial missing": lambda d: d.pop("trial"),
