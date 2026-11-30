@@ -1,14 +1,18 @@
-name: "diag-relbuild · 릴리스 build 잡 예행연습(병합 금지)"
-run-name: "RELBUILD-REHEARSAL · 릴리스 build 잡 예행연습 (진단 가지 push)"
+name: "diag-relbuild · 릴리스 build·sign 잡 예행연습(병합 금지)"
+run-name: "RELSIGN-REHEARSAL-1 · 릴리스 서명 잡 앞 단계 예행연습 (진단 가지 push)"
 
-# 진단 전용(병합 금지) — release.yml 의 build 잡이 GitHub 러너에서 끝까지 도는지, 운영자의 첫 실제 실행 전에 미리 보는 예행연습이다.
-# build 잡의 단계 아홉 개는 release.yml 에서 프로그램으로 그대로 잘라 옮겼다(같은 40자리 고정 액션 코드·같은 명령·같은 입력). 다른 점은 아래 다섯 가지뿐이다.
-#  1 실행 조건: 수동 실행(Run workflow)이 아니라 이 진단 가지의 push 하나(다른 가지·PR·예약·수동 실행으로는 돌지 않는다).
-#  2 사전 점검 단계에만 continue-on-error 를 더했다 — 이 점검은 수동 실행·main 가지·후보 모양의 VERSION 을 요구해서 진단 가지에서는 설계대로 실패한다.
-#  3 사전 점검 바로 뒤와 build 잡 맨 끝에 진단 단계(이름이 diag 로 시작, 읽기만 하고 작업 폴더를 바꾸지 않는다)를 더해
-#    비밀 없는 사실(환경·산출물 이름과 크기·정보 파일 요약·PyInstaller 경고)을 GitHub 주석으로 낸다. 로그는 익명으로 읽을 수 없어서다.
-#  4 report 잡이 build 잡의 로그를 읽어(읽기 권한 actions 하나만) 실패했으면 끝 30줄을 오류 주석 최대 아홉 개로, 성공했으면 진행 줄과 경고 줄 요약을 주석으로 낸다.
-#  5 sign-and-draft 잡이 없다 — 환경·시크릿·쓰기 권한·릴리스·태그·초안이 모두 없고, 파일 올리기는 같은 실행 안의 upload-artifact(보존 1일)뿐이다.
+# 진단 전용(병합 금지) — release.yml 의 두 잡이 GitHub 러너에서 끝까지 도는지, 운영자의 첫 실제 실행 전에 미리 보는 예행연습이다.
+# build 잡과 report 잡은 지난 예행연습(진단 4)과 같다 — 같은 이름 산출물 다시 올리기 시험 두 단계만 뺐다(원래 산출물을 건드리지 않게).
+# 서명 잡 둘(sign-asis·sign-keyed)은 release.yml 의 sign-and-draft 잡 열세 단계를 build 때와 같은 방식으로 프로그램으로 잘라 옮겼다(같은 40자리 고정 액션 코드·같은 명령·같은 입력, 생성 뒤 단계별로 같음을 확인했다).
+# release.yml 과 다른 점은 아래뿐이다.
+#  1 실행 조건: 수동 실행이 아니라 이 진단 가지의 push 하나(다른 가지·PR·예약·수동 실행으로는 돌지 않는다).
+#  2 환경(release)·시크릿(UPDATE_SIGNING_KEY)·쓰기 권한(contents: write)이 없다. 잡 권한은 contents: read 하나뿐이고 actions 권한이 없다 — release.yml 의 sign-and-draft 도 actions 권한이 없는 것이 시험 대상이다.
+#  3 서명 단계의 env 는 시크릿 대신 이 러너 안에서만 계산한 가짜 시험용 씨앗이다(tests 의 canary_seed — 진짜 키가 아니다. 값은 add-mask 로 가리고 어떤 파일·주석에도 쓰지 않는다). 진짜 서명 키는 만들지도 쓰지도 않는다.
+#  4 초안 만들기 단계는 gh 를 흉내 내는 셸 함수 하나를 맨 앞에 더한 모의다 — gh release create 를 부르지 않으므로 초안·태그·릴리스가 생기지 않는다. 나머지 줄은 같다.
+#  5 설계대로 실패하는 단계 — 사전 점검 다시(push·main 아님), 매니페스트 만들기(출하 공개키 목록이 비어 있음, A 잡만), 서명(같은 이유, A 잡만), 사후 점검(초안이 없음) — 에만 continue-on-error 를 더했다.
+#  6 진단 단계(이름이 diag 로 시작, 읽기만 한다)와 변형 단계(A 잡: 같은 명령에 --key-id 만 더하기·--require-shipped-key 만 빼기)를 사이사이에 더했다.
+#  7 B 잡은 러너의 keys.py 사본에만 가짜 공개키를 심은 모의다(커밋하지 않는다) — 운영자가 진짜 공개키를 넣은 뒤의 실행에서 release.yml 의 명령이 인자 하나 바꾸지 않고 끝까지 가는지 본다.
+#  8 report-sign 잡이 두 서명 잡의 로그를 읽어(읽기 권한 actions 하나만) 단계표와 단계별 출력을 주석으로 낸다. 로그는 익명으로 읽을 수 없어서다.
 # 병합하지 않는다(NO-MERGE). 확인이 끝나면 가지와 이 파일을 지운다.
 
 on:
@@ -145,24 +149,6 @@ jobs:
             cat "$RUNNER_TEMP/release/release_candidate.json"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: "diag: 같은 이름 산출물 시험 파일 만들기"
-        if: always()
-        run: |
-          mkdir -p "$RUNNER_TEMP/diag_dup"
-          echo "diag duplicate artifact test" > "$RUNNER_TEMP/diag_dup/dup.txt"
-
-      # 같은 이름의 산출물을 같은 실행에서 한 번 더 올려 본다 — '모든 잡 다시 실행' 이 같은 실행 번호에서 올리기를 되풀이할 때(docs/RELEASE.md 8절 11번)를 흉내 낸다.
-      # 실패해도 계속한다(진단 전용). 진짜 올리기 단계가 성공한 실행에서만 뜻이 있다.
-      - name: "diag: 같은 이름 산출물 다시 올리기(다시 실행 흉내, 실패해도 계속)"
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
-        with:
-          name: release-candidate
-          path: ${{ runner.temp }}/diag_dup/dup.txt
-          retention-days: 1
-          if-no-files-found: error
 
       - name: "diag: 러너 환경·폴더·묶음 크기"
         if: always()
@@ -646,7 +632,7 @@ jobs:
 
           def main():
               jobs = json.loads(api("repos/%s/actions/runs/%s/jobs?per_page=100" % (REPO, RUN_ID), tries=3))["jobs"]
-              builds = [job for job in jobs if job.get("name") != "report-tail"]
+              builds = [job for job in jobs if str(job.get("name", "")).startswith("DIAG 빌드")]
               if not builds:
                   emit("notice", "log", "no build job found")
                   return
@@ -676,4 +662,1308 @@ jobs:
                   main()
               except Exception as exc:
                   emit("warning", "log", "report failed: " + type(exc).__name__ + " " + str(exc)[:200])
+          PY
+
+  sign-asis:
+    name: "DIAG 서명 잡 A — 지금 main 그대로(출하 공개키 목록이 비어 있음, 환경·비밀 없음, Ubuntu)"
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - name: 가져오기
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: 파이썬 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: '3.12'
+
+      - name: "diag: 러너 사실(이 서명 잡의 러너 — openssl·gh·jq 판)"
+        if: always()
+        shell: python {0}
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          import os
+          import re
+          import sys
+
+          OWNER = os.environ.get("OWNER", "")
+          _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+          _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
+
+
+          _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-\x7e]")
+          _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+          def clean(text):
+              return _CTRL.sub("", _ANSI.sub("", str(text)))
+
+
+          def mask(text):
+              text = clean(text)
+              if OWNER:
+                  text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
+              text = _EMAIL.sub("<mail>", text)
+              return _WINUSER.sub(lambda found: found.group(1) + "<user>", text)
+
+
+          def _esc(text, prop=False):
+              text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+          def emit(level, title, message, limit=480):
+              msg = mask(message).replace("\r", " ").replace("\n", " | ")
+              if len(msg) > limit:
+                  msg = msg[:limit - 3] + "..."
+              print("::%s title=%s::%s" % (level, _esc(mask(title)[:80], True), _esc(msg)), flush=True)
+
+
+          _URL = re.compile(r"https?://\S+")
+          _mask_without_urls = mask
+
+
+          def mask(text):
+              return _URL.sub("<url>", _mask_without_urls(text))
+
+
+          import platform
+          import shutil
+          import subprocess
+
+
+          def first_line(command):
+              try:
+                  done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+                  text = (done.stdout or done.stderr or "").strip()
+                  return text.splitlines()[0][:110] if text else ""
+              except Exception as exc:
+                  return type(exc).__name__
+
+
+          tmp = os.environ.get("RUNNER_TEMP", "")
+          try:
+              facts = ["ImageOS=" + os.environ.get("ImageOS", "?"), "ImageVersion=" + os.environ.get("ImageVersion", "?"), "python=" + sys.version.split()[0],
+                       "platform=" + platform.platform()[:70], "openssl=" + first_line(["openssl", "version"]), "openssl_path=" + str(shutil.which("openssl")),
+                       "gh=" + first_line(["gh", "--version"]), "jq=" + first_line(["jq", "--version"]), "git=" + first_line(["git", "--version"]),
+                       "sha256sum=" + str(shutil.which("sha256sum")), "free_GB=%.1f" % (shutil.disk_usage(tmp or ".").free / 1e9)]
+              emit("notice", "sign runner", " ; ".join(facts), 900)
+          except Exception as exc:
+              emit("warning", "sign runner", "facts failed: " + type(exc).__name__)
+
+      - name: 사전 점검 다시(초안까지 보이는 쓰기 권한 잡에서)
+        # DIAG 전용: 진단 가지(push 이벤트·main 이 아님)에서는 설계대로 일부 항목이 실패한다 — 그래도 뒤 단계를 보려고 계속한다. 진짜 release.yml 에는 이 줄이 없다.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/release_preflight.py
+
+      - name: "diag: 가짜 시험용 씨앗 준비(러너 안에서만 — 값은 가리고 어디에도 쓰지 않는다)"
+        id: fakekey
+        shell: python {0}
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          import os
+          import re
+          import sys
+
+          OWNER = os.environ.get("OWNER", "")
+          _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+          _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
+
+
+          _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-\x7e]")
+          _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+          def clean(text):
+              return _CTRL.sub("", _ANSI.sub("", str(text)))
+
+
+          def mask(text):
+              text = clean(text)
+              if OWNER:
+                  text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
+              text = _EMAIL.sub("<mail>", text)
+              return _WINUSER.sub(lambda found: found.group(1) + "<user>", text)
+
+
+          def _esc(text, prop=False):
+              text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+          def emit(level, title, message, limit=480):
+              msg = mask(message).replace("\r", " ").replace("\n", " | ")
+              if len(msg) > limit:
+                  msg = msg[:limit - 3] + "..."
+              print("::%s title=%s::%s" % (level, _esc(mask(title)[:80], True), _esc(msg)), flush=True)
+
+
+          _URL = re.compile(r"https?://\S+")
+          _mask_without_urls = mask
+
+
+          def mask(text):
+              return _URL.sub("<url>", _mask_without_urls(text))
+
+
+          import base64
+
+          try:
+              work = os.environ["GITHUB_WORKSPACE"]
+              for part in ("tests", "scripts", "src"):
+                  sys.path.insert(0, os.path.join(work, part))
+              import release_tools_support as support
+              import update_sign as sign_tool
+              seed = support.canary_seed("diag-relsign")
+              seed_text = support.seed_b64(seed)
+              public = sign_tool.public_key(seed)
+              key_id = sign_tool.key_id_of(public)
+          except Exception as exc:
+              emit("error", "fake test key", "could not prepare: " + type(exc).__name__)
+              sys.exit(1)
+          print("::add-mask::" + seed_text, flush=True)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+              handle.write("seed=%s\nkey_id=%s\npub=%s\n" % (seed_text, key_id, base64.b64encode(public).decode("ascii")))
+          emit("notice", "fake test key", "a fake test seed (the tests helper's canary seed, not a real key) was computed in this runner only, masked in the log and never written to a file | public key id=%s" % key_id)
+
+      - name: 후보 받기
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: release-candidate
+          path: ${{ runner.temp }}/release
+
+      - name: "diag: 받은 후보 폴더(이름·크기·해시 앞 12자)"
+        if: always()
+        shell: python {0}
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          import os
+          import re
+          import sys
+
+          OWNER = os.environ.get("OWNER", "")
+          _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+          _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
+
+
+          _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-\x7e]")
+          _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+          def clean(text):
+              return _CTRL.sub("", _ANSI.sub("", str(text)))
+
+
+          def mask(text):
+              text = clean(text)
+              if OWNER:
+                  text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
+              text = _EMAIL.sub("<mail>", text)
+              return _WINUSER.sub(lambda found: found.group(1) + "<user>", text)
+
+
+          def _esc(text, prop=False):
+              text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+          def emit(level, title, message, limit=480):
+              msg = mask(message).replace("\r", " ").replace("\n", " | ")
+              if len(msg) > limit:
+                  msg = msg[:limit - 3] + "..."
+              print("::%s title=%s::%s" % (level, _esc(mask(title)[:80], True), _esc(msg)), flush=True)
+
+
+          _URL = re.compile(r"https?://\S+")
+          _mask_without_urls = mask
+
+
+          def mask(text):
+              return _URL.sub("<url>", _mask_without_urls(text))
+
+
+          import hashlib
+
+          tmp = os.environ.get("RUNNER_TEMP", "")
+          base = os.path.join(tmp, "release")
+          try:
+              rows, nested = [], []
+              for current, _dirs, files in os.walk(base):
+                  for name in sorted(files):
+                      path = os.path.join(current, name)
+                      relative = os.path.relpath(path, base)
+                      digest = hashlib.sha256()
+                      with open(path, "rb") as handle:
+                          for block in iter(lambda: handle.read(1 << 20), b""):
+                              digest.update(block)
+                      rows.append("%s %d sha256=%s" % (relative, os.path.getsize(path), digest.hexdigest()[:12]))
+                      if os.sep in relative:
+                          nested.append(relative)
+              emit("notice", "downloaded candidate", "%d files under the release folder%s ; %s" % (len(rows), " (NESTED: %s)" % ",".join(nested) if nested else " (all at the top level)", " ; ".join(rows)), 1000)
+          except Exception as exc:
+              emit("warning", "downloaded candidate", "failed: " + type(exc).__name__)
+
+      - name: 후보 검증(자산을 다시 해시해 후보 목록과 대조)
+        run: python scripts/update_manifest.py verify-candidate --dir "$RUNNER_TEMP/release"
+
+      - name: 매니페스트 만들기
+        # DIAG 전용: 출하 공개키 목록이 비어 있어 key_id 를 정하지 못하고 설계대로 여기서 멈춘다(종료 코드 2) — 변형 단계로 계속한다.
+        continue-on-error: true
+        run: python scripts/update_manifest.py build --dir "$RUNNER_TEMP/release" --min-version 0.0.0
+
+      - name: "diag: 변형 — 같은 명령에 --key-id 만 더해 계속(가짜 시험용 키의 이름표)"
+        env:
+          KEY_ID: ${{ steps.fakekey.outputs.key_id }}
+        run: |
+          python scripts/update_manifest.py build --dir "$RUNNER_TEMP/release" --min-version 0.0.0 --key-id "$KEY_ID"
+
+      - name: 서명과 자체 검증(비밀은 이 단계에만)
+        # DIAG 전용: 출하 공개키 목록이 비어 있어 --require-shipped-key 가 설계대로 서명 전에 멈춘다(종료 코드 1). 비밀 자리에는 가짜 시험용 씨앗이 들어간다.
+        continue-on-error: true
+        env:
+          UPDATE_SIGNING_KEY: ${{ steps.fakekey.outputs.seed }}
+        run: python scripts/update_sign.py --manifest "$RUNNER_TEMP/release/update-manifest.json" --require-shipped-key --require-openssl
+
+      - name: "diag: 변형 — --require-shipped-key 만 빼고 같은 명령으로 서명(내장 목록이 비어 있는 경고만 나온다)"
+        env:
+          UPDATE_SIGNING_KEY: ${{ steps.fakekey.outputs.seed }}
+        run: |
+          python scripts/update_sign.py --manifest "$RUNNER_TEMP/release/update-manifest.json" --require-openssl
+
+      - name: 해시 목록 만들기
+        run: python packaging/release_chain.py sums --dir "$RUNNER_TEMP/release"
+
+      - name: 사슬 다시 확인(서명 뒤)
+        run: python packaging/release_chain.py check --dir "$RUNNER_TEMP/release" --phase final
+
+      - name: 릴리스 본문 만들기
+        run: python packaging/release_chain.py notes --out "$RUNNER_TEMP/release-notes.md"
+
+      - name: "초안 만들기(모의 — 맨 앞의 gh 함수 하나만 더했고 나머지 줄은 release.yml 과 같다, 초안·태그를 만들지 않는다)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          gh() {
+            # DIAG 전용 모의: 진짜 gh 를 부르지 않는다. 받은 인자를 보이고 파일 이름이 실제 파일로 풀렸는지(글자 그대로의 별표가 남지 않았는지)만 본다.
+            echo "DRYRUN gh called with $# arguments"
+            local arg unexpanded=0 files=0
+            for arg in "$@"; do
+              if [[ "$arg" == *"*"* ]]; then
+                echo "UNEXPANDED GLOB: $arg"
+                unexpanded=$((unexpanded + 1))
+              elif [[ -f "$arg" ]]; then
+                echo "FILE $arg $(stat -c %s "$arg") bytes"
+                files=$((files + 1))
+              else
+                echo "ARG $arg"
+              fi
+            done
+            echo "DRYRUN end: files_found=$files unexpanded_globs=$unexpanded"
+          }
+          read -r version < VERSION || [[ -n "$version" ]]
+          re='^[0-9]+[.][0-9]+[.][0-9]+(-rc[.][0-9]+)?$'
+          [[ "$version" =~ $re ]] || exit 1
+          cd "$RUNNER_TEMP/release"
+          if [[ "$version" == *-rc.* ]]; then
+            gh release create "v${version}" --repo "$GITHUB_REPOSITORY" --draft --prerelease --target "$TARGET_SHA" --title "ChanceBlog Desktop ${version}" --notes-file "$RUNNER_TEMP/release-notes.md" ChanceBlogDesktop-*-Setup.exe ChanceBlogDesktop-*-win64.zip PACKAGE_INFO.json PACKAGE_INFO.md SHA256SUMS update-manifest.json update-manifest.json.sig
+          else
+            gh release create "v${version}" --repo "$GITHUB_REPOSITORY" --draft --target "$TARGET_SHA" --title "ChanceBlog Desktop ${version}" --notes-file "$RUNNER_TEMP/release-notes.md" ChanceBlogDesktop-*-Setup.exe ChanceBlogDesktop-*-win64.zip PACKAGE_INFO.json PACKAGE_INFO.md SHA256SUMS update-manifest.json update-manifest.json.sig
+          fi
+
+      - name: 사후 점검(초안이 있고 태그는 아직 없다)
+        # DIAG 전용: 진단 가지에는 초안이 없고 읽기 전용 토큰이라 두 번째 확인(초안이 정확히 하나·자산 일곱)은 설계대로 실패한다 — 첫 번째(태그가 아직 없다)는 통과해야 한다.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r version < VERSION || [[ -n "$version" ]]
+          re='^[0-9]+[.][0-9]+[.][0-9]+(-rc[.][0-9]+)?$'
+          [[ "$version" =~ $re ]] || exit 1
+          gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/v${version}" --paginate --jq '.[] | select(.ref == "refs/tags/v'"${version}"'") | error("태그가 이미 있다 - 초안이 태그를 만들었을 수 있다. 공개하지 말고 운영자에게 알린다")'
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq 'map(select(.draft and .tag_name == "v'"${version}"'")) | if length == 1 and (.[0].assets | length) == 7 then .[0].assets[] | "\(.name) \(.size)" else error("초안이 정확히 하나가 아니거나 자산이 일곱 개가 아니다") end'
+
+      - name: 작업 요약(공개 전 확인 목록)
+        run: |
+          cd "$RUNNER_TEMP/release"
+          echo "### 공개 전 확인 목록" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 릴리스 목록에 초안이 한 개 있고 태그 목록은 그대로(태그 없음)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 자산 이름과 개수(일곱), 본문(릴리스 노트·SHA-256 확인법)을 눈으로 본다" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 어긋나면 초안을 지우고 운영자에게 알린다. 후보(rc)는 공개하지 않고 시험 뒤 지운다" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          sha256sum ChanceBlogDesktop-*-Setup.exe ChanceBlogDesktop-*-win64.zip PACKAGE_INFO.json PACKAGE_INFO.md SHA256SUMS update-manifest.json update-manifest.json.sig >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: "diag: gh 사실 — 버전과 release create 도움말(읽기만, 아무것도 만들지 않는다)"
+        if: always()
+        run: |
+          set +e
+          gh --version | head -1
+          help_text="$(gh release create --help 2>&1)"
+          echo "gh release create --help exit=$? chars=${#help_text}"
+          for flag in --draft --prerelease --target --notes-file --title --repo; do
+            if grep -q -- "$flag" <<< "$help_text"; then echo "gh release create: $flag is listed"; else echo "gh release create: $flag is NOT listed"; fi
+          done
+          exit 0
+
+      - name: "diag: 사후 점검의 부정·긍정 경로와 초안 거르개의 합성 확인(읽기만)"
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          echo "== negative path of the tag check: an existing ref (heads/main) made to error with the same jq shape as the post check"
+          out="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/heads/main" --paginate --jq '.[] | select(.ref == "refs/heads/main") | error("모의 - 이미 있다")' 2>&1)"
+          code=$?
+          echo "exit=$code (a nonzero exit is what makes the real post check step fail)"
+          echo "$out" | head -3
+          echo "== positive path of the tag check: a tag that must not exist"
+          out="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/v0.0.0-diag-none" --paginate --jq '.[] | select(.ref == "refs/tags/v0.0.0-diag-none") | error("x")' 2>&1)"
+          code=$?
+          echo "exit=$code output_chars=${#out} (exit 0 and empty output means 'no such tag' passes)"
+          echo "== synthetic check of the draft filter of the post check with the runner's jq (an approximation: gh uses its own jq engine)"
+          version="0.9.0-rc.1"
+          filter='map(select(.draft and .tag_name == "v'"${version}"'")) | if length == 1 and (.[0].assets | length) == 7 then .[0].assets[] | "\(.name) \(.size)" else error("초안이 정확히 하나가 아니거나 자산이 일곱 개가 아니다") end'
+          seven='[{"draft":true,"tag_name":"v0.9.0-rc.1","assets":[{"name":"a","size":1},{"name":"b","size":2},{"name":"c","size":3},{"name":"d","size":4},{"name":"e","size":5},{"name":"f","size":6},{"name":"g","size":7}]}]'
+          six='[{"draft":true,"tag_name":"v0.9.0-rc.1","assets":[{"name":"a","size":1},{"name":"b","size":2},{"name":"c","size":3},{"name":"d","size":4},{"name":"e","size":5},{"name":"f","size":6}]}]'
+          empty='[]'
+          for label in seven six empty; do
+            case "$label" in seven) data="$seven";; six) data="$six";; *) data="$empty";; esac
+            out="$(jq -r "$filter" <<< "$data" 2>&1)"
+            code=$?
+            echo "synthetic $label: exit=$code lines=$(printf '%s\n' "$out" | wc -l) first=$(printf '%s\n' "$out" | head -1 | cut -c1-80)"
+          done
+          exit 0
+
+      - name: "diag: 끝 상태 — 폴더·매니페스트·서명 파일·해시 목록·본문 파일"
+        if: always()
+        shell: python {0}
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          import os
+          import re
+          import sys
+
+          OWNER = os.environ.get("OWNER", "")
+          _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+          _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
+
+
+          _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-\x7e]")
+          _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+          def clean(text):
+              return _CTRL.sub("", _ANSI.sub("", str(text)))
+
+
+          def mask(text):
+              text = clean(text)
+              if OWNER:
+                  text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
+              text = _EMAIL.sub("<mail>", text)
+              return _WINUSER.sub(lambda found: found.group(1) + "<user>", text)
+
+
+          def _esc(text, prop=False):
+              text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+          def emit(level, title, message, limit=480):
+              msg = mask(message).replace("\r", " ").replace("\n", " | ")
+              if len(msg) > limit:
+                  msg = msg[:limit - 3] + "..."
+              print("::%s title=%s::%s" % (level, _esc(mask(title)[:80], True), _esc(msg)), flush=True)
+
+
+          _URL = re.compile(r"https?://\S+")
+          _mask_without_urls = mask
+
+
+          def mask(text):
+              return _URL.sub("<url>", _mask_without_urls(text))
+
+
+          import json
+
+          tmp = os.environ.get("RUNNER_TEMP", "")
+          base = os.path.join(tmp, "release")
+          try:
+              names = sorted(os.listdir(base))
+              attach = [name for name in names if name != "release_candidate.json"]
+              emit("notice", "final release folder", "%d files in the folder; %d would be attached to a draft (the post check expects 7) ; %s" % (
+                  len(names), len(attach), " ; ".join("%s %d" % (name, os.path.getsize(os.path.join(base, name))) for name in names)), 1000)
+          except Exception as exc:
+              emit("warning", "final release folder", "failed: " + type(exc).__name__)
+
+          try:
+              with open(os.path.join(base, "update-manifest.json"), "r", encoding="utf-8") as handle:
+                  manifest = json.load(handle)
+              files = manifest.get("files") or []
+              installer = manifest.get("installer") or {}
+              emit("notice", "manifest", "schema=%s product=%s channel=%s version=%s tag=%s seq=%s issued=%s expires=%s min_version=%s key_id=%s commit=%s installer=%s/%s summary_chars=%d keys=%d | files: %s" % (
+                  manifest.get("schema"), manifest.get("product"), manifest.get("channel"), manifest.get("version"), manifest.get("tag"), manifest.get("seq"), manifest.get("issued_utc"),
+                  manifest.get("expires_utc"), manifest.get("min_version"), manifest.get("key_id"), str(manifest.get("commit"))[:7], installer.get("kind"), installer.get("pack_id"),
+                  len(str((manifest.get("notes") or {}).get("summary", ""))), len(manifest), " ; ".join("%s %s %s" % (item.get("role"), item.get("name"), item.get("size")) for item in files)), 1000)
+          except Exception as exc:
+              emit("notice", "manifest", "not present or unreadable: " + type(exc).__name__)
+
+          try:
+              with open(os.path.join(base, "update-manifest.json.sig"), "rb") as handle:
+                  signature = handle.read()
+              emit("notice", "signature file", "bytes=%d newline_count=%d first_line_chars=%d" % (len(signature), signature.count(b"\n"), len(signature.split(b"\n")[0])))
+          except Exception as exc:
+              emit("notice", "signature file", "not present: " + type(exc).__name__)
+
+          try:
+              with open(os.path.join(base, "SHA256SUMS"), "r", encoding="utf-8") as handle:
+                  sums = handle.read().splitlines()
+              emit("notice", "SHA256SUMS", "%d lines: %s" % (len(sums), ", ".join(line.split("  ", 1)[1] for line in sums if "  " in line)), 900)
+          except Exception as exc:
+              emit("notice", "SHA256SUMS", "not readable: " + type(exc).__name__)
+
+          try:
+              notes_path = os.path.join(tmp, "release-notes.md")
+              with open(notes_path, "r", encoding="utf-8") as handle:
+                  notes = handle.read()
+              lines = notes.splitlines()
+              emit("notice", "release notes file", "chars=%d lines=%d first=%s | last=%s" % (len(notes), len(lines), lines[0][:40] if lines else "", lines[-1][:70] if lines else ""))
+          except Exception as exc:
+              emit("notice", "release notes file", "not present: " + type(exc).__name__)
+
+  sign-keyed:
+    name: "DIAG 서명 잡 B — 모의: 가짜 공개키를 러너 사본에만 심음(환경·비밀 없음, Ubuntu)"
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - name: 가져오기
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: 파이썬 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: '3.12'
+
+      - name: 사전 점검 다시(초안까지 보이는 쓰기 권한 잡에서)
+        # DIAG 전용: 진단 가지(push 이벤트·main 이 아님)에서는 설계대로 일부 항목이 실패한다 — 그래도 뒤 단계를 보려고 계속한다. 진짜 release.yml 에는 이 줄이 없다.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/release_preflight.py
+
+      - name: "diag: 가짜 시험용 씨앗 준비(러너 안에서만 — 값은 가리고 어디에도 쓰지 않는다)"
+        id: fakekey
+        shell: python {0}
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          import os
+          import re
+          import sys
+
+          OWNER = os.environ.get("OWNER", "")
+          _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+          _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
+
+
+          _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-\x7e]")
+          _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+          def clean(text):
+              return _CTRL.sub("", _ANSI.sub("", str(text)))
+
+
+          def mask(text):
+              text = clean(text)
+              if OWNER:
+                  text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
+              text = _EMAIL.sub("<mail>", text)
+              return _WINUSER.sub(lambda found: found.group(1) + "<user>", text)
+
+
+          def _esc(text, prop=False):
+              text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+          def emit(level, title, message, limit=480):
+              msg = mask(message).replace("\r", " ").replace("\n", " | ")
+              if len(msg) > limit:
+                  msg = msg[:limit - 3] + "..."
+              print("::%s title=%s::%s" % (level, _esc(mask(title)[:80], True), _esc(msg)), flush=True)
+
+
+          _URL = re.compile(r"https?://\S+")
+          _mask_without_urls = mask
+
+
+          def mask(text):
+              return _URL.sub("<url>", _mask_without_urls(text))
+
+
+          import base64
+
+          try:
+              work = os.environ["GITHUB_WORKSPACE"]
+              for part in ("tests", "scripts", "src"):
+                  sys.path.insert(0, os.path.join(work, part))
+              import release_tools_support as support
+              import update_sign as sign_tool
+              seed = support.canary_seed("diag-relsign")
+              seed_text = support.seed_b64(seed)
+              public = sign_tool.public_key(seed)
+              key_id = sign_tool.key_id_of(public)
+          except Exception as exc:
+              emit("error", "fake test key", "could not prepare: " + type(exc).__name__)
+              sys.exit(1)
+          print("::add-mask::" + seed_text, flush=True)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+              handle.write("seed=%s\nkey_id=%s\npub=%s\n" % (seed_text, key_id, base64.b64encode(public).decode("ascii")))
+          emit("notice", "fake test key", "a fake test seed (the tests helper's canary seed, not a real key) was computed in this runner only, masked in the log and never written to a file | public key id=%s" % key_id)
+
+      - name: "diag: 모의 — 앱 내장 공개키 목록의 사본에만 가짜 공개키를 심는다(커밋하지 않는다)"
+        shell: python {0}
+        env:
+          OWNER: ${{ github.repository_owner }}
+          PUB: ${{ steps.fakekey.outputs.pub }}
+        run: |
+          import os
+          import re
+          import sys
+
+          OWNER = os.environ.get("OWNER", "")
+          _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+          _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
+
+
+          _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-\x7e]")
+          _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+          def clean(text):
+              return _CTRL.sub("", _ANSI.sub("", str(text)))
+
+
+          def mask(text):
+              text = clean(text)
+              if OWNER:
+                  text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
+              text = _EMAIL.sub("<mail>", text)
+              return _WINUSER.sub(lambda found: found.group(1) + "<user>", text)
+
+
+          def _esc(text, prop=False):
+              text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+          def emit(level, title, message, limit=480):
+              msg = mask(message).replace("\r", " ").replace("\n", " | ")
+              if len(msg) > limit:
+                  msg = msg[:limit - 3] + "..."
+              print("::%s title=%s::%s" % (level, _esc(mask(title)[:80], True), _esc(msg)), flush=True)
+
+
+          _URL = re.compile(r"https?://\S+")
+          _mask_without_urls = mask
+
+
+          def mask(text):
+              return _URL.sub("<url>", _mask_without_urls(text))
+
+
+          import pathlib
+          import subprocess
+
+          path = pathlib.Path("src/chanceblog_desktop/update/keys.py")
+          old = "SHIPPED_KEYS = ()"
+          text = path.read_text(encoding="utf-8")
+          if text.count(old) != 1:
+              emit("error", "keys patch", "the empty shipped list line was not found exactly once")
+              sys.exit(1)
+          path.write_text(text.replace(old, 'SHIPPED_KEYS = (("current", "%s"),)' % os.environ.get("PUB", "")), encoding="utf-8")
+          probe = "import sys; sys.path.insert(0, 'src'); from chanceblog_desktop.update import keys; k = keys.shipped_keyring(); print(len(k), ','.join(k.ids()), ','.join(str(k.role_of(i)) for i in k.ids()))"
+          shown = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+          status = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+          emit("notice", "keys patch", "SIMULATION: a fake public key was put into this runner's copy of keys.py only (never committed) | shipped keyring now (count ids roles): %s | git status: %s" % (
+              (shown.stdout or shown.stderr).strip()[:160], " ; ".join(line for line in status.stdout.splitlines() if line.strip())[:200]), 700)
+
+      - name: 후보 받기
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: release-candidate
+          path: ${{ runner.temp }}/release
+
+      - name: 후보 검증(자산을 다시 해시해 후보 목록과 대조)
+        run: python scripts/update_manifest.py verify-candidate --dir "$RUNNER_TEMP/release"
+
+      - name: 매니페스트 만들기
+        run: python scripts/update_manifest.py build --dir "$RUNNER_TEMP/release" --min-version 0.0.0
+
+      - name: 서명과 자체 검증(비밀은 이 단계에만)
+        env:
+          UPDATE_SIGNING_KEY: ${{ steps.fakekey.outputs.seed }}
+        run: python scripts/update_sign.py --manifest "$RUNNER_TEMP/release/update-manifest.json" --require-shipped-key --require-openssl
+
+      - name: 해시 목록 만들기
+        run: python packaging/release_chain.py sums --dir "$RUNNER_TEMP/release"
+
+      - name: 사슬 다시 확인(서명 뒤)
+        run: python packaging/release_chain.py check --dir "$RUNNER_TEMP/release" --phase final
+
+      - name: 릴리스 본문 만들기
+        run: python packaging/release_chain.py notes --out "$RUNNER_TEMP/release-notes.md"
+
+      - name: "초안 만들기(모의 — 맨 앞의 gh 함수 하나만 더했고 나머지 줄은 release.yml 과 같다, 초안·태그를 만들지 않는다)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          gh() {
+            # DIAG 전용 모의: 진짜 gh 를 부르지 않는다. 받은 인자를 보이고 파일 이름이 실제 파일로 풀렸는지(글자 그대로의 별표가 남지 않았는지)만 본다.
+            echo "DRYRUN gh called with $# arguments"
+            local arg unexpanded=0 files=0
+            for arg in "$@"; do
+              if [[ "$arg" == *"*"* ]]; then
+                echo "UNEXPANDED GLOB: $arg"
+                unexpanded=$((unexpanded + 1))
+              elif [[ -f "$arg" ]]; then
+                echo "FILE $arg $(stat -c %s "$arg") bytes"
+                files=$((files + 1))
+              else
+                echo "ARG $arg"
+              fi
+            done
+            echo "DRYRUN end: files_found=$files unexpanded_globs=$unexpanded"
+          }
+          read -r version < VERSION || [[ -n "$version" ]]
+          re='^[0-9]+[.][0-9]+[.][0-9]+(-rc[.][0-9]+)?$'
+          [[ "$version" =~ $re ]] || exit 1
+          cd "$RUNNER_TEMP/release"
+          if [[ "$version" == *-rc.* ]]; then
+            gh release create "v${version}" --repo "$GITHUB_REPOSITORY" --draft --prerelease --target "$TARGET_SHA" --title "ChanceBlog Desktop ${version}" --notes-file "$RUNNER_TEMP/release-notes.md" ChanceBlogDesktop-*-Setup.exe ChanceBlogDesktop-*-win64.zip PACKAGE_INFO.json PACKAGE_INFO.md SHA256SUMS update-manifest.json update-manifest.json.sig
+          else
+            gh release create "v${version}" --repo "$GITHUB_REPOSITORY" --draft --target "$TARGET_SHA" --title "ChanceBlog Desktop ${version}" --notes-file "$RUNNER_TEMP/release-notes.md" ChanceBlogDesktop-*-Setup.exe ChanceBlogDesktop-*-win64.zip PACKAGE_INFO.json PACKAGE_INFO.md SHA256SUMS update-manifest.json update-manifest.json.sig
+          fi
+
+      - name: 사후 점검(초안이 있고 태그는 아직 없다)
+        # DIAG 전용: 진단 가지에는 초안이 없고 읽기 전용 토큰이라 두 번째 확인(초안이 정확히 하나·자산 일곱)은 설계대로 실패한다 — 첫 번째(태그가 아직 없다)는 통과해야 한다.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r version < VERSION || [[ -n "$version" ]]
+          re='^[0-9]+[.][0-9]+[.][0-9]+(-rc[.][0-9]+)?$'
+          [[ "$version" =~ $re ]] || exit 1
+          gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/v${version}" --paginate --jq '.[] | select(.ref == "refs/tags/v'"${version}"'") | error("태그가 이미 있다 - 초안이 태그를 만들었을 수 있다. 공개하지 말고 운영자에게 알린다")'
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq 'map(select(.draft and .tag_name == "v'"${version}"'")) | if length == 1 and (.[0].assets | length) == 7 then .[0].assets[] | "\(.name) \(.size)" else error("초안이 정확히 하나가 아니거나 자산이 일곱 개가 아니다") end'
+
+      - name: 작업 요약(공개 전 확인 목록)
+        run: |
+          cd "$RUNNER_TEMP/release"
+          echo "### 공개 전 확인 목록" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 릴리스 목록에 초안이 한 개 있고 태그 목록은 그대로(태그 없음)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 자산 이름과 개수(일곱), 본문(릴리스 노트·SHA-256 확인법)을 눈으로 본다" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 어긋나면 초안을 지우고 운영자에게 알린다. 후보(rc)는 공개하지 않고 시험 뒤 지운다" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          sha256sum ChanceBlogDesktop-*-Setup.exe ChanceBlogDesktop-*-win64.zip PACKAGE_INFO.json PACKAGE_INFO.md SHA256SUMS update-manifest.json update-manifest.json.sig >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: "diag: 끝 상태 — 폴더·매니페스트·서명 파일·해시 목록·본문 파일"
+        if: always()
+        shell: python {0}
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          import os
+          import re
+          import sys
+
+          OWNER = os.environ.get("OWNER", "")
+          _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+          _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
+
+
+          _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-\x7e]")
+          _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+          def clean(text):
+              return _CTRL.sub("", _ANSI.sub("", str(text)))
+
+
+          def mask(text):
+              text = clean(text)
+              if OWNER:
+                  text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
+              text = _EMAIL.sub("<mail>", text)
+              return _WINUSER.sub(lambda found: found.group(1) + "<user>", text)
+
+
+          def _esc(text, prop=False):
+              text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+          def emit(level, title, message, limit=480):
+              msg = mask(message).replace("\r", " ").replace("\n", " | ")
+              if len(msg) > limit:
+                  msg = msg[:limit - 3] + "..."
+              print("::%s title=%s::%s" % (level, _esc(mask(title)[:80], True), _esc(msg)), flush=True)
+
+
+          _URL = re.compile(r"https?://\S+")
+          _mask_without_urls = mask
+
+
+          def mask(text):
+              return _URL.sub("<url>", _mask_without_urls(text))
+
+
+          import json
+
+          tmp = os.environ.get("RUNNER_TEMP", "")
+          base = os.path.join(tmp, "release")
+          try:
+              names = sorted(os.listdir(base))
+              attach = [name for name in names if name != "release_candidate.json"]
+              emit("notice", "final release folder", "%d files in the folder; %d would be attached to a draft (the post check expects 7) ; %s" % (
+                  len(names), len(attach), " ; ".join("%s %d" % (name, os.path.getsize(os.path.join(base, name))) for name in names)), 1000)
+          except Exception as exc:
+              emit("warning", "final release folder", "failed: " + type(exc).__name__)
+
+          try:
+              with open(os.path.join(base, "update-manifest.json"), "r", encoding="utf-8") as handle:
+                  manifest = json.load(handle)
+              files = manifest.get("files") or []
+              installer = manifest.get("installer") or {}
+              emit("notice", "manifest", "schema=%s product=%s channel=%s version=%s tag=%s seq=%s issued=%s expires=%s min_version=%s key_id=%s commit=%s installer=%s/%s summary_chars=%d keys=%d | files: %s" % (
+                  manifest.get("schema"), manifest.get("product"), manifest.get("channel"), manifest.get("version"), manifest.get("tag"), manifest.get("seq"), manifest.get("issued_utc"),
+                  manifest.get("expires_utc"), manifest.get("min_version"), manifest.get("key_id"), str(manifest.get("commit"))[:7], installer.get("kind"), installer.get("pack_id"),
+                  len(str((manifest.get("notes") or {}).get("summary", ""))), len(manifest), " ; ".join("%s %s %s" % (item.get("role"), item.get("name"), item.get("size")) for item in files)), 1000)
+          except Exception as exc:
+              emit("notice", "manifest", "not present or unreadable: " + type(exc).__name__)
+
+          try:
+              with open(os.path.join(base, "update-manifest.json.sig"), "rb") as handle:
+                  signature = handle.read()
+              emit("notice", "signature file", "bytes=%d newline_count=%d first_line_chars=%d" % (len(signature), signature.count(b"\n"), len(signature.split(b"\n")[0])))
+          except Exception as exc:
+              emit("notice", "signature file", "not present: " + type(exc).__name__)
+
+          try:
+              with open(os.path.join(base, "SHA256SUMS"), "r", encoding="utf-8") as handle:
+                  sums = handle.read().splitlines()
+              emit("notice", "SHA256SUMS", "%d lines: %s" % (len(sums), ", ".join(line.split("  ", 1)[1] for line in sums if "  " in line)), 900)
+          except Exception as exc:
+              emit("notice", "SHA256SUMS", "not readable: " + type(exc).__name__)
+
+          try:
+              notes_path = os.path.join(tmp, "release-notes.md")
+              with open(notes_path, "r", encoding="utf-8") as handle:
+                  notes = handle.read()
+              lines = notes.splitlines()
+              emit("notice", "release notes file", "chars=%d lines=%d first=%s | last=%s" % (len(notes), len(lines), lines[0][:40] if lines else "", lines[-1][:70] if lines else ""))
+          except Exception as exc:
+              emit("notice", "release notes file", "not present: " + type(exc).__name__)
+
+  report-sign:
+    name: report-sign
+    needs: [sign-asis, sign-keyed]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.run_id }}
+      OWNER: ${{ github.repository_owner }}
+      PYTHONIOENCODING: utf-8
+    steps:
+      - name: "diag: 서명 잡 A 로그 읽기 — 단계표·토큰 권한·단계별 출력"
+        if: always()
+        env:
+          ONLY: A
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          OWNER = os.environ.get("OWNER", "")
+          _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+          _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
+
+
+          _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-\x7e]")
+          _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+          def clean(text):
+              return _CTRL.sub("", _ANSI.sub("", str(text)))
+
+
+          def mask(text):
+              text = clean(text)
+              if OWNER:
+                  text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
+              text = _EMAIL.sub("<mail>", text)
+              return _WINUSER.sub(lambda found: found.group(1) + "<user>", text)
+
+
+          def _esc(text, prop=False):
+              text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+          def emit(level, title, message, limit=480):
+              msg = mask(message).replace("\r", " ").replace("\n", " | ")
+              if len(msg) > limit:
+                  msg = msg[:limit - 3] + "..."
+              print("::%s title=%s::%s" % (level, _esc(mask(title)[:80], True), _esc(msg)), flush=True)
+
+
+          _URL = re.compile(r"https?://\S+")
+          _mask_without_urls = mask
+
+
+          def mask(text):
+              return _URL.sub("<url>", _mask_without_urls(text))
+
+
+          import json
+          import subprocess
+          import time
+          from datetime import datetime
+
+          REPO = os.environ.get("REPO", "")
+          RUN_ID = os.environ.get("RUN_ID", "")
+          ONLY = os.environ.get("ONLY", "")
+          EXIT = re.compile(r"^##\[error\]Process completed with exit code (\d+)")
+
+
+          def api(path, tries=1, wait=10, extra=()):
+              last = ""
+              for attempt in range(tries):
+                  try:
+                      done = subprocess.run(["gh", "api", *extra, path], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+                  except Exception as exc:
+                      last = type(exc).__name__
+                  else:
+                      if done.returncode == 0:
+                          return done.stdout
+                      last = (done.stderr or "").strip()[:200]
+                  if attempt + 1 < tries:
+                      time.sleep(wait)
+              raise RuntimeError(last or "gh api failed")
+
+
+          def log_lines(text):
+              stamp = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ")
+              return [clean(stamp.sub("", line.rstrip("\r"))).lstrip(chr(0xFEFF)) for line in text.splitlines()]
+
+
+          def group_lines(lines, title):
+              found, inside = [], False
+              for line in lines:
+                  if line.startswith("##[group]"):
+                      inside = line[len("##[group]"):].startswith(title)
+                      continue
+                  if line.startswith("##[endgroup]"):
+                      if inside:
+                          break
+                      continue
+                  if inside and line.strip():
+                      found.append(line.strip())
+              return found
+
+
+          def segments(lines):
+              """one (header, output lines) per `##[group]Run ` line; group bodies (echoed script, env, action details) are skipped"""
+              found, current, inside = [], None, False
+              for line in lines:
+                  if line.startswith("##[group]"):
+                      inside = True
+                      title = line[len("##[group]"):]
+                      if title.startswith("Run "):
+                          current = (title, [])
+                          found.append(current)
+                      continue
+                  if line.startswith("##[endgroup]"):
+                      inside = False
+                      continue
+                  if line.startswith("Post job cleanup"):
+                      current = None
+                  if inside or current is None:
+                      continue
+                  if line.strip() and not line.startswith("##[debug]"):
+                      current[1].append(line.strip())
+              return found
+
+
+          def seconds(step):
+              try:
+                  begin = datetime.fromisoformat(str(step["started_at"]).replace("Z", "+00:00"))
+                  end = datetime.fromisoformat(str(step["completed_at"]).replace("Z", "+00:00"))
+                  return "%ds" % round((end - begin).total_seconds())
+              except Exception:
+                  return "?"
+
+
+          def describe(label, output):
+              code, shown = None, []
+              for line in output:
+                  found = EXIT.match(line)
+                  if found:
+                      code = int(found.group(1))
+                  elif line.startswith("##[error]"):
+                      shown.append("ERROR " + line[9:])
+                  elif line.startswith("##[warning]"):
+                      shown.append("WARN " + line[11:])
+                  else:
+                      shown.append(line)
+              bad = code not in (None, 0) or any(item.startswith("ERROR ") for item in shown)
+              head = "%s => %s" % (label, ("FAIL exit %s" % code) if code is not None else ("FAIL" if bad else "ok"))
+              extra = len(shown) - 16
+              body = " | ".join(item[:170] for item in shown[:16]) + (" | ...(+%d lines)" % extra if extra > 0 else "")
+              return head + (" :: " + body if body else ""), bad
+
+
+          def pack(items, limit_each, limit_chunk):
+              chunks, current = [], ""
+              for item in items:
+                  item = mask(item)[:limit_each]
+                  if current and len(current) + 4 + len(item) > limit_chunk:
+                      chunks.append(current)
+                      current = item
+                  else:
+                      current = current + " || " + item if current else item
+              if current:
+                  chunks.append(current)
+              return chunks
+
+
+          def fit(items, max_chunks, limit_chunk=2400):
+              limit = 1500
+              while True:
+                  chunks = pack(items, limit, limit_chunk)
+                  if len(chunks) <= max_chunks or limit <= 60:
+                      return chunks[:max_chunks]
+                  limit = int(limit * 0.75)
+
+
+          def report(job):
+              short = "A" if "서명 잡 A" in str(job.get("name")) else "B"
+              steps = job.get("steps") or []
+              emit("notice", "sign %s result" % short, "job=%s conclusion=%s" % (job.get("name"), job.get("conclusion")), 600)
+              rows = []
+              for step in steps:
+                  title = str(step.get("name", ""))
+                  if title in ("Set up job", "Complete job") or title.startswith("Post "):
+                      continue
+                  rows.append("%s %s %s %s" % (step.get("number"), title[:60], seconds(step), step.get("conclusion")))
+              for number, chunk in enumerate(fit(rows, 2, 1800), 1):
+                  emit("notice", "sign %s step table %d" % (short, number), chunk, 2000)
+              try:
+                  text = api("repos/%s/actions/jobs/%s/logs" % (REPO, job["id"]), tries=6, extra=("--allow-escape-sequences",))
+              except Exception as exc:
+                  emit("warning", "sign %s log" % short, "job log not readable: " + str(exc)[:200])
+                  return
+              lines = log_lines(text)
+              perms = group_lines(lines, "GITHUB_TOKEN Permissions")
+              emit("notice", "sign %s token permissions" % short, " ; ".join(perms) or "not found in the log", 500)
+              segs = segments(lines)
+              mapped = [step for step in steps if str(step.get("name", "")) not in ("Set up job", "Complete job") and not str(step.get("name", "")).startswith("Post ") and step.get("conclusion") != "skipped"]
+              labels = ["%s %s" % (step.get("number"), str(step.get("name"))[:60]) for step in mapped] if len(mapped) == len(segs) else None
+              if labels is None:
+                  emit("warning", "sign %s log mapping" % short, "steps=%d log_segments=%d (labels taken from the log headers)" % (len(mapped), len(segs)), 300)
+              good, bad = [], []
+              for index, (header, output) in enumerate(segs):
+                  if header.startswith(("Run import ", "Run actions/checkout", "Run actions/setup-python")):
+                      continue
+                  label = labels[index] if labels else header[:70]
+                  text_item, failed = describe(label, output)
+                  (bad if failed else good).append(text_item)
+              for number, chunk in enumerate(fit(bad, 8), 1):
+                  emit("warning", "sign %s failing or noisy steps %d" % (short, number), chunk, 2600)
+              for number, chunk in enumerate(fit(good, 5), 1):
+                  emit("notice", "sign %s step output %d" % (short, number), chunk, 2600)
+
+
+          def main():
+              jobs = json.loads(api("repos/%s/actions/runs/%s/jobs?per_page=100" % (REPO, RUN_ID), tries=3))["jobs"]
+              picked = [job for job in jobs if str(job.get("name", "")).startswith("DIAG 서명 잡 " + ONLY)]
+              if not picked:
+                  emit("notice", "sign report", "no sign job found for " + ONLY)
+                  return
+              for job in picked:
+                  if job.get("conclusion") in (None, "skipped"):
+                      emit("notice", "sign report", "job %s was %s" % (job.get("name"), job.get("conclusion")))
+                      continue
+                  try:
+                      report(job)
+                  except Exception as exc:
+                      emit("warning", "sign report", "failed for %s: %s %s" % (job.get("name"), type(exc).__name__, str(exc)[:160]))
+
+
+          try:
+              main()
+          except Exception as exc:
+              emit("warning", "sign report", "report failed: " + type(exc).__name__ + " " + str(exc)[:200])
+          PY
+
+      - name: "diag: 서명 잡 B 로그 읽기 — 단계표·토큰 권한·단계별 출력"
+        if: always()
+        env:
+          ONLY: B
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          OWNER = os.environ.get("OWNER", "")
+          _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+          _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
+
+
+          _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-\x7e]")
+          _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+          def clean(text):
+              return _CTRL.sub("", _ANSI.sub("", str(text)))
+
+
+          def mask(text):
+              text = clean(text)
+              if OWNER:
+                  text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
+              text = _EMAIL.sub("<mail>", text)
+              return _WINUSER.sub(lambda found: found.group(1) + "<user>", text)
+
+
+          def _esc(text, prop=False):
+              text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+          def emit(level, title, message, limit=480):
+              msg = mask(message).replace("\r", " ").replace("\n", " | ")
+              if len(msg) > limit:
+                  msg = msg[:limit - 3] + "..."
+              print("::%s title=%s::%s" % (level, _esc(mask(title)[:80], True), _esc(msg)), flush=True)
+
+
+          _URL = re.compile(r"https?://\S+")
+          _mask_without_urls = mask
+
+
+          def mask(text):
+              return _URL.sub("<url>", _mask_without_urls(text))
+
+
+          import json
+          import subprocess
+          import time
+          from datetime import datetime
+
+          REPO = os.environ.get("REPO", "")
+          RUN_ID = os.environ.get("RUN_ID", "")
+          ONLY = os.environ.get("ONLY", "")
+          EXIT = re.compile(r"^##\[error\]Process completed with exit code (\d+)")
+
+
+          def api(path, tries=1, wait=10, extra=()):
+              last = ""
+              for attempt in range(tries):
+                  try:
+                      done = subprocess.run(["gh", "api", *extra, path], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+                  except Exception as exc:
+                      last = type(exc).__name__
+                  else:
+                      if done.returncode == 0:
+                          return done.stdout
+                      last = (done.stderr or "").strip()[:200]
+                  if attempt + 1 < tries:
+                      time.sleep(wait)
+              raise RuntimeError(last or "gh api failed")
+
+
+          def log_lines(text):
+              stamp = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ")
+              return [clean(stamp.sub("", line.rstrip("\r"))).lstrip(chr(0xFEFF)) for line in text.splitlines()]
+
+
+          def group_lines(lines, title):
+              found, inside = [], False
+              for line in lines:
+                  if line.startswith("##[group]"):
+                      inside = line[len("##[group]"):].startswith(title)
+                      continue
+                  if line.startswith("##[endgroup]"):
+                      if inside:
+                          break
+                      continue
+                  if inside and line.strip():
+                      found.append(line.strip())
+              return found
+
+
+          def segments(lines):
+              """one (header, output lines) per `##[group]Run ` line; group bodies (echoed script, env, action details) are skipped"""
+              found, current, inside = [], None, False
+              for line in lines:
+                  if line.startswith("##[group]"):
+                      inside = True
+                      title = line[len("##[group]"):]
+                      if title.startswith("Run "):
+                          current = (title, [])
+                          found.append(current)
+                      continue
+                  if line.startswith("##[endgroup]"):
+                      inside = False
+                      continue
+                  if line.startswith("Post job cleanup"):
+                      current = None
+                  if inside or current is None:
+                      continue
+                  if line.strip() and not line.startswith("##[debug]"):
+                      current[1].append(line.strip())
+              return found
+
+
+          def seconds(step):
+              try:
+                  begin = datetime.fromisoformat(str(step["started_at"]).replace("Z", "+00:00"))
+                  end = datetime.fromisoformat(str(step["completed_at"]).replace("Z", "+00:00"))
+                  return "%ds" % round((end - begin).total_seconds())
+              except Exception:
+                  return "?"
+
+
+          def describe(label, output):
+              code, shown = None, []
+              for line in output:
+                  found = EXIT.match(line)
+                  if found:
+                      code = int(found.group(1))
+                  elif line.startswith("##[error]"):
+                      shown.append("ERROR " + line[9:])
+                  elif line.startswith("##[warning]"):
+                      shown.append("WARN " + line[11:])
+                  else:
+                      shown.append(line)
+              bad = code not in (None, 0) or any(item.startswith("ERROR ") for item in shown)
+              head = "%s => %s" % (label, ("FAIL exit %s" % code) if code is not None else ("FAIL" if bad else "ok"))
+              extra = len(shown) - 16
+              body = " | ".join(item[:170] for item in shown[:16]) + (" | ...(+%d lines)" % extra if extra > 0 else "")
+              return head + (" :: " + body if body else ""), bad
+
+
+          def pack(items, limit_each, limit_chunk):
+              chunks, current = [], ""
+              for item in items:
+                  item = mask(item)[:limit_each]
+                  if current and len(current) + 4 + len(item) > limit_chunk:
+                      chunks.append(current)
+                      current = item
+                  else:
+                      current = current + " || " + item if current else item
+              if current:
+                  chunks.append(current)
+              return chunks
+
+
+          def fit(items, max_chunks, limit_chunk=2400):
+              limit = 1500
+              while True:
+                  chunks = pack(items, limit, limit_chunk)
+                  if len(chunks) <= max_chunks or limit <= 60:
+                      return chunks[:max_chunks]
+                  limit = int(limit * 0.75)
+
+
+          def report(job):
+              short = "A" if "서명 잡 A" in str(job.get("name")) else "B"
+              steps = job.get("steps") or []
+              emit("notice", "sign %s result" % short, "job=%s conclusion=%s" % (job.get("name"), job.get("conclusion")), 600)
+              rows = []
+              for step in steps:
+                  title = str(step.get("name", ""))
+                  if title in ("Set up job", "Complete job") or title.startswith("Post "):
+                      continue
+                  rows.append("%s %s %s %s" % (step.get("number"), title[:60], seconds(step), step.get("conclusion")))
+              for number, chunk in enumerate(fit(rows, 2, 1800), 1):
+                  emit("notice", "sign %s step table %d" % (short, number), chunk, 2000)
+              try:
+                  text = api("repos/%s/actions/jobs/%s/logs" % (REPO, job["id"]), tries=6, extra=("--allow-escape-sequences",))
+              except Exception as exc:
+                  emit("warning", "sign %s log" % short, "job log not readable: " + str(exc)[:200])
+                  return
+              lines = log_lines(text)
+              perms = group_lines(lines, "GITHUB_TOKEN Permissions")
+              emit("notice", "sign %s token permissions" % short, " ; ".join(perms) or "not found in the log", 500)
+              segs = segments(lines)
+              mapped = [step for step in steps if str(step.get("name", "")) not in ("Set up job", "Complete job") and not str(step.get("name", "")).startswith("Post ") and step.get("conclusion") != "skipped"]
+              labels = ["%s %s" % (step.get("number"), str(step.get("name"))[:60]) for step in mapped] if len(mapped) == len(segs) else None
+              if labels is None:
+                  emit("warning", "sign %s log mapping" % short, "steps=%d log_segments=%d (labels taken from the log headers)" % (len(mapped), len(segs)), 300)
+              good, bad = [], []
+              for index, (header, output) in enumerate(segs):
+                  if header.startswith(("Run import ", "Run actions/checkout", "Run actions/setup-python")):
+                      continue
+                  label = labels[index] if labels else header[:70]
+                  text_item, failed = describe(label, output)
+                  (bad if failed else good).append(text_item)
+              for number, chunk in enumerate(fit(bad, 8), 1):
+                  emit("warning", "sign %s failing or noisy steps %d" % (short, number), chunk, 2600)
+              for number, chunk in enumerate(fit(good, 5), 1):
+                  emit("notice", "sign %s step output %d" % (short, number), chunk, 2600)
+
+
+          def main():
+              jobs = json.loads(api("repos/%s/actions/runs/%s/jobs?per_page=100" % (REPO, RUN_ID), tries=3))["jobs"]
+              picked = [job for job in jobs if str(job.get("name", "")).startswith("DIAG 서명 잡 " + ONLY)]
+              if not picked:
+                  emit("notice", "sign report", "no sign job found for " + ONLY)
+                  return
+              for job in picked:
+                  if job.get("conclusion") in (None, "skipped"):
+                      emit("notice", "sign report", "job %s was %s" % (job.get("name"), job.get("conclusion")))
+                      continue
+                  try:
+                      report(job)
+                  except Exception as exc:
+                      emit("warning", "sign report", "failed for %s: %s %s" % (job.get("name"), type(exc).__name__, str(exc)[:160]))
+
+
+          try:
+              main()
+          except Exception as exc:
+              emit("warning", "sign report", "report failed: " + type(exc).__name__ + " " + str(exc)[:200])
           PY
