@@ -6,7 +6,7 @@
   3) 시작한 지 30분(기다리는 시간이 길면 그 시간 + 15분)이 넘은 잠금은 낡은 것으로 보고 넘겨받으며 그 사실을 알린다. 미리 보기(dry run)는 잠그지도 않고 아무것도 쓰지 않는다.
   4) 올리기·되돌리기·공개 확인은 점검 전에 잠금을 잡는다. 같은 글을 올리는 중에 다른 작업이 끼어들어도 첫 작업의 발행 기록은 그대로다.
   5) 실패 경로의 발행 기록 지우기는 이 실행이 쓴 기록과 똑같을 때만 한다(`Journal.remove(only=…)`).
-  6) **진짜 프로세스 둘**이 같은 글을 동시에 올려도 하나만 올리고 다른 하나는 아무것도 바꾸지 않고 멈춘다(진짜 git, 로컬 bare 저장소).
+  6) **진짜 프로세스 둘**이 같은 글을 동시에 올려도 하나만 올리고(새 가지 하나 — 원격 main 은 그대로) 다른 하나는 아무것도 바꾸지 않고 멈춘다(진짜 git, 로컬 bare 저장소).
 """
 import errno
 import json
@@ -26,10 +26,11 @@ import service_support as ss  # noqa: E402
 
 from chanceblog_desktop.content import status as st  # noqa: E402
 from chanceblog_desktop.errors import AppError  # noqa: E402
+from chanceblog_desktop.publish.pages import CommitInfo, MainCheck  # noqa: E402
 from chanceblog_desktop.service import lock as lockmod  # noqa: E402
 from chanceblog_desktop.service import pages_flow, projects  # noqa: E402
-from chanceblog_desktop.service.backend import GitPagesBackend  # noqa: E402
-from chanceblog_desktop.service.journal import STAGE_COMMITTED, STAGE_PUSHED, Journal, PublishRecord  # noqa: E402
+from chanceblog_desktop.service.backend import GitBranchBackend  # noqa: E402
+from chanceblog_desktop.service.journal import STAGE_BRANCH_PUSHED, STAGE_BUILT, STAGE_COMMITTED, STAGE_PUSHED, Journal, PublishRecord  # noqa: E402
 
 PID = "proj-1"
 
@@ -341,6 +342,22 @@ class FlowBase(unittest.TestCase):
         kwargs.setdefault("confirmed", True)
         return pages_flow.run_pages_publish(self.ctx, project_id, **kwargs)
 
+    def to_pushed(self, project_id):
+        """사람이 GitHub 에서 병합한 것처럼 — 병합 확인으로 PUSHED 에 둔다(그다음이 공개 확인)."""
+        self.backend.merge_results = [MainCheck("merged", commit="d" * 40)]
+        return pages_flow.merge_check_pages(self.ctx, project_id)
+
+    def legacy_committed(self, project_id):
+        """옛 방식(main 에 곧바로 올리던 시절)으로 올리다 commit 직후 멈춰 COMMITTED 로 남은 글 — 새 흐름은 이 상태를 만들지 않으므로 상태와 발행 기록을 직접 만든다."""
+        with self.ctx.store() as store:
+            project = store.load(project_id)
+            project.transition("github_pages", st.COMMITTED, now=self.ctx.stamp())
+            store.save(project)
+        record = PublishRecord(project_id, ss.KO_PATH, "c" * 40, "b" * 40, STAGE_COMMITTED)
+        Journal(self.ctx.workspace.journal_dir).write(record)
+        self.backend.calls.clear()
+        return record
+
 
 class PublishLockedFlowTest(FlowBase):
     def test_a_second_publish_started_while_the_first_is_pushing_stops_and_the_first_ones_record_survives(self):
@@ -356,18 +373,18 @@ class PublishLockedFlowTest(FlowBase):
             seen["status"] = self.status(project_id)
             seen["backend"] = list(self.backend.calls)
 
-        self.backend.hooks["push"] = second_run_arrives
+        self.backend.hooks["push_branch"] = second_run_arrives
         report = self.publish(project_id)
         self.assertEqual({key: seen[key] for key in ("publish", "preview-yes", "check-deploy", "cancel")}, {"publish": "PUBLISH_IN_PROGRESS", "preview-yes": "PUBLISH_IN_PROGRESS",
                                                                                                          "check-deploy": "PUBLISH_IN_PROGRESS", "cancel": "PUBLISH_IN_PROGRESS"})
         self.assertEqual(seen["record_after"], seen["record_before"], "첫 작업의 발행 기록은 그대로다")
-        self.assertEqual(seen["record_after"].stage, STAGE_COMMITTED)
-        self.assertEqual(seen["status"], st.COMMITTED)
-        self.assertEqual([call[0] for call in seen["backend"]].count("commit"), 1, "두 번째 작업은 commit 도 되돌리기도 하지 않았다")
+        self.assertEqual(seen["record_after"].stage, STAGE_BUILT)
+        self.assertEqual(seen["status"], st.APPROVED)
+        self.assertEqual([call[0] for call in seen["backend"]].count("build_branch_commit"), 1, "두 번째 작업은 commit 도 되돌리기도 하지 않았다")
         self.assertEqual([call[0] for call in seen["backend"]].count("discard"), 0)
-        self.assertEqual(report.status, st.PUBLISHED)
-        self.assertEqual(self.backend.count("commit"), 1)
-        self.assertEqual(self.backend.count("push"), 1)
+        self.assertEqual(report.status, st.MERGE_PENDING)
+        self.assertEqual(self.backend.count("build_branch_commit"), 1)
+        self.assertEqual(self.backend.count("push_branch"), 1)
 
     def test_the_lock_is_taken_before_any_check_so_the_refused_run_does_not_even_look_at_the_repository(self):
         project_id = self.approved()
@@ -382,13 +399,14 @@ class PublishLockedFlowTest(FlowBase):
         self.assertIn("진행 중", shown.message)
         self.assertIn("30분", shown.action)
         held.release()
-        self.assertEqual(self.publish(project_id).status, st.PUBLISHED)
+        self.assertEqual(self.publish(project_id).status, st.MERGE_PENDING)
 
     def test_the_lock_is_released_after_success_failure_and_cancel(self):
         project_id = self.approved()
         self.backend.push_errors = [AppError("GIT_PUSH_NETWORK")]
         self.assertEqual(ss.code_of(self.publish, project_id).code, "GIT_PUSH_NETWORK")
         self.assertFalse(self.lock_file(project_id).exists(), "실패해도 푼다")
+        self.backend.orphan = CommitInfo(ss.KO_PATH, "c" * 40, "b" * 40)                      # 옛 방식으로 commit 직후에 멈춘 글처럼(새 흐름은 만들지 않는다) — 옛 취소만 이 PC 의 commit 을 되돌린다
         pages_flow.cancel_pages_publish(self.ctx, project_id, confirmed=True)
         self.assertFalse(self.lock_file(project_id).exists(), "취소해도 푼다")
         second = self.approved(title="둘째")
@@ -397,7 +415,9 @@ class PublishLockedFlowTest(FlowBase):
         self.assertFalse(self.lock_file(second).exists(), "성공해도 푼다")
         self.ctx.clock.advance(seconds=5)
         third = self.approved(title="셋째")
-        self.publish(third, wait=False)
+        self.publish(third)
+        self.to_pushed(third)
+        self.assertFalse(self.lock_file(third).exists(), "병합 확인을 마쳐도 푼다")
         pages_flow.check_pages_deploy(self.ctx, third)
         self.assertFalse(self.lock_file(third).exists(), "공개 확인을 마쳐도 푼다")
 
@@ -423,32 +443,40 @@ class PublishLockedFlowTest(FlowBase):
         lockmod.PublishLock(self.ctx.workspace.journal_dir, project_id, now=self.ctx.now).acquire()          # 죽은 작업이 남긴 잠금
         self.ctx.clock.advance(minutes=31)
         report = self.publish(project_id)
-        self.assertEqual(report.status, st.PUBLISHED)
+        self.assertEqual(report.status, st.MERGE_PENDING)
         self.assertTrue(any("넘겨받았습니다" in note for note in report.notes), report.notes)
         self.assertFalse(self.lock_file(project_id).exists())
 
     def test_the_wait_time_the_user_asked_for_keeps_the_lock_alive_longer(self):
         project_id = self.approved()
         seen = {}
-        self.backend.hooks["check_deployed"] = lambda: seen.setdefault("lock", json.loads(self.lock_file(project_id).read_text(encoding="utf-8")))
+        self.backend.hooks["push_branch"] = lambda: seen.setdefault("lock", json.loads(self.lock_file(project_id).read_text(encoding="utf-8")))
         self.publish(project_id, deadline=7200)
         self.assertEqual(seen["lock"]["max_seconds"], 7200 + 900)
 
     def test_cancel_and_check_deploy_also_report_a_taken_over_lock(self):
         project_id = self.approved()
-        self.backend.push_errors = [AppError("GIT_PUSH_NETWORK")]
-        with self.assertRaises(AppError):
-            self.publish(project_id)
+        self.legacy_committed(project_id)                                                      # 옛 방식으로 올리다 멈춘 글(COMMITTED) — 옛 취소가 이 PC 안에서 되돌린다
         lockmod.PublishLock(self.ctx.workspace.journal_dir, project_id, now=self.ctx.now).acquire()
         self.ctx.clock.advance(minutes=40)
         report = pages_flow.cancel_pages_publish(self.ctx, project_id, confirmed=True)
         self.assertTrue(any("넘겨받았습니다" in step for step in report.steps))
         project = self.approved(title="다른 글")
         self.ctx.clock.advance(seconds=3)
-        self.publish(project, wait=False)
+        self.publish(project)
         lockmod.PublishLock(self.ctx.workspace.journal_dir, project, now=self.ctx.now).acquire()
         self.ctx.clock.advance(minutes=40)
-        self.assertTrue(any("넘겨받았습니다" in note for note in pages_flow.check_pages_deploy(self.ctx, project).notes))
+        self.backend.merge_results = [MainCheck("merged", commit="d" * 40)]
+        self.assertTrue(any("넘겨받았습니다" in note for note in pages_flow.merge_check_pages(self.ctx, project).notes), "병합 확인도 넘겨받은 잠금을 알린다")
+        lockmod.PublishLock(self.ctx.workspace.journal_dir, project, now=self.ctx.now).acquire()
+        self.ctx.clock.advance(minutes=40)
+        self.assertTrue(any("넘겨받았습니다" in note for note in pages_flow.check_pages_deploy(self.ctx, project).notes), "공개 확인도 넘겨받은 잠금을 알린다")
+        third = self.approved(title="병합하지 않기로 한 글")
+        self.ctx.clock.advance(seconds=3)
+        self.publish(third)
+        lockmod.PublishLock(self.ctx.workspace.journal_dir, third, now=self.ctx.now).acquire()
+        self.ctx.clock.advance(minutes=40)
+        self.assertTrue(any("넘겨받았습니다" in step for step in pages_flow.abandon_pages_publish(self.ctx, third, confirmed=True).steps), "정리(abandon)도 넘겨받은 잠금을 알린다")
 
 
 class OwnRecordOnlyTest(FlowBase):
@@ -460,14 +488,13 @@ class OwnRecordOnlyTest(FlowBase):
         record = PublishRecord(project_id, self.OTHER.path, self.OTHER.commit, self.OTHER.base, self.OTHER.stage)
         return record, lambda: self.journal.write(record)
 
-    def test_the_undo_after_a_failed_state_save_leaves_a_record_another_run_wrote(self):
+    def test_a_failed_state_save_before_the_push_keeps_this_runs_built_record_and_undoes_nothing(self):
+        """옛 방식은 commit 뒤 상태 저장이 실패하면 commit 을 되돌렸다. 새 흐름은 만든 객체가 어떤 참조에도 묶이지 않아 되돌릴 것이 없고, 이 실행이 쓴 `built` 기록은 이어받을 수 있게 남는다."""
         project_id = self.approved()
-        record, write = self.other_run_writes_its_record(project_id)
-        self.backend.hooks["discard"] = write                                      # 되돌리는 사이 다른 실행이 올림 기록을 썼다
         real_store = self.ctx.store
 
         def failing():
-            if self.backend.count("commit"):
+            if self.backend.count("build_branch_commit"):
                 raise AppError("STORE_LOCKED")
             return real_store()
 
@@ -475,34 +502,36 @@ class OwnRecordOnlyTest(FlowBase):
         error = ss.code_of(self.publish, project_id)
         self.ctx.store = real_store
         self.assertEqual(error.code, "STORE_LOCKED")
-        self.assertEqual(self.journal.read(project_id), record, "다른 실행이 쓴 기록은 지우지 않았다")
-        self.assertIn("지우지 않았다", error.detail)
+        self.assertEqual((self.backend.count("discard"), self.backend.count("push_branch")), (0, 0), "되돌릴 것도 올린 것도 없다")
+        record = self.journal.read(project_id)
+        self.assertEqual((record.stage, record.commit), (STAGE_BUILT, self.backend.built_commit_id))
+        self.assertEqual(self.status(project_id), st.APPROVED)
 
-    def test_giving_up_after_a_duplicate_leaves_a_record_another_run_wrote(self):
+    def test_giving_up_after_a_refusal_leaves_a_record_another_run_wrote(self):
         project_id = self.approved()
         record, write = self.other_run_writes_its_record(project_id)
-        self.backend.hooks["discard"] = write
-        self.backend.push_errors = [AppError("DUPLICATE_SLUG")]
+        self.backend.hooks["push_branch"] = write                                  # 올리는 사이 다른 실행이 올림 기록을 썼다
+        self.backend.push_errors = [AppError("PAGES_PUSH_REFUSED")]
         error = ss.code_of(self.publish, project_id)
-        self.assertEqual(error.code, "DUPLICATE_SLUG")
-        self.assertEqual(self.journal.read(project_id), record)
+        self.assertEqual(error.code, "PAGES_PUSH_REFUSED")
+        self.assertEqual(self.journal.read(project_id), record, "다른 실행이 쓴 기록은 지우지 않았다")
         self.assertIn("지우지 않았다", error.detail)
         self.assertEqual(self.status(project_id), st.PUBLISH_FAILED)
 
     def test_finishing_the_verification_leaves_a_record_another_run_wrote(self):
         project_id = self.approved()
+        self.publish(project_id)
+        self.to_pushed(project_id)
         record, write = self.other_run_writes_its_record(project_id)
         self.backend.hooks["check_deployed"] = write
-        report = self.publish(project_id)
+        report = pages_flow.check_pages_deploy(self.ctx, project_id)
         self.assertEqual(report.status, st.PUBLISHED)
         self.assertEqual(self.journal.read(project_id), record)
         self.assertTrue(any("지우지 않았다" in note for note in report.notes), report.notes)
 
     def test_cancelling_leaves_a_record_another_run_wrote(self):
         project_id = self.approved()
-        self.backend.push_errors = [AppError("GIT_PUSH_NETWORK")]
-        with self.assertRaises(AppError):
-            self.publish(project_id)
+        self.legacy_committed(project_id)
         record, write = self.other_run_writes_its_record(project_id)
         self.backend.hooks["discard"] = write
         report = pages_flow.cancel_pages_publish(self.ctx, project_id, confirmed=True)
@@ -512,13 +541,18 @@ class OwnRecordOnlyTest(FlowBase):
     def test_the_normal_paths_still_remove_the_record_they_wrote(self):
         project_id = self.approved()
         self.publish(project_id)
-        self.assertIsNone(self.journal.read(project_id))
+        self.assertEqual(self.journal.read(project_id).stage, STAGE_BRANCH_PUSHED, "병합을 기다리는 동안은 가지에 올린 기록이 남는다(병합 확인이 이어받는다)")
+        self.to_pushed(project_id)
+        self.assertEqual(self.journal.read(project_id).stage, STAGE_PUSHED)
+        pages_flow.check_pages_deploy(self.ctx, project_id)
+        self.assertIsNone(self.journal.read(project_id), "공개 확인을 마치면 이 실행이 쓴 기록을 지운다")
         second = self.approved(title="둘째")
         self.ctx.clock.advance(seconds=3)
-        self.backend.push_errors = [AppError("DUPLICATE_SLUG")]
+        self.backend.push_errors = [AppError("PAGES_PUSH_REFUSED")]
         with self.assertRaises(AppError):
             self.publish(second)
         self.assertIsNone(self.journal.read(second))
+        self.assertEqual(self.status(second), st.PUBLISH_FAILED)
 
 
 # ---- 진짜 프로세스 둘 -------------------------------------------------------------------------------------------------------------
@@ -529,14 +563,14 @@ CHILD = textwrap.dedent('''
     import service_support as ss
     ss.external_write_on()                         # 자식 프로세스도 시험이므로 외부 Write 관문을 임시로 연다(소스 상수는 False — PCSEC1 H3)
     from chanceblog_desktop.service import cli
-    from chanceblog_desktop.service.backend import GitPagesBackend
+    from chanceblog_desktop.service.backend import GitBranchBackend
     from chanceblog_desktop.service.context import make_context
 
     data, repo, project_id, reached, go = sys.argv[3:8]
 
 
-    class Slow(GitPagesBackend):
-        def push(self, repo_path, post):
+    class Slow(GitBranchBackend):
+        def push_branch(self, repo_path, built, post):
             if reached != "-":
                 # 잠금을 쥔 채 올리는 중이다 — 자기 진짜 프로세스 번호를 알린다(F036): 윈도 venv 파이썬은 시험이 띄운 Popen.pid 가 런처의 번호라 잠금에 적힌 번호와 다르다.
                 # 임시 이름에 쓴 뒤 같은 폴더에서 os.replace 로 올린다 — 시험은 이 파일이 생기기만 기다렸다가 읽으므로 빈 파일을 읽는 경주가 없어야 한다.
@@ -547,7 +581,7 @@ CHILD = textwrap.dedent('''
                 end = time.time() + 120
                 while not os.path.exists(go) and time.time() < end:
                     time.sleep(0.05)
-            return super().push(repo_path, post)
+            return super().push_branch(repo_path, built, post)
 
 
     ctx = make_context(data_dir=data, repo=repo, backend=Slow(expected_origin=ss.LOCAL_ORIGIN), expected_origin=ss.LOCAL_ORIGIN)
@@ -567,7 +601,7 @@ class TwoRealProcessesTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         self.origin, self.work = self.box.copy_into(self.tmp)
-        backend = GitPagesBackend(git=ss.Spy(), expected_origin=ss.LOCAL_ORIGIN, fetcher=ss.FakeWorld().fetcher)
+        backend = GitBranchBackend(git=ss.Spy(), expected_origin=ss.LOCAL_ORIGIN, fetcher=ss.FakeWorld().fetcher)
         self.ctx = ss.make_ctx(self.tmp, backend=backend, repo=None, git=ss.Spy())
         self.ctx.settings.save_repo_path(str(self.work))
         self.script = self.tmp / "child.py"
@@ -594,6 +628,8 @@ class TwoRealProcessesTest(unittest.TestCase):
     def test_two_real_processes_publishing_the_same_post_publish_it_once_and_the_loser_changes_nothing(self):
         project_id = ss.make_approved(self.ctx)
         origin_before = ss.git(self.origin, "rev-parse", "main")
+        refs_before = ss.git(self.origin, "for-each-ref", "--format=%(refname) %(objectname)")
+        head_before = ss.git(self.work, "rev-parse", "HEAD")
         first = self.spawn(project_id, slow=True)
         try:
             self.wait_for(self.reached, first)
@@ -604,8 +640,7 @@ class TwoRealProcessesTest(unittest.TestCase):
             self.assertEqual(json.loads(lock_path.read_text(encoding="utf-8"))["pid"], child_pid, "잠금 파일의 pid 는 잠금을 쥔 자식 자신의 프로세스 번호다")
             journal = Journal(self.ctx.workspace.journal_dir)
             record_while_locked = journal.read(project_id)
-            self.assertEqual(record_while_locked.stage, STAGE_COMMITTED)
-            head_while_locked = ss.git(self.work, "rev-parse", "HEAD")
+            self.assertEqual(record_while_locked.stage, STAGE_BUILT, "첫 작업은 가지를 올리기 전에 '만들어 둔 글 커밋' 기록을 남겼다")
             second = self.spawn(project_id, slow=False)
             out, err = second.communicate(timeout=240)
             err_text = err.decode("utf-8", "replace")
@@ -613,18 +648,22 @@ class TwoRealProcessesTest(unittest.TestCase):
             self.assertIn("PUBLISH_IN_PROGRESS", err_text)
             self.assertIn("진행 중", err_text)
             self.assertEqual(journal.read(project_id), record_while_locked, "두 번째 작업이 첫 작업의 발행 기록을 건드리지 않았다")
-            self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), head_while_locked, "두 번째 작업이 commit 을 더하지 않았다")
-            self.assertEqual(ss.git(self.origin, "rev-parse", "main"), origin_before, "아직 아무것도 올라가지 않았다")
-            self.assertEqual(ss.status_of(self.ctx, project_id), st.COMMITTED)
+            self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), head_before, "연결한 저장소의 HEAD 는 그대로다 — 새 흐름은 커밋을 객체로만 만든다")
+            self.assertEqual(ss.git(self.origin, "for-each-ref", "--format=%(refname) %(objectname)"), refs_before, "아직 아무것도 올라가지 않았다(새 가지도 없다)")
+            self.assertEqual(ss.status_of(self.ctx, project_id), st.APPROVED, "새 흐름 — 올리기가 끝나기 전에는 상태가 승인됨 그대로다(옛 방식은 commit 직후 COMMITTED)")
         finally:
             self.go.write_text("go", encoding="utf-8")
         out, err = first.communicate(timeout=240)
         self.assertEqual(first.returncode, 0, err.decode("utf-8", "replace"))
-        self.assertEqual(ss.git(self.origin, "rev-list", "--count", f"{origin_before}..main"), "1", "원격에는 글 하나만 올라갔다")
-        self.assertEqual(ss.git(self.origin, "diff-tree", "--no-commit-id", "--name-only", "-r", "main").count("_posts/"), 1)
+        self.assertEqual(ss.git(self.origin, "rev-parse", "main"), origin_before, "원격 main 은 한 번도 움직이지 않았다")
+        branches = ss.git(self.origin, "for-each-ref", "--format=%(refname)", "refs/heads/desktop").splitlines()
+        self.assertEqual(len(branches), 1, f"원격에는 새 가지 하나만 올라갔다: {branches}")
+        self.assertEqual(ss.git(self.origin, "rev-list", "--count", f"{origin_before}..{branches[0]}"), "1", "그 가지는 글 하나만 더한 커밋 하나다")
+        self.assertEqual(ss.git(self.origin, "diff-tree", "--no-commit-id", "--name-only", "-r", branches[0]).count("_posts/"), 1)
         record = Journal(self.ctx.workspace.journal_dir).read(project_id)
-        self.assertEqual((record.stage, record.commit), (STAGE_PUSHED, ss.git(self.origin, "rev-parse", "main")), "올라간 글의 '올림' 기록이 남아 있어 공개 확인을 이어갈 수 있다")
-        self.assertEqual(ss.status_of(self.ctx, project_id), st.PUSHED)
+        self.assertEqual((record.stage, record.commit, "refs/heads/" + record.branch), (STAGE_BRANCH_PUSHED, ss.git(self.origin, "rev-parse", branches[0]), branches[0]), "가지에 올린 기록이 남아 있어 병합 확인을 이어갈 수 있다")
+        self.assertEqual(ss.status_of(self.ctx, project_id), st.MERGE_PENDING, "새 흐름 — 가지를 올린 뒤에는 병합을 기다린다(옛 방식은 PUSHED)")
+        self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), head_before, "끝난 뒤에도 연결한 저장소의 HEAD 는 그대로다")
         self.assertEqual([path.name for path in self.ctx.workspace.journal_dir.iterdir()], [f"{project_id}.json"], "잠금 파일이 남지 않았다")
 
 

@@ -94,12 +94,14 @@ class OperatorExamplesTest(unittest.TestCase):
     def test_git_push_failures_split_into_auth_network_and_rejected(self):
         auth, network, rejected = CATALOG["GIT_PUSH_AUTH"], CATALOG["GIT_PUSH_NETWORK"], CATALOG["GIT_PUSH_REJECTED"]
         self.assertIn("권한", auth.message)
-        self.assertIn("git push", auth.action)
+        self.assertIn("Git 을 쓰는 프로그램", auth.action)
+        self.assertNotIn("git push", auth.action, "main 으로 가는 push 를 권하는 말이 없다(PUBPR)")
         self.assertEqual(auth.retry_kind, RETRY_AFTER)
         self.assertIn("인터넷", network.message)
         self.assertEqual((network.retry_kind, network.retry_max), (RETRY_AUTO, 3))
-        self.assertIn("최신", rejected.action)
-        self.assertEqual((rejected.retry_kind, rejected.retry_max), (RETRY_AUTO, 1))
+        self.assertNotIn("최신", rejected.action, "재작업 2: 새 가지 올리기는 다시 받아 합치지 않는다(rebase 없음 — PT-10)")
+        self.assertIn("다시 받아 합치거나 자동으로 다시 시도하지 않아요", rejected.action, "재작업 2: 새 사실을 못박는다 — rebase 도 자동 재시도도 없다")
+        self.assertEqual((rejected.retry_kind, rejected.retry_max), (RETRY_NO, None), "재작업 2: 자동 재시도는 없다(PT-41) — 낡은 '예(1회)' 를 사실로 바로잡았다")
 
     def test_an_actions_failure_names_the_failed_workflow_and_job(self):
         info = CATALOG["ACTIONS_RUN_FAILED"]
