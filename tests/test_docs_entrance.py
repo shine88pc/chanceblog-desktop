@@ -3,7 +3,7 @@
 지키는 것:
   1) 시험지(`docs/PERSONAL_PC_TEST.md`)의 화면 설명이 실제 배치와 같다 — 블로그 카드 목록은 왼쪽(가장 좁은 창에서는 위쪽), 후보 상세는 오른쪽 상세 창(좁으면 서랍)이고 `이 주제로 만들기` 는 그 맨 아래에 붙어 있으며,
      설정 화면은 '연결 관리' 카드(맨 끝 줄 `정보`) → `백업·복원` 카드 → 맨 아래 `내 글 문체 참고값 보기` 카드 순서다(기본 창 1440 폭·가장 좁은 창 900 폭 — 앱의 `LAYOUT["window"]`·`LAYOUT["window_min"]`).
-  2) 입구 문서가 사실과 같다 — README 의 상태 줄은 미리보기 단계이고 문서 표에 모든 문서가 있으며, AGENTS 는 지금 상태를 읽는 곳과 '결정 기록 전체를 읽지 않는다' 를 적고 그 PowerShell 명령이 진짜로 마지막 10행을 낸다.
+  2) 입구 문서가 사실과 같다 — README 의 상태 줄은 VERSION 의 단계(미리보기 또는 정식)와 같은 말을 하고 문서 표에 모든 문서가 있으며, AGENTS 는 지금 상태를 읽는 곳과 '결정 기록 전체를 읽지 않는다' 를 적고 그 PowerShell 명령이 진짜로 마지막 10행을 낸다.
   3) 설치·릴리스 문서가 사실과 같다 — RELEASE 는 장래 설계라는 배너가 있고, PACKAGE §10 은 병합된 빌드 워크플로의 실제 값(수동 실행·산출물 네 개·보존 14일·꾸러미 이름)을 적으며, 시험지 0-0 은 받는 법·압축 속 압축·14일·빨간 실행일 때 알리는 법을 담는다.
 이 시험은 네트워크·키 없이 돈다(PowerShell 시험만 윈도에서 PowerShell 이 있을 때 돈다).
 """
@@ -85,12 +85,27 @@ class SheetScreenPlacesTest(unittest.TestCase):
 
 class EntranceDocsTest(unittest.TestCase):
     def test_the_readme_status_line_says_preview_stage_with_only_the_personal_pc_package(self):
+        if "preview" not in read("VERSION"):
+            self.skipTest("미리보기 버전이 아니다 — 정식 버전의 상태 줄은 test_the_readme_status_line_says_first_official_release_for_a_stable_version 이 지킨다")
         status = next(line for line in read("README.md").splitlines() if line.startswith("> **상태:"))
         for needle in ("미리보기 단계", "개인 PC 제한 시험용 Package", "미서명", "공개 배포용이 아닙니다", "설치 파일과 자동 업데이트는 아직 없습니다", "docs/PACKAGE.md", "docs/PERSONAL_PC_TEST.md"):
             self.assertIn(needle, status, needle)
         for old in ("설계 단계", "설치할 수 있는 버전이 없습니다"):
             self.assertNotIn(old, status, old)
         self.assertIn("preview", read("VERSION"), "버전이 미리보기가 아니게 되면 이 상태 줄도 함께 고친다")
+        clean(self, status)
+
+    def test_the_readme_status_line_says_first_official_release_for_a_stable_version(self):
+        """VERSION 이 정식(X.Y.Z)이면 README 의 상태 줄은 '정식판' 이다(1.0.0 의 상태 줄은 '첫 정식판' 이고 다음 버전의 상태 줄이 거짓 '첫' 을 쓰지 않게 '정식판' 만 요구한다 — 코드 서명 없음·꺼진 기능·이관 노트를 알린다). 미리보기면 위 시험이 지키고, 그 밖의 모양(후보 등)이면 이 시험에 규칙을 더한다."""
+        version = read("VERSION").strip()
+        if "preview" in version:
+            self.skipTest("미리보기 버전이다 — 상태 줄은 test_the_readme_status_line_says_preview_stage_with_only_the_personal_pc_package 가 지킨다")
+        self.assertRegex(version, r"^\d+\.\d+\.\d+$", f"VERSION {version!r} 은 미리보기도 정식도 아니다 — 이 시험에 그 단계의 상태 줄 규칙을 더한다")
+        status = next(line for line in read("README.md").splitlines() if line.startswith("> **상태:"))
+        for needle in ("정식판", version, "Releases", "코드 서명이 없어", "꺼져 있습니다", "docs/SECURITY.md", "docs/PACKAGE.md", "docs/PERSONAL_PC_TEST.md", "docs/MIGRATION_NOTES.md"):
+            self.assertIn(needle, status, needle)
+        for old in ("미리보기 단계", "개인 PC 제한 시험용 Package", "공개 배포용이 아닙니다", "설치 파일과 자동 업데이트는 아직 없습니다", "설계 단계", "설치할 수 있는 버전이 없습니다"):
+            self.assertNotIn(old, status, old)
         clean(self, status)
 
     def test_the_readme_table_names_every_document_in_the_docs_folder_as_of_this_check(self):

@@ -575,8 +575,10 @@ class DocsTest(unittest.TestCase):
                 self.assertIn(needle, rows[key][1], (key, needle))
 
     def test_the_changelog_first_section_tells_the_story_in_one_line(self):
+        """(이름은 옛 것을 지킨다 — 시험 id 보존.) PCFIX1 의 개발 줄은 미리보기 절(`0.1.0-preview.1`)에 있다 — 1.0.0 부터 변경 이력의 첫 절은 사용자용 릴리스 노트다."""
         text = read("CHANGELOG.md")
-        first = re.search(r"(?m)^## \[([^\]]+)\] — (.+)$", text)
+        first = re.search(r"(?m)^## \[0\.1\.0-preview\.1\] — (.+)$", text)
+        self.assertIsNotNone(first, "옛 미리보기 절은 지우지 않고 그대로 남긴다")
         section = text.split(first.group(0))[1].split("\n## [")[0]
         for needle in ("narrow-v1", "PATH_POLICY", "묶음 점검", "총 건수", "#186", "러너에서 다시"):
             self.assertIn(needle, section, needle)

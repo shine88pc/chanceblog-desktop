@@ -371,10 +371,16 @@ class LaterDecisionRowsTest(unittest.TestCase):
 
 class OtherDocsTest(unittest.TestCase):
     def test_the_changelog_first_section_is_the_version_and_names_this_bundle(self):
+        """(이름은 옛 것을 지킨다 — 시험 id 보존.) 변경 이력의 첫 절은 VERSION 이고, '이 묶음' 을 적은 개발 줄은 미리보기 절(`0.1.0-preview.1`)에 있다 — 1.0.0 절은 사용자용 릴리스 노트라 개발 일지가 아니다."""
         text = read("CHANGELOG.md")
         first = re.search(r"(?m)^## \[([^\]]+)\] — (.+)$", text)
         self.assertEqual(first.group(1), read("VERSION").strip())
-        section = text.split(first.group(0))[1].split("\n## [")[0]
+        top = text.split(first.group(0))[1].split("\n## [")[0]
+        self.assertNotIn(TILDE, top)
+        self.assertIsNone(URL.search(top))
+        preview = re.search(r"(?m)^## \[0\.1\.0-preview\.1\] — (.+)$", text)
+        self.assertIsNotNone(preview, "옛 미리보기 절은 지우지 않고 그대로 남긴다")
+        section = text.split(preview.group(0))[1].split("\n## [")[0]
         for needle in ("packaging/", "PACKAGE_INFO", "--selftest", "docs/PERSONAL_PC_TEST.md", "docs/PACKAGE.md", "T3", "D-400"):
             self.assertIn(needle, section, needle)
         self.assertNotIn(TILDE, section)
@@ -525,7 +531,8 @@ class InstallerDocsTest(unittest.TestCase):
 
     def test_the_changelog_names_the_installer_work(self):
         text = read("CHANGELOG.md")
-        first = re.search(r"(?m)^## \[([^\]]+)\] — (.+)$", text)
+        first = re.search(r"(?m)^## \[0\.1\.0-preview\.1\] — (.+)$", text)               # 설치 갈래의 개발 줄은 미리보기 절에 있다(1.0.0 절은 사용자용 릴리스 노트라 개발 일지가 아니다 — RELEASE.md 릴리스 노트 규칙)
+        self.assertIsNotNone(first, "옛 미리보기 절은 지우지 않고 그대로 남긴다")
         section = text.split(first.group(0))[1].split("\n## [")[0]
         for needle in ("build_installer.py", "ChanceBlogDesktop.iss", "Inno Setup", "D-830", "install_dir_problem", "schema"):
             self.assertIn(needle, section, needle)

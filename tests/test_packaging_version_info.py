@@ -169,7 +169,8 @@ class ReadVersionTest(unittest.TestCase):
         info = app_version.read_version()
         self.assertEqual((info.commit, info.notice, info.source), ("", "", "file"))
         self.assertEqual(app_version.default_path(), ps.ROOT / "VERSION")
-        self.assertRegex(info.text, r"^v0\.1\.0-preview\.\d+$")
+        self.assertEqual(info.text, "v" + (ps.ROOT / "VERSION").read_text(encoding="utf-8").strip(), "정보 카드의 버전 글은 VERSION 파일의 글과 같다")
+        self.assertRegex(info.text, r"^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$")
 
     def test_version_info_keeps_its_equality_with_the_old_two_field_value_and_is_hashable(self):
         self.assertEqual(VersionInfo("v1", "file"), VersionInfo("v1", "file", "", ""))
