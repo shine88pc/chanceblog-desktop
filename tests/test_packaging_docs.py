@@ -263,8 +263,11 @@ class PackageDocTest(unittest.TestCase):
 
     def test_the_third_party_section_is_careful_it_is_not_legal_advice(self):
         section = self.text.split("## 8. 제3자 고지")[1].split("## 9.")[0]
-        for needle in ("법률 판단이 아니다", "LGPL", "LGPL-3.0", "동적 링크", "바꿔 끼울", "소스", "GPL-3.0.txt", "PSF License", "한 글자도 바꾸지 않고 복사", "대조는 하지 못했다", "D-13"):
+        for needle in ("법률 판단이 아니다", "LGPL", "LGPL-3.0", "동적 링크", "바꿔 끼울", "소스", "GPL-3.0.txt", "PSF License", "한 글자도 바꾸지 않고 복사", "대조는 하지 못했다", "D-13",
+                       "MIT", "LICENSE.txt", "download.qt.io", "서면 제안", "3년", "Independent JPEG Group", "FreeType Team"):                 # 뒤의 일곱은 결정 D-13(앱 자체의 라이선스 MIT)로 더한 낱말
             self.assertIn(needle, section, needle)
+        for stale in ("라이선스는 아직 정해지지 않았다", "다시 배포하지 말라고 안내한다", "정해지기 전에는"):                                   # 옛 '미정' 문장이 되돌아오면 빨개진다
+            self.assertNotIn(stale, section, stale)
 
     def test_the_removal_and_the_limits_are_there(self):
         self.assertIn("%LOCALAPPDATA%\\ChanceblogDesktop", self.text.split("## 9.")[1].split("## 10.")[0])

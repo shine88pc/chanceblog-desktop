@@ -506,7 +506,7 @@ class RegistrationScopeTest(unittest.TestCase):
 
 class NoticesAndPackageTest(unittest.TestCase):
     def notices(self):
-        packages = [{"name": "PySide6_Essentials", "version": "6.0", "license": "LGPL", "role": "runtime"}, {"name": "shiboken6", "version": "6.0", "license": "LGPL", "role": "runtime"}]
+        packages = [{"name": "PySide6_Essentials", "version": "6.12.0", "license": "LGPL", "role": "runtime"}, {"name": "shiboken6", "version": "6.12.0", "license": "LGPL", "role": "runtime"}]          # 의도적 갱신(결정 D-13): 고지문이 Qt 소스 이름을 만들 수 있게 판은 숫자 셋(`X.Y.Z`)이어야 한다 — 옛 가짜 값 '6.0' 은 거절된다
         return ps.build_package.notices_text("1.0.0", packages, "0" * 40)
 
     def test_notices_say_the_app_uses_ssl_and_ships_no_ca_bundle(self):

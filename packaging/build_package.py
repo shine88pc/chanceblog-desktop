@@ -35,6 +35,8 @@ DEFAULT_OUT = REPO / "dist" / "package"
 ENTRY_RELATIVE = "packaging/gui_entry.py"
 OUT_SUBFOLDERS = ("work", "spec", "dist", "bundle", "release")
 LICENSE_SOURCE_DIR = "packaging/LICENSES"
+APP_LICENSE_SOURCE = "LICENSE"                          # 앱 자체의 라이선스(MIT) — 저장소 맨 위 파일, 묶음에는 `LICENSES/LICENSE.txt` 로 들어간다(결정 D-13)
+QT_VERSION_SHAPE = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", re.ASCII)    # 제3자 고지가 Qt 소스 압축 파일 이름을 만들 수 있는 판 모양 — 앞자리 0 없는 숫자 셋(`6.12.0`). 두 자리(`6.12`)·네 자리·꼬리표(`rc1`)·앞 글자(`v`)가 붙은 판은 없는 이름을 지어내므로 거절한다
 BINARY_SUFFIXES = (".exe", ".dll", ".pyd")
 TEXT_SUFFIXES = (".py", ".pyi", ".json", ".txt", ".md", ".xml", ".cfg", ".ini", ".toml", ".yml", ".yaml", ".html", ".js", ".css", ".csv")
 TEXT_SCAN_LIMIT = 5 * 1024 * 1024
@@ -339,38 +341,51 @@ def notices_text(version, packages, commit):
     runtime = {item["name"].lower(): item for item in packages if item["role"] == "runtime"}
     pyside = runtime.get("pyside6_essentials") or runtime.get("pyside6") or {"version": "?", "license": "?"}
     shiboken = runtime.get("shiboken6") or {"version": "?", "license": "?"}
+    qt_version = pyside["version"]                                  # PySide6 배포 파일은 같은 판 번호의 Qt 를 싣는다 — 6.12.0 배포본의 Qt6Core.dll 안 판 표시(Qt 6.12.0 · 공유 빌드)로 확인했다(다른 판은 확인하지 않았다)
+    if not (isinstance(qt_version, str) and QT_VERSION_SHAPE.fullmatch(qt_version)):    # 판을 못 읽었거나 `X.Y.Z`(앞자리 0 없는 숫자 셋)가 아니면 소스 위치를 지어내지 않고 멈춘다(fail closed) — 사람이 Qt 판과 소스 압축 파일 이름을 다시 확인해 고친다
+        raise mm.BuildRefused("PySide6 의 판이 X.Y.Z 모양(앞자리 0 없는 숫자 셋)이 아니에요 — 제3자 고지의 Qt 소스 안내(정확한 판과 소스 압축 파일 이름)를 사람이 확인한 뒤 고쳐야 해요.")
+    qt_minor = ".".join(qt_version.split(".")[:2])                  # 소스 폴더 이름(6.12)
     lines = [
         f"**{pc.NOTICE_LONG}**", "", f"# 제3자 고지 — {pc.PRODUCT} {version}", "",
         "이 글은 이 묶음에 들어 있는 외부 구성 요소와 그 라이선스를 알리는 목록입니다. **법률 판단이 아닙니다.** 라이선스 전문은 같은 폴더(LICENSES)의 파일에 있습니다.", "",
         "| 구성 요소 | 버전 | 라이선스 | 이 묶음에서의 쓰임 |", "|---|---|---|---|",
+        f"| {pc.PRODUCT} (이 앱 자체) | {version} | MIT — 전문은 같은 폴더의 `LICENSE.txt` | 이 저장소의 소스로 만든 프로그램(화면·명령·검사) |",
         f"| Qt for Python (PySide6 Essentials) | {pyside['version']} | {pyside['license']} — 이 묶음은 LGPL-3.0 조건으로 씁니다 | 화면(GUI) |",
         f"| Shiboken6 | {shiboken['version']} | {shiboken['license']} — 이 묶음은 LGPL-3.0 조건으로 씁니다 | PySide6 의 실행 라이브러리 |",
-        "| Qt 6 라이브러리(DLL·플러그인) | PySide6 배포본과 같은 빌드 | LGPL-3.0 | 화면·그림 읽기(JPEG·WebP·SVG) |",
+        f"| Qt 6 라이브러리(DLL·플러그인) | {qt_version}(PySide6 배포본과 같은 빌드) | LGPL-3.0 — Copyright (C) The Qt Company Ltd. and other contributors | 화면·그림 읽기(JPEG·WebP·SVG) |",
         f"| Python 런타임 | {sys.version.split()[0]} | PSF License(PYTHON-LICENSE.txt) | 프로그램 실행 |",
         "| PyInstaller 부트로더 | 빌드 도구 버전과 같음 | GPL-2.0 와 부트로더 예외(PYINSTALLER-COPYING.txt) | 실행 파일의 시작 부분 |",
-        f"| vendor/ (chanceblog 의 파이프라인 파일 4개·스크립트 1개) | 저장소 커밋 {commit[:7]} | 이 저장소 소유자의 코드(한 글자도 바꾸지 않고 가져옴) | 글 검사·변환 |",
+        f"| vendor/ (chanceblog 의 파이프라인 파일 4개·스크립트 1개) | 저장소 커밋 {commit[:7]} | 이 앱과 같은 MIT(이 저장소 소유자의 코드를 한 글자도 바꾸지 않고 가져옴) | 글 검사·변환 |",
         "| OpenSSL 3 (libssl-3.dll·libcrypto-3.dll) | Python 3.12 가 함께 싣는 것 | Apache-2.0 | Python 표준 `ssl`(`_ssl`) — **이 앱의 접속 틀(`net/`)이 보안 접속(TLS)에 쓴다**(스위치가 모두 꺼진 지금은 접속하지 않는다). 인증서는 윈도 신뢰 저장소를 쓰고 앱은 인증서 묶음(CA bundle)을 싣지 않는다. Qt 의 네트워크 파이썬 모듈(QtNetwork)·TLS 플러그인과 그 OpenSSL(`-x64` 이름)은 앱이 쓰지 않아 묶음에서 뺐고, 들어 있으면 빌드가 거절합니다(Qt6Network.dll 자체는 PySide6 의 Qt DLL 이고 Qt 의 터치 플러그인 qtuiotouchplugin.dll 이 가져오기 때문에 남습니다) |",
         "| libffi · SQLite · bzip2 · liblzma | Python 3.12 가 함께 싣는 것 | MIT · 퍼블릭 도메인 · BSD 계열 · 퍼블릭 도메인 | Python 표준 모듈(ctypes·sqlite3·bz2·lzma) |",
+        "| expat · zlib · libmpdec | Python 3.12 가 함께 싣는 것(이 묶음에 든 표준 모듈에 따라 있을 수 있습니다) | MIT 계열 · zlib 라이선스 · BSD 계열 | Python 표준 모듈(XML 읽기 pyexpat·압축 zlib·십진 계산 decimal) |",
         "| Microsoft Visual C++ 런타임(VCRUNTIME140·MSVCP140) | 빌드한 PC 의 것 | Microsoft 의 재배포 가능 구성 요소 | Python·Qt 의 실행에 필요 |",
         "| Mesa 소프트웨어 OpenGL(opengl32sw.dll) | PySide6 배포본과 같음 | MIT 계열 | 그래픽 장치가 없을 때의 대체(Qt 가 싣는 것) |",
         "| Inno Setup | 설치 파일(Setup)을 만든 빌드 PC 의 판(판은 정보 파일 PACKAGE_INFO 의 installer 칸에 적힌다) | 저작권자·라이선스 이름·전문은 아직 이 폴더에 없다 — 릴리스 갈래가 빌드 러너의 Inno Setup 설치 폴더에서 복사해 와야 한다 | "
         "설치 파일(Setup)을 만드는 도구이고 설치 파일 안에 설치·제거 프로그램의 실행 부분이 들어 있다(이 압축 파일에는 들어 있지 않다) |", "",
         "## LGPL(Qt·PySide6) 안내", "",
         "- 사용 방식: 동적 링크입니다. Qt DLL 과 PySide6 모듈은 `_internal` 폴더 안 `PySide6` 에 **각자 별개 파일**로 있고 하나의 실행 파일로 합치지 않았습니다.",
-        "- 바꿔 끼우기: 같은 버전의 Qt 또는 PySide6 파일로 `_internal` 안의 해당 파일을 바꿔 넣을 수 있습니다.",
-        f"- 소스: Qt 와 Qt for Python 의 소스는 Qt 프로젝트(`code.qt.io`)와 PySide 프로젝트(`pyside.org`)에서 받을 수 있습니다. 이 묶음의 PySide6 는 파이썬 패키지 저장소(PyPI)의 PySide6_Essentials {pyside['version']} 배포 파일 그대로이고 이 앱이 고치지 않았습니다.",
+        "- 바꿔 끼우기: 같은 판 또는 호환되는 판의 Qt·PySide6 파일로 `_internal` 안의 해당 파일을 바꿔 넣을 수 있습니다. 바꿔 넣으면 숨은 점검 `--selftest` 의 파일 해시 항목은 '다름' 으로 나오지만 앱은 그대로 시작합니다(시작할 때 파일 해시를 확인하는 것은 `vendor` 폴더의 검사 규칙 파일뿐이고 `_internal` 안의 Qt·PySide6 파일은 확인하지 않습니다).",
+        f"- 소스: 이 묶음의 Qt 는 {qt_version} 판이고 이 앱은 Qt 를 고치지 않았습니다. 같은 판의 소스는 Qt 프로젝트의 내려받기 서버 `download.qt.io` 에 있습니다 — Qt 쪽은 `archive/qt/{qt_minor}/{qt_version}/submodules` 폴더의 `qtbase-everywhere-src-{qt_version}.tar.xz`·`qtsvg-everywhere-src-{qt_version}.tar.xz`·`qtimageformats-everywhere-src-{qt_version}.tar.xz`, "
+        f"PySide6·Shiboken6 쪽은 `official_releases/QtForPython/pyside6/PySide6-{qt_version}-src` 폴더의 `pyside-setup-everywhere-src-{qt_version}.tar.xz` 입니다(Qt 프로젝트 `code.qt.io`, PySide 프로젝트 `pyside.org`). 이 묶음의 PySide6 는 파이썬 패키지 저장소(PyPI)의 PySide6_Essentials {pyside['version']} 배포 파일 그대로이고 이 앱이 고치지 않았습니다.",
+        f"- 서면 제안: 위 소스를 받을 수 없거나 받기 어려우면 누구든 이 앱의 공개 저장소({mm.REPOSITORY})에 이슈로 요청해 주세요. 이 판의 설치 파일·압축 파일을 이 저장소에서 받을 수 있는 동안과 그 뒤 3년 동안, 같은 판의 위 소스를 보내 드리겠습니다(보내는 데 드는 실비 외에는 받지 않습니다).",
         "- 라이선스 전문: `LGPL-3.0.txt` 와 `GPL-3.0.txt`(LGPL 3.0 이 GPL 3.0 의 조건을 포함하므로 함께 둡니다).",
         f"- 이 앱의 소스: 공개 저장소 {mm.REPOSITORY} 의 커밋 {commit} (소스 전체는 그 저장소에 있습니다).", "",
+        "## Qt 안에 들어 있는 제3자 부품", "",
+        "Qt 의 DLL·플러그인 안에는 Qt 가 함께 묶어 둔 다른 프로젝트의 코드가 들어 있고 이 앱은 그것을 고치지 않았습니다. 전체 목록과 각 라이선스는 Qt 문서의 Licenses Used in Qt 쪽을 따르며, 부품별 저작권·라이선스 표시(`qt_attribution.json`)는 위 `qtbase` 소스 압축 파일의 `src/3rdparty` 폴더(FreeType·HarfBuzz·libjpeg·libpng·PCRE2·zlib 등)와 `qtimageformats` 소스 압축 파일의 `src/3rdparty` 폴더(libtiff·libwebp)에 있습니다. 그중 배포 문서에 문장을 적어야 하는 것은 다음과 같습니다.", "",
+        "- JPEG 읽기(`PySide6/plugins/imageformats/qjpeg.dll`)에는 libjpeg-turbo 가 들어 있습니다. This software is based in part on the work of the Independent JPEG Group.",
+        "- 글꼴 처리(Qt GUI)에는 FreeType 가 들어 있고 FreeType 프로젝트 라이선스(FTL)의 배포 문서 조건에 따라 이렇게 알립니다. This software is based in part of the work of the FreeType Team.",
+        "- 그 밖에 HarfBuzz·libpng·libwebp·libtiff·PCRE2·double-conversion·zlib 등이 있고 대개 MIT·BSD 계열이며 각자의 저작권 표시를 따릅니다. 이 폴더가 그 전문을 모두 담았다고 보장하지 않습니다.", "",
         "## 알려진 한계", "",
-        "- Qt 안에 들어 있는 제3자 구성 요소(libpng·FreeType·HarfBuzz·zlib·PCRE2 등)와 위 표 아래쪽 네 줄(OpenSSL·libffi 등·VC++ 런타임·Mesa)의 고지는 각 프로젝트의 문서를 따르며, 이 폴더가 그 전문을 모두 담았다고 보장하지 않습니다(표도 빠진 것이 있을 수 있습니다).",
+        "- Qt 안에 들어 있는 제3자 구성 요소(libpng·FreeType·HarfBuzz·zlib·PCRE2 등)와 위 표 아래쪽 다섯 줄(OpenSSL·libffi 등·expat 등·VC++ 런타임·Mesa)의 고지는 각 프로젝트의 문서를 따르며, 이 폴더가 그 전문을 모두 담았다고 보장하지 않습니다(표도 빠진 것이 있을 수 있습니다).",
         "- 이 묶음의 모든 DLL·확장 모듈은 빌드한 PC 의 가상환경·기본 Python·Windows 폴더에서 왔습니다(그 밖의 폴더에서 온 것이 있으면 빌드가 거절합니다).",
-        "- ChanceBlog Desktop 자체의 라이선스는 아직 정해지지 않았습니다(D-13). 라이선스가 정해지기 전에는 이 묶음을 다시 배포하지 마세요.",
+        f"- {pc.PRODUCT} 자체(이 저장소의 소스)의 라이선스는 MIT 입니다(전문은 같은 폴더의 `LICENSE.txt`, 결정 D-13). 이 라이선스는 위 표의 제3자 구성 요소에는 적용되지 않고 그 구성 요소는 각자의 라이선스를 따릅니다. 이 묶음을 받은 사람이 Qt·PySide6·Shiboken6 부분을 바꾸거나 그 바꾼 것을 디버깅하려고 분석하는 일을 이 앱의 조건은 막지 않습니다.",
         "- LGPL-3.0·GPL-3.0 전문은 이 묶음을 만든 PC 에 설치된 Git for Windows 의 라이선스 폴더에 있던 FSF 원문을 한 글자도 바꾸지 않고 복사한 것입니다(출처와 해시는 저장소의 packaging/LICENSES/SOURCES.txt).", ""]
     return "\n".join(lines)
 
 
 def collect_licenses(repo, bundle, version, packages, commit, *, distribution=metadata.distribution, base_prefix=None):
-    """LICENSES 폴더를 채운다 — 저장소의 LGPL·GPL 전문 + 이 PC 의 Python·PyInstaller 라이선스 + 만든 고지문. 하나라도 못 찾으면 거절."""
+    """LICENSES 폴더를 채운다 — 저장소의 LGPL·GPL 전문 + 앱 자체의 라이선스(저장소 맨 위 `LICENSE`, 결정 D-13) + 이 PC 의 Python·PyInstaller 라이선스 + 만든 고지문. 하나라도 못 찾으면 거절."""
     folder = Path(bundle) / pc.LICENSES_DIR
     folder.mkdir(parents=True, exist_ok=True)
     source = Path(repo) / LICENSE_SOURCE_DIR
@@ -378,6 +393,9 @@ def collect_licenses(repo, bundle, version, packages, commit, *, distribution=me
         if not (source / name).is_file():
             raise mm.BuildRefused(f"저장소에 {LICENSE_SOURCE_DIR}/{name} 이 없어요.")
         shutil.copyfile(source / name, folder / name)
+    if not (Path(repo) / APP_LICENSE_SOURCE).is_file():
+        raise mm.BuildRefused(f"저장소 맨 위에 {APP_LICENSE_SOURCE} 파일(앱 자체의 라이선스)이 없어요.")
+    shutil.copyfile(Path(repo) / APP_LICENSE_SOURCE, folder / "LICENSE.txt")                      # 바이트 그대로 — `.gitattributes` 의 `LICENSE -text` 가 줄바꿈 변환을 막는다
     python_license = Path(base_prefix or sys.base_prefix) / "LICENSE.txt"
     if not python_license.is_file():
         raise mm.BuildRefused("Python 의 LICENSE.txt 를 찾지 못했어요.")

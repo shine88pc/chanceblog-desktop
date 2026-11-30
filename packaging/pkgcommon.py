@@ -32,8 +32,8 @@ INFO_JSON = "PACKAGE_INFO.json"
 INFO_MD = "PACKAGE_INFO.md"
 SUMS_NAME = "SHA256SUMS"
 LICENSES_DIR = "LICENSES"
-# 묶음 안 LICENSES 폴더에 꼭 있어야 하는 파일 — 빌드가 만들고 `--selftest` 가 확인한다
-LICENSE_FILES = ("LGPL-3.0.txt", "GPL-3.0.txt", "PYTHON-LICENSE.txt", "PYINSTALLER-COPYING.txt", "THIRD_PARTY_NOTICES.md")
+# 묶음 안 LICENSES 폴더에 꼭 있어야 하는 파일 — 빌드가 만들고 `--selftest` 가 확인한다. `LICENSE.txt` 는 앱 자체의 라이선스(MIT, 결정 D-13)로 저장소 맨 위 `LICENSE` 를 바이트 그대로 복사한 것이다
+LICENSE_FILES = ("LGPL-3.0.txt", "GPL-3.0.txt", "PYTHON-LICENSE.txt", "PYINSTALLER-COPYING.txt", "THIRD_PARTY_NOTICES.md", "LICENSE.txt")
 FILES_EXCLUDED_FROM_LIST = (INFO_JSON, INFO_MD)   # 자기 자신의 해시를 자기 안에 적을 수 없으니 목록에서 뺀다
 VERSION_PATTERN = r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z][0-9A-Za-z.+-]{0,30})?"       # `ui/core/version.py` 의 `_NUMBER` 와 같다(시험이 같음을 지킨다)
 _VERSION = re.compile(VERSION_PATTERN)
