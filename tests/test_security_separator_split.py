@@ -390,6 +390,8 @@ class StaysStrictTest(unittest.TestCase):
         piece = token[:10] + chr(0x2028) + token[10:]
         text = "word" + chr(0x2028) + piece + chr(0x2028) + "next"
         self.assertEqual(scan.scan_secrets(text), (), "알려진 한계(D-760): 앞뒤가 모두 영숫자에 붙고 속도 쪼개졌으면 어느 쪽 눈에도 경계가 맞지 않는다")
+        self.assertTrue(hidden(engine.mask(text), token), "SECSEP2(D-820): 한계는 저장 검사 쪽에만 남는다 — 엔진은 이음 눈으로 같은 입력을 가린다")
+        self.assertTrue(engine.has_key_shape(text) and publish_pages.secret_labels(text), "올리기 직전 관문도 같은 입력을 막는다")
 
 
 class OrdinaryTextTest(unittest.TestCase):
@@ -584,9 +586,9 @@ class AdapterTest(unittest.TestCase):
         self.assertFalse(S.leaked(repr(spots), token, 8))
 
     def test_known_limit_the_preview_converter_turns_three_separators_into_a_space_for_shapes_outside_the_six_kinds(self):
-        """**알려진 한계(D-760 ⑥) — 이 시험은 한계를 못박은 것이다.** 저장 검사가 모르는 모양(Slack·OpenAI·Stripe …)은 쪼개지 않아도 가져오기를 지나고 미리보기가 가린다.
-        U+0085·U+2028·U+2029 로 쪼갠 것은 미리보기 변환(`render/markdown.py` 의 글자 뽑기)이 그 글자를 공백으로 바꿔 엔진이 보기 전에 쪼개져 두 쪽이 그대로 보인다(나머지 여섯 글자는 변환기가 지워 새지 않는다).
-        고치는 곳은 `ui/core/post_rules.py`·`render/markdown.py`(이 갈래 밖)다 — 고쳐져서 이 시험이 빨개지면 '누출 0' 단언으로 바꾼다."""
+        """**SECSEP 때의 알려진 한계(D-760 ⑥)였고 SECSEP2(D-820)가 닫았다 — 이 시험은 이제 '누출 0' 을 못박는다.** 저장 검사가 모르는 모양(Slack·OpenAI·Stripe …)은 쪼개지 않아도 가져오기를 지나고 미리보기가 가린다.
+        예전에는 U+0085·U+2028·U+2029 로 쪼갠 것을 미리보기 변환(`render/markdown.py` 의 글자 뽑기)이 공백으로 바꿔 엔진이 보기 전에 쪼개져 두 쪽이 그대로 보였다(나머지 여섯 글자는 변환기가 지워 새지 않았다).
+        지금은 `ui/core/post_rules.py` 의 `build_preview` 가 변환 앞에서 낱말 한가운데의 줄 구분 글자 아홉을 바꿔 두었다가 엔진에 묻기 직전에 되돌리므로 아홉 글자 어느 것으로 쪼개도 가려진다(이 이름은 id 를 지키려고 그대로 둔다)."""
         for name, token, known in engine_shapes():
             if known:
                 continue
@@ -596,10 +598,7 @@ class AdapterTest(unittest.TestCase):
                 piece = split_at(token, (len(token) // 2,), (code,))
                 with self.subTest(shape=name, code=label(code)):
                     shown = "\n".join(block.text for block in self.do_import(ss.ko_text(extra="값은 " + piece + " 입니다")).detail.preview.blocks)
-                    if code in CONVERTER_KEEPS:
-                        self.assertFalse(hidden(shown, token), "한계가 고쳐졌다 — 이 단언을 누출 0 으로 바꾼다")
-                    else:
-                        self.assertTrue(hidden(shown, token), "변환기가 지우는 제어 글자로 쪼갠 값은 미리보기가 가린다")
+                    self.assertTrue(hidden(shown, token), "미리보기에 키가 보인다 — SECSEP2(D-820)가 닫은 한계가 다시 열렸다")
 
 
 class PerformanceTest(unittest.TestCase):

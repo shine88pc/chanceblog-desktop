@@ -148,13 +148,25 @@ def mask(value):
 
 
 def has_key_shape(value):
-    """글에 키·토큰 모양(정본 패턴과 그 ASCII 경계 판·이 모듈의 JWT·Bearer·npm·Slack 웹훅·개인 키 블록·최근에 생긴 모양 `_RECENT_PATTERNS`)이 들어 있는가. 앞 20만 자만 본다(끝까지는 `has_key_shape_anywhere`). `이름=값` 꼴(주소 인자·대입)은 보지 않는다 — 어떤 입력에도 예외를 내지 않는다."""
+    """글에 키·토큰 모양(정본 패턴과 그 ASCII 경계 판·이 모듈의 JWT·Bearer·npm·Slack 웹훅·개인 키 블록·최근에 생긴 모양 `_RECENT_PATTERNS`)이 들어 있는가. 앞 20만 자만 본다(끝까지는 `has_key_shape_anywhere`). `이름=값` 꼴(주소 인자·대입)은 보지 않는다 — 어떤 입력에도 예외를 내지 않는다. 숨은 글자가 든 글은 눈이 셋이다(지운 글 눈·원문 눈·이음 눈 — 결정 D-820, 아래 설명)."""
     try:
         text = value if isinstance(value, str) else str(value)
     except Exception:
         return False
-    text = _strip_invisible(text[:MAX_MASK_INPUT])
-    return any(pattern.search(text) for pattern in _SHAPE_PATTERNS)
+    text = text[:MAX_MASK_INPUT]
+    clean = _strip_invisible(text)
+    if any(pattern.search(clean) for pattern in _SHAPE_PATTERNS):                                       # 지운 글 눈
+        return True
+    if len(clean) == len(text):                                                                         # 숨은 글자가 없다 — 눈은 하나다
+        return False
+    spaced = _spaced(text, clean)
+    if any(pattern.search(spaced) for pattern in _raw_shapes()):                                      # 원문 눈(SECSEP2, 결정 D-820): 숨은 글자가 앞뒤 경계가 되어 붙은 키를 찾는다(공백으로 읽히는 구분 글자는 공백 한 칸으로)
+        return True
+    touching = _touching(_hidden_cuts(text, clean))
+    for pattern in _relaxed_shapes():                                                                   # 이음 눈: 낱말에 붙고 속도 쪼개진 키 — 지운 글에 경계 조각 없는 패턴을 걸고 지운 자리에 닿는 일치만
+        if next(_loose_matches(pattern, clean, touching), False) is not False:                         # 일치(또는 병적으로 후보가 많아 믿을 수 없는 글 — None)는 모두 '있다'
+            return True
+    return False
 
 
 _SCAN_WINDOW, _SCAN_OVERLAP = 150_000, 4_096         # `has_key_shape` 는 앞 20만 자만 본다(가리기용) — 끝까지 보려면 그보다 작은 창으로 겹쳐 훑는다. 키·토큰 모양은 겹침보다 짧아 창 경계에서 놓치지 않는다
@@ -166,6 +178,9 @@ def has_key_shape_anywhere(value):
         text = value if isinstance(value, str) else str(value)
     except Exception:
         return False
+    if len(text) <= MAX_MASK_INPUT:
+        return has_key_shape(text)
+    text = _collapse_hidden(text)                                                                        # 숨은 글자 덩어리를 하나로 줄여 창 경계에 걸친 패딩 속 키를 놓치지 않는다(SECSEP2, 결정 D-820)
     if len(text) <= MAX_MASK_INPUT:
         return has_key_shape(text)
     return any(has_key_shape(text[start:start + _SCAN_WINDOW]) for start in range(0, len(text), _SCAN_WINDOW - _SCAN_OVERLAP))
@@ -578,8 +593,293 @@ _CHAIN = (
 )
 
 
+# ---- 숨은 글자가 든 글의 눈 셋 — 지운 글 눈·원문 눈·이음 눈(SECSEP2, 결정 D-820) ----------------------------------------------------------------------------------
+# 숨은 글자(`_strip_invisible` 이 지우는 글자)를 지운 글 하나만 보면, 키 앞에 영숫자 낱말이 붙고 사이에 숨은 글자가 낀 모양(낱말 + 숨은 글자 + 키, 앞붙임)에서 지우고 나면 키가 낱말에 붙어 앞뒤 경계 규칙(영숫자가 바로 앞·뒤에 없을 것)이
+# 실패한다 — 엔진 전용 모양 전부가 이렇게 샜다(SECSEP 독립 검증 S 실측). 그래서 숨은 글자가 든 글은 눈을 둘 더 둔다: ① 원문 눈 — 사슬 가운데 경계 조각이 있는 규칙과 개인 키 머리말 규칙을 지우지 않은 원문에 그대로 건다(숨은 글자가 경계가 되어 붙은 키를 찾는다. 나머지 규칙은 값의 길이를 세는데 숨은 글자가 길이를 부풀리므로 지운 글 눈 하나로 본다)
+# ② 이음 눈 — 지운 글에 경계 조각을 뺀 패턴(`_boundaryless`)을 걸고 **숨은 글자가 지워진 자리에 닿는** 일치만 받는다(낱말에 붙고 속도 쪼개진 키 — 어느 눈에도 경계가 안 맞던 것. 경계는 닿는 자리에서만 풀린다).
+# 가리기는 눈마다 따로 가리지 않는다 — 두 번 가리면 먼저 가린 조각이 나머지의 모양을 깨서 뒷부분이 새거나 표지가 겹친다. 세 눈이 찾은 구간을 **원문 자리의 합집합**으로 묶어 한 번에 가린다(`_union_replace`): 지운 글 눈이 하나로 다 덮는 덩어리는
+# 옛 사슬이 그대로 가리고(출력이 달라지지 않는다), 나머지 덩어리만 먼저 표지 하나로 바꾼 뒤 옛 사슬이 돈다. 숨은 글자가 없는 글은 눈이 하나뿐이라 아무것도 바뀌지 않는다.
+_BOUNDARY_PIECES = ("(?<![A-Za-z0-9])", "(?<![A-Za-z0-9_-])", "(?![A-Za-z0-9])", "(?![A-Za-z0-9_])", "(?![A-Za-z0-9_" + chr(92) + "-])")          # 패턴 속 앞·뒤 경계 조각(영숫자·`_`·`-` 이웃이 없을 것) — 단어 경계 기호(`_WORD_B`)와 함께 이음 눈이 뺀다
+_LOOSE_BUDGET = 262_144                                                                                                        # 닿지도 않고 경계도 안 맞는 후보가 훑은 글자 수의 예산(후보 개수가 아니라 글자 수 — 병적 입력에서 선형을 지킨다). 글 길이 상한(MAX_MASK_INPUT)보다 크다: 서로 겹치지 않는 후보는 글 길이를 넘게 셀 수 없어서 예산은 후보가 서로 겹치는 병적 글에서만 넘는다
+_LOOSE_REACH = 8_192                                                                                                           # 예산을 넘으면 글 전체 대신 숨은 글자가 지워진 자리 앞뒤 이만큼의 창에서만 이음 눈을 다시 돌린다(창에서도 예산을 넘으면 믿을 수 없는 글로 본다)
+_JWT_HEAD = "eyJ[A-Za-z0-9_-]{8,}"                                                                                      # `_JWT` 의 첫 조각(앞 경계를 뺀 모양)
+_JWT_GUARDED = "eyJ(?:(?!eyJ)[A-Za-z0-9_-]){8,}"                                                                        # 첫 조각이 다음 `eyJ` 앞에서 끝난다 — 이음 눈의 JWT 판이 병적 입력(`eyJ…` 반복)에서 제곱으로 느려지지 않는다
+_CAPPED = "[가림: 후보가 너무 많은 글]"                                                                                          # 이음 눈이 끝까지 볼 수 없는 글 전체를 대신하는 표지(막는 쪽)
+_RAW_CHAIN = None
+_RAW_SHAPES = None
+_RELAXED_CHAIN = None
+_RELAXED_SHAPES = None
+_LOOSE_ORIGIN = {}                                                                                                             # 경계 없는 패턴 → 그것을 만든 원래 패턴들(경계가 이미 맞는 일치를 가려내는 데 쓴다)
+
+
+def _strip_boundaries(source):
+    """패턴 글에서 단어 경계 기호와 경계 조각(`_BOUNDARY_PIECES`)을 뺀 글."""
+    loose = source.replace(_WORD_B, "")
+    for piece in _BOUNDARY_PIECES:
+        loose = loose.replace(piece, "")
+    return loose
+
+
+def _boundaryless(pattern):
+    """경계 조각(`_BOUNDARY_PIECES`)과 단어 경계 기호를 뺀 같은 패턴 — 뺄 것이 없으면 None. 경계 없는 패턴은 이음 눈에서만 쓰고, 일치한 자리가 숨은 글자가 지워진 자리에 닿는지는 따로 본다."""
+    loose = _strip_boundaries(pattern.pattern)
+    if loose != pattern.pattern and loose.startswith(_JWT_HEAD):                                       # 앞 경계를 빼면 `eyJ` 가 길게 이어진 글에서 모든 `eyJ` 가 시작이 되어 첫 조각을 끝까지 읽고 점이 없어 되돌아오는 일이 제곱으로 는다 — 첫 조각은 다음 `eyJ` 앞에서 끝나게 한다(정본 JWT 는 `eyJ` 안쪽에 `eyJ` 가 거의 없고, 이음 눈은 낱말에 붙은 쪼갠 JWT 만 맡는다)
+        loose = _JWT_GUARDED + loose[len(_JWT_HEAD):]
+    return re.compile(loose, pattern.flags) if loose != pattern.pattern else None
+
+
+def _raw_eye(pattern):
+    """원문 눈에 거는 패턴인가 — 경계 조각이 있는 모양(낱말에 붙은 키)과 개인 키 머리말(글자 그대로의 공백을 요구한다)만이다. 그 밖의 규칙(이름 붙은 값·주소 인자·사용자 정보 …)은 값의 길이를 세는데 원문 눈에서는 숨은 글자도 길이로 세어져
+    짧은 값이 길이 기준을 넘는 일이 생기므로 지운 글 눈 하나로 본다(숨은 글자가 낱말 둘레에 붙어 놓치게 하는 것은 경계 규칙뿐이다)."""
+    return pattern.pattern.startswith("-----BEGIN") or _strip_boundaries(pattern.pattern) != pattern.pattern
+
+
+def _raw_chain():
+    """`_CHAIN` 에서 원문 눈에 거는 규칙(`_raw_eye`) — 처음 쓸 때 한 번 만든다."""
+    global _RAW_CHAIN
+    chain = _RAW_CHAIN
+    if chain is None:
+        chain = _RAW_CHAIN = tuple(entry for entry in _CHAIN if _raw_eye(entry[0]))
+    return chain
+
+
+def _raw_shapes():
+    """`_SHAPE_PATTERNS` 에서 원문 눈에 거는 패턴(`_raw_eye`) — 처음 쓸 때 한 번 만든다."""
+    global _RAW_SHAPES
+    shapes = _RAW_SHAPES
+    if shapes is None:
+        shapes = _RAW_SHAPES = tuple(pattern for pattern in _SHAPE_PATTERNS if _raw_eye(pattern))
+    return shapes
+
+
+def _relaxed_chain():
+    """`_CHAIN` 에서 경계 조각이 있는 규칙의 경계 없는 판 `(패턴, 바꿀 글, 사전 확인)` — 처음 쓸 때 한 번 만든다(같은 패턴·같은 바꿀 글은 하나로)."""
+    global _RELAXED_CHAIN
+    chain = _RELAXED_CHAIN
+    if chain is None:
+        seen, items = set(), []
+        for pattern, replacement, need in _CHAIN:
+            loose = _boundaryless(pattern)
+            if loose is None:
+                continue
+            _LOOSE_ORIGIN.setdefault(loose, []).append(pattern)
+            if (loose.pattern, loose.flags, replacement) not in seen:
+                seen.add((loose.pattern, loose.flags, replacement))
+                items.append((loose, replacement, need))
+        chain = _RELAXED_CHAIN = tuple(items)
+    return chain
+
+
+def _relaxed_shapes():
+    """`_SHAPE_PATTERNS` 의 경계 없는 판(`has_key_shape` 의 이음 눈) — 처음 쓸 때 한 번 만든다."""
+    global _RELAXED_SHAPES
+    shapes = _RELAXED_SHAPES
+    if shapes is None:
+        seen, items = set(), []
+        for pattern in _SHAPE_PATTERNS:
+            loose = _boundaryless(pattern)
+            if loose is None:
+                continue
+            _LOOSE_ORIGIN.setdefault(loose, []).append(pattern)
+            if (loose.pattern, loose.flags) not in seen:
+                seen.add((loose.pattern, loose.flags))
+                items.append(loose)
+        shapes = _RELAXED_SHAPES = tuple(items)
+    return shapes
+
+
+def _hidden_cuts(text, clean):
+    """지운 글자들의 위치표 — `n` 번째 값은 `n` 번째로 지운 글자 앞에 남은 글자 수(지운 글에서 그 자리 바로 뒤 글자의 자리이기도 하다). `clean` 은 `_strip_invisible(text)` 라서 원문에는 있고 지운 글에는 없는 글자가 곧 지운 글자다."""
+    removed = set(text).difference(clean)
+    cuts = [at for at, char in enumerate(text) if char in removed]
+    return [at - number for number, at in enumerate(cuts)]
+
+
+def _spaced(text, clean):
+    """원문 눈이 보는 글 — 원문에서 지워진 글자 가운데 공백으로 읽히는 것(줄 구분 글자 아홉 — `str.isspace`)을 공백 한 칸으로 바꾼 같은 길이의 글(그 밖의 숨은 글자는 그대로 둔다). 정규식의 `\\s` 는 이 글자를 이미 공백으로 읽지만
+    글자 그대로의 공백(`PRIVATE KEY` 사이·`password 값`)을 요구하는 규칙은 읽지 못해서, 미리보기 변환기가 이 글자를 공백으로 바꾸던 때 가려지던 것(`-----BEGIN` + 구분 글자 + `PRIVATE KEY-----`)이 새지 않게 한다. 길이가 같아 자리는 그대로다."""
+    blanks = {ord(char): " " for char in set(text).difference(clean) if char.isspace()}
+    return text.translate(blanks) if blanks else text
+
+
+def _collapse_hidden(text):
+    """숨은 글자(`_strip_invisible` 이 지우는 글자)가 이어진 덩어리를 첫 글자 하나로 줄인 글 — 경계 노릇과 닿는 자리는 그대로이고 길이만 준다. 긴 글을 창으로 나눠 볼 때 키 속에 낀 수천 개의 패딩이 창 경계에 걸쳐 키가 어느 창에도 통째로 들어가지 않는 일을 막는다(SP-6 F1 — 지운 글은 먼저 지워서 막았고, 원문 눈·이음 눈이 볼 원문은 이렇게 줄인다)."""
+    clean = _strip_invisible(text)
+    if len(clean) == len(text):
+        return text
+    removed = "".join(re.escape(char) for char in sorted(set(text).difference(clean)))
+    return re.sub("([" + removed + "])[" + removed + "]+", r"\1", text)
+
+
+def _raw_index(value, mapping):
+    """지운 글의 글자 자리 → 원문 자리 — 그 글자 앞에서 지운 글자 수만큼 뒤로 간다(`mapping` 은 `_hidden_cuts` 의 위치표)."""
+    return value + bisect.bisect_right(mapping, value)
+
+
+def _touching(mapping):
+    """지운 글의 일치 `[시작, 끝]` 이 숨은 글자가 지워진 자리(앞 글자와 뒤 글자 사이)에 닿는지 묻는 함수 — 시작·끝 자리도 닿는 것으로 본다(키 바로 앞·뒤에 붙은 숨은 글자). 함수의 `cuts` 는 지워진 자리들(지운 글 자리, 오름차순·중복 없음)이다 — 예산을 넘었을 때 창을 잡는 데 쓴다."""
+    cuts = sorted(set(mapping))
+
+    def touches(start, end):
+        at = bisect.bisect_left(cuts, start)
+        return at < len(cuts) and cuts[at] <= end
+    touches.cuts = cuts
+    return touches
+
+
+def _near_hidden(mapping):
+    """원문의 일치 `[시작, 끝)` 이 지워진 숨은 글자 바로 앞·안·바로 뒤에 닿는지 묻는 함수 — 닿지 않는 일치는 지운 글에서도 같은 글자·같은 앞뒤라서 지운 글 눈이 같은 자리를 이미 찾으므로 합집합에 더하지 않아도 된다."""
+    raw_cuts = [value + number for number, value in enumerate(mapping)]
+
+    def near(start, end):
+        at = bisect.bisect_left(raw_cuts, start - 1)
+        return at < len(raw_cuts) and raw_cuts[at] <= end
+    return near
+
+
+def _loose_zone(pattern, text, touching, originals, begin, last, stop, budget):
+    """이음 눈이 한 구역을 훑는다 — 후보가 시작할 수 있는 자리는 `begin` 에서 `last` 까지이고 `stop` 너머는 보지 않는다(글 전체를 훑을 때는 0·글 길이·글 길이). 닿는 일치를 차례로 낸다.
+    닿지도 않고 경계도 안 맞는 후보는 건너뛴다: 원래 패턴도 같은 자리에서 일치하는(경계가 이미 맞는) 것은 지운 글 눈의 몫이라 세지 않고 그 끝에서 다시 찾고, 그 밖의 것은 훑은 글자 수(일치의 길이)를 예산(`budget[0]`)에서 빼고 시작 바로 다음부터 다시 찾는다(안에서 시작하는 일치를 놓치지 않게).
+    예산이 모자라면(남은 것이 0 아래로 내려가면 — 딱 맞게 쓴 것은 넘은 것이 아니다) 그 후보의 시작 다음 자리를 돌려주고, 구역을 끝까지 훑었으면 None 을 돌려준다. 구역 끝(`stop`)에서 잘린 일치는 글 전체에서 같은 자리를 다시 읽어 끝까지 본다(잘린 채로 가리면 키 꼬리가 남는다).
+    마지막으로 지워진 자리(`touching.cuts` 의 끝) 뒤에서 시작하는 후보는 어떤 숨은 글자에도 닿을 수 없으므로 훑지도 세지도 않는다(독립 검증 S 권고 1 — 닿지도 않는 후보를 영원히 세던 것). 출력은 그대로이고 글 앞쪽에 숨은 글자 하나(BOM 등)만 있는 긴 글에서 시간이 준다."""
+    cuts = getattr(touching, "cuts", None)
+    if cuts is not None:
+        last = min(last, cuts[-1]) if cuts else -1
+    position = begin
+    while position <= last:
+        found = pattern.search(text, position, stop)
+        if found is None or found.start() > last:
+            return None
+        start = found.start()
+        if found.end() == stop < len(text):
+            found = pattern.match(text, start)
+            if found is None:                                                                                # 구역 끝에서는 일치했는데 글 전체에서는 안 맞는다 — 후보가 아니다
+                budget[0] -= stop - start
+                if budget[0] < 0:
+                    return start + 1
+                position = start + 1
+                continue
+        end = found.end()
+        if touching(start, end):
+            yield found
+            position = max(end, start + 1)
+            continue
+        if any(original.match(text, start) for original in originals):                                      # 경계가 이미 맞는 일치 — 지운 글 눈의 몫이다(세지 않고 그 끝에서 다시 찾는다)
+            position = max(end, start + 1)
+            continue
+        budget[0] -= end - start
+        if budget[0] < 0:
+            return start + 1
+        position = start + 1
+    return None
+
+
+def _loose_windows(cuts, resume, reach, size):
+    """예산을 넘은 뒤 다시 훑을 창들 `[후보가 시작할 수 있는 처음 자리, 마지막 자리, 글의 끝]` — 숨은 글자가 지워진 자리(`cuts`, 지운 글 자리) 앞 `reach` 자부터 그 자리까지가 시작할 수 있는 자리이고 글의 끝은 뒤 `reach` 자까지다.
+    `resume` 앞은 이미 훑었으므로 뺀다. 가까운 것(사이가 `2 * reach` 이하)은 한 창으로 묶는다 — 창들은 서로 겹치지 않아 훑는 글자 수가 글 길이를 넘지 않는다."""
+    windows = []
+    for cut in cuts:
+        if cut < resume:
+            continue
+        if windows and cut - reach <= windows[-1][2]:
+            windows[-1][1] = cut
+            windows[-1][2] = min(size, cut + reach)
+        else:
+            windows.append([max(resume, cut - reach), cut, min(size, cut + reach)])
+    return windows
+
+
+def _loose_matches(pattern, text, touching, limit=None, reach=None):
+    """경계 없는 패턴의 일치 가운데 `touching` 이 참인 것을 차례로 낸다(닿지 않는 후보를 건너뛰는 방법은 `_loose_zone`). **훑은 글자 수 예산**(`limit` 글자, 기본 `_LOOSE_BUDGET`)을 넘으면 글 전체를 더 훑지 않고 숨은 글자가 지워진 자리(`touching.cuts`) 앞뒤 `reach` 자(기본 `_LOOSE_REACH`)의 창에서만 다시 훑는다.
+    예산은 글 길이 상한보다 커서 서로 겹치지 않는 후보(평범한 글의 식별자 목록)는 넘지 못한다 — 넘는 것은 후보가 서로 겹치는 병적 글뿐이고, 그때도 숨은 글자에 닿는 후보는 창 안에서 찾는다(창 밖은 숨은 글자에 닿을 수 없다. 숨은 글자보다 `reach` 자 넘게 앞에서 시작한 후보만 놓친다).
+    창에서도 예산(새로 `limit` 글자)을 넘으면 None 을 하나 내고 끝낸다 — 숨은 글자 곁에 후보가 병적으로 몰려 이 눈이 끝까지 볼 수 없다는 뜻이다(부르는 쪽이 '있다'로 읽거나 글 전체를 가린다)."""
+    originals = _LOOSE_ORIGIN.get(pattern, ())
+    limit = _LOOSE_BUDGET if limit is None else limit
+    reach = _LOOSE_REACH if reach is None else reach
+    size = len(text)
+    resume = yield from _loose_zone(pattern, text, touching, originals, 0, size, size, [limit])
+    if resume is None:
+        return
+    budget = [limit]
+    for begin, last, stop in _loose_windows(getattr(touching, "cuts", ()), resume, reach, size):
+        if (yield from _loose_zone(pattern, text, touching, originals, begin, last, stop, budget)) is not None:
+            yield None
+            return
+
+
+def _chain_spans(view, mapping, chain, touching=None, whole=0):
+    """사슬 규칙마다 `view` 에서 찾은 `(시작, 끝, 바꿀 글)` 목록 — 바꿀 글은 `sub` 가 넣을 글이다(묶음 참조를 푼다). `mapping` 이 있으면 `view` 가 숨은 글자를 지운 글이라는 뜻이고 자리를 원문 자리로 되돌린다.
+    `touching` 이 있으면 경계 없는 패턴을 `_loose_matches` 로 훑어 닿는 것만 받는다 — 후보가 병적으로 많아 끝까지 볼 수 없다는 신호(None)가 오면 글 전체(`whole` 글자)를 표지 하나로 가리는 구간을 더한다(막는 쪽).
+    사전 확인(`_applies`)은 `_mask_once` 와 같은 방식으로 쓴다."""
+    low = _lowered(view) if _USE_PREFILTERS else None
+    spans = []
+    for pattern, replacement, need in chain:
+        if low is not None and not _applies(view, low, need):
+            continue
+        found_iter = pattern.finditer(view) if touching is None else _loose_matches(pattern, view, touching)
+        for found in found_iter:
+            if found is None:                                                                                # 후보가 병적으로 많아 끝까지 볼 수 없다 — 글 전체를 가린다
+                spans.append((0, whole, _CAPPED))
+                break
+            start, end = found.span()
+            if mapping is not None:
+                start, end = _raw_index(start, mapping), _raw_index(end - 1, mapping) + 1
+            spans.append((start, end, found.expand(replacement)))
+    return spans
+
+
+def _union_replace(text, found, known):
+    """원문 자리 구간의 합집합을 한 덩어리씩 표지 하나로 바꾼 글. `found`: 원문 눈·이음 눈이 찾은 `(시작, 끝, 바꿀 글)`, `known`: 지운 글 눈(옛 사슬)이 찾은 같은 꼴 — 둘 다 원문 자리다.
+    서로 겹치는 구간은 한 덩어리로 묶는다(맞닿기만 하는 것은 따로). 덩어리마다: 새로 찾은 것이 없으면 그대로 두고(옛 사슬이 가린다), 지운 글 눈의 구간 하나가 덩어리 전체를 덮어도 그대로 둔다(옛 사슬이 그 구간을 그대로 가린다 — 출력이 달라지지 않는다).
+    그 밖에는 덩어리 전체(합집합)를 새로 찾은 것 가운데 가장 먼저 시작하는(같으면 더 긴) 것의 바꿀 글 하나로 바꾼다 — 앞 조각만 가려 뒷조각이 남거나 표지가 둘 겹치지 않는다. 바꾼 것이 없으면 같은 글 객체를 돌려준다."""
+    items = [(start, end, 0, replacement) for start, end, replacement in found] + [(start, end, 1, replacement) for start, end, replacement in known]
+    items.sort(key=lambda item: (item[0], -item[1], item[2]))
+    groups = []
+    for item in items:
+        if groups and item[0] < groups[-1][1]:
+            groups[-1][1] = max(groups[-1][1], item[1])
+            groups[-1][2].append(item)
+        else:
+            groups.append([item[0], item[1], [item]])
+    pieces, last = [], 0
+    for start, end, members in groups:
+        fresh = [member for member in members if member[2] == 0]
+        if not fresh or any(member[2] == 1 and member[0] <= start and member[1] >= end for member in members):
+            continue
+        pieces.append(text[last:start])
+        pieces.append(fresh[0][3])
+        last = end
+    if not pieces:
+        return text
+    pieces.append(text[last:])
+    return "".join(pieces)
+
+
+def _premask_hidden(text, clean):
+    """숨은 글자가 든 글에서 원문 눈·이음 눈이 더 찾은 곳을 지운 글 눈과의 합집합으로 먼저 가린 글(숨은 글자는 가린 자리 밖에 그대로 남는다 — 옛 사슬이 이어서 지운다). 더 찾은 것이 없으면 같은 글 객체."""
+    mapping = _hidden_cuts(text, clean)
+    near = _near_hidden(mapping)
+    found = [item for item in _chain_spans(_spaced(text, clean), None, _raw_chain()) if near(item[0], item[1])]      # 원문 눈(공백으로 읽히는 구분 글자는 공백 한 칸으로 — 같은 길이라 자리가 그대로다). 숨은 글자에 닿지 않는 일치는 지운 글 눈과 같으니 뺀다
+    found += _chain_spans(clean, mapping, _relaxed_chain(), _touching(mapping), len(text))           # 이음 눈
+    if any(item[2] == _CAPPED for item in found):                                                       # 이음 눈이 끝까지 볼 수 없는 글 — 글 전체를 표지 하나로 가린다(아래 거름은 지운 글 눈이 같은 자리에서 더 짧게 끝낸 것을 버리는데 이 표지도 버려 글이 키·`Bearer 값`·`password: 값` 으로 시작하면 표지가 꺼졌다 — 검증자 Q 의 권고 1)
+        return _CAPPED
+    if not found:
+        return text
+    known = _chain_spans(clean, mapping, _CHAIN)                                                      # 지운 글 눈은 겹침을 가르려고 쓴다
+    shortest = {}
+    for start, end, _replacement in known:
+        shortest[start] = min(end, shortest.get(start, end))
+    found = [item for item in found if shortest.get(item[0], item[1]) >= item[1]]                    # 지운 글 눈이 같은 자리에서 더 짧게 끝낸 곳을 원문 눈이 더 길게 읽은 것은 새로 찾은 것이 아니다 — 개인 키 꼬리 낱말을 숨은 글자가 쪼개면 원문 눈은 꼬리를 못 읽어 글 끝까지 가리는데, 예전(지운 글)처럼 꼬리에서 닫는다
+    return _union_replace(text, found, known) if found else text
+
+
 def _mask_once(text, _depth=0):
-    text = _strip_invisible(text)
+    clean = _strip_invisible(text)
+    if len(clean) != len(text):                                                                        # 숨은 글자가 있다 — 원문 눈·이음 눈이 더 찾은 곳을 먼저 한 번에 가린다(없으면 아래가 예전 그대로다)
+        covered = _premask_hidden(text, clean)
+        if covered is not text:
+            clean = _strip_invisible(covered)
+    text = clean
     low = _lowered(text) if _USE_PREFILTERS else None
     for pattern, replacement, need in _CHAIN:
         if low is not None and not _applies(text, low, need):
