@@ -91,11 +91,16 @@ def _bad(item, detail=""):
 def secret_labels(text):
     """글 속 키·토큰 모양의 이름들(중복 없이, 없으면 빈 집합) — 올리기 직전 마지막 관문이 앱의 **모든** 모양 목록을 본다(L8 F069, 결정 D-556): ① 정본(vendor/)의 이름 있는 패턴 ② 본문 속 비밀 형태 검사기의 여섯 유형(`security/scan.py`)
     ③ 앱의 가리기 목록(`security/mask.has_key_shape` — `sk-proj-`·Anthropic·npm·JWT·Bearer·Slack 웹훅·개인 키 머리말과 최근에 생긴 접두사 모양)을 글 끝까지. 예전에는 ①만 봐서 복사 관문·저장 관문이 막는 모양을 이 관문이 놓쳤다.
-    값은 돌려주지 않는다 — 이름뿐이다. 눈에 안 보이는 글자로 쪼갠 키도 같은 방식으로 찾는다."""
-    view = _strip_invisible(text)
-    found = {label for label, _preview in find_secrets(view)}
-    found.update(scan.KIND_LABELS[item.kind] for item in scan.scan_secrets(view))
-    if not found and has_key_shape_anywhere(view):
+    값은 돌려주지 않는다 — 이름뿐이다. 눈에 안 보이는 글자로 쪼갠 키도 같은 방식으로 찾는다.
+    **숨은 글자가 든 글은 눈이 둘이다**(SECSEP2, 결정 D-820): 숨은 글자를 지운 글(쪼갠 키를 다시 잇는다)과 원문(숨은 글자가 앞뒤 경계가 되어 `낱말 + 숨은 글자 + 키` 로 붙은 키를 찾는다) — ①·②에 둘 다 건다.
+    ③ 앱의 가리기 목록은 원문에 건다: 엔진(`has_key_shape_anywhere`)이 안에서 지운 글 눈·원문 눈·이음 눈(낱말에 붙고 속도 쪼개진 키)을 모두 쓰고, 20만 자를 넘는 글은 숨은 글자 덩어리를 줄여 창으로 나눠 본다(창 경계에 걸친 패딩 속 키까지 — SP-6 F1). 이 함수 밖의 올리기 길(Blogger 초안 등)도 보내는 글 그대로를 이 함수에 건넨다(지운 글을 따로 만들어 넘기지 않는다)."""
+    clean = _strip_invisible(text)
+    views = (clean,) if len(clean) == len(text) else (clean, text)               # 숨은 글자가 있다 — 지운 글과 원문 둘 다 본다(숨은 글자가 없으면 눈은 하나라 예전 그대로다)
+    found = set()
+    for view in views:
+        found.update(label for label, _preview in find_secrets(view))
+        found.update(scan.KIND_LABELS[item.kind] for item in scan.scan_secrets(view))
+    if not found and has_key_shape_anywhere(text):                               # 엔진이 안에서 지운 글 눈·원문 눈·이음 눈을 모두 쓴다(긴 글은 숨은 글자 덩어리를 줄여 창으로 나눠 본다 — 창 경계에 걸친 패딩 속 키까지, SP-6 F1)
         found.add("키·토큰 모양")
     return found
 

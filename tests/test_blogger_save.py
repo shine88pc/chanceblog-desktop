@@ -598,7 +598,7 @@ class BothSecretEyesTest(unittest.TestCase):
                 self.check(title="평범한 제목 " + label, html="<p>" + text + "</p>", labels=("에너지", "생활 습관"))
 
     def test_the_gate_calls_the_shared_last_gate_and_never_changes_it(self):
-        """공용 함수는 부르기만 한다 — `check_post` 가 `pages.secret_labels` 를 제목·본문·라벨 세 글에 부른다."""
+        """공용 함수는 부르기만 한다 — `check_post` 가 `pages.secret_labels` 를 제목·본문·라벨·원고 네 글에 부른다."""
         seen = []
         real = flow.pages.secret_labels
 
@@ -608,7 +608,7 @@ class BothSecretEyesTest(unittest.TestCase):
 
         with mock.patch.object(flow.pages, "secret_labels", spy):
             self.check(title="제목 가", html="<p>본문 나</p>", labels=("라벨 다", "라벨 라"))
-        self.assertEqual(seen, ["제목 가", "<p>본문 나</p>", "라벨 다, 라벨 라"])
+        self.assertEqual(seen, ["제목 가", "<p>본문 나</p>", "라벨 다, 라벨 라", "안전한 본문입니다."])
 
 
 class SecretEyesEndToEndTest(SaveCase):
