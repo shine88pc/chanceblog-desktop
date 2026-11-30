@@ -624,7 +624,7 @@ class ReadOnlyVelopackTest(unittest.TestCase):
         self.assertEqual(caught.exception.code, "UPDATE_SIGNATURE_INVALID")
         with self.assertRaises(AppError) as caught:
             manifest_module.read_and_verify(self.release.manifest_bytes, self.release.signature, keyring=keys.shipped_keyring())
-        self.assertEqual(caught.exception.code, "UPDATE_SIGNATURE_INVALID", "출하 키가 비어 있는 동안은 서명이 어떤 판이든 모두 거절된다")
+        self.assertEqual(caught.exception.code, "UPDATE_SIGNATURE_INVALID", "출하 키는 운영자가 만든 공개키뿐이라 시험용 서명은 어떤 판이든 모르는 키로 거절된다")
 
     def test_an_inno_app_is_told_to_install_by_hand_and_no_detectable_kind_can_apply_it(self):
         with self.assertRaises(AppError) as caught:

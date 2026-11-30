@@ -928,7 +928,7 @@ class SelfCheckTest(unittest.TestCase):
         self.assertEqual(err, "서명하지 않았다: 앱에 내장된 공개키 목록이 이 서명을 받지 않는다(--require-shipped-key).\n")
 
     def test_the_real_shipped_list_of_this_tree_is_checked_by_default(self):
-        """기본 값은 앱 소스의 `shipped_keyring()` — 지금은 비어 있어 경고다(키를 넣는 T3 변경 뒤에는 이 시험이 알려 준다)."""
+        """기본 값은 앱 소스의 `shipped_keyring()` — 출하 목록이 비어 있으면 '비어 있어' 경고이고, 지금은 운영자가 만든 공개키 둘이 들어 있어(결정 D-902) 이 시험용 서명은 '목록에 이 키가 없어' 경고다. 시험은 어느 쪽이든 견딘다."""
         code, out, _err, _exists = self.run_flow("sc2")
         self.assertEqual(code, 0)
         self.assertEqual(len(keys.shipped_keyring()), len(keys.SHIPPED_KEYS))
