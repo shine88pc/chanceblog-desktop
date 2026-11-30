@@ -1,5 +1,5 @@
 name: "diag-relbuild · 릴리스 build·sign 잡 예행연습(병합 금지)"
-run-name: "RELSIGN-REHEARSAL-1 · 릴리스 서명 잡 앞 단계 예행연습 (진단 가지 push)"
+run-name: "RELSIGN-REHEARSAL-2 · 릴리스 서명 잡 앞 단계 예행연습 (진단 가지 push)"
 
 # 진단 전용(병합 금지) — release.yml 의 두 잡이 GitHub 러너에서 끝까지 도는지, 운영자의 첫 실제 실행 전에 미리 보는 예행연습이다.
 # build 잡과 report 잡은 지난 예행연습(진단 4)과 같다 — 같은 이름 산출물 다시 올리기 시험 두 단계만 뺐다(원래 산출물을 건드리지 않게).
@@ -829,13 +829,15 @@ jobs:
               seed_text = support.seed_b64(seed)
               public = sign_tool.public_key(seed)
               key_id = sign_tool.key_id_of(public)
+              spare_public = sign_tool.public_key(support.canary_seed("diag-relsign-spare"))      # only its PUBLIC half is used (the second slot of the shipped list in the keyed simulation)
+              spare_id = sign_tool.key_id_of(spare_public)
           except Exception as exc:
               emit("error", "fake test key", "could not prepare: " + type(exc).__name__)
               sys.exit(1)
           print("::add-mask::" + seed_text, flush=True)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
-              handle.write("seed=%s\nkey_id=%s\npub=%s\n" % (seed_text, key_id, base64.b64encode(public).decode("ascii")))
-          emit("notice", "fake test key", "a fake test seed (the tests helper's canary seed, not a real key) was computed in this runner only, masked in the log and never written to a file | public key id=%s" % key_id)
+              handle.write("seed=%s\nkey_id=%s\npub=%s\npub_spare=%s\n" % (seed_text, key_id, base64.b64encode(public).decode("ascii"), base64.b64encode(spare_public).decode("ascii")))
+          emit("notice", "fake test key", "a fake test seed (the tests helper's canary seed, not a real key) was computed in this runner only, masked in the log and never written to a file | public key id=%s | spare (public half only) id=%s" % (key_id, spare_id))
 
       - name: 후보 받기
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
@@ -1235,19 +1237,22 @@ jobs:
               seed_text = support.seed_b64(seed)
               public = sign_tool.public_key(seed)
               key_id = sign_tool.key_id_of(public)
+              spare_public = sign_tool.public_key(support.canary_seed("diag-relsign-spare"))      # only its PUBLIC half is used (the second slot of the shipped list in the keyed simulation)
+              spare_id = sign_tool.key_id_of(spare_public)
           except Exception as exc:
               emit("error", "fake test key", "could not prepare: " + type(exc).__name__)
               sys.exit(1)
           print("::add-mask::" + seed_text, flush=True)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
-              handle.write("seed=%s\nkey_id=%s\npub=%s\n" % (seed_text, key_id, base64.b64encode(public).decode("ascii")))
-          emit("notice", "fake test key", "a fake test seed (the tests helper's canary seed, not a real key) was computed in this runner only, masked in the log and never written to a file | public key id=%s" % key_id)
+              handle.write("seed=%s\nkey_id=%s\npub=%s\npub_spare=%s\n" % (seed_text, key_id, base64.b64encode(public).decode("ascii"), base64.b64encode(spare_public).decode("ascii")))
+          emit("notice", "fake test key", "a fake test seed (the tests helper's canary seed, not a real key) was computed in this runner only, masked in the log and never written to a file | public key id=%s | spare (public half only) id=%s" % (key_id, spare_id))
 
-      - name: "diag: 모의 — 앱 내장 공개키 목록의 사본에만 가짜 공개키를 심는다(커밋하지 않는다)"
+      - name: "diag: 모의 — 앱 내장 공개키 목록의 사본에만 가짜 공개키 둘(현재·예비)을 심는다(커밋하지 않는다)"
         shell: python {0}
         env:
           OWNER: ${{ github.repository_owner }}
           PUB: ${{ steps.fakekey.outputs.pub }}
+          PUB_SPARE: ${{ steps.fakekey.outputs.pub_spare }}
         run: |
           import os
           import re
@@ -1303,7 +1308,7 @@ jobs:
           if text.count(old) != 1:
               emit("error", "keys patch", "the empty shipped list line was not found exactly once")
               sys.exit(1)
-          path.write_text(text.replace(old, 'SHIPPED_KEYS = (("current", "%s"),)' % os.environ.get("PUB", "")), encoding="utf-8")
+          path.write_text(text.replace(old, 'SHIPPED_KEYS = (("current", "%s"), ("spare", "%s"))' % (os.environ.get("PUB", ""), os.environ.get("PUB_SPARE", ""))), encoding="utf-8")
           probe = "import sys; sys.path.insert(0, 'src'); from chanceblog_desktop.update import keys; k = keys.shipped_keyring(); print(len(k), ','.join(k.ids()), ','.join(str(k.role_of(i)) for i in k.ids()))"
           shown = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
           status = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
@@ -1648,8 +1653,8 @@ jobs:
                       shown.append(line)
               bad = code not in (None, 0) or any(item.startswith("ERROR ") for item in shown)
               head = "%s => %s" % (label, ("FAIL exit %s" % code) if code is not None else ("FAIL" if bad else "ok"))
-              extra = len(shown) - 16
-              body = " | ".join(item[:170] for item in shown[:16]) + (" | ...(+%d lines)" % extra if extra > 0 else "")
+              picked = shown if len(shown) <= 18 else shown[:11] + ["...(%d lines left out)" % (len(shown) - 17)] + shown[-6:]
+              body = " | ".join(item[:170] for item in picked)
               return head + (" :: " + body if body else ""), bad
 
 
@@ -1693,6 +1698,8 @@ jobs:
               except Exception as exc:
                   emit("warning", "sign %s log" % short, "job log not readable: " + str(exc)[:200])
                   return
+              canary = re.compile(r"Q0FOQVJZX[A-Za-z0-9+/]{20,}")         # base64 of the fake seed always starts with the base64 of the CANARY_ prefix
+              emit("notice", "sign %s secrecy scan" % short, "traces of the fake seed in the raw job log: %d ; masked placeholders in the log: %d ; add-mask lines echoed: %d" % (len(canary.findall(text)), text.count("***"), text.count("::add-mask::")), 400)
               lines = log_lines(text)
               perms = group_lines(lines, "GITHUB_TOKEN Permissions")
               emit("notice", "sign %s token permissions" % short, " ; ".join(perms) or "not found in the log", 500)
@@ -1710,7 +1717,7 @@ jobs:
                   (bad if failed else good).append(text_item)
               for number, chunk in enumerate(fit(bad, 8), 1):
                   emit("warning", "sign %s failing or noisy steps %d" % (short, number), chunk, 2600)
-              for number, chunk in enumerate(fit(good, 5), 1):
+              for number, chunk in enumerate(fit(good, 4), 1):
                   emit("notice", "sign %s step output %d" % (short, number), chunk, 2600)
 
 
@@ -1880,8 +1887,8 @@ jobs:
                       shown.append(line)
               bad = code not in (None, 0) or any(item.startswith("ERROR ") for item in shown)
               head = "%s => %s" % (label, ("FAIL exit %s" % code) if code is not None else ("FAIL" if bad else "ok"))
-              extra = len(shown) - 16
-              body = " | ".join(item[:170] for item in shown[:16]) + (" | ...(+%d lines)" % extra if extra > 0 else "")
+              picked = shown if len(shown) <= 18 else shown[:11] + ["...(%d lines left out)" % (len(shown) - 17)] + shown[-6:]
+              body = " | ".join(item[:170] for item in picked)
               return head + (" :: " + body if body else ""), bad
 
 
@@ -1925,6 +1932,8 @@ jobs:
               except Exception as exc:
                   emit("warning", "sign %s log" % short, "job log not readable: " + str(exc)[:200])
                   return
+              canary = re.compile(r"Q0FOQVJZX[A-Za-z0-9+/]{20,}")         # base64 of the fake seed always starts with the base64 of the CANARY_ prefix
+              emit("notice", "sign %s secrecy scan" % short, "traces of the fake seed in the raw job log: %d ; masked placeholders in the log: %d ; add-mask lines echoed: %d" % (len(canary.findall(text)), text.count("***"), text.count("::add-mask::")), 400)
               lines = log_lines(text)
               perms = group_lines(lines, "GITHUB_TOKEN Permissions")
               emit("notice", "sign %s token permissions" % short, " ; ".join(perms) or "not found in the log", 500)
@@ -1942,7 +1951,7 @@ jobs:
                   (bad if failed else good).append(text_item)
               for number, chunk in enumerate(fit(bad, 8), 1):
                   emit("warning", "sign %s failing or noisy steps %d" % (short, number), chunk, 2600)
-              for number, chunk in enumerate(fit(good, 5), 1):
+              for number, chunk in enumerate(fit(good, 4), 1):
                   emit("notice", "sign %s step output %d" % (short, number), chunk, 2600)
 
 
