@@ -1,14 +1,14 @@
 """서비스 층 — **서로 다른 두 글**이 같은 저장소에 동시에 올라가지 못하게 하는 저장소 잠금(`service/lock.py` 의 `RepoLock`·`repo_lock`)과 그 흐름 시험.
 
 배경: 글 잠금은 글마다라서 서로 다른 두 글을 거의 동시에 올리면 둘 다 '최신 받기 → commit' 을 같은 저장소에서 하게 됐다(독립 검증 재현 — 1.0초 간격 3/3: 둘 다 COMMITTED·올리지 않은 commit 둘·원격 새 글 0·
-같은 명령은 PAGES_LOCAL_REPO_DIVERGED). 그래서 commit·push·되돌리기 구간은 저장소마다 한 번에 하나만 돈다.
+같은 명령은 PAGES_LOCAL_REPO_DIVERGED). 그래서 받기·객체 만들기·가지 올리기·되돌리기 구간은 저장소마다 한 번에 하나만 돈다(옛 방식의 commit·push 구간이 이 잠금의 뿌리였다).
 
 지키는 것:
   1) 저장소 잠금 파일은 **연결한 저장소의 `.git` 안**(`.git/chanceblog-desktop-publish.lock` — git 이 추적하지 않는다)에 글 잠금과 같은 방식으로 만들고 풀며(자기 실행 번호만 지움·낡은 것은 넘겨받음),
      같은 저장소면 어떤 경로 표기로 불러도 같은 잠금이다. `.git` 이 `gitdir:` 연결 파일(작업 트리 등)이면 그것이 가리키는 폴더에 둔다. `.git` 이 없는 폴더는 잠글 것이 없다.
   2) 올리기·되돌리기는 글 잠금을 먼저 잡은 다음 저장소 잠금을 잡는다(순서 고정 — 서로 기다리며 멈추지 않는다). 못 잡으면 정해진 시간 기다리다 PUBLISH_REPO_BUSY 로 물러나며 **아무것도 바꾸지 않는다**.
-  3) commit·push 를 하는 동안만 쥐고, 공개 주소가 열리기를 기다리는 동안에는 풀어 다른 글이 올라갈 수 있다. 미리 보기(dry run)와 공개 확인은 쥐지 않는다.
-  4) 진짜 스레드·진짜 프로세스 둘이 서로 다른 글을 어떤 간격으로 올려도 같은 명령만으로 두 글이 모두 올라가고(수동 git 불필요), 죽은 프로세스의 낡은 저장소 잠금은 바로 넘겨받으며 같은 글 잠금과 얽혀 멈추지 않는다.
+  3) 받기·객체 만들기·가지 올리기(옛 방식에서는 commit·push)를 하는 동안만 쥐고, 공개 주소가 열리기를 기다리는 동안에는 풀어 다른 글이 올라갈 수 있다. 미리 보기(dry run)와 공개 확인은 쥐지 않는다.
+  4) 진짜 스레드·진짜 프로세스 둘이 서로 다른 글을 어떤 간격으로 올려도 같은 명령만으로 두 글이 모두 새 가지로 올라가고(수동 git 불필요 — 가지 둘·원격 main 은 그대로·`MERGE_PENDING`), 죽은 프로세스의 낡은 저장소 잠금은 바로 넘겨받으며 같은 글 잠금과 얽혀 멈추지 않는다.
   5) **`--data-dir` 을 다르게 준 두 앱**(진짜 프로세스 둘)도 같은 저장소에 동시에 올리지 못하고 차례로 올라간다(독립 검증 3차 낮음 4). `.git` 에 잠금 파일을 만들 수 없으면 데이터 폴더로 물러서지 않고 올리지 않는다(fail closed).
 """
 import errno
@@ -33,8 +33,9 @@ from chanceblog_desktop.content import status as st  # noqa: E402
 from chanceblog_desktop.errors import AppError  # noqa: E402
 from chanceblog_desktop.service import lock as lockmod  # noqa: E402
 from chanceblog_desktop.service import pages_flow  # noqa: E402
-from chanceblog_desktop.service.backend import GitPagesBackend  # noqa: E402
-from chanceblog_desktop.service.journal import STAGE_COMMITTED, STAGE_PUSHED, Journal  # noqa: E402
+from chanceblog_desktop.service.backend import GitBranchBackend  # noqa: E402
+from chanceblog_desktop.publish.pages import CommitInfo, MainCheck  # noqa: E402
+from chanceblog_desktop.service.journal import STAGE_BRANCH_PUSHED, STAGE_BUILT, STAGE_COMMITTED, Journal, PublishRecord  # noqa: E402
 
 REAL_CLOCK = lambda: datetime.now(timezone.utc)  # noqa: E731
 
@@ -348,6 +349,22 @@ class FlowBase(Base):
         kwargs.setdefault("confirmed", True)
         return pages_flow.run_pages_publish(self.ctx, project_id, **kwargs)
 
+    def to_pushed(self, project_id):
+        """사람이 GitHub 에서 병합한 것처럼 — 병합 확인으로 PUSHED 에 둔다(그다음이 공개 확인)."""
+        self.backend.merge_results = [MainCheck("merged", commit="d" * 40)]
+        return pages_flow.merge_check_pages(self.ctx, project_id)
+
+    def legacy_committed(self, project_id):
+        """옛 방식(main 에 곧바로 올리던 시절)으로 올리다 commit 직후 멈춰 COMMITTED 로 남은 글 — 새 흐름은 이 상태를 만들지 않으므로 상태와 발행 기록을 직접 만든다."""
+        with self.ctx.store() as store:
+            project = store.load(project_id)
+            project.transition("github_pages", st.COMMITTED, now=self.ctx.stamp())
+            store.save(project)
+        record = PublishRecord(project_id, ss.KO_PATH, "c" * 40, "b" * 40, STAGE_COMMITTED)
+        Journal(self.ctx.workspace.journal_dir).write(record)
+        self.backend.calls.clear()
+        return record
+
     def hold_repo(self, **kwargs):
         """다른 작업이 이 저장소에 올리는 중인 것처럼 저장소 잠금을 쥔다(같은 프로세스라 '살아 있는' 잠금이다)."""
         held = lockmod.RepoLock(lockmod.git_dir_of(self.repo), now=self.ctx.now, **kwargs).acquire()
@@ -367,13 +384,16 @@ class RepoLockedFlowTest(FlowBase):
         def snapshot(name):
             return lambda: seen.__setitem__(name, {"repo": repo_file.exists(), "post": self.post_lock(project_id).exists(), "locks in the data folder": [item for item in self.files() if item.endswith(".lock")]})
 
-        for name in ("commit", "push", "check_deployed"):
+        for name in ("build_branch_commit", "push_branch", "post_on_main", "check_deployed"):
             self.backend.hooks[name] = snapshot(name)
-        self.assertEqual(self.publish(project_id).status, st.PUBLISHED)
+        self.assertEqual(self.publish(project_id).status, st.MERGE_PENDING)
+        self.to_pushed(project_id)                                                    # 병합 확인(원격 main 을 받는다)과 공개 확인은 올리기 다음의 별도 명령이다
+        self.assertEqual(pages_flow.check_pages_deploy(self.ctx, project_id).status, st.PUBLISHED)
         post_only = [f"{project_id}.lock"]
-        self.assertEqual(seen["commit"], {"repo": True, "post": True, "locks in the data folder": post_only}, "commit 하는 동안 두 잠금을 쥔다 — 저장소 잠금은 .git 안에 있다")
-        self.assertEqual(seen["push"], {"repo": True, "post": True, "locks in the data folder": post_only}, "push 하는 동안 두 잠금을 쥔다")
-        self.assertEqual(seen["check_deployed"], {"repo": False, "post": True, "locks in the data folder": post_only}, "공개 확인을 기다리는 동안에는 저장소 잠금을 풀고(다른 글이 올라갈 수 있다) 글 잠금만 쥔다")
+        self.assertEqual(seen["build_branch_commit"], {"repo": True, "post": True, "locks in the data folder": post_only}, "commit 하는 동안 두 잠금을 쥔다 — 저장소 잠금은 .git 안에 있다")
+        self.assertEqual(seen["push_branch"], {"repo": True, "post": True, "locks in the data folder": post_only}, "push 하는 동안 두 잠금을 쥔다")
+        self.assertEqual(seen["post_on_main"], {"repo": True, "post": True, "locks in the data folder": post_only}, "병합 확인은 원격 main 을 받아 저장소의 받은 참조를 앞으로 보내므로 두 잠금을 쥔다")
+        self.assertEqual(seen["check_deployed"], {"repo": False, "post": True, "locks in the data folder": post_only}, "공개 확인은 저장소를 쓰지 않으므로 저장소 잠금 없이(다른 글이 올라갈 수 있다) 글 잠금만 쥔다")
         self.assertEqual(self.files(), [], "끝나면 어느 잠금도 남지 않는다(발행 기록도 지웠다)")
         self.assertEqual(list(self.git_dir.iterdir()), [], ".git 에도 잠금 파일이 남지 않는다")
 
@@ -404,7 +424,7 @@ class RepoLockedFlowTest(FlowBase):
         self.assertIn("같은 저장소", shown.message)
         self.assertIn("같은 명령을 다시", shown.action)
         held.release()
-        self.assertEqual(self.publish(project_id).status, st.PUBLISHED, "끝난 뒤 같은 명령을 다시 하면 올라간다")
+        self.assertEqual(self.publish(project_id).status, st.MERGE_PENDING, "끝난 뒤 같은 명령을 다시 하면 올라간다(병합을 기다리는 상태까지)")
 
     def test_the_busy_error_comes_out_of_the_command_line_with_exit_code_1(self):
         project_id = self.approved()
@@ -415,7 +435,7 @@ class RepoLockedFlowTest(FlowBase):
             self.assertEqual(code, 1)
             self.assertIn("PUBLISH_REPO_BUSY", err)
             self.assertIn("같은 명령을 다시", err)
-        self.assertEqual(self.backend.count("commit"), 0)
+        self.assertEqual(self.backend.count("build_branch_commit"), 0)
 
     def test_a_publish_that_has_to_wait_goes_on_when_the_other_one_finishes_and_says_so(self):
         project_id = self.approved()
@@ -427,11 +447,11 @@ class RepoLockedFlowTest(FlowBase):
         timer.start()
         self.addCleanup(timer.cancel)
         report = self.publish(project_id)
-        self.assertEqual(report.status, st.PUBLISHED)
+        self.assertEqual(report.status, st.MERGE_PENDING)
         self.assertTrue(any("기다린 뒤 올렸습니다" in note for note in report.notes), report.notes)
         self.assertEqual(len(told), 1)
         self.assertIn("기다립니다", told[0])
-        self.assertEqual(self.files(), [])
+        self.assertEqual(self.files(), [f"{project_id}.json"], "잠금 파일은 남지 않고 병합을 기다리는 글의 발행 기록 하나만 남는다")
 
     def test_a_waiting_publish_takes_over_the_moment_the_holder_is_found_dead_and_says_so(self):
         project_id = self.approved()
@@ -442,7 +462,7 @@ class RepoLockedFlowTest(FlowBase):
         with mock.patch.object(lockmod, "process_alive", side_effect=lambda pid, since: next(answers, False)):
             report = self.publish(project_id)
         self.assertLess(time.monotonic() - started, 30, "죽은 것을 알아보자마자 넘겨받았다(60초를 다 기다리지 않았다)")
-        self.assertEqual(report.status, st.PUBLISHED)
+        self.assertEqual(report.status, st.MERGE_PENDING)
         self.assertTrue(any("이 저장소에 글을 올리다 멈춘 흔적(그 프로세스는 이미 끝나 있음)을 넘겨받았습니다" in note for note in report.notes), report.notes)
 
     def test_ctrl_c_while_waiting_leaves_nothing_behind_and_does_not_touch_the_other_holders_lock(self):
@@ -475,10 +495,12 @@ class RepoLockedFlowTest(FlowBase):
         self.assertTrue(plan.expected_url.endswith("KR-103013/"), plan.expected_url)
         self.assertEqual(pages_flow.preview_publish(self.ctx, project_id).plan.path, plan.path, "미리 보기도 같은 이름을 보여 준다")
         report = self.publish(project_id)
-        self.assertEqual((report.status, report.plan.path), (st.PUBLISHED, plan.path))
-        self.assertEqual([call[1] for call in self.backend.calls if call[0] == "commit"], [plan.path])
+        self.assertEqual((report.status, report.plan.path), (st.MERGE_PENDING, plan.path))
+        self.assertEqual([call[1] for call in self.backend.calls if call[0] == "build_branch_commit"], [plan.path])
         self.assertTrue(report.url.endswith("KR-103013/"), report.url)
-        self.assertEqual(self.backend.deployed_at, ss.NOW + timedelta(seconds=1), "공개 확인도 파일 이름과 같은 시각으로 한다")
+        self.to_pushed(project_id)
+        done = pages_flow.check_pages_deploy(self.ctx, project_id)
+        self.assertEqual((done.status, done.url), (st.PUBLISHED, report.url), "나중에 하는 공개 확인도 파일 이름의 시각으로 만든 같은 주소를 본다")
 
     def test_the_second_is_pushed_forward_up_to_five_times_and_then_the_duplicate_is_reported(self):
         project_id = self.approved()
@@ -487,16 +509,16 @@ class RepoLockedFlowTest(FlowBase):
         self.backend.taken_stems = {self.stem(n) for n in range(6)}                       # 17초까지 모두 쓰였다
         error = ss.code_of(self.publish, project_id)
         self.assertEqual(error.code, "DUPLICATE_SLUG")
-        self.assertEqual((self.backend.count("commit"), ss.status_of(self.ctx, project_id)), (0, st.APPROVED), "아무것도 올리지 않았다")
+        self.assertEqual((self.backend.count("build_branch_commit"), ss.status_of(self.ctx, project_id)), (0, st.APPROVED), "아무것도 올리지 않았다")
 
     def test_a_name_taken_by_another_post_that_is_still_being_published_is_avoided_too(self):
         first = self.approved()
-        self.publish(first, wait=False)                                                    # 올라갔고 공개 확인만 남은 글 — 발행 기록이 있다
+        self.publish(first)                                                                 # 새 가지에 올라가 병합을 기다리는 글 — 발행 기록이 있다
         second = self.approved(title="다음 글")
         self.assertEqual(self.ctx.now(), ss.NOW)
         plan = pages_flow.plan_pages_publish(self.ctx, second)
         self.assertEqual(plan.path, "_posts/경제·일/" + self.stem(1) + ".md", "같은 시각이면 다른 글이 쓰는 이름을 피한다")
-        self.assertEqual(self.publish(second, wait=False).status, st.PUSHED)
+        self.assertEqual(self.publish(second).status, st.MERGE_PENDING)
 
     def test_a_name_that_was_already_fixed_is_never_moved(self):
         """이어서 올릴 글(COMMITTED)의 파일 이름은 이미 정해져 있다 — 시각을 밀지 않는다."""
@@ -506,14 +528,11 @@ class RepoLockedFlowTest(FlowBase):
             self.publish(project_id)
         self.backend.taken_stems = {self.stem()}
         plan = pages_flow.plan_pages_publish(self.ctx, project_id)
-        self.assertEqual((plan.stage, plan.path, plan.now), (pages_flow.STAGE_PUSH, ss.KO_PATH, ss.NOW))
+        self.assertEqual((plan.stage, plan.path, plan.now), (pages_flow.STAGE_BRANCH, ss.KO_PATH, ss.NOW))
 
     def test_a_cancel_is_also_stopped_by_a_busy_repository_and_changes_nothing(self):
         project_id = self.approved()
-        self.backend.push_errors = [AppError("GIT_PUSH_NETWORK")]
-        with self.assertRaises(AppError):
-            self.publish(project_id)
-        self.backend.calls.clear()
+        self.legacy_committed(project_id)                                               # 옛 방식으로 올리다 멈춘 글(COMMITTED) — 옛 취소는 이 PC 의 commit 을 되돌리므로 저장소 잠금이 필요하다
         held = self.hold_repo()
         self.ctx.lock_wait = 0
         self.assertEqual(ss.code_of(pages_flow.cancel_pages_publish, self.ctx, project_id, confirmed=True).code, "PUBLISH_REPO_BUSY")
@@ -527,7 +546,8 @@ class RepoLockedFlowTest(FlowBase):
         project_id = self.approved()
         other = self.approved(title="이미 올라간 글")
         self.ctx.clock.advance(seconds=3)
-        pages_flow.run_pages_publish(self.ctx, other, confirmed=True, wait=False)       # 저장소가 비어 있을 때 올려 둔다(공개 확인만 남았다)
+        pages_flow.run_pages_publish(self.ctx, other, confirmed=True)                   # 저장소가 비어 있을 때 올려 두고 병합까지 확인해 둔다(공개 확인만 남았다)
+        self.to_pushed(other)
         self.ctx.clock.advance(seconds=3)                                               # 다른 파일 이름(시각)이 되게
         self.hold_repo()
         self.ctx.lock_wait = 0
@@ -565,7 +585,7 @@ class RepoLockedFlowTest(FlowBase):
         self.assertEqual((error.code, error.detail), ("PAGES_LOCAL_REPO_INVALID", "git 저장소의 맨 위 폴더가 아니다"))
         self.assertFalse(self.git_dir.exists(), "없는 `.git` 을 만들지 않았다")
         self.assertEqual(self.files(), [], "데이터 폴더에도 잠금이 남지 않았다")
-        self.assertEqual((self.backend.count("inspect"), self.backend.count("commit")), (1, 0))
+        self.assertEqual((self.backend.count("inspect"), self.backend.count("build_branch_commit")), (1, 0))
         self.assertEqual(ss.status_of(self.ctx, project_id), st.APPROVED)
 
     def test_a_git_folder_that_cannot_take_the_lock_stops_the_publish_and_never_falls_back_to_the_data_folder(self):
@@ -617,11 +637,11 @@ class RepoLockedFlowTest(FlowBase):
         lockmod.RepoLock(lockmod.git_dir_of(self.repo), now=self.ctx.now).acquire()
         with mock.patch.object(lockmod, "process_alive", return_value=False):
             report = self.publish(project_id)
-        self.assertEqual(report.status, st.PUBLISHED)
+        self.assertEqual(report.status, st.MERGE_PENDING)
         notes = [note for note in report.notes if "넘겨받았습니다" in note]
         self.assertEqual(len(notes), 1, report.notes)
         self.assertIn("같은 글을 올리다", notes[0])
-        self.assertEqual(self.files(), [])
+        self.assertEqual(self.files(), [f"{project_id}.json"], "잠금 파일은 남지 않고 병합을 기다리는 글의 발행 기록 하나만 남는다")
 
     def test_only_the_repository_lock_was_left_by_a_crash_and_the_notice_says_the_repository(self):
         """다른 글을 올리다 죽어 저장소 잠금만 남았다 — 이 글의 올리기는 바로 넘겨받고(기다리지 않는다) 저장소 이야기로 알린다."""
@@ -631,23 +651,25 @@ class RepoLockedFlowTest(FlowBase):
             started = time.monotonic()
             report = self.publish(project_id)
         self.assertLess(time.monotonic() - started, 10)
-        self.assertEqual(report.status, st.PUBLISHED)
+        self.assertEqual(report.status, st.MERGE_PENDING)
         self.assertTrue(any("이 저장소에 글을 올리다 멈춘 흔적" in note for note in report.notes), report.notes)
 
     def test_a_publish_that_finds_the_post_already_public_takes_the_repo_lock_only_briefly_and_does_nothing(self):
         project_id = self.approved()
         self.publish(project_id)
+        self.to_pushed(project_id)
+        pages_flow.check_pages_deploy(self.ctx, project_id)
         self.backend.calls.clear()
         report = self.publish(project_id)
         self.assertEqual(report.status, st.PUBLISHED)
-        self.assertEqual((self.backend.count("commit"), self.backend.count("push")), (0, 0))
+        self.assertEqual((self.backend.count("build_branch_commit"), self.backend.count("push_branch")), (0, 0))
         self.assertEqual(self.files(), [])
 
 
 # ---- 진짜 git · 진짜 스레드 ----------------------------------------------------------------------------------------------------
 @unittest.skipUnless(ss.HAVE_GIT, "git 이 필요하다")
 class TwoThreadsRealGitTest(unittest.TestCase):
-    """같은 프로세스 안의 스레드 둘이 서로 다른 글을 올린다(진짜 git·로컬 bare 저장소) — 첫째가 push 하는 동안 둘째는 아무것도 하지 못하고, 끝나면 이어서 올라간다."""
+    """같은 프로세스 안의 스레드 둘이 서로 다른 글을 올린다(진짜 git·로컬 bare 저장소) — 첫째가 새 가지를 올리는 동안 둘째는 아무것도 하지 못하고, 끝나면 이어서 올라간다(가지 둘·원격 main 은 그대로)."""
 
     @classmethod
     def setUpClass(cls):
@@ -663,13 +685,13 @@ class TwoThreadsRealGitTest(unittest.TestCase):
         count = {"n": 0}
         outer = self
 
-        class Slow(GitPagesBackend):
-            def push(self_, repo_path, post):
+        class Slow(GitBranchBackend):
+            def push_branch(self_, repo_path, built, post):
                 count["n"] += 1
                 if count["n"] == 1:
                     outer.reached.set()
                     outer.release.wait(120)
-                return super().push(repo_path, post)
+                return super().push_branch(repo_path, built, post)
 
         self.backend = Slow(git=ss.Spy(), expected_origin=ss.LOCAL_ORIGIN, fetcher=ss.FakeWorld().fetcher)
         self.ctx = ss.make_ctx(self.tmp, backend=self.backend, repo=None, git=ss.Spy(), clock=REAL_CLOCK)
@@ -681,6 +703,7 @@ class TwoThreadsRealGitTest(unittest.TestCase):
         first = ss.make_approved(self.ctx, title="첫째 글 에너지 절약")
         second = ss.make_approved(self.ctx, title="둘째 글 겨울 난방비")
         base = ss.git(self.work, "rev-parse", "HEAD")
+        refs_before = ss.git(self.origin, "for-each-ref", "--format=%(refname) %(objectname)")
         results = {}
 
         def run(name, project_id):
@@ -691,29 +714,37 @@ class TwoThreadsRealGitTest(unittest.TestCase):
 
         thread_a = threading.Thread(target=run, args=("a", first))
         thread_a.start()
-        self.assertTrue(self.reached.wait(120), "첫 글이 push 에 닿았다")
-        head_a = ss.git(self.work, "rev-parse", "HEAD")
-        self.assertNotEqual(head_a, base, "첫 글은 commit 했다")
+        self.assertTrue(self.reached.wait(120), "첫 글이 새 가지를 올리는 곳에 닿았다")
+        self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), base, "연결한 저장소의 HEAD 는 그대로다 — 새 흐름은 커밋을 객체로만 만든다")
+        self.assertEqual(self.journal.read(first).stage, STAGE_BUILT, "첫 글은 만들어 둔 커밋을 기록해 두고 올리는 중이다")
         thread_b = threading.Thread(target=run, args=("b", second))
         thread_b.start()
         time.sleep(2.5)                                   # 둘째가 끼어들 틈을 준다
         self.assertTrue(thread_b.is_alive(), "둘째는 저장소 잠금을 기다리는 중이다")
-        self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), head_a, "둘째는 commit 을 더하지 않았다(올리지 않은 commit 이 둘이 되지 않는다)")
-        self.assertEqual(ss.status_of(self.ctx, second), st.APPROVED)
+        self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), base, "둘째도 연결한 저장소를 건드리지 않았다")
+        self.assertEqual(ss.git(self.origin, "for-each-ref", "--format=%(refname) %(objectname)"), refs_before, "첫째가 올리는 동안은 원격에 아무것도 없다(새 가지도 아직 없다)")
+        self.assertEqual(ss.status_of(self.ctx, second), st.APPROVED, "둘째는 아직 아무것도 하지 못했다 — 승인됨 그대로")
         self.assertIsNone(self.journal.read(second))
         self.release.set()
         thread_a.join(240)
         thread_b.join(240)
         for name in ("a", "b"):
             self.assertNotIsInstance(results.get(name), BaseException, results.get(name))
-            self.assertEqual(results[name].status, st.PUSHED)
-        self.assertEqual(ss.git(self.origin, "rev-list", "--count", f"{base}..main"), "2", "원격에 두 글이 모두 올라갔다")
-        self.assertEqual(ss.git(self.origin, "diff", "--name-only", f"{base}..main").count("_posts/"), 2)
+            self.assertEqual(results[name].status, st.MERGE_PENDING, "새 흐름 — 가지를 올린 글은 병합을 기다린다(옛 방식은 PUSHED)")
+        self.assertEqual(ss.git(self.origin, "rev-parse", "main"), base, "원격 main 은 한 번도 움직이지 않았다")
+        branches = sorted(ss.git(self.origin, "for-each-ref", "--format=%(refname)", "refs/heads/desktop").splitlines())
+        self.assertEqual(len(branches), 2, f"원격에 새 가지 둘이 올라갔다: {branches}")
+        added = []
+        for branch in branches:
+            self.assertEqual(ss.git(self.origin, "rev-list", "--count", f"{base}..{branch}"), "1", f"{branch} 는 글 하나만 더한 커밋 하나다")
+            added += [line for line in ss.git(self.origin, "diff", "--name-only", f"{base}..{branch}").splitlines() if line.startswith("_posts/")]
+        self.assertEqual(len(set(added)), 2, "두 가지가 각각 다른 글 하나를 더했다")
+        self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), base, "끝난 뒤에도 연결한 저장소의 HEAD 는 그대로다")
         self.assertEqual(ss.git(self.work, "rev-list", "--count", "refs/remotes/origin/main..HEAD"), "0", "올리지 않은 commit 이 남지 않았다")
         self.assertEqual(ss.git(self.work, "status", "--porcelain", "--untracked-files=all"), "")
         self.assertEqual(sorted(path.name for path in self.ctx.workspace.journal_dir.iterdir()), sorted([f"{first}.json", f"{second}.json"]), "잠금 파일이 남지 않았다")
         for project_id in (first, second):
-            self.assertEqual((self.journal.read(project_id).stage, ss.status_of(self.ctx, project_id)), (STAGE_PUSHED, st.PUSHED))
+            self.assertEqual((self.journal.read(project_id).stage, ss.status_of(self.ctx, project_id)), (STAGE_BRANCH_PUSHED, st.MERGE_PENDING))
         paths = {self.journal.read(project_id).path for project_id in (first, second)}
         self.assertEqual(len(paths), 2, "두 글의 파일 이름(시각)이 같지 않다")
         self.assertTrue(any("기다린 뒤" in note for note in results["b"].notes), results["b"].notes)
@@ -727,28 +758,28 @@ CHILD = textwrap.dedent('''
     import service_support as ss
     ss.external_write_on()                         # 자식 프로세스도 시험이므로 외부 Write 관문을 임시로 연다(소스 상수는 False — PCSEC1 H3)
     from chanceblog_desktop.service import cli
-    from chanceblog_desktop.service.backend import GitPagesBackend
+    from chanceblog_desktop.service.backend import GitBranchBackend
     from chanceblog_desktop.service.context import make_context
 
     data, repo, project_id, hold_at, reached, go, lock_wait = sys.argv[3:10]
 
 
-    class Slow(GitPagesBackend):
+    class Slow(GitBranchBackend):
         def _hold(self, name):
             if hold_at == name:
-                open(reached, "w").close()                                  # 잠금을 쥔 채 이 지점에서 멈춘다
+                open(reached, "w").close()                                  # 저장소 잠금을 쥔 채 이 지점에서 멈춘다
                 end = time.time() + 240
                 while not os.path.exists(go) and time.time() < end:
                     time.sleep(0.05)
 
-        def commit(self, repo_path, post, title):
-            info = super().commit(repo_path, post, title)
-            self._hold("commit")
-            return info
+        def build_branch_commit(self, repo_path, post, title):
+            built = super().build_branch_commit(repo_path, post, title)
+            self._hold("build")                                             # 객체로 커밋을 만든 뒤(아직 올리지 않았다) 멈춘다
+            return built
 
-        def push(self, repo_path, post):
-            self._hold("push")
-            return super().push(repo_path, post)
+        def push_branch(self, repo_path, built, post):
+            self._hold("push")                                              # 새 가지를 올리기 직전(만들어 둔 커밋을 기록한 뒤) 멈춘다
+            return super().push_branch(repo_path, built, post)
 
 
     world = ss.FakeWorld()
@@ -757,6 +788,7 @@ CHILD = textwrap.dedent('''
     ctx.lock_wait = float(lock_wait)
     sys.exit(cli.main(["publish-pages", project_id, "--yes", "--no-wait"], ctx=ctx))
 ''')
+
 
 DIE_HOLDING_THE_REPO = textwrap.dedent('''
     import os, sys
@@ -800,7 +832,7 @@ class RealProcessBase(unittest.TestCase):
         self.repo_lock_file = self.work / ".git" / (lockmod.REPO_LOCK_NAME + ".lock")
 
     def make_ctx(self, folder):
-        backend = GitPagesBackend(git=ss.Spy(), expected_origin=ss.LOCAL_ORIGIN, fetcher=ss.FakeWorld().fetcher)
+        backend = GitBranchBackend(git=ss.Spy(), expected_origin=ss.LOCAL_ORIGIN, fetcher=ss.FakeWorld().fetcher)
         ctx = ss.make_ctx(folder, backend=backend, repo=None, git=ss.Spy())
         ctx.settings.save_repo_path(str(self.work))
         return ctx
@@ -810,7 +842,7 @@ class RealProcessBase(unittest.TestCase):
         env["PYTHONIOENCODING"] = "utf-8"
         return env
 
-    def spawn(self, project_id, *, hold="-", wait=120, name="x", ctx=None):
+    def spawn(self, project_id, *, hold="-", wait=600, name="x", ctx=None):          # `wait`: 둘째가 저장소 잠금을 기다려 줄 시간(초) — 바쁜 PC·CI 에서 새 가지 올리기가 120초를 넘겨도 PUBLISH_REPO_BUSY 로 물러나지 않게 넉넉히(기다림 자체를 보는 시험은 값을 따로 정한다)
         reached, go = self.tmp / f"reached-{name}", self.tmp / "go"
         data = (ctx or (self.ctx_b if project_id == self.second else self.ctx)).workspace.root
         args = [sys.executable, "-X", "utf8", str(self.script), str(ss.ROOT / "src"), str(ss.ROOT / "tests"), str(data), str(self.work), project_id, hold, str(reached), str(go), str(wait)]
@@ -835,27 +867,43 @@ class RealProcessBase(unittest.TestCase):
         out, err = process.communicate(timeout=seconds)
         return process.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
+    def branches(self):
+        """원격의 새 가지들(`desktop/post-…`) — 앱은 main 이 아니라 여기에만 올린다."""
+        return sorted(ss.git(self.origin, "for-each-ref", "--format=%(refname)", "refs/heads/desktop").splitlines())
+
     def new_posts(self):
-        return [line for line in ss.git(self.origin, "diff", "--name-only", f"{self.base}..main").splitlines() if line.startswith("_posts/")]
+        """원격의 새 가지들이 각각 더한 글 파일(`_posts/…`) — 기준(base)과 가지를 견준다."""
+        found = []
+        for branch in self.branches():
+            found += [line for line in ss.git(self.origin, "diff", "--name-only", f"{self.base}..{branch}").splitlines() if line.startswith("_posts/")]
+        return found
 
     def owner(self, project_id):
         return self.ctx_b if project_id == self.second else self.ctx
 
-    def assert_both_published(self, label):
-        self.assertEqual(len(self.new_posts()), 2, f"{label}: 원격에 두 글이 모두 올라갔다")
-        self.assertEqual(ss.git(self.origin, "rev-list", "--count", f"{self.base}..main"), "2", label)
+    def assert_both_waiting_for_merge(self, label):
+        """두 글 모두 새 가지 하나씩으로 올라가 병합을 기다린다 — 원격 main 은 한 번도 움직이지 않았고 연결한 저장소(HEAD·작업 폴더)도 그대로다."""
+        self.assertEqual(ss.git(self.origin, "rev-parse", "main"), self.base, f"{label}: 원격 main 은 한 번도 움직이지 않았다")
+        branches = self.branches()
+        self.assertEqual(len(branches), 2, f"{label}: 원격에 새 가지 둘이 올라갔다: {branches}")
+        for branch in branches:
+            self.assertEqual(ss.git(self.origin, "rev-list", "--count", f"{self.base}..{branch}"), "1", f"{label}: {branch} 는 글 하나만 더한 커밋 하나다")
+        self.assertEqual(len(set(self.new_posts())), 2, f"{label}: 두 가지가 각각 다른 글 하나를 더했다")
+        self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), self.base, f"{label}: 연결한 저장소의 HEAD 는 그대로다")
         self.assertEqual(ss.git(self.work, "rev-list", "--count", "refs/remotes/origin/main..HEAD"), "0", f"{label}: 올리지 않은 commit 이 남지 않았다")
         self.assertEqual(ss.git(self.work, "status", "--porcelain", "--untracked-files=all"), "", label)
         for project_id in (self.first, self.second):
-            self.assertEqual(ss.status_of(self.owner(project_id), project_id), st.PUSHED, label)
+            self.assertEqual(ss.status_of(self.owner(project_id), project_id), st.MERGE_PENDING, label)
         expected = {}
         for project_id in (self.first, self.second):
             expected.setdefault(self.owner(project_id).workspace.journal_dir, set()).add(f"{project_id}.json")
         for folder, names in expected.items():
             self.assertEqual(sorted(path.name for path in folder.iterdir()), sorted(names), f"{label}: 잠금 파일이 남지 않았다")
         self.assertFalse(self.repo_lock_file.exists(), f"{label}: 저장소 잠금(.git)이 남지 않았다")
-        paths = {Journal(self.owner(project_id).workspace.journal_dir).read(project_id).path for project_id in (self.first, self.second)}
-        self.assertEqual(len(paths), 2, f"{label}: 두 글의 파일 이름이 같지 않다")
+        records = [Journal(self.owner(project_id).workspace.journal_dir).read(project_id) for project_id in (self.first, self.second)]
+        self.assertEqual([record.stage for record in records], [STAGE_BRANCH_PUSHED] * 2, label)
+        self.assertEqual(sorted("refs/heads/" + record.branch for record in records), branches, f"{label}: 두 글의 기록이 올라간 두 가지를 가리킨다")
+        self.assertEqual(len({record.path for record in records}), 2, f"{label}: 두 글의 파일 이름이 같지 않다")
 
 
 class TwoRealProcessesDifferentPostsTest(RealProcessBase):
@@ -877,7 +925,8 @@ class TwoRealProcessesDifferentPostsTest(RealProcessBase):
             time.sleep(0.05)
         time.sleep(2.0)
         self.assertIsNone(second.poll(), "둘째는 아직 기다리는 중이다")
-        self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), head, "둘째는 commit 을 더하지 않았다")
+        self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), head, "둘째도 연결한 저장소의 HEAD 를 건드리지 않았다")
+        self.assertEqual(self.branches(), [], "첫째가 새 가지를 올리는 동안은 원격에 새 가지가 아직 하나도 없다")
         self.assertIsNone(self.journal.read(self.second))
         self.assertEqual(ss.status_of(self.ctx, self.second), st.APPROVED)
         self.release()
@@ -886,10 +935,10 @@ class TwoRealProcessesDifferentPostsTest(RealProcessBase):
         self.assertEqual((code_a, code_b), (0, 0), f"{err_a} | {err_b}")
         self.assertIn("기다립니다", err_b, "기다리는 동안 진행을 알렸다")
         self.assertIn("기다린 뒤 올렸습니다", out_b)
-        self.assert_both_published("기다리기")
+        self.assert_both_waiting_for_merge("기다리기")
 
     def test_with_no_waiting_the_second_post_steps_back_without_changing_anything_and_the_same_command_works_later(self):
-        first, reached = self.spawn(self.first, hold="commit", wait=0, name="a")
+        first, reached = self.spawn(self.first, hold="build", wait=0, name="a")
         self.wait_for(reached, first)                                                      # 첫째는 commit 만 하고 쥔 채 멈춰 있다
         head = ss.git(self.work, "rev-parse", "HEAD")
         second, _ = self.spawn(self.second, wait=0, name="b")
@@ -897,17 +946,18 @@ class TwoRealProcessesDifferentPostsTest(RealProcessBase):
         self.assertEqual(code, 1, err)
         self.assertIn("PUBLISH_REPO_BUSY", err)
         self.assertIn("같은 명령을 다시", err)
-        self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), head, "물러난 쪽은 commit 도 하지 않았다")
+        self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), head, "물러난 쪽은 아무것도 만들지 않았다(연결한 저장소의 HEAD 그대로)")
         self.assertEqual(ss.status_of(self.ctx, self.second), st.APPROVED)
         self.assertIsNone(self.journal.read(self.second))
         self.assertFalse((self.ctx.workspace.journal_dir / f"{self.second}.lock").exists(), "글 잠금도 남기지 않았다")
         self.assertEqual(ss.git(self.origin, "rev-parse", "main"), self.base, "아직 아무것도 올라가지 않았다")
+        self.assertEqual(self.branches(), [], "새 가지도 아직 없다")
         self.release()
         self.assertEqual(self.finish(first)[0], 0)
         again, _ = self.spawn(self.second, wait=0, name="b2")                              # 안내대로 같은 명령을 다시
         code, out, err = self.finish(again)
         self.assertEqual(code, 0, err)
-        self.assert_both_published("물러났다가 다시")
+        self.assert_both_waiting_for_merge("물러났다가 다시")
 
     def test_two_posts_started_at_any_gap_are_both_published_by_the_same_command(self):
         for index, gap in enumerate((0.5, 1.0, 1.5, 2.0)):
@@ -919,7 +969,7 @@ class TwoRealProcessesDifferentPostsTest(RealProcessBase):
                 second, _ = self.spawn(self.second, name="b")
                 results = [self.finish(first), self.finish(second)]
                 self.assertEqual([item[0] for item in results], [0, 0], [item[2] for item in results])
-                self.assert_both_published(f"간격 {gap}초")
+                self.assert_both_waiting_for_merge(f"간격 {gap}초")
 
     def test_a_repository_lock_left_by_a_process_that_died_is_taken_over_at_once(self):
         script = self.tmp / "die.py"
@@ -931,12 +981,12 @@ class TwoRealProcessesDifferentPostsTest(RealProcessBase):
         process, _ = self.spawn(self.first, wait=0, name="a")                              # 기다림 0 — 넘겨받지 못하면 곧바로 PUBLISH_REPO_BUSY 가 된다
         code, out, err = self.finish(process)
         self.assertEqual(code, 0, err)
-        self.assertLess(time.time() - started, 120)
+        self.assertLess(time.time() - started, 900)                                        # 죽은 잠금을 30분(낡은 잠금 한도) 기다리지 않았다 — 넘겨받았다는 것은 위 종료 코드 0 과 안내가 이미 보이고, 이 한도는 바쁜 PC 에서 올리기 하나가 120초를 넘을 수 있어 넉넉히 둔다
         self.assertIn("이 저장소에 글을 올리다 멈춘 흔적(그 프로세스는 이미 끝나 있음)을 넘겨받았습니다", out)
         self.assertFalse(self.repo_lock_file.exists(), "넘겨받은 잠금도 끝나고 풀었다")
         second, _ = self.spawn(self.second, name="b")
         self.assertEqual(self.finish(second)[0], 0)
-        self.assert_both_published("죽은 잠금")
+        self.assert_both_waiting_for_merge("죽은 잠금")
 
 
 class TwoRealProcessesDifferentDataFoldersTest(RealProcessBase):
@@ -961,7 +1011,8 @@ class TwoRealProcessesDifferentDataFoldersTest(RealProcessBase):
             time.sleep(0.05)
         time.sleep(2.0)
         self.assertIsNone(second.poll(), "다른 데이터 폴더의 앱도 첫째가 끝나기를 기다린다")
-        self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), head, "둘째 앱은 commit 을 더하지 않았다(올리지 않은 commit 이 둘이 되지 않는다)")
+        self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), head, "둘째 앱도 연결한 저장소의 HEAD 를 건드리지 않았다")
+        self.assertEqual(self.branches(), [], "첫째가 새 가지를 올리는 동안은 원격에 새 가지가 아직 하나도 없다")
         self.assertIsNone(Journal(self.ctx_b.workspace.journal_dir).read(self.second))
         self.assertEqual(ss.status_of(self.ctx_b, self.second), st.APPROVED)
         self.release()
@@ -969,24 +1020,25 @@ class TwoRealProcessesDifferentDataFoldersTest(RealProcessBase):
         code_b, out_b, err_b = self.finish(second)
         self.assertEqual((code_a, code_b), (0, 0), f"{err_a} | {err_b}")
         self.assertIn("기다린 뒤 올렸습니다", out_b)
-        self.assert_both_published("데이터 폴더가 다른 두 앱")
+        self.assert_both_waiting_for_merge("데이터 폴더가 다른 두 앱")
 
     def test_with_no_waiting_the_other_apps_step_back_and_the_same_command_works_when_the_first_is_done(self):
-        first, reached = self.spawn(self.first, hold="commit", wait=0, name="a")
+        first, reached = self.spawn(self.first, hold="build", wait=0, name="a")
         self.wait_for(reached, first)
         head = ss.git(self.work, "rev-parse", "HEAD")
         second, _ = self.spawn(self.second, wait=0, name="b")
         code, out, err = self.finish(second, 180)
         self.assertEqual(code, 1, err)
         self.assertIn("PUBLISH_REPO_BUSY", err)
-        self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), head, "물러난 앱은 commit 도 하지 않았다")
+        self.assertEqual(ss.git(self.work, "rev-parse", "HEAD"), head, "물러난 앱은 아무것도 만들지 않았다(연결한 저장소의 HEAD 그대로)")
+        self.assertEqual(self.branches(), [], "원격에 새 가지도 아직 없다")
         self.assertEqual(ss.status_of(self.ctx_b, self.second), st.APPROVED)
         self.release()
         self.assertEqual(self.finish(first)[0], 0)
         again, _ = self.spawn(self.second, wait=0, name="b2")
         code, out, err = self.finish(again)
         self.assertEqual(code, 0, err)
-        self.assert_both_published("물러났다가 다시(데이터 폴더가 다름)")
+        self.assert_both_waiting_for_merge("물러났다가 다시(데이터 폴더가 다름)")
 
     def test_two_apps_with_different_data_folders_started_at_different_gaps_both_publish_without_any_manual_git(self):
         for index, gap in enumerate((0.5, 1.5)):                                           # 독립 검증이 둘 다 commit 만 하고 막힌 것을 재현한 간격(1.5초)을 포함한다
@@ -998,7 +1050,7 @@ class TwoRealProcessesDifferentDataFoldersTest(RealProcessBase):
                 second, _ = self.spawn(self.second, name="b")
                 results = [self.finish(first), self.finish(second)]
                 self.assertEqual([item[0] for item in results], [0, 0], [item[2] for item in results])
-                self.assert_both_published(f"데이터 폴더가 다른 두 앱, 간격 {gap}초")
+                self.assert_both_waiting_for_merge(f"데이터 폴더가 다른 두 앱, 간격 {gap}초")
 
     def test_a_lock_left_by_an_app_with_another_data_folder_that_died_is_taken_over_at_once(self):
         script = self.tmp / "die.py"

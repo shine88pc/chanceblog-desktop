@@ -21,7 +21,7 @@ from ..publish import deploy
 from ..publish.gitrepo import EXPECTED_ORIGIN, MAIN, RepoInfo
 from ..security.mask import mask
 
-KIND_PAGES_GIT = "pages_git"                  # 연결한 chanceblog 저장소에 git 으로 올리는 어댑터(`service/backend.py` 의 `GitPagesBackend`)
+KIND_PAGES_GIT = "pages_git"                  # 연결한 chanceblog 저장소에 git 으로 **새 가지에만** 올리는 어댑터(`service/backend.py` 의 `GitBranchBackend` — main 으로 올리는 길은 없다, PUBPR)
 KIND_BLOGGER = "blogger"                      # Blogger API 어댑터(공장은 `service/blogger_flow.py::make_blogger_adapter` — `service/wiring.py` 가 로그인·읽기 스위치가 켜졌을 때만 꽂는다, D-774)
 KIND_NAVER_PUBLISH = "naver_publish"          # 네이버 자동 로그인·게시 어댑터(만들지 않는다 — 네이버는 사람이 직접 글쓰기 페이지에서 올린다)
 KIND_UPDATE = "update"                        # 업데이트 확인·내려받기의 접속 클라이언트 공장(`service/update_flow.py` 가 쓴다 — `NET_UPDATE_CHECK` 스위치가 켜졌을 때만 꽂힌다, UPDATE 갈래)
@@ -208,6 +208,9 @@ class LocalOnlyBackend:
     def post_in_head(self, repo, path):
         return False
 
+    def base_reaches_main(self, repo, base):
+        return True                        # git 이 없으니 알 수 없다 — 막지 않는다(올리는 쪽은 이 backend 에서 거절되고, 진짜 어댑터의 `push_branch` 가 마지막으로 다시 확인한다)
+
     def orphan_commit(self, repo, text, category, lang):
         return None
 
@@ -221,11 +224,17 @@ class LocalOnlyBackend:
     def check_push_access(self, repo):
         raise disabled("올리기 권한 점검")
 
-    def commit(self, repo, post, title):
-        raise disabled("글 기록(commit)")
+    def build_branch_commit(self, repo, post, title):
+        raise disabled("새 가지에 올릴 글 커밋 만들기")
 
-    def push(self, repo, post):
-        raise disabled("원격 main 에 올리기")
+    def push_branch(self, repo, built, post):
+        raise disabled("새 가지에 올리기")
+
+    def branch_on_remote(self, repo, branch):
+        raise disabled("올린 가지 확인")
+
+    def post_on_main(self, repo, post):
+        raise disabled("병합 확인")
 
     def discard(self, repo, info):
         raise disabled("올리지 않은 글 기록 되돌리기")
