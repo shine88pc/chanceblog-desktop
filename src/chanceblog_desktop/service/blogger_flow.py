@@ -461,7 +461,7 @@ def check_post(post, project, local_paths=()):
     둘은 서로 다른 구멍을 막는다(한쪽은 눈에 안 보이는 글자가 낀 토큰을, 다른 쪽은 낱말에 바로 붙은 토큰을 놓친다) — 합집합이다. 그 밖의 사유는 `CHECK_FAILED`."""
     refuse.refuse_secret_shapes({"제목": post.title, "본문": post.html, "라벨": ", ".join(post.labels)}, "Blogger 초안 저장")
     labels = set()
-    for text in (post.title, post.html, ", ".join(post.labels)):
+    for text in (post.title, post.html, ", ".join(post.labels), project.source_content):
         labels |= pages.secret_labels(text)
     if labels:
         raise AppError("SECRET_IN_TEXT_BLOCKED", detail="키 모양 문자열: " + ", ".join(sorted(labels)))

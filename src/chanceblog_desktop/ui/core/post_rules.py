@@ -45,6 +45,11 @@ _INVISIBLE = re.compile("[" + "".join(chr(low) + ("-" + chr(high) if high != low
 _HIDDEN_CATEGORIES = frozenset({"Cf", "Cc", "Cs", "Co", "Zl", "Zp"})      # 서식·제어·대용·사용자 지정·줄/문단 구분 문자 — 엔진이 범주로도 지운다. 어긋나도 안전한 쪽이다(견줄 때 같지 않으면 가렸다고 센다)
 _CODE = re.compile(r"[A-Z][A-Z0-9_]{0,39}")
 _STAMP = re.compile(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$")
+_NINE_CODES = (0x0B, 0x0C, 0x1C, 0x1D, 0x1E, 0x1F, 0x85, 0x2028, 0x2029)      # 줄 구분 글자 아홉 — 정수로 적는다(소스에 글자를 그대로 두지 않는다). 저장 검사의 `_SPLIT_CODES` 와 같다(시험이 견준다)
+_PLACE_DELETED, _PLACE_SPACED, _PLACE_OTHER = 0x115F, 0x1160, 0x3164                                     # 한글 채움 글자 셋 — 변환기는 낱말 글자(`\w`)로 읽고 엔진은 숨은 글자로 지운다(되돌리지 못해도 안전한 쪽). 사용자 지정 글자(15면)는 `\w` 가 아니라 밑줄 둘레에서 Markdown 강조가 밑줄을 먹었다
+_PROTECT = {code: (_PLACE_SPACED if code in (0x85, 0x2028, 0x2029) else _PLACE_DELETED) for code in _NINE_CODES}      # 줄 구분 글자 아홉 → 자리표(변환기가 지우던 여섯은 하나, 공백으로 바꾸던 셋은 다른 하나). 그 밖의 숨은 글자는 `_PLACE_OTHER`
+_RESTORE = {_PLACE_DELETED: 0x0B, _PLACE_SPACED: 0x2028, _PLACE_OTHER: 0x200B}                          # 엔진에 물을 때는 같은 갈래의 숨은 글자로 되돌린다 — 엔진은 이 글자를 모두 같게 다룬다(지운 글 눈은 지우고, 원문 눈은 공백으로 읽히는 둘을 공백 한 칸으로 읽는다: `Bearer` 뒤 값까지)
+_AS_CONVERTED = {_PLACE_DELETED: "", _PLACE_SPACED: " ", _PLACE_OTHER: chr(0x200B)}                      # 변환기가 이 글자를 어떻게 다루었는가 — 세로 탭·쪽 나눔·U+001C–U+001F 는 지우고 U+0085·U+2028·U+2029 는 공백으로 바꾼다(그 밖의 숨은 글자는 그대로 둔다). 개인 키 꼬리가 '닫혔나'는 이 모양으로도 묻는다(둘 다 닫혔을 때만 닫힌다)
 
 
 def shown(value, limit=300):
@@ -63,7 +68,7 @@ def _without_invisible(value):
 
 def _invisible_as_spaces(value):
     """`_without_invisible` 이 지우는 글자와 같은 글자를 지우는 대신 **공백으로 바꾼** 글 — 줄바꿈·탭은 둔다. 엔진은 키 바로 앞의 글자가 영문·숫자이면 키로 읽지 않는데, 낱말 바로 뒤에 숨은 글자를 두고 키를 붙이면
-    (`낱말` + 숨은 글자 + `키`) 숨은 글자를 지운 글에서는 키가 낱말에 붙어 버려 가려지지 않는다. 눈으로 보면 낱말과 키가 갈려 있으니 그 모습을 엔진에 한 번 더 물어 본다(독립 검증 S 권고-2 의 임시 방어 — 엔진 한계는 SECSEP2 가 고친다)."""
+    (`낱말` + 숨은 글자 + `키`) 숨은 글자를 지운 글에서는 키가 낱말에 붙어 버려 가려지지 않는다. 눈으로 보면 낱말과 키가 갈려 있으니 그 모습을 엔진에 한 번 더 물어 본다(독립 검증 S 권고-2 의 임시 방어 — SECSEP3 ① 이 닫을 때까지의 방어이고 앞붙임은 SECSEP2 가 닫았다)."""
     text = _INVISIBLE.sub(" ", value)
     if text.replace("\n", "").replace("\r", "").replace("\t", "").isprintable():
         return text
@@ -75,14 +80,20 @@ def would_be_masked(value):
     이 앱을 연 동안 기억해 칸에 다시 채울 값처럼 '키 모양이 하나라도 있으면 내보내지 않을 글' 을 가릴 때 쓴다(독립 검증 S 참고-2). 엔진은 먼저 눈에 안 보이는 글자를 지우므로
     **그것만 지운 글**과 견준다(독립 검증 S 2차 참고 I1 — ZWJ 이모지·변형 선택자가 든 평범한 값을 가렸다고 세지 않는다. 키를 그 글자로 쪼갠 값은 엔진이 지우고 알아봐 가린다).
     **숨은 글자를 공백으로 바꾼 글도 함께 묻는다**(독립 검증 S 권고-2, 글 흐름 1b 재작업 1): 낱말 뒤에 숨은 글자를 두고 붙인 키는 지운 글에서는 낱말에 붙어 엔진이 못 알아보지만 공백으로 바꾼 글에서는 알아본다 —
-    둘 중 하나라도 가려지면 참이다(복사 가드·주소 칸이 막는다). 낱말에 숨은 글자 없이 바로 붙인 키는 평범한 긴 낱말과 구별할 수 없어 여전히 못 막는다(엔진 한계 — `docs/SECURITY.md`). 글이 아니거나 가릴 글이 없으면 False."""
+    둘 중 하나라도 가려지면 참이다(복사 가드·주소 칸이 막는다). 낱말에 숨은 글자 없이 바로 붙인 키는 평범한 긴 낱말과 구별할 수 없어 여전히 못 막는다(엔진 한계 — `docs/SECURITY.md`). 글이 아니거나 가릴 글이 없으면 False.
+    **숨은 글자가 든 값은 엔진이 원문도 본다**(SECSEP2, 결정 D-820): 지운 글만 물으면 `낱말 + 숨은 글자 + 키` 로 붙은 키가 낱말에 붙어 경계 규칙에 놓친다 — 숨은 글자는 그대로 두고 공백만 접은 글을 한 번 더 물어(줄 구분 글자 아홉은 낱말 한가운데에서만 지킨다 — 공백 접기가 그 글자를 공백으로 읽으므로) 지운 글과 견준다."""
     if not isinstance(value, str):
         return False
-    for plain in dict.fromkeys((_without_invisible(value), _invisible_as_spaces(value))):          # 숨은 글자가 없으면 두 글이 같다 — 같은 글은 한 번만 묻는다
+    clean = _without_invisible(value)
+    for plain in dict.fromkeys((clean, _invisible_as_spaces(value))):          # 숨은 글자가 없으면 두 글이 같다 — 같은 글은 한 번만 묻는다(GUI1b 의 방어 — 공백 자리를 숨은 글자가 대신한 모양은 SECSEP3 가 닫을 때까지 여기서만 막힌다)
         flat = " ".join(plain.split())
         if flat and display_text(flat, len(flat) + 64) != flat:
             return True
-    return False
+    flat = " ".join(clean.split())
+    if not flat or len(clean) == len(value):                                    # 비었거나 숨은 글자가 없다 — 눈은 하나다
+        return False
+    raw = " ".join(_carry_separators(value).split()).translate(_RESTORE)       # 숨은 글자는 그대로 두고 공백만 접는다 — 엔진이 원문 눈·이음 눈으로 본다
+    return " ".join(display_text(raw, len(raw) + 64).split()) != flat
 
 
 def when_text(stamp, seconds=False):
@@ -109,14 +120,14 @@ def platform_text(platform):
 # ---- 미리보기 --------------------------------------------------------------------------------------------------------------------------
 def _safe_block(plain):
     """블록 글 → 가린 글. 한 줄로 펴서 가려 보고(여러 줄에 걸친 키 모양도 잡는다) 바뀐 곳이 없을 때만 줄 나눔을 살린다(줄마다 한 번 더 가린다)."""
-    flat = " ".join(plain.split())
+    flat = " ".join(plain.split()).translate(_RESTORE)       # 변환 앞에서 바꿔 둔 줄 구분 글자를 되돌려 엔진이 원문 그대로 본다(SECSEP2, 결정 D-820)
     masked = display_text(flat, BLOCK_LIMIT)
     if masked != flat:
         return masked                                        # 가렸거나 줄였다 — 한 줄로 보인다
     lines = []
     for line in plain.split("\n"):
         indent = len(line) - len(line.lstrip(" "))
-        lines.append(" " * min(indent, 8) + display_text(line.strip(), BLOCK_LIMIT))
+        lines.append(" " * min(indent, 8) + display_text(line.strip().translate(_RESTORE), BLOCK_LIMIT))
     return "\n".join(lines)
 
 
@@ -129,6 +140,7 @@ def _has_edge(line):
 def _ask_engine(plain, inside):
     """엔진에 글 한 조각을 묻는다 → (엔진이 가린 글, 이 조각을 읽고 난 뒤 열려 있나). `plain` 은 한 번에 물을 수 있는 크기(`_PROBE_LIMIT` 이하)다. 글 뒤에 글에 없는 표지 후보를 붙여 `display_text` 에 넣고
     표지가 사라졌으면 열려 있는 것이다(가린 글에는 표지가 없다). 표지 후보가 모두 글에 들어 있으면 물을 수 없으니 (None, True) — 열려 있다고 본다. `inside` 면 앞에 가짜 머리 줄을 붙인다(가린 글이 표지로 시작한다)."""
+    plain = plain.translate(_RESTORE)                        # 변환 앞에서 바꿔 둔 줄 구분 글자를 되돌려 엔진이 원문 그대로 본다(SECSEP2, 결정 D-820)
     flat = _NON_ASCII.sub("", plain)
     mark = next((item for item in _PROBE_MARKS if item not in flat), None)
     if mark is None:
@@ -152,6 +164,9 @@ def _key_open_after(plain, inside):
         plain = "\n".join(line for line in plain.split("\n") if _has_edge(line))
         if len(plain) > _PROBE_LIMIT:
             return True
+    converted = plain.translate(_AS_CONVERTED)
+    if converted != plain and _ask_engine(converted, inside)[1]:
+        return True                                          # 변환기가 보이는 글에서는 꼬리가 깨진다(줄 구분 글자가 낱말 한가운데에 끼면 지워지거나 공백이 된다) — 원문 엔진은 닫힌 것으로 봐도 열려 있다고 본다(SECSEP2, 결정 D-820 — 두 눈 중 하나라도 닫히지 않았으면 열려 있다: 예전과 같다)
     return _ask_engine(plain, inside)[1]
 
 
@@ -230,6 +245,36 @@ def _key_groups(entries):
     return [(kind, "\n\n".join(parts)) for kind, parts in groups]
 
 
+def _carry_separators(text):
+    """숨은 글자(가리기 엔진이 지우는 글자 — 줄 구분 글자 아홉 U+000B·U+000C·U+001C–U+001F·U+0085·U+2028·U+2029 포함)가 **낱말 한가운데**(덩어리 앞뒤 글자가 모두 공백이 아닌 자리)에 끼어 있으면 그 덩어리의 글자마다
+    자리표(`_PLACE_*`)로 바꾼 글(없으면 같은 글 객체). 변환기(`render/markdown.py`)는 줄 구분 글자를 지우거나(세로 탭·쪽 나눔·U+001C–U+001F) 공백으로 바꿔(U+0085·U+2028·U+2029) 키를 엔진이 보기 전에 낱말에 붙이거나(지움)
+    쪼갰고(공백 — 엔진 전용 모양은 그래서 새거나 붙은 낱말에 막혔다), 그 밖의 숨은 글자는 밑줄 앞뒤에서 Markdown 강조의 여닫는 자리를 만들어 키 속 밑줄을 먹었다(`sk` + 숨은 글자 + `_live_` + 숨은 글자: 강조가 밑줄을 지워 키가 안 보인다).
+    자리표는 변환기가 낱말 글자(정규식의 낱말 범주)로 읽어 밑줄이 낱말 속 밑줄로 남고, 엔진에 묻기 직전에 같은 갈래의 숨은 글자로 되돌린다(`_RESTORE`) — 엔진이 원문 눈·지운 글 눈·이음 눈으로 보고 가린 글에서는 지운다(엔진이 숨은 글자를 지우는 것과 같다).
+    되돌리지 못한 자리가 있어도 엔진은 이 글자를 숨은 글자로 지우므로 안전한 쪽이다. 공백에 닿은 덩어리는 낱말을 쪼개지 않으므로 그대로 둔다 — 변환기가 예전처럼 다룬다(줄만 있는 쪽 나눔 줄은 빈 줄로 남는다).
+    숨은 글자 종류가 몇 가지든 같다 — 글자마다 '지운 글자 집합에 드는가' 를 물어 이어진 덩어리를 묶는다(예전에는 256가지를 넘으면 손대지 않아 줄 구분 글자로 쪼갠 키가 미리보기에 다시 보였다 — 독립 검증 S 권고 2·Q 권고 2)."""
+    clean = _without_invisible(text)                                                # 이 파일의 지우기(엔진의 것과 같은 목록 — 시험이 견준다). 화면 쪽은 보안 모듈의 비공개 도우미를 가져오지 않는다(`test_source_rules_output`)
+    if len(clean) == len(text):
+        return text
+    removed = set(text).difference(clean)
+    spots = [at for at, char in enumerate(text) if char in removed]                  # 지운 글자의 자리들(오름차순) — 글자별로 묻는다(정규식 글자 모음은 종류가 많으면 커진다)
+    pieces, last, index = [], 0, 0
+    while index < len(spots):
+        start = end = spots[index]
+        index += 1
+        while index < len(spots) and spots[index] == end + 1:                         # 이어진 숨은 글자 덩어리
+            end = spots[index]
+            index += 1
+        end += 1
+        if 0 < start and end < len(text) and not text[start - 1].isspace() and not text[end].isspace():
+            pieces.append(text[last:start])
+            pieces.append("".join(chr(_PROTECT.get(ord(char), _PLACE_OTHER)) for char in text[start:end]))
+            last = end
+    if not pieces:
+        return text
+    pieces.append(text[last:])
+    return "".join(pieces)
+
+
 def _entries_of(html_blocks):
     """변환된 HTML 블록들 → (종류, 글) 목록 — 글자만 뽑고(태그는 버린다) 빈 블록은 건너뛴다. 인용 블록은 줄 앞의 인용 기호를 뗀다."""
     from ...render.markdown import html_to_text
@@ -259,6 +304,14 @@ def build_preview(markdown, *, refs=0, assets=0):
         return PostPreview((), 0, 0, 0, int(refs), False)
     entries = _entries_of(html_blocks)
     chars = sum(len(re.sub(r"\s+", "", plain)) for _kind, plain in entries)         # 글자 수는 글 그대로의 크기다(가린 줄도 센다)
+    carried = _carry_separators(text)                        # 줄 구분 글자 아홉이 낱말 한가운데에 끼어 있으면 변환 앞에서 숨은 글자로 바꾼다(SECSEP2, 결정 D-820) — 글자 수·이미지 수는 위에서 이미 셌다
+    if carried is not text:
+        text = carried
+        try:
+            carried_blocks, _carried_images = markdown_blocks(text)
+        except Exception:                                    # 바꾼 글이 변환기 한도를 넘는 경우 — 내보내지 않는 쪽(빈 미리보기)
+            return PostPreview((), 0, 0, 0, int(refs), False)
+        entries = _entries_of(carried_blocks)
     hidden = _hide_key_lines(text)
     if hidden != text:
         try:
@@ -313,7 +366,7 @@ def pages_health_extra(values):
 
 def copy_blocked(text):
     """복사할 글에 키·토큰 모양이 있나 — 저장 검사기(`secret_spots`)나 가리기 엔진(`would_be_masked`)이 하나라도 건드리면 참이다(그 글은 클립보드로 보내지 않는다). 낱말 뒤에 숨은 글자를 두고 붙인 키 모양은 `would_be_masked` 가 숨은 글자를 공백으로 바꾼 글도 물어 막는다
-    (임시 방어 — 엔진 한계는 SECSEP2 가 고친다, 재작업 1). 작업 스레드에서 부른다(글 흐름 1b, D-643)."""
+    (SECSEP3 ① 이 닫을 때까지의 임시 방어 — 앞붙임은 SECSEP2 가 닫았다, 재작업 1). 작업 스레드에서 부른다(글 흐름 1b, D-643)."""
     return isinstance(text, str) and bool(text) and bool(secret_spots("", text) or would_be_masked(text))
 
 
