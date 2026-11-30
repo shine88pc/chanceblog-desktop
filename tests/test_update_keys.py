@@ -1,7 +1,7 @@
 """`update/keys.py` 시험(UPDATE 설계서 3-1·질문 Q3, v1update U-1) — 내장 공개키 목록과 폐기 목록.
 
 지키는 것:
-  1) **출하 키 자리는 비어 있다**(`SHIPPED_KEYS` · `REVOKED_KEY_IDS`) — 소스에 공개키가 하나도 없고(개인키는 어디에도 없다) 출하 키로 만든 `Keyring` 은 비어 있다. 그래서 어떤 서명도 '모르는 키' 로 거절된다.
+  1) **출하 키 자리에는 운영자가 만든 공개키만 있다**(`SHIPPED_KEYS` — 시험이 그 글·역할·지문을 글자 그대로 못박는다 · `REVOKED_KEY_IDS` 는 빈 목록) — 소스의 공개키 글은 `SHIPPED_KEYS` 의 글뿐이고 (개인키는 어디에도 없다) 출하 키로 만든 `Keyring` 의 이름표가 그 지문과 같다. 목록에 없는 이름표의 서명은 '모르는 키' 로 거절된다.
   2) 이름표(`key_id`)는 공개키 32바이트의 SHA-256 앞 8바이트를 16진수 16글자로 쓴 값이고, 목록에 넣을 때 키에서 스스로 계산한다(짝이 어긋난 값을 따로 받지 않는다).
   3) 목록의 규칙: 키는 32바이트, 같은 키·같은 역할 둘 없음, 최대 둘(현재 + 예비), 폐기한 이름표는 키가 목록에 있어도 찾아지지 않고 모양이 틀린 이름표·글이 아닌 값도 찾아지지 않는다.
 네트워크·실제 시크릿 없이 돈다(시험 키는 모두 시험 안의 임시 값).
@@ -25,22 +25,35 @@ from chanceblog_desktop.update import keys  # noqa: E402
 SRC = ROOT / "src" / "chanceblog_desktop" / "update"
 
 
+# 운영자가 오프라인에서 만들어 요청 글의 지문과 대조한 출하 공개키(결정 D-902, 확인 E-2) — (역할, 공개키 base64, 지문). 키를 바꾸는 변경은 이 표도 함께 고치는 T3 다.
+EXPECTED_SHIPPED = (
+    ("current", "91xsFCf6gX1ItoYfe7ucNkfPxv94uPFvRze2a2B4YWY=", "67283b2a5df9b854"),
+    ("spare", "/7pHvoTDV6IBIxW8gFvpmCZsbXlPdJqwniBML05W7t8=", "db885eadefbacd05"),
+)
+
+
 class ShippedKeysTest(unittest.TestCase):
-    def test_the_shipped_slots_are_empty_and_the_keyring_made_from_them_is_empty(self):
-        self.assertEqual(keys.SHIPPED_KEYS, ())
+    def test_the_shipped_slots_hold_exactly_the_reviewed_public_keys_and_nothing_is_revoked(self):
+        self.assertEqual(keys.SHIPPED_KEYS, tuple((role, text) for role, text, _fingerprint in EXPECTED_SHIPPED))
         self.assertEqual(keys.REVOKED_KEY_IDS, ())
         ring = keys.shipped_keyring()
-        self.assertEqual((len(ring), ring.ids()), (0, ()))
+        self.assertEqual((len(ring), ring.ids()), (len(EXPECTED_SHIPPED), tuple(sorted(fingerprint for _role, _text, fingerprint in EXPECTED_SHIPPED))))
+        for role, text, fingerprint in EXPECTED_SHIPPED:
+            raw = base64.b64decode(text.encode("ascii"), validate=True)
+            self.assertEqual((len(raw), keys.key_id_of(raw), hashlib.sha256(raw).hexdigest()[:16]), (32, fingerprint, fingerprint))
+            self.assertEqual((ring.lookup(fingerprint), ring.role_of(fingerprint)), (raw, role))
+            self.assertFalse(ring.is_revoked(fingerprint))
         self.assertIsNone(ring.lookup("0123456789abcdef"))
         self.assertIsNone(ring.lookup(us.key_id_of(us.public_key(us.seed_for("any")))))
 
-    def test_the_source_holds_no_key_material_at_all(self):
-        """공개키 글(base64 44글자·16진수 64글자)도 개인키 모양도 소스에 없다 — 키를 넣는 변경은 따로 온다."""
+    def test_the_source_holds_no_key_material_except_the_shipped_public_keys(self):
+        """공개키 글(base64 44글자)은 `keys.py` 의 `SHIPPED_KEYS` 에 적힌 글 그대로만 있고, 그 밖의 키 글(base64 44글자·16진수 64글자)도 개인키 모양도 소스에 없다."""
         import re
+        allowed = sorted(text for _role, text in keys.SHIPPED_KEYS)
         for path in sorted(SRC.glob("*.py")):
             text = path.read_text(encoding="utf-8")
+            self.assertEqual(sorted(re.findall(r"[A-Za-z0-9+/]{43}=", text)), allowed if path.name == "keys.py" else [], path.name)
             self.assertIsNone(re.search(r"[0-9a-fA-F]{64}", text), path.name)
-            self.assertIsNone(re.search(r"[A-Za-z0-9+/]{43}=", text), path.name)
             self.assertNotIn("PRIVATE KEY", text, path.name)
 
     def test_the_module_never_signs_or_reads_a_seed(self):
