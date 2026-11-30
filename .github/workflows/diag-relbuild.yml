@@ -235,6 +235,31 @@ jobs:
               emit("warning", "iscc file", "failed: " + type(exc).__name__)
 
           try:
+              import winreg
+              rows = []
+              uninstall = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+              for hive, view in ((winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_64KEY), (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_32KEY)):
+                  try:
+                      with winreg.OpenKey(hive, uninstall, 0, winreg.KEY_READ | view) as root:
+                          for index in range(winreg.QueryInfoKey(root)[0]):
+                              entry = winreg.EnumKey(root, index)
+                              if not entry.lower().startswith("inno setup"):
+                                  continue
+                              with winreg.OpenKey(root, entry) as key:
+                                  values = []
+                                  for value_name in ("DisplayName", "DisplayVersion", "InstallLocation"):
+                                      try:
+                                          values.append(str(winreg.QueryValueEx(key, value_name)[0]))
+                                      except OSError:
+                                          values.append("")
+                                  rows.append(" | ".join(values))
+                  except OSError:
+                      continue
+              emit("notice", "inno registry", " ; ".join(rows) or "no Inno Setup entry")
+          except Exception as exc:
+              emit("warning", "inno registry", "failed: " + type(exc).__name__)
+
+          try:
               facts = ["ImageOS=" + os.environ.get("ImageOS", "?"), "ImageVersion=" + os.environ.get("ImageVersion", "?"), "python=" + sys.version.split()[0],
                        "git=" + first_line(["git", "--version"]), "which_bash=" + str(shutil.which("bash")), "ISCC_on_PATH=" + str(shutil.which("ISCC.exe")),
                        "ISCC_known_path=" + str(os.path.isfile(known)), "free_GB=%.1f" % (shutil.disk_usage(tmp or ".").free / 1e9)]
@@ -418,6 +443,8 @@ jobs:
                   warns = [line for line in log if re.search(r"\bWARNING\b", line)]
                   errors = [line for line in log if re.search(r"\bERROR\b", line)]
                   emit("notice", "pyinstaller log", "lines=%d WARNING=%d ERROR=%d" % (len(log), len(warns), len(errors)))
+                  emit("notice", "pyinstaller log head", " | ".join(line.strip()[:110] for line in log[:4] if line.strip()))
+                  emit("notice", "pyinstaller log tail", " | ".join(line.strip()[:110] for line in log[-4:] if line.strip()))
                   seen, shown = set(), 0
                   for line in warns:
                       message = re.sub(r"^\s*\d+\s+WARNING:\s*", "", line).strip()
@@ -425,7 +452,7 @@ jobs:
                       if key in seen:
                           continue
                       seen.add(key)
-                      if shown < 5:
+                      if shown < 3:
                           shown += 1
                           emit("notice", "pyinstaller warning %d" % shown, message, 400)
                   qt = [line for line in warns + errors if re.search(r"(?i)qt|pyside|plugin", line)]
