@@ -1379,7 +1379,8 @@ class DocsTest(unittest.TestCase):
         self.assertEqual(numbers, sorted(set(numbers)), "번호는 오름차순이고 겹치지 않는다(다른 묶음의 행이 사이에 끼어도 된다)")
 
     def test_the_changelog_names_it_in_the_first_section_and_says_the_double_start_is_normal(self):
-        first = read("CHANGELOG.md").split("\n## [")[1]
+        """(이름은 옛 것을 지킨다 — 시험 id 보존.) 단일 실행 갈래가 쓴 개발 줄은 미리보기 절(`0.1.0-preview.1`)에 있다 — 1.0.0 부터 첫 절은 사용자용 릴리스 노트다."""
+        first = next(section for section in read("CHANGELOG.md").split("\n## [")[1:] if section.startswith("0.1.0-preview.1]"))
         for needle in ("single_instance.py", "두 번 열어도 하나만 뜨는 것은 정상", "PERSONAL_PC_TEST.md", "T2", "launcher.py"):
             self.assertIn(needle, first, needle)
 
