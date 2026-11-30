@@ -1,5 +1,5 @@
 name: "diag-relinstall · 설치 파일 설치·실행·제거 스모크 예행연습(병합 금지)"
-run-name: "RELINSTALL-REHEARSAL-2 · 설치 스모크 (진단 가지 push)"
+run-name: "RELINSTALL-REHEARSAL-3 · 설치 스모크 (진단 가지 push)"
 
 # 진단 전용(병합 금지) - release.yml 이 만든 설치 파일(Setup)과 휴대용 압축 파일을, 운영자의 개인 PC 시험(T-INST)에 앞서 깨끗한 윈도 러너에서 미리 설치·실행·제거해 보는 예행연습이다.
 # build 잡은 release.yml 의 build 잡을 글자 그대로 옮겼다(같은 40자리 고정 액션 코드·같은 명령·같은 입력). install-smoke 잡이 새로 더한 것이다.
@@ -757,12 +757,12 @@ jobs:
 
 
           def log_summary(path, facts_limit=14, noise_limit=8):
-              """Inno 설치 로그 → {lines, warn_count, warn_lines, fact_lines}."""
+              """Inno 설치 로그 → {lines, warn_count, warn_lines, fact_lines, tail_lines(끝 다섯 줄)}."""
               text = read_log(path)
               lines = [_LOG_STAMP.sub("", line.strip()) for line in text.splitlines() if line.strip()]
               warn = [line for line in lines if _LOG_KEYWORD.search(line)]
               facts = [line for line in lines if _LOG_FACT.search(line)]
-              return {"lines": len(lines), "warn_count": len(warn), "warn_lines": warn[:noise_limit], "fact_lines": facts[:facts_limit]}
+              return {"lines": len(lines), "warn_count": len(warn), "warn_lines": warn[:noise_limit], "fact_lines": facts[:facts_limit], "tail_lines": lines[-5:]}
 
 
           _SELF_LINE = re.compile(r"^\[(통과|실패|건너뜀)\] ([A-Za-z0-9_]+): (.*)$")
@@ -812,6 +812,24 @@ jobs:
 
 
           # ---- Defender --------------------------------------------------------------------------------------------------------------------------------------
+
+          def excluded(path, exclusions):
+              """이 경로가 Defender 제외 경로(폴더 또는 드라이브 통째)에 들어 있는가."""
+              if not exclusions:
+                  return False
+              items = exclusions if isinstance(exclusions, list) else [exclusions]
+              low = os.path.normcase(os.path.normpath(str(path)))
+              for entry in items:
+                  base = os.path.normcase(os.path.normpath(str(entry)))
+                  if low == base or low.startswith(base.rstrip(BS) + BS):
+                      return True
+              return False
+
+
+          def eicar_text():
+              """표준 안티바이러스 시험 문자열(해로운 코드가 아니다) - 조각으로 나눠 적어서 이 파일과 워크플로 파일 자체가 검사 프로그램에 걸리지 않게 한다."""
+              return "X5O!P%@" + "AP[4" + BS + "PZX54(P^)7CC)7}$" + "EICAR-STANDARD-ANTIVIRUS-TEST-" + "FILE!$H+H*"
+
 
           def find_defender():
               found = shutil.which("MpCmdRun.exe")
@@ -1039,7 +1057,7 @@ jobs:
                    "T-INST-05", "시작 메뉴 위치 %s · 작업 폴더 %s · 인자 %s" % (os.path.dirname(new_user[0]) if new_user else "-", target.get("WorkDir"), target.get("Args")))
               summary = log_summary(log)
               item(st, "I5", "info", "설치 로그 %d줄 · 경고성 낱말이 든 줄 %d개" % (summary["lines"], summary["warn_count"]), "",
-                   "사실 줄: " + " ## ".join(summary["fact_lines"]) + (" ## 경고성: " + " ## ".join(summary["warn_lines"]) if summary["warn_lines"] else ""))
+                   "사실 줄: " + " ## ".join(summary["fact_lines"]) + (" ## 경고성: " + " ## ".join(summary["warn_lines"]) if summary["warn_lines"] else "") + " ## 로그 끝 줄: " + " ## ".join(summary["tail_lines"]))
               installed = tree_hashes(install_dir)
               st["inst_map_main"] = installed
               zip_map = st.get("zip_map", {})
@@ -1126,13 +1144,15 @@ jobs:
                   return
               preference = ps_json("Get-MpPreference | Select-Object DisableRealtimeMonitoring,DisableArchiveScanning,ExclusionPath,ExclusionExtension,ExclusionProcess,MAPSReporting,SubmitSamplesConsent", 90)
               pref = preference[0] if preference else {}
-              parts, outputs, worst = [], [], "clean"
+              parts, outputs, worst, blind = [], [], "clean", []
               for label, path in (("설치된 폴더", P["install"]), ("설치 파일", find_setup(P)), ("휴대용 압축을 푼 폴더", st.get("bundle_dir"))):
                   if not path or not os.path.exists(path):
                       continue
                   done = run([program, "-Scan", "-ScanType", "3", "-File", path, "-DisableRemediation"], timeout=900)
                   parts.append("%s: 종료 코드 %s · %s초%s" % (label, done["rc"], done["sec"], " · 시간 초과" if done["timed_out"] else ""))
                   outputs.append("%s 출력: %s" % (label, tail(done["out"] + "\n" + done["err"], 260)))
+                  if excluded(path, pref.get("ExclusionPath")):
+                      blind.append(label)
                   if done["rc"] == 2:
                       worst = "threats"
                   elif done["rc"] != 0 and worst == "clean":
@@ -1140,12 +1160,39 @@ jobs:
               detections = ps_json("Get-MpThreatDetection | Select-Object ThreatID,ProcessName,Resources", 90)
               if detections:
                   worst = "threats"
-              verdict = {"clean": "위협 없음", "threats": "위협이 보고됨", "failed": "검사가 끝나지 못함"}[worst]
-              item(st, "D1", "pass" if worst == "clean" else "fail", "Defender 읽기 전용 검사(치료 없음): %s · %s · 이 작업 안 탐지 기록 %d건 · 실시간 보호 %s" % (verdict, "; ".join(parts), len(detections), status.get("RealTimeProtectionEnabled")), "",
-                   "엔진 %s · 정의 %s · 제외 경로 %s · 제외 확장자 %s · 제외 프로세스 %s · 압축 검사 끔 %s · %s%s" % (
-                       status.get("AMEngineVersion"), status.get("AntivirusSignatureVersion"), json.dumps(pref.get("ExclusionPath"), ensure_ascii=False)[:200], json.dumps(pref.get("ExclusionExtension"), ensure_ascii=False)[:80],
-                       json.dumps(pref.get("ExclusionProcess"), ensure_ascii=False)[:80], pref.get("DisableArchiveScanning"), " / ".join(outputs),
-                       (" · 탐지 기록: " + json.dumps(detections[:3], ensure_ascii=False)[:400]) if detections else ""))
+              verdict = {"clean": "위협 없음(종료 코드 0)", "threats": "위협이 보고됨", "failed": "검사가 끝나지 못함"}[worst]
+              exclusions = json.dumps(pref.get("ExclusionPath"), ensure_ascii=False)[:200]
+              detail = "엔진 %s · 정의 %s · 제외 경로 %s · 제외 확장자 %s · 제외 프로세스 %s · 압축 검사 끔 %s · %s%s" % (
+                  status.get("AMEngineVersion"), status.get("AntivirusSignatureVersion"), exclusions, json.dumps(pref.get("ExclusionExtension"), ensure_ascii=False)[:80],
+                  json.dumps(pref.get("ExclusionProcess"), ensure_ascii=False)[:80], pref.get("DisableArchiveScanning"), " / ".join(outputs),
+                  (" · 탐지 기록: " + json.dumps(detections[:3], ensure_ascii=False)[:400]) if detections else "")
+              if worst == "clean" and blind:
+                  # 검사 대상이 Defender 의 제외 경로 안에 있으면 '위협 없음' 은 아무것도 안 봤다는 뜻일 수 있다 - 통과로 세지 않는다
+                  item(st, "D1", "info", "Defender 읽기 전용 검사(치료 없음): %s · %s · 그러나 검사 대상(%s)이 이 러너 Defender 의 제외 경로 %s 안에 있어 실제로 파일을 본 것인지 알 수 없다 - 통과로 세지 않는다 · 실시간 보호 %s" % (
+                      verdict, "; ".join(parts), ", ".join(blind), exclusions, status.get("RealTimeProtectionEnabled")), "", detail)
+              else:
+                  item(st, "D1", "pass" if worst == "clean" else "fail", "Defender 읽기 전용 검사(치료 없음): %s · %s · 이 작업 안 탐지 기록 %d건 · 실시간 보호 %s" % (
+                      verdict, "; ".join(parts), len(detections), status.get("RealTimeProtectionEnabled")), "", detail)
+              # 양성 대조: 표준 안티바이러스 시험 문자열 파일(해로운 코드가 아니다)을 같은 방법으로 검사해 이 검사가 무엇을 볼 수 있는지 확인한다
+              control_dir = os.path.join(P["smoke"], "av-control")
+              control = os.path.join(control_dir, "standard-av-test.txt")
+              try:
+                  os.makedirs(control_dir, exist_ok=True)
+                  with open(control, "w", encoding="ascii", newline="") as handle:
+                      handle.write(eicar_text())
+                  done = run([program, "-Scan", "-ScanType", "3", "-File", control, "-DisableRemediation"], timeout=300)
+                  seen = done["rc"] == 2 or "found" in (done["out"] + done["err"]).lower() and "no threats" not in (done["out"] + done["err"]).lower()
+                  found = ps_json("Get-MpThreatDetection | Select-Object ThreatID,ProcessName,Resources", 90)
+                  item(st, "D2", "info",
+                       "양성 대조(표준 안티바이러스 시험 문자열 파일, 검사 대상은 임시 폴더 %s): %s · 종료 코드 %s · %s초 · 탐지 기록 %d건" % (
+                           "제외 경로 안" if excluded(control, pref.get("ExclusionPath")) else "제외 경로 밖",
+                           "탐지됨 - 이 러너의 검사는 파일을 실제로 본다" if (seen or found) else "탐지되지 않음 - 이 러너의 Defender 검사는 이 자리의 파일을 보지 못한다(위의 '위협 없음' 은 의미가 약하다)", done["rc"], done["sec"], len(found)),
+                       "", "출력: " + tail(done["out"] + "\n" + done["err"], 240))
+              finally:
+                  try:
+                      os.remove(control)
+                  except OSError:
+                      pass
 
 
           def phase_gui(st):
@@ -1261,7 +1308,20 @@ jobs:
                   print("정리: 내가 띄운 %d개와 같은 경로의 남은 프로세스 %s 를 번호로 끝냄" % (len(mine), left), flush=True)
 
 
-          def phase_uninstall(st):
+          '''
+
+          folder = os.path.join(os.environ["RUNNER_TEMP"], "smoke")
+          os.makedirs(folder, exist_ok=True)
+          with open(os.path.join(folder, "smoke_lib.py"), "a", encoding="utf-8", newline="\n") as handle:
+              handle.write(PART)
+
+      - name: "스모크 도우미 풀기 5/5 (진단 전용 파이썬 파일 하나를 러너 임시 폴더에 쓴다)"
+        if: always()
+        shell: python {0}
+        run: |
+          import os
+
+          PART = r'''def phase_uninstall(st):
               P = st["paths"]
               install_dir = P["install"]
               exe = os.path.join(install_dir, EXE_NAME)
@@ -1293,7 +1353,7 @@ jobs:
               good = reg_gone and not left_user and not left_common and not install_left
               item(st, "U2", "pass" if good else "fail",
                    "제거 뒤: 설치 폴더 %s · 사용자 시작 메뉴에 남은 새 바로가기 %d개 · 제거 항목 %s" % ("없음" if not install_left else "남음 %s" % leftovers, len(left_user), "모두 사라짐" if reg_gone else reg_text(entries)), "T-INST-10",
-                   "로그 사실: " + " ## ".join(log_summary(log)["fact_lines"][:8]) + " ## 경고성 %d줄: %s" % (log_summary(log)["warn_count"], " ## ".join(log_summary(log)["warn_lines"][:4])))
+                   "로그 사실: " + " ## ".join(log_summary(log)["fact_lines"][:8]) + " ## 경고성 %d줄: %s" % (log_summary(log)["warn_count"], " ## ".join(log_summary(log)["warn_lines"][:4])) + " ## 로그 끝 줄: " + " ## ".join(log_summary(log)["tail_lines"]))
               state = data_state(P["data"], st["sentinel"])
               item(st, "U3", "pass" if state["kept"] else "fail",
                    "제거 뒤 가짜 사용자 데이터 %s(데이터 폴더 %s) · 새로 생긴 파일 %d개" % ("그대로 남음" if state["kept"] else "잃음 %s" % (state["missing"] + state["changed"]), P["data"], len(state["extra"])), "T-INST-10",
@@ -1324,21 +1384,8 @@ jobs:
                   item(st, "P2", "skip", "설치 직후의 바이트 비교 결과가 없어 정리하지 못했다")
 
 
-          '''
-
-          folder = os.path.join(os.environ["RUNNER_TEMP"], "smoke")
-          os.makedirs(folder, exist_ok=True)
-          with open(os.path.join(folder, "smoke_lib.py"), "a", encoding="utf-8", newline="\n") as handle:
-              handle.write(PART)
-
-      - name: "스모크 도우미 풀기 5/5 (진단 전용 파이썬 파일 하나를 러너 임시 폴더에 쓴다)"
-        if: always()
-        shell: python {0}
-        run: |
-          import os
-
-          PART = r'''def phase_x3(st):
-              """추가 시험 한 바퀴: 한글·공백·긴 경로·다른 드라이브에 설치 → 자가 점검 → 한글 데이터 폴더로 앱 → 켜 둔 채 업데이트 호출(/CLOSEAPPLICATIONS) → 제거."""
+          def phase_x3(st):
+              """추가 시험 한 바퀴: 한글·공백·긴 경로·다른 드라이브에 설치 → 자가 점검 → 한글 데이터 폴더로 앱 → 켜 둔 채 업데이트 호출(/CLOSEAPPLICATIONS) → 앱을 켜 둔 채 제거 → 마무리 제거."""
               P = st["paths"]
               setup = find_setup(P)
               zip_map = st.get("zip_map", {})
@@ -1354,6 +1401,7 @@ jobs:
               log1 = os.path.join(P["smoke"], "logs", "x3-install.log")
               log2 = os.path.join(P["smoke"], "logs", "x3-update.log")
               log3 = os.path.join(P["smoke"], "logs", "x3-uninstall.log")
+              log4 = os.path.join(P["smoke"], "logs", "x3-uninstall-running.log")
               mine = []
               try:
                   result = run([setup, *SILENT_INSTALL, "/DIR=" + base, "/LOG=" + log1], timeout=300)
@@ -1394,23 +1442,42 @@ jobs:
                        "켜 둔 앱 위에 업데이트 호출(%s %s) - 문서가 아직 못 본 재측정: Setup 종료 코드 %s · %s초 · 켜 둔 앱 %s · 새로 떠 있는 exe 프로세스 %d개(설치 도구가 다시 띄웠나) · 같은 위치에 적용 %s(기본 위치 폴더 생김 %s) · 파일 바이트 %s" % (
                            " ".join(SILENT_INSTALL), " ".join(UPDATE_EXTRA), update["rc"], update["sec"], "닫힘" if closed else "그대로 켜져 있음", len(after_procs),
                            "예" if update_ok_tree else "아니오", default_exists, "같음" if update_ok_tree else cmp_text(still)),
-                       "T-INST-13 관련(측정)", "로그 사실: " + " ## ".join(summary["fact_lines"]) + " ## 경고성 %d줄: %s" % (summary["warn_count"], " ## ".join(summary["warn_lines"][:4])))
+                       "T-INST-13 관련(측정)", "로그 사실: " + " ## ".join(summary["fact_lines"]) + " ## 경고성 %d줄: %s" % (summary["warn_count"], " ## ".join(summary["warn_lines"][:4])) + " ## 로그 끝 줄: " + " ## ".join(summary["tail_lines"]))
+                  # 앱을 닫지 않고 '앱 및 기능' 에서 제거하는 흔한 경우 - 무음 제거를 앱이 켜진 채로 돌려 본다(제거 도구에는 앱을 닫으라는 인자를 주지 않는다)
+                  running = first if first.poll() is None else start([exe], env_extra={"CHANCEBLOG_DESKTOP_DATA": korean_data}, cwd=base)
+                  if running is not None and running is not first:
+                      mine.append(running)
+                      wait_main_window(running, 60)
+                  if running is None or running.poll() is not None:
+                      item(st, "X4", "skip", "앱을 켜 둔 채 제거를 시험하려고 앱을 다시 띄우지 못했다")
+                  else:
+                      removed = run([uninstaller, *SILENT_UNINSTALL, "/LOG=" + log4], timeout=300)
+                      gone4 = wait_until(lambda: not os.path.exists(exe) and not os.path.exists(uninstaller), 60, 0.5)
+                      closed4 = running.poll() is not None
+                      left = sorted(os.listdir(base))[:8] if os.path.isdir(base) else []
+                      tail4 = log_summary(log4)
+                      item(st, "X4", "info" if (removed["rc"] == 0 and not removed["timed_out"]) else "fail",
+                           "앱을 켜 둔 채 무음 제거(%s): 종료 코드 %s · %s초 · 켜 둔 앱 %s · 60초 안에 파일 %s · 설치 폴더에 남은 것 %s" % (
+                               " ".join(SILENT_UNINSTALL), removed["rc"], removed["sec"], "닫힘" if closed4 else "그대로 켜져 있음", "모두 사라짐" if gone4 else "남아 있음", left or "없음"),
+                           "T-INST-10 관련(측정)", "로그 사실: " + " ## ".join(tail4["fact_lines"][:10]) + " ## 경고성 %d줄: %s" % (tail4["warn_count"], " ## ".join(tail4["warn_lines"][:4])) + " ## 로그 끝 줄: " + " ## ".join(tail4["tail_lines"]))
               finally:
                   for proc in mine:
                       kill_tree(proc.pid)
                   if os.path.isfile(exe):
-                      left = procs_of(exe)
-                      kill_pids(left)
-                      if left:
+                      left_procs = procs_of(exe)
+                      kill_pids(left_procs)
+                      if left_procs:
                           time.sleep(2)
+                  done = {"rc": "-", "sec": "-"}
                   if os.path.isfile(uninstaller):
                       done = run([uninstaller, *SILENT_UNINSTALL, "/LOG=" + log3], timeout=300)
-                      gone = wait_until(lambda: not os.path.exists(exe) and not os.path.exists(uninstaller), 120, 1.0)
-                      reg_gone = not any(reg_state().values())
-                      data_left = os.path.isdir(korean_data)
-                      item(st, "X3", "pass" if (done["rc"] == 0 and gone and reg_gone) else "fail",
-                           "한글·긴 경로 설치본 제거: 종료 코드 %s · %s초 · 파일 %s · 제거 항목 %s · 설치 폴더 %s" % (done["rc"], done["sec"], "사라짐" if gone else "남음", "사라짐" if reg_gone else "남음", "남음 " + str(sorted(os.listdir(base))[:6]) if os.path.isdir(base) else "없음"), "T-INST-06",
-                           "한글 데이터 폴더가 앱을 켜기만 해서 생겼나: %s" % data_left)
+                  gone = wait_until(lambda: not os.path.exists(exe) and not os.path.exists(uninstaller), 120, 0.5)
+                  reg_gone = not any(reg_state().values())
+                  data_left = os.path.isdir(korean_data)
+                  item(st, "X3", "pass" if (gone and reg_gone and done["rc"] in (0, "-")) else "fail",
+                       "한글·긴 경로 설치본 마무리 제거(앞의 X4 에서 이미 지워졌으면 건너뜀): 종료 코드 %s · %s초 · 파일 %s · 제거 항목 %s · 설치 폴더 %s" % (
+                           done["rc"], done["sec"], "사라짐" if gone else "남음", "사라짐" if reg_gone else "남음", ("남음 " + str(sorted(os.listdir(base))[:6])) if os.path.isdir(base) else "없음"), "T-INST-06",
+                       "한글 데이터 폴더가 앱을 켜기만 해서 생겼나: %s" % data_left)
 
 
           def phase_summary(st):
@@ -1481,7 +1548,7 @@ jobs:
 
           import hashlib
 
-          EXPECTED = "26b7762f09692b7c70a2b96cd93efa1df16c79c76ca4dc27c50f4c6cb2081155"
+          EXPECTED = "be98bafbaf6bc40c31591e544096d6b3849c554b86d6c8eaa70885c4a6c4ef87"
           actual = hashlib.sha256(open(os.path.join(folder, "smoke_lib.py"), "rb").read()).hexdigest()
           print("smoke_lib sha256", actual, "expected", EXPECTED, flush=True)
           if actual != EXPECTED:
