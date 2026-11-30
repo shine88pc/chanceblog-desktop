@@ -44,7 +44,7 @@
 | B02 | `CHANGELOG.md:3` | `설치 파일이 있는 릴리스는` | '설치 파일이 있는 첫 릴리스는 1.0.0 이다.' | — | DOCS(b) | 고침 |
 | B03 | `CHANGELOG.md:5` | `## [0.1.0-preview.1] — 2026-11-11` | 맨 위에 새 절 `## [1.0.0] — 날짜`(사용자용 릴리스 노트 — [`RELEASE.md`](RELEASE.md) 의 '릴리스 노트 규칙'). 새 절을 맨 위에 더했고 이 옛 절은 지우지 않고 그대로 둔다(아래로 내려갔다 — 조각이 남는다) | test_repo_layout(VersionTest)·test_packaging_docs(첫 절이 VERSION 과 같다는 단언) | DOCS(b) | 고치지 않음 |
 | B04 | `CHANGELOG.md:32` | `(설계 단계, 설치 파일 없음)` | 옛 변경(0.0.0)의 기록이라 고치지 않는다 | — | — | 고치지 않음 |
-| B05 | `docs/DECISIONS.md:19` | `**라이선스**: 아직 정하지 않았다` | D-13 의 옛 문장은 과거 기록이라 지우지 않고 그대로 둔다. 확인 C(확인 051)의 라이선스 결정은 같은 행 맨 앞에 덧붙여 덮었고 `LICENSE` 파일을 더했다(그래서 조각이 아직 있다) | — | DOCS(b) | 고치지 않음 |
+| B05 | `docs/DECISIONS.md:19` | `**라이선스**: 아직 정하지 않았다` | D-13 의 옛 문장은 과거 기록이라 지우지 않고 그대로 둔다. 확인 C(확인 051)의 라이선스 결정은 같은 행 맨 앞에 덧붙여 덮었고 `LICENSE` 파일을 더했다(그래서 조각이 아직 있다). 이 변경은 M150(앱 PR #102)으로 병합됐다 | — | DOCS(b) | 고치지 않음 |
 
 ### 2-3. 구조·보안·오류 안내 문서
 
@@ -54,13 +54,13 @@
 | C02 | `docs/ARCHITECTURE.md:61` | `업데이트 확인·서명 검증·백업·적용·롤백([` | `update/` 줄을 실제로 만든 모양(모듈 이름·하는 일)으로 | — | UPDATE | 대기 |
 | C03 | `docs/ARCHITECTURE.md:102` | `Blogger·예약 작업·자동 업데이트·설치 파일·보조 AI` | '하지 않는 것' 목록을 v1.0 사실로(Blogger·자동 업데이트·설치 파일을 만들었다면 지우고 앱이 하지 않는 것만 남긴다) | — | UPDATE·BLOGGER·INSTALLER | 대기 |
 | C04 | `docs/ARCHITECTURE.md:133` | `발행 기록)은 아직 없고 사이드바` | 알려 둔 한계의 화면 목록을 릴리스 때의 화면으로 | — | GUI | 대기 |
-| C05 | `docs/ARCHITECTURE.md:83` | `이 시험 버전은 이 칸들을 받지 않는다` | 용도 표의 `blogger` 줄 — BLOGGER 가 입력을 연 뒤의 사실로 | — | BLOGGER | 대기 |
-| C06 | `docs/ARCHITECTURE.md:84` | `이 시험 버전은 외부 게시가 꺼져 있어` | 용도 표의 `github_repo` 줄 — PUBPR 가 가지 올리기를 연 뒤의 사실로 | — | PUBPR | 대기 |
+| C05 | `docs/ARCHITECTURE.md:83` | `이 시험 버전은 이 칸들을 받지 않는다` | 용도 표의 `blogger` 줄 — BLOGGER 가 입력을 연 뒤의 사실로 | — | BLOGGER | 고침 |
+| C06 | `docs/ARCHITECTURE.md:84` | `이 시험 버전은 외부 게시가 꺼져 있어` | 용도 표의 `github_repo` 줄 — PUBPR 가 가지 올리기를 연 뒤의 사실로 | — | PUBPR | 고침 |
 | C07 | `docs/ARCHITECTURE.md:183` | `설치 프로그램·자동 업데이트가 아니다` | Package 절의 첫 문단을 '휴대용 묶음과 설치 파일을 함께 만드는 도구' 로(절 제목은 시험이 못박는다) | test_packaging_docs(ARCHITECTURE 의 이 절 제목·필요한 낱말 단언) | INSTALLER·DOCS(b) | 대기 |
 | C08 | `docs/ARCHITECTURE.md:193` | `설정 화면과 GitHub Release 에서 같게 보인다` | '화면 버전 = CHANGELOG 맨 위 = Release 제목' 을 지키는 규칙·시험을 가리키는 문장으로([`RELEASE.md`](RELEASE.md) 릴리스 노트 규칙) | test_repo_layout(VersionTest) | RELEASE·FINAL | 대기 |
 | C09 | `docs/SECURITY.md:18` | `미구현 설계다 — 이 시험 버전에는 업데이트 경로가 없다` | §1 의 업데이트 서명 개인키 문단을 구현된 사실(공개키 위치·서명 대상)로 | test_security_as2b_docs | UPDATE | 대기 |
 | C10 | `docs/SECURITY.md:30` | `이 시험 버전에는 업데이트 경로가 없다(미구현 설계)` | §3 업데이트 보안을 구현된 내려받기·서명·해시 검증·다운그레이드 거부 설명으로 | test_security_as2b_docs(옛 §3 문장과 이 문장을 단언한다 — 새 사실로 바꾼다) | UPDATE | 대기 |
-| C11 | `docs/SECURITY.md:10` | `이 시험 버전은 입력 칸이 없고` | Blogger OAuth 줄 — BLOGGER 가 입력을 연 뒤의 사실로 | test_external_write_gate | BLOGGER | 대기 |
+| C11 | `docs/SECURITY.md:10` | `이 시험 버전은 입력 칸이 없고` | Blogger OAuth 줄 — BLOGGER 가 입력을 연 뒤의 사실로 | test_external_write_gate | BLOGGER | 고침 |
 | C12 | `docs/SECURITY.md:130` | `이 시험 버전에는 글을 외부로 쓰는 길이` | PCSEC1 절의 '네 겹으로 막혀 있다' 를 PUBPR·BLOGGER 가 연 범위의 사실로(켠 길과 막힌 길을 나눠) | test_external_write_gate·test_external_write_zero | PUBPR·BLOGGER | 대기 |
 | C13 | `docs/TROUBLESHOOTING.md:130` | `이 시험 버전은 외부 쓰기가 소스 상수로 완전히 꺼져 있고` | `EXTERNAL_WRITE_DISABLED` 행을 켠 범위의 사실로. 표를 고치면 `python scripts/sync_errors.py` 로 `errors/catalog.py` 를 다시 만든다 | test_errors_catalog·test_errors_wording | PUBPR | 대기 |
 | C14 | `docs/TROUBLESHOOTING.md:100` | `UPDATE_SIGNATURE_INVALID` | §7 의 `UPDATE_*` 행은 표에만 있고 일으키는 코드가 없다 — UPDATE 가 실제로 일으키는 곳을 이어 행 문구를 확정한다. `UPDATE_DOWNGRADE_BLOCKED` 의 안내는 `RELEASE.md` 를 가리킨다(복구 모드 설명이 그 문서에 남아야 한다) | test_errors_catalog·test_errors_wording | UPDATE | 대기 |
@@ -75,7 +75,7 @@
 | D02 | `docs/RELEASE.md:14` | `BlogPublisher-Setup-x.y.z.exe` | 산출물 이름을 실제 제품 이름(`ChanceBlogDesktop-…`, 확인 C 추천: 유지)으로 | — | RELEASE·INSTALLER | 대기 |
 | D03 | `docs/RELEASE.md:14` | `채널은 Stable·Beta·Dev` | 확인 C 가 정한 채널 수와 태그 규칙(추천: Stable 하나, `vX.Y.Z`)으로 | — | RELEASE | 대기 |
 | D04 | `docs/RELEASE.md:40` | `## 확인하지 못한 것` | 설치 도구 시험(spike) 결과로 '확인함·확인 못 함' 을 갱신한다 | — | INSTALLER | 대기 |
-| D05 | `docs/PACKAGE.md:1` | `# 개인 PC 제한 시험용 Package — 만들기·구성·점검` | 제목과 굵은 안내 줄(공개 배포용이 아닙니다)을 v1.0 휴대용 Package 설명으로 | test_packaging_docs(제목·둘째 줄을 글자 그대로 단언)·test_docs_entrance | INSTALLER·DOCS(b) | 대기 |
+| D05 | `docs/PACKAGE.md:1` | `# 개인 PC 제한 시험용 Package — 만들기·구성·점검` | 제목과 굵은 안내 줄(공개 배포용이 아닙니다)을 v1.0 휴대용 Package 설명으로 | test_packaging_docs(제목·둘째 줄을 글자 그대로 단언)·test_docs_entrance | INSTALLER·DOCS(b) | 고침 |
 | D06 | `docs/PACKAGE.md:9` | `자동 업데이트·서비스 등록이 **없다**` | 휴대용과 설치형 둘의 차이 표로(설치 위치·시작 메뉴·제거·업데이트) | — | INSTALLER | 대기 |
 | D07 | `docs/PACKAGE.md:113` | `아이콘이 없다` | 아이콘이 들어갔다면 사실로 | test_packaging_docs(§10 에 이 낱말이 있다는 단언) | INSTALLER | 대기 |
 | D08 | `docs/PACKAGE.md:115` | `업데이트·롤백·마이그레이션 코드가 없다` | UPDATE 가 만든 사실(내려받기·백업·적용·롤백)과 남은 한계로 | test_packaging_docs(§10 에 '업데이트·롤백' 이 있다는 단언) | UPDATE | 대기 |
@@ -109,7 +109,7 @@
 
 | 번호 | 점검 | 확인 방법 | 담당 |
 |---|---|---|---|
-| G01 | `LICENSE` 파일이 저장소 맨 위에 있다(MIT — D-13, 확인 C) | 파일이 있고 묶음의 `LICENSES/LICENSE.txt` 와 바이트까지 같으며 `LICENSES/` 의 제3자 고지와 어긋나지 않는다 | DOCS(b) |
+| G01 | `LICENSE` 파일이 저장소 맨 위에 있다(MIT — D-13, 확인 C) | 파일이 있고 묶음의 `LICENSES/LICENSE.txt` 와 바이트까지 같으며 `LICENSES/` 의 제3자 고지와 어긋나지 않는다(`LICENSE` 는 M150, 앱 PR #102 로 main 에 들어왔다) | DOCS(b) |
 | G02 | `VERSION` = `CHANGELOG.md` 맨 위 절 = 화면 '정보' 의 버전 = 묶음 정보의 버전 = Release 제목 | `RELEASE.md` 의 '릴리스 노트 규칙' 대로 시험·점검 스크립트가 같은 값인지 본다 | FINAL·RELEASE |
 | G03 | 티스토리가 `src`·`packaging`·`.github` 에 한 글자도 없다(완료 기준 8) | 낱말 검색 0건(`D-01`) | FINAL |
 | G04 | 후보 산출물(설치 파일·휴대용 zip·로그·백업·진단 복사)에 키 모양이 없다 | `security/scan.py` 로 훑는다 | FINAL |

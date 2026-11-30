@@ -114,7 +114,7 @@ class CheckTest(FlowCase):
 
     def test_refusals_carry_the_documented_codes_and_the_last_check_is_recorded(self):
         cases = (("낮은 판", dict(current_version="2.0.0"), "UPDATE_DOWNGRADE_BLOCKED"), ("최소 버전", dict(current_version="0.9.0"), "UPDATE_NEEDS_MANUAL_INSTALL"),
-                 ("설치 종류", dict(install_kind="velopack"), "UPDATE_NEEDS_MANUAL_INSTALL"), ("출하 키(비어 있음)", dict(keyring=keys.shipped_keyring()), "UPDATE_SIGNATURE_INVALID"))
+                 ("설치 종류", dict(install_kind="velopack"), "UPDATE_NEEDS_MANUAL_INSTALL"), ("출하 키(운영자가 만든 공개키 — 시험용 서명은 모르는 키)", dict(keyring=keys.shipped_keyring()), "UPDATE_SIGNATURE_INVALID"))
         for label, overrides, code in cases:
             with self.subTest(label=label):
                 self.assertEqual(code_of(self.check, **overrides), code)

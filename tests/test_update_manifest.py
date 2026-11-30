@@ -1,7 +1,7 @@
 """`update/manifest.py` 시험(UPDATE 설계서 3-2·4절 U1–U8·U12, v1update U-1) — 서명 매니페스트의 읽기·서명 확인·규칙 검사.
 
 지키는 것:
-  1) 서명이 맞고 모든 칸이 규칙에 맞는 매니페스트는 받아들여진다(현재 키·예비 키 둘 다). 출하 키 목록(비어 있음)으로는 어떤 서명도 '모르는 키' 로 거절된다.
+  1) 서명이 맞고 모든 칸이 규칙에 맞는 매니페스트는 받아들여진다(현재 키·예비 키 둘 다). 출하 키 목록(운영자가 만든 공개키 둘)으로는 시험용 서명이 '모르는 키' 로 거절된다.
   2) **서명 확인 전에는 값을 믿지 않는다** — 칸이 틀렸고 서명도 틀린 것은 `UPDATE_SIGNATURE_INVALID` 이고(칸 검사는 서명 뒤), 서명이 맞고 칸이 틀린 것은 `UPDATE_MANIFEST_INVALID` 다. 서명은 접두어 + 바이트 그대로다(도메인 분리·바이트 하나·키 이름표·폐기).
   3) 엄격한 읽기: 크기·BOM·CRLF·끝의 줄바꿈·같은 키·모르는 키·빠진 키·깊이·소수·불리언·null·제어 문자·서명 파일 모양.
   4) 칸 규칙: 스키마·제품·채널·버전·태그·`seq`(= 발행 시각 숫자)·시각·유효 기간·최소 버전·`key_id`·`commit`·설치 도구·안내 글·파일 목록(이름 규칙·크기·해시·역할별 이름).
@@ -83,6 +83,8 @@ class AcceptTest(unittest.TestCase):
             self.assertEqual(found.total_bytes(), 46000000 + 41000000 + 800)
             self.assertEqual(found.summary, "글 목록이 더 빨리 열려요.")
 
+    # 이름의 'empty' 는 출하 목록이 비어 있던 때의 흔적이다 — 시험 id 를 지키려고 이름은 그대로 두고, 지금 출하 목록에는 운영자가 만든 공개키 둘이 있어
+    # 시험용 서명의 이름표는 그 목록에 없는 '모르는 키' 로 거절된다(결정 D-902).
     def test_the_shipped_empty_keyring_refuses_everything_as_an_unknown_key(self):
         data, signature = signed()
         self.assertEqual(reason_of(check, data, signature, keyring=keys.shipped_keyring()), ("UPDATE_SIGNATURE_INVALID", "unknown_key"))

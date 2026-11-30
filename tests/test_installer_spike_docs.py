@@ -194,7 +194,7 @@ class SectionsTest(unittest.TestCase):
 
     def test_the_new_text_does_not_move_any_existing_line(self):
         """새 줄·새 절은 끝에 덧붙였다 — 이 시험은 각 파일의 새 단락 앞에 기존 단락이 그대로 있음을 가볍게 확인한다(맨 위 제목)."""
-        self.assertTrue(read("docs/PACKAGE.md").startswith("# 개인 PC 제한 시험용 Package"))
+        self.assertTrue(read("docs/PACKAGE.md").startswith("# 설치 파일·휴대용 압축 파일(Package)"))          # 의도적 갱신(점검표 D05): 제목이 1.0.0 의 사실로 바뀌었다
         self.assertTrue(read("docs/RELEASE.md").startswith("# 설치 파일·자동 업데이트·릴리스"))
         self.assertTrue(read("CHANGELOG.md").startswith("# 변경 이력"))
 

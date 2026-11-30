@@ -225,8 +225,8 @@ class PackageDocTest(unittest.TestCase):
 
     def test_title_notice_and_clean_text_rules(self):
         lines = [line for line in self.text.splitlines() if line.strip()]
-        self.assertTrue(lines[0].startswith("# 개인 PC 제한 시험용 Package"))
-        self.assertEqual(lines[1], "**개인 PC 제한 시험용, 미서명 Package — 공개 배포용이 아닙니다**")
+        self.assertTrue(lines[0].startswith("# 설치 파일·휴대용 압축 파일(Package)"))          # 의도적 갱신(점검표 D05): 1.0.0 은 개인 PC 제한 시험용이 아니다 — 시험용·공개 배포 금지 말투를 사실(코드 서명 없음)로
+        self.assertEqual(lines[1], "**코드 서명 없음 — 처음 실행할 때 윈도 경고(SmartScreen)가 뜰 수 있습니다**")
         self.assertNotIn(TILDE, self.text)
         self.assertIsNone(URL.search(self.text))
         for target in LINK.findall(self.text):
