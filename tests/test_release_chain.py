@@ -508,6 +508,24 @@ class PackageInfoTest(unittest.TestCase):
         folder = new_release(self, STABLE, info_extra={"channel": "personal-pc-preview"})
         self.assertEqual(check(folder, STABLE), [], "옛 채널 이름은 사슬이 판정하지 않는다(다른 갈래가 정한다)")
 
+    def test_the_channel_the_package_builder_writes_is_the_one_the_chain_accepts_for_both_shapes_of_a_release_version(self):
+        """A7(D-901): `pkgcommon.channel_of` 가 만드는 이름(정식 stable·후보 rc)은 사슬이 버전과 같다고 보는 이름이고 사슬의 `channel_of` 와 같다 —
+        채널을 상수 하나(stable)로 두면 후보(rc) 길이 `info_channel` 로 막히므로 이 짝을 시험이 지킨다. 정식 채널 이름은 앱의 업데이트 매니페스트와도 같다."""
+        for version in (STABLE, RC):
+            with self.subTest(version=version):
+                channel = pc.channel_of(version)
+                self.assertEqual(channel, rc.channel_of(version))
+                folder = new_release(self, version, info_extra={"channel": channel})
+                self.assertEqual(check(folder, version), [])
+        self.assertEqual(set(pc.CHANNELS) - {pc.CHANNEL_DEV}, set(manifest.CHANNELS_OFFLINE))
+        self.assertEqual((rc.KIND_STABLE, rc.KIND_RC), (pc.CHANNEL_STABLE, pc.CHANNEL_RC))
+        for version in ("0.1.0-preview.1", "1.0.0-beta", "1.0.0+3", "01.0.0", "1.0.0-rc.0"):
+            with self.subTest(version=version):
+                self.assertEqual(pc.channel_of(version), pc.CHANNEL_DEV)
+                self.assertIsNone(rc.version_kind(version), "릴리스 사슬이 받지 않는 모양은 모두 dev 다")
+        folder = new_release(self, STABLE, info_extra={"channel": pc.channel_of(RC)})
+        self.assertIn("info_channel", codes(check(folder, STABLE)), "후보 이름을 정식 정보에 쓰면 사슬이 거절한다")
+
     def test_artifacts_when_present_must_equal_the_candidate_record(self):
         folder = new_release(self)
         record = json.loads((folder / "release_candidate.json").read_text(encoding="utf-8"))

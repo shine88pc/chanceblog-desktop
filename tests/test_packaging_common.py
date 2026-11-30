@@ -20,12 +20,29 @@ URL = re.compile(r"(?i)(https?|ftp)://|www[.]")
 
 class NamesTest(unittest.TestCase):
     def test_the_names_and_the_notice_are_exactly_these(self):
-        self.assertEqual((pc.PRODUCT, pc.EXE_NAME, pc.CHANNEL), ("ChanceBlog Desktop", "ChanceBlogDesktop", "personal-pc-preview"))
-        self.assertEqual(pc.NOTICE, "개인 PC 제한 시험용, 미서명 Package")
-        self.assertEqual(pc.NOTICE_LONG, "개인 PC 제한 시험용, 미서명 Package — 공개 배포용이 아닙니다")
+        self.assertEqual((pc.PRODUCT, pc.EXE_NAME, pc.CHANNELS), ("ChanceBlog Desktop", "ChanceBlogDesktop", ("stable", "rc", "dev")))
+        self.assertEqual(pc.NOTICE, "코드 서명 없음")
+        self.assertEqual(pc.NOTICE_LONG, "코드 서명 없음 — 처음 실행할 때 윈도 경고(SmartScreen)가 뜰 수 있습니다")
+        for old in ("개인 PC 제한 시험용", "공개 배포용이 아닙니다", "personal-pc-preview"):          # 1.0.0 은 개인 PC 제한 시험용이 아니다(점검표 E02·E03)
+            self.assertNotIn(old, pc.NOTICE_LONG + " ".join(pc.CHANNELS), old)
         self.assertEqual((pc.INFO_JSON, pc.INFO_MD, pc.SUMS_NAME, pc.LICENSES_DIR), ("PACKAGE_INFO.json", "PACKAGE_INFO.md", "SHA256SUMS", "LICENSES"))
         self.assertEqual(pc.LICENSE_FILES, ("LGPL-3.0.txt", "GPL-3.0.txt", "PYTHON-LICENSE.txt", "PYINSTALLER-COPYING.txt", "THIRD_PARTY_NOTICES.md"))
         self.assertEqual(pc.FILES_EXCLUDED_FROM_LIST, ("PACKAGE_INFO.json", "PACKAGE_INFO.md"))
+
+    def test_the_channel_follows_the_shape_of_the_version(self):
+        """A7(D-901): `PACKAGE_INFO.json` 의 channel 은 버전에서 만든다 — 정식 `X.Y.Z` 는 stable, 후보 `X.Y.Z-rc.N` 은 rc, 그 밖의 모양은 dev. 릴리스 사슬은 stable·rc 이면 버전과 같은지 따지므로 후보에 stable 이 적히면 안 된다."""
+        for version, channel in (("1.0.0", "stable"), ("0.0.0", "stable"), ("12.34.56", "stable"), ("1.0.0-rc.1", "rc"), ("0.9.0-rc.12", "rc"),
+                                 ("0.1.0-preview.1", "dev"), ("1.0.0-beta", "dev"), ("1.0.0+3", "dev"), ("1.0.0-rc.0", "dev"), ("1.0.0-rc.01", "dev"), ("01.0.0", "dev"), ("1.0.0-RC.1", "dev"),
+                                 ("1.0", "dev"), ("", "dev"), (" 1.0.0", "dev"), ("1.0.0\n", "dev"), (None, "dev"), (100, "dev")):
+            with self.subTest(version=version):
+                self.assertEqual(pc.channel_of(version), channel)
+        self.assertEqual(set(pc.CHANNELS), {"stable", "rc", "dev"})
+
+    def test_a_non_ascii_digit_is_not_a_release_number(self):
+        self.assertEqual(pc.channel_of("1.0.\u0661"), "dev")                          # 아랍 인도 숫자 하나 — 정식 번호로 읽지 않는다
+        for version in ("1.0.1\u0661", "1.\u06610.0", "1.1\u0661.0", "1\u06610.0.0", "1.0.0-rc.1\u0661", "1.0.0-rc.\u0661"):   # 첫 글자만이 아니라 둘째 글자 이후도(정규식이 `release_chain` 과 둘로 복제돼 있어 어긋나기 쉽다)
+            with self.subTest(version=version):
+                self.assertEqual(pc.channel_of(version), "dev")
 
     def test_the_zip_and_the_top_folder_names_follow_the_version(self):
         self.assertEqual(pc.zip_name("0.1.0-preview.1"), "ChanceBlogDesktop-0.1.0-preview.1-win64.zip")
@@ -77,7 +94,7 @@ class AppDriftTest(unittest.TestCase):
         self.assertEqual(pc.VERSION_PATTERN, app_version._NUMBER.pattern)
         self.assertEqual(pc.NOTICE, app_version.PACKAGE_NOTICE)
         self.assertEqual(pc.TRIAL_NOTICE, app_version.PACKAGE_TRIAL_NOTICE)
-        self.assertEqual(pc.CHANNEL, app_version.PACKAGE_CHANNEL)
+        self.assertEqual(pc.CHANNELS, app_version.PACKAGE_CHANNELS)
         self.assertEqual(pc.INFO_JSON, app_version.PACKAGE_INFO_NAME)
 
     def test_the_version_parsers_agree_on_many_inputs(self):
@@ -180,7 +197,7 @@ class InstallerConstantsTest(unittest.TestCase):
 
     def test_the_new_constants_exist_with_the_right_kinds_and_the_old_ones_are_unchanged(self):
         self.assertEqual(pc.SCHEMA, 1, "바깥 정보의 schema 번호는 올리지 않았다(설계서 P3 의 schema 2 는 RELEASE·UPDATE 갈래 몫)")
-        self.assertEqual((pc.CHANNEL, pc.NOTICE_LONG), ("personal-pc-preview", "개인 PC 제한 시험용, 미서명 Package — 공개 배포용이 아닙니다"))
+        self.assertEqual((pc.CHANNELS, pc.NOTICE_LONG), (("stable", "rc", "dev"), "코드 서명 없음 — 처음 실행할 때 윈도 경고(SmartScreen)가 뜰 수 있습니다"))        # 의도적 갱신(A7, D-901): 1.0.0 의 사실로 — 채널은 정식 이름, 안내는 코드 서명 없음
         self.assertIsInstance(pc.INNO_MIN_VERSION, tuple)
         self.assertIsInstance(pc.INNO_SILENT_INSTALL_ARGS, tuple)
         self.assertIsInstance(pc.INNO_SILENT_UNINSTALL_ARGS, tuple)

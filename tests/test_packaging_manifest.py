@@ -17,7 +17,7 @@ mm = ps.make_manifest
 pc = ps.pkgcommon
 TILDE = chr(0x7E)
 URL = re.compile(r"(?i)(https?|ftp)://|www[.]")
-FIRST_LINE = "**개인 PC 제한 시험용, 미서명 Package — 공개 배포용이 아닙니다**"
+FIRST_LINE = "**코드 서명 없음 — 처음 실행할 때 윈도 경고(SmartScreen)가 뜰 수 있습니다**"          # 의도적 갱신(A7, D-901): 1.0.0 은 개인 PC 제한 시험용이 아니다 — 사실은 코드 서명이 없다는 것
 
 
 sample_info = ps.sample_info
@@ -537,7 +537,7 @@ class InfoTest(unittest.TestCase):
 
     def test_the_common_fields_are_the_eight_things_the_operator_asked_for(self):
         info = sample_info("inner")
-        self.assertEqual((info["schema"], info["product"], info["channel"], info["notice"], info["version"]), (1, "ChanceBlog Desktop", "personal-pc-preview", pc.NOTICE_LONG, ps.VERSION))
+        self.assertEqual((info["schema"], info["product"], info["channel"], info["notice"], info["version"]), (1, "ChanceBlog Desktop", "dev", pc.NOTICE_LONG, ps.VERSION))          # 의도적 갱신(A7, D-901): 미리보기 글자가 붙은 시험용 번호의 채널은 dev — 정식·후보의 채널은 아래 시험이 못박는다
         self.assertEqual(set(info["git"]), {"repository", "commit", "tree", "clean", "committed_utc"})
         self.assertEqual(info["git"]["commit"], ps.FAKE_COMMIT)
         self.assertEqual(set(info["dependencies"]), {"python", "lock_file", "lock_sha256", "wheel_hashes_in_lock", "packages"})
@@ -546,6 +546,15 @@ class InfoTest(unittest.TestCase):
         self.assertEqual(set(info["signing"]), {"signed", "exe", "summary", "signed_third_party_binaries"})
         self.assertIn("SmartScreen", info["smartscreen"])
         self.assertEqual(info["file_count"], len(info["files"]))
+
+    def test_the_channel_follows_the_version_and_a_release_number_gets_the_official_channel_name(self):
+        """A7(D-901): 정식 `X.Y.Z` 는 stable, 후보 `X.Y.Z-rc.N` 은 rc — 릴리스 사슬이 stable·rc 이면 버전의 모양과 같은지 따지므로 상수 하나로 둘 수 없다."""
+        for variant in ("inner", "outer"):
+            for version, channel in (("1.0.0", "stable"), ("1.0.0-rc.1", "rc"), (ps.VERSION, "dev")):
+                with self.subTest(variant=variant, version=version):
+                    info = ps.sample_info(variant, version=version)
+                    self.assertEqual((info["version"], info["channel"], info["notice"]), (version, channel, pc.NOTICE_LONG))
+                    self.assertEqual(json.loads(mm.render_json(info))["channel"], channel)
 
     def test_the_json_is_utf8_with_lf_ends_and_round_trips(self):
         text = mm.render_json(sample_info("outer"))
@@ -570,6 +579,29 @@ class MarkdownTest(unittest.TestCase):
         for variant in ("inner", "outer"):
             with self.subTest(variant=variant):
                 self.assertEqual(self.render(variant).splitlines()[0], FIRST_LINE)
+
+    def test_a_release_build_does_not_call_itself_a_preview_or_a_personal_pc_test_or_not_for_distribution(self):
+        """A7(D-901, 점검표 E03·E04·E05): 1.0.0 의 정보 파일에는 '개인 PC 제한 시험용'·'공개 배포용이 아닙니다'·'정식 0.1.0 이 아닙니다' 가 없고 사실(코드 서명 없음·앱 라이선스 미정)만 있다."""
+        for variant in ("inner", "outer"):
+            for version in ("1.0.0", "1.0.0-rc.1"):
+                text = mm.render_markdown(ps.sample_info(variant, version=version))
+                with self.subTest(variant=variant, version=version):
+                    self.assertEqual(text.splitlines()[0], FIRST_LINE)
+                    for old in ("개인 PC 제한 시험용", "공개 배포용이 아닙니다", "정식 0.1.0", "시험판이라는 뜻"):
+                        self.assertNotIn(old, text, old)
+                    self.assertIn("- **코드 서명**: 미서명 (실행 파일 서명 확인: unsigned)", text)
+                    self.assertIn("앱 자체의 라이선스는 아직 정해지지 않았습니다(D-13).", text)             # 라이선스는 정해지지 않은 그대로(지어내지 않는다)
+        self.assertEqual(mm.LIMITS[-1], "앱 자체의 라이선스는 아직 정해지지 않았습니다(D-13).")
+
+    def test_the_version_line_says_only_what_is_true_for_the_shape_of_the_version(self):
+        stable = mm.render_markdown(ps.sample_info("inner", version="1.0.0"))
+        self.assertIn("- `1.0.0` (사전판 표시가 없는 정식 번호 — `VERSION` 파일과 같은 값)", stable)
+        rc = mm.render_markdown(ps.sample_info("inner", version="1.0.0-rc.1"))
+        self.assertIn("- `1.0.0-rc.1` (`rc` 는 릴리스 후보(공개 전에 시험하는 판)라는 뜻이며 정식 판이 아닙니다 — `VERSION` 파일과 같은 값)", rc)
+        other = mm.render_markdown(ps.sample_info("inner"))
+        self.assertIn(f"- `{ps.VERSION}` (릴리스 모양(`X.Y.Z` 또는 `X.Y.Z-rc.N`)이 아닌 번호입니다 — `VERSION` 파일과 같은 값)", other)
+        for text in (stable, rc, other):
+            self.assertNotIn("시험판", text.split("## 2.")[0])
 
     def test_the_eight_sections_are_there_in_order(self):
         text = self.render(scan={"status": "not_run", "reason": "서비스가 꺼져 있어요"})

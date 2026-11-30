@@ -1,4 +1,4 @@
-"""화면 '정보' 카드의 한 줄(개인 PC 제한 시험용, 미서명 Package)과 커밋 앞 7자리(`ui/qt/screens.py` 의 `info_card`) PySide6 시험 — 창을 띄우지 않는다(offscreen).
+"""화면 '정보' 카드의 한 줄(코드 서명 없음)과 커밋 앞 7자리(`ui/qt/screens.py` 의 `info_card`) PySide6 시험 — 창을 띄우지 않는다(offscreen).
 
 **PySide6 가 없으면 통째로 건너뛴다**(CI 에는 PySide6 가 없다 — D-32). 사용자 폴더·보관소·클립보드는 건드리지 않는다(가짜 공급자, 데이터 폴더를 읽지 않음).
 지키는 것: 묶음 정보가 있으면 버전 줄에 커밋이 붙고 안내 한 줄이 따로 생기며(글이 줄어들지 않게 줄바꿈), 없으면 카드가 개발 화면과 같은 글 개수다. 실제 앱 틀에서 설정 → 정보를 펴도 같다.
@@ -24,9 +24,9 @@ if HAVE:
     from chanceblog_desktop.ui.core import settings_view as sv
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
-PACKAGE = app_version.VersionInfo("v0.1.0-preview.1", "file", COMMIT[:7], app_version.PACKAGE_NOTICE)
-PLAIN = app_version.VersionInfo("v0.1.0-preview.1", "file")
-TRIAL = app_version.VersionInfo("v0.1.0-preview.1", "file", COMMIT[:7], f"{app_version.PACKAGE_NOTICE} · {app_version.PACKAGE_TRIAL_NOTICE}")
+PACKAGE = app_version.VersionInfo("v1.0.0", "file", COMMIT[:7], app_version.PACKAGE_NOTICE)
+PLAIN = app_version.VersionInfo("v1.0.0", "file")
+TRIAL = app_version.VersionInfo("v1.0.0", "file", COMMIT[:7], f"{app_version.PACKAGE_NOTICE} · {app_version.PACKAGE_TRIAL_NOTICE}")
 
 
 @unittest.skipUnless(HAVE, "PySide6 가 있어야 한다")
@@ -42,15 +42,15 @@ class InfoCardTest(unittest.TestCase):
 
     def test_a_plain_version_makes_the_same_card_as_the_dev_screen(self):
         _frame, labels = self.card_labels(PLAIN)
-        self.assertEqual(labels[:2], ["버전", "v0.1.0-preview.1"])
+        self.assertEqual(labels[:2], ["버전", "v1.0.0"])
         self.assertNotIn(app_version.PACKAGE_NOTICE, " ".join(labels))
         self.assertNotIn("커밋", " ".join(labels))
 
     def test_a_package_adds_the_commit_to_the_version_line_and_one_notice_line_after_it(self):
         _frame, plain = self.card_labels(PLAIN)
         _frame, package = self.card_labels(PACKAGE)
-        self.assertEqual(package[:2], ["버전", f"v0.1.0-preview.1 · 커밋 {COMMIT[:7]}"])
-        self.assertEqual(package[2], "개인 PC 제한 시험용, 미서명 Package")
+        self.assertEqual(package[:2], ["버전", f"v1.0.0 · 커밋 {COMMIT[:7]}"])
+        self.assertEqual(package[2], "코드 서명 없음")          # 의도적 갱신(A7, D-901): 1.0.0 의 사실
         self.assertEqual(package[3:], plain[2:])                                       # 나머지 글(진단 정보·안내)은 그대로
         self.assertEqual(len(package), len(plain) + 1)
 
@@ -110,13 +110,13 @@ class InsideTheRealShellTest(unittest.TestCase):
 
     def test_the_folded_info_group_shows_the_version_commit_and_notice_when_opened(self):
         window, labels = self.open_info(PACKAGE)
-        self.assertEqual(labels[:3], ["버전", f"v0.1.0-preview.1 · 커밋 {COMMIT[:7]}", app_version.PACKAGE_NOTICE])
+        self.assertEqual(labels[:3], ["버전", f"v1.0.0 · 커밋 {COMMIT[:7]}", app_version.PACKAGE_NOTICE])
         sidebar_text = " ".join(label.text() for label in window.findChildren(QLabel))
-        self.assertIn("v0.1.0-preview.1", sidebar_text)                                 # 사이드바 아래 버전 글은 짧은 그대로
+        self.assertIn("v1.0.0", sidebar_text)                                 # 사이드바 아래 버전 글은 짧은 그대로
 
     def test_without_package_information_the_group_is_what_it_was(self):
         _window, labels = self.open_info(PLAIN)
-        self.assertEqual(labels[:2], ["버전", "v0.1.0-preview.1"])
+        self.assertEqual(labels[:2], ["버전", "v1.0.0"])
         self.assertNotIn(app_version.PACKAGE_NOTICE, labels)
 
 
