@@ -223,12 +223,15 @@ def check_licenses(root, frozen):
         lgpl = (folder / "LGPL-3.0.txt").read_text(encoding="utf-8", errors="replace")
         gpl = (folder / "GPL-3.0.txt").read_text(encoding="utf-8", errors="replace")
         notices = (folder / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8", errors="replace")
+        app_license = (folder / "LICENSE.txt").read_text(encoding="utf-8", errors="replace")
         if "GNU LESSER GENERAL PUBLIC LICENSE" not in lgpl or "Version 3" not in lgpl:
             problems.append("LGPL-3.0.txt 내용")
         if "GNU GENERAL PUBLIC LICENSE" not in gpl or "Version 3" not in gpl:
             problems.append("GPL-3.0.txt 내용")
         if "PySide6" not in notices or "LGPL" not in notices:
             problems.append("THIRD_PARTY_NOTICES.md 내용")
+        if "MIT License" not in app_license or "Permission is hereby granted" not in app_license:
+            problems.append("LICENSE.txt 내용")                                                      # 앱 자체의 라이선스(MIT, 결정 D-13)
     if problems:
         return Result("licenses", "fail", "라이선스 파일에 문제가 있어요: " + ", ".join(problems))
     return Result("licenses", "ok", f"라이선스 파일 {len(pc.LICENSE_FILES)}개가 있어요")

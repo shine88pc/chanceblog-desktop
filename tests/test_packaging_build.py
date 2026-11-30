@@ -471,10 +471,13 @@ class VendorAndLicenseTest(unittest.TestCase):
         return bundle / "LICENSES"
 
     def test_the_licenses_folder_gets_the_five_files_and_the_two_full_texts_are_copied_exactly(self):
+        """이름의 '다섯' 은 옛 값이다 — 앱 자체의 라이선스 `LICENSE.txt`(결정 D-13)가 더해져 지금은 `pc.LICENSE_FILES` 의 여섯 파일이다(이름은 지우지 않는다)."""
         folder = self.collect()
         self.assertEqual(sorted(path.name for path in folder.iterdir()), sorted(pc.LICENSE_FILES))
+        self.assertEqual(len(pc.LICENSE_FILES), 6)
         for name in ("LGPL-3.0.txt", "GPL-3.0.txt"):
             self.assertEqual((folder / name).read_bytes(), (ps.PACKAGING / "LICENSES" / name).read_bytes())
+        self.assertEqual((folder / "LICENSE.txt").read_bytes(), (ps.ROOT / "LICENSE").read_bytes())             # 앱 자체의 라이선스는 저장소 맨 위 `LICENSE` 를 바이트 그대로 복사한 것
         self.assertEqual((folder / "PYTHON-LICENSE.txt").read_text(encoding="utf-8"), "PSF text\n")
         self.assertEqual((folder / "PYINSTALLER-COPYING.txt").read_text(encoding="utf-8"), "GPL with exception\n")
 
@@ -495,13 +498,16 @@ class VendorAndLicenseTest(unittest.TestCase):
                 {"name": "pyinstaller", "version": "6.22.3", "role": "build", "license": "GPL"}]
         text = bp.notices_text(ps.VERSION, deps, ps.FAKE_COMMIT)
         for needle in (pc.NOTICE_LONG, "법률 판단이 아닙니다", "Qt for Python", "6.12.0", "LGPL-3.0", "동적 링크", "바꿔 끼우기", "code.qt.io", "pyside.org", "GPL-3.0.txt", ps.FAKE_COMMIT,
-                       "PSF License", "PyInstaller 부트로더", "OpenSSL", "Mesa", "Microsoft Visual C++", "알려진 한계", "D-13", "packaging/LICENSES/SOURCES.txt", "Qt6Network.dll", "qtuiotouchplugin.dll"):
+                       "PSF License", "PyInstaller 부트로더", "OpenSSL", "Mesa", "Microsoft Visual C++", "알려진 한계", "D-13", "packaging/LICENSES/SOURCES.txt", "Qt6Network.dll", "qtuiotouchplugin.dll",
+                       "download.qt.io", "서면 제안", "Independent JPEG Group", "FreeType Team", "LICENSE.txt", "제3자 구성 요소에는 적용되지 않고"):             # 뒤의 여섯은 결정 D-13(앱 자체의 라이선스 MIT)로 더한 낱말
             self.assertIn(needle, text, needle)
         self.assertNotIn(chr(0x7E), text)
         self.assertNotRegex(text, r"(?i)https?://|www[.]")
         self.assertEqual(text, bp.notices_text(ps.VERSION, deps, ps.FAKE_COMMIT))
         self.assertNotIn("개인 시험용", text)                                                        # 1.0.0 은 공개 Releases 로 나가는 정식판이라 맨 위 줄(코드 서명 없음)과 끝 줄이 어긋나면 안 된다(A7 독립 검증 필수)
-        self.assertIn("라이선스가 정해지기 전에는 이 묶음을 다시 배포하지 마세요", text)            # 라이선스(D-13)는 아직 미정 — 새 문구를 짓지 않고 기본값(저작자에게 모든 권리)만 말한다
+        self.assertIn("자체(이 저장소의 소스)의 라이선스는 MIT 입니다", text)                          # 라이선스(D-13)는 MIT — 옛 '라이선스가 정해지기 전에는 이 묶음을 다시 배포하지 마세요' 는 없다
+        self.assertNotIn("다시 배포하지 마세요", text)
+        self.assertNotIn("아직 정해지지 않았습니다", text)
 
 
 class BundleProblemsTest(unittest.TestCase):
@@ -925,7 +931,7 @@ class BuildFlowTest(unittest.TestCase):
         top = pc.top_folder(ps.VERSION) + "/"
         self.assertTrue(all(name.startswith(top) for name in names))
         for needed in (f"{pc.EXE_NAME}.exe", "VERSION", "PACKAGE_INFO.json", "PACKAGE_INFO.md", "vendor/VENDOR.json", "vendor/pipeline/gates.py", "LICENSES/LGPL-3.0.txt", "LICENSES/GPL-3.0.txt",
-                       "LICENSES/THIRD_PARTY_NOTICES.md", "LICENSES/PYTHON-LICENSE.txt", "LICENSES/PYINSTALLER-COPYING.txt", f"_internal/{ps.PYTHON_DLL}"):
+                       "LICENSES/THIRD_PARTY_NOTICES.md", "LICENSES/PYTHON-LICENSE.txt", "LICENSES/PYINSTALLER-COPYING.txt", "LICENSES/LICENSE.txt", f"_internal/{ps.PYTHON_DLL}"):
             self.assertIn(top + needed, names)
         self.assertNotIn(top + "_internal/../", names)
 
