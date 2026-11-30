@@ -398,6 +398,7 @@ class LicensesCheckTest(unittest.TestCase):
         ps.write(folder / "PYTHON-LICENSE.txt", "PSF")
         ps.write(folder / "PYINSTALLER-COPYING.txt", "GPL")
         ps.write(folder / "THIRD_PARTY_NOTICES.md", "PySide6 은 LGPL 입니다")
+        ps.write(folder / "LICENSE.txt", (ps.ROOT / "LICENSE").read_bytes(), binary=True)                    # 앱 자체의 라이선스(MIT, 결정 D-13) — 저장소 맨 위 `LICENSE` 그대로
 
     def test_a_complete_folder_passes(self):
         self.assertEqual(ge.check_licenses(self.root, True).status, "ok")
@@ -421,6 +422,12 @@ class LicensesCheckTest(unittest.TestCase):
         ps.write(self.root / "LICENSES" / "GPL-3.0.txt", "nope")
         self.assertIn("GPL-3.0.txt 내용", ge.check_licenses(self.root, True).text)
         ps.write(self.root / "LICENSES" / "GPL-3.0.txt", (ps.PACKAGING / "LICENSES" / "GPL-3.0.txt").read_bytes(), binary=True)
+        ps.write(self.root / "LICENSES" / "THIRD_PARTY_NOTICES.md", "PySide6 은 LGPL 입니다")
+        ps.write(self.root / "LICENSES" / "LICENSE.txt", "Permission is hereby granted 만 있고 이름이 없다")
+        self.assertIn("LICENSE.txt 내용", ge.check_licenses(self.root, True).text)                        # 앱 자체의 라이선스(MIT) 본문이 아니면 실패
+        ps.write(self.root / "LICENSES" / "LICENSE.txt", "MIT License 만 있고 본문이 없다")
+        self.assertIn("LICENSE.txt 내용", ge.check_licenses(self.root, True).text)
+        ps.write(self.root / "LICENSES" / "LICENSE.txt", (ps.ROOT / "LICENSE").read_bytes(), binary=True)
         ps.write(self.root / "LICENSES" / "THIRD_PARTY_NOTICES.md", "빈 고지")
         self.assertIn("THIRD_PARTY_NOTICES.md 내용", ge.check_licenses(self.root, True).text)
 

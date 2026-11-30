@@ -18,6 +18,7 @@ pc = ps.pkgcommon
 TILDE = chr(0x7E)
 URL = re.compile(r"(?i)(https?|ftp)://|www[.]")
 FIRST_LINE = "**코드 서명 없음 — 처음 실행할 때 윈도 경고(SmartScreen)가 뜰 수 있습니다**"          # 의도적 갱신(A7, D-901): 1.0.0 은 개인 PC 제한 시험용이 아니다 — 사실은 코드 서명이 없다는 것
+LICENSE_LIMIT = "앱 자체의 라이선스는 MIT 입니다(결정 D-13, 묶음 안 LICENSES 폴더의 LICENSE.txt). 묶음 안 제3자 구성 요소는 각자의 라이선스를 따릅니다(제3자 고지와 LICENSES 폴더)."          # 의도적 갱신(D-13): 옛 '아직 정해지지 않았습니다(D-13).' 를 새 사실로 — 약하게 하지 않고 정확한 문장을 못박는다
 
 
 sample_info = ps.sample_info
@@ -581,7 +582,7 @@ class MarkdownTest(unittest.TestCase):
                 self.assertEqual(self.render(variant).splitlines()[0], FIRST_LINE)
 
     def test_a_release_build_does_not_call_itself_a_preview_or_a_personal_pc_test_or_not_for_distribution(self):
-        """A7(D-901, 점검표 E03·E04·E05): 1.0.0 의 정보 파일에는 '개인 PC 제한 시험용'·'공개 배포용이 아닙니다'·'정식 0.1.0 이 아닙니다' 가 없고 사실(코드 서명 없음·앱 라이선스 미정)만 있다."""
+        """A7(D-901, 점검표 E03·E04·E05): 1.0.0 의 정보 파일에는 '개인 PC 제한 시험용'·'공개 배포용이 아닙니다'·'정식 0.1.0 이 아닙니다' 가 없고 사실(코드 서명 없음·앱 라이선스 MIT — 결정 D-13)만 있다."""
         for variant in ("inner", "outer"):
             for version in ("1.0.0", "1.0.0-rc.1"):
                 text = mm.render_markdown(ps.sample_info(variant, version=version))
@@ -590,8 +591,10 @@ class MarkdownTest(unittest.TestCase):
                     for old in ("개인 PC 제한 시험용", "공개 배포용이 아닙니다", "정식 0.1.0", "시험판이라는 뜻"):
                         self.assertNotIn(old, text, old)
                     self.assertIn("- **코드 서명**: 미서명 (실행 파일 서명 확인: unsigned)", text)
-                    self.assertIn("앱 자체의 라이선스는 아직 정해지지 않았습니다(D-13).", text)             # 라이선스는 정해지지 않은 그대로(지어내지 않는다)
-        self.assertEqual(mm.LIMITS[-1], "앱 자체의 라이선스는 아직 정해지지 않았습니다(D-13).")
+                    self.assertIn(LICENSE_LIMIT, text)                                                          # 결정 D-13 — 앱 자체의 라이선스는 MIT, 제3자 구성 요소는 각자의 라이선스
+                    self.assertNotIn("앱 자체의 라이선스는 아직 정해지지 않았습니다", text)                         # 옛 '미정' 줄이 되돌아오면 빨개진다
+        self.assertEqual(mm.LIMITS[-1], LICENSE_LIMIT)
+        self.assertNotIn("아직 정해지지 않았습니다", " ".join(mm.LIMITS))
 
     def test_the_version_line_says_only_what_is_true_for_the_shape_of_the_version(self):
         stable = mm.render_markdown(ps.sample_info("inner", version="1.0.0"))

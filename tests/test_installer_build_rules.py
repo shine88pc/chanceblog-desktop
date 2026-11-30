@@ -1507,7 +1507,7 @@ class SourceRulesTest(unittest.TestCase):
 
 class NoticesTest(unittest.TestCase):
     def notices(self):
-        packages = [{"name": "PySide6_Essentials", "version": "6.0", "license": "LGPL", "role": "runtime"}, {"name": "shiboken6", "version": "6.0", "license": "LGPL", "role": "runtime"}]
+        packages = [{"name": "PySide6_Essentials", "version": "6.12.0", "license": "LGPL", "role": "runtime"}, {"name": "shiboken6", "version": "6.12.0", "license": "LGPL", "role": "runtime"}]          # 의도적 갱신(결정 D-13): 고지문이 Qt 소스 이름을 만들 수 있게 판은 숫자 셋(`X.Y.Z`)이어야 한다 — 옛 가짜 값 '6.0' 은 거절된다
         return bp.notices_text("1.0.0", packages, "0" * 40)
 
     def test_the_notices_say_the_setup_file_is_made_with_inno_setup_and_that_the_licence_text_is_not_here_yet(self):
