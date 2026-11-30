@@ -18,7 +18,7 @@
 
 | 번호 | 파일:줄 | 찾는 조각 | 바꿀 문장 초안 | 같이 볼 시험 | 담당 | 상태 |
 |---|---|---|---|---|---|---|
-| A01 | `README.md:5` | `설치 파일과 자동 업데이트는 아직 없습니다` | 상태 줄을 '정식 1.0 입니다. 설치 파일(Setup)과 휴대용 압축 파일을 릴리스 페이지에서 받을 수 있고 앱 안의 업데이트 확인 단추로 새 버전을 알아봅니다' 꼴로(릴리스 때의 사실로 확정). 끝의 '첫 설치 파일은 0.1.0 부터 … 올라올 예정입니다' 도 함께 | test_docs_entrance(상태 줄 단언과 VERSION 의 preview 단언) | DOCS(b) | 대기 |
+| A01 | `README.md:5` | `설치 파일과 자동 업데이트는 아직 없습니다` | 상태 줄을 '정식 1.0 입니다. 설치 파일(Setup)과 휴대용 압축 파일을 릴리스 페이지에서 받을 수 있고 앱 안의 업데이트 확인 단추로 새 버전을 알아봅니다' 꼴로(릴리스 때의 사실로 확정). 끝의 '첫 설치 파일은 0.1.0 부터 … 올라올 예정입니다' 도 함께 | test_docs_entrance(상태 줄 단언과 VERSION 의 preview 단언) | DOCS(b) | 고침 |
 | A02 | `README.md:20` | `설치 파일은 아직 없고 화면은 일부뿐입니다` | '설치 파일로 설치해 화면에서 글 만들기부터 내보내기까지 쓸 수 있습니다. 아래는 명령줄(개발자·고급 사용) 설명입니다' — 화면 범위는 GUI 갈래의 결과에 맞춘다 | — | GUI·DOCS(b) | 대기 |
 | A03 | `README.md:34` | `이 시험 버전은 외부 게시가 완전히 꺼져 있습니다` | 이 버전에서 실제로 켠 외부 쓰기(Pages 가지 올리기·Blogger 초안 중 켠 것만)와 꺼 둔 것을 사실대로 나눠 적는다 | test_external_write_gate | PUBPR·BLOGGER | 대기 |
 | A04 | `README.md:69` | `아직 어느 서비스도 실제로 부르지 않습니다` | 실제로 부르는 서비스(켠 것만)와 아직 부르지 않는 서비스를 나눠 적는다 | — | NET·UPDATE | 대기 |
@@ -40,9 +40,9 @@
 
 | 번호 | 파일:줄 | 찾는 조각 | 바꿀 문장 초안 | 같이 볼 시험 | 담당 | 상태 |
 |---|---|---|---|---|---|---|
-| B01 | `VERSION:1` | `0.1.0-preview.1` | `1.0.0` 한 줄(확인 C 와 릴리스 직전). 올린 뒤 화면 '정보' 카드·`PACKAGE_INFO` 의 버전도 같은 값이어야 한다 | test_repo_layout(VersionTest — CHANGELOG 맨 위와 같아야 한다)·test_docs_entrance(VERSION 에 preview 가 있다는 단언)·test_packaging_docs(시험지 제목에 `tests/packaging_support.py` 의 VERSION 상수가 든다는 단언) | DOCS(b) | 대기 |
-| B02 | `CHANGELOG.md:3` | `설치 파일이 있는 릴리스는` | '설치 파일이 있는 첫 릴리스는 1.0.0 이다.' | — | DOCS(b) | 대기 |
-| B03 | `CHANGELOG.md:5` | `## [0.1.0-preview.1] — 2026-11-11` | 맨 위에 새 절 `## [1.0.0] — 날짜`(사용자용 릴리스 노트 — [`RELEASE.md`](RELEASE.md) 의 '릴리스 노트 규칙'). 이 옛 절은 지우지 않고 아래로 내려간다 | test_repo_layout(VersionTest)·test_packaging_docs(첫 절이 VERSION 과 같다는 단언) | DOCS(b) | 대기 |
+| B01 | `VERSION:1` | `0.1.0-preview.1` | `1.0.0` 한 줄(확인 C 와 릴리스 직전). 올린 뒤 화면 '정보' 카드·`PACKAGE_INFO` 의 버전도 같은 값이어야 한다 | test_repo_layout(VersionTest — CHANGELOG 맨 위와 같아야 한다)·test_docs_entrance(VERSION 에 preview 가 있다는 단언)·test_packaging_docs(시험지 제목에 `tests/packaging_support.py` 의 VERSION 상수가 든다는 단언) | DOCS(b) | 고침 |
+| B02 | `CHANGELOG.md:3` | `설치 파일이 있는 릴리스는` | '설치 파일이 있는 첫 릴리스는 1.0.0 이다.' | — | DOCS(b) | 고침 |
+| B03 | `CHANGELOG.md:5` | `## [0.1.0-preview.1] — 2026-11-11` | 맨 위에 새 절 `## [1.0.0] — 날짜`(사용자용 릴리스 노트 — [`RELEASE.md`](RELEASE.md) 의 '릴리스 노트 규칙'). 새 절을 맨 위에 더했고 이 옛 절은 지우지 않고 그대로 둔다(아래로 내려갔다 — 조각이 남는다) | test_repo_layout(VersionTest)·test_packaging_docs(첫 절이 VERSION 과 같다는 단언) | DOCS(b) | 고치지 않음 |
 | B04 | `CHANGELOG.md:32` | `(설계 단계, 설치 파일 없음)` | 옛 변경(0.0.0)의 기록이라 고치지 않는다 | — | — | 고치지 않음 |
 | B05 | `docs/DECISIONS.md:19` | `**라이선스**: 아직 정하지 않았다` | D-13 은 과거 행이라 고치지 않는다. 확인 C 가 라이선스를 정하면 새 결정 행으로 덮고 `LICENSE` 파일을 더한다 | — | DOCS(b) | 고치지 않음 |
 

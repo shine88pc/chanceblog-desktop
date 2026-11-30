@@ -57,7 +57,17 @@ class NamesTest(unittest.TestCase):
 
     def test_the_repo_version_is_a_preview_of_the_first_installable_release(self):
         number = pc.parse_version_text((ps.ROOT / "VERSION").read_text(encoding="utf-8"))
+        if "preview" not in (number or ""):
+            self.skipTest("미리보기 버전이 아니다 — 정식 줄은 test_the_repo_version_is_the_first_official_release_line 이 지킨다")
         self.assertRegex(number or "", r"^0\.1\.0-preview\.\d+$")
+
+    def test_the_repo_version_is_the_first_official_release_line(self):
+        """저장소 버전은 첫 정식 릴리스 줄(`1.x.y`)이다 — 설치 파일이 있는 첫 릴리스는 1.0.0 이다(CHANGELOG 머리말). 미리보기면 위 시험이 지키고, 미리보기·후보 글자가 붙은 다른 모양이거나 0.x 면 알린다.
+        2.0.0 은 이 시험을 고친다(메이저 버전을 올리는 변경이 `1.x.y` 모양을 넓힌다)."""
+        number = pc.parse_version_text((ps.ROOT / "VERSION").read_text(encoding="utf-8"))
+        if "preview" in (number or ""):
+            self.skipTest("미리보기 버전이다 — test_the_repo_version_is_a_preview_of_the_first_installable_release 가 지킨다")
+        self.assertRegex(number or "", r"^1\.\d+\.\d+$")
 
 
 class AppDriftTest(unittest.TestCase):
