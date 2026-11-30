@@ -4,7 +4,7 @@
   1) 시험지(`docs/PERSONAL_PC_TEST.md`)의 화면 설명이 실제 배치와 같다 — 블로그 카드 목록은 왼쪽(가장 좁은 창에서는 위쪽), 후보 상세는 오른쪽 상세 창(좁으면 서랍)이고 `이 주제로 만들기` 는 그 맨 아래에 붙어 있으며,
      설정 화면은 '연결 관리' 카드(맨 끝 줄 `정보`) → `백업·복원` 카드 → 맨 아래 `내 글 문체 참고값 보기` 카드 순서다(기본 창 1440 폭·가장 좁은 창 900 폭 — 앱의 `LAYOUT["window"]`·`LAYOUT["window_min"]`).
   2) 입구 문서가 사실과 같다 — README 의 상태 줄은 VERSION 의 단계(미리보기 또는 정식)와 같은 말을 하고 문서 표에 모든 문서가 있으며, AGENTS 는 지금 상태를 읽는 곳과 '결정 기록 전체를 읽지 않는다' 를 적고 그 PowerShell 명령이 진짜로 마지막 10행을 낸다.
-  3) 설치·릴리스 문서가 사실과 같다 — RELEASE 는 장래 설계라는 배너가 있고, PACKAGE §10 은 병합된 빌드 워크플로의 실제 값(수동 실행·산출물 네 개·보존 14일·꾸러미 이름)을 적으며, 시험지 0-0 은 받는 법·압축 속 압축·14일·빨간 실행일 때 알리는 법을 담는다.
+  3) 설치·릴리스 문서가 사실과 같다 — RELEASE 의 배너는 앞쪽 일곱 절이 초기 설계라는 정정과 이 버전의 스위치 사실을 적고, PACKAGE §10 은 병합된 빌드 워크플로의 실제 값(수동 실행·산출물 네 개·보존 14일·꾸러미 이름)을 적으며, 시험지 0-0 은 받는 법·압축 속 압축·14일·빨간 실행일 때 알리는 법을 담는다.
 이 시험은 네트워크·키 없이 돈다(PowerShell 시험만 윈도에서 PowerShell 이 있을 때 돈다).
 """
 import os
@@ -160,16 +160,35 @@ class WorkflowDocsTest(unittest.TestCase):
         }
 
     def test_the_release_doc_starts_with_the_banner_that_says_future_design_and_points_at_the_real_path(self):
+        """의도적 갱신(A7, D-901, 점검표 D01): 옛 배너('장래 설계(미구현) — 아직 코드로 만들어지지 않았다')는 사실이 아니게 됐다 — 설치 파일·서명 도구·릴리스 워크플로가 코드와 시험으로 들어왔다.
+        새 배너(두 줄)는 문서가 무엇을 적는지·앞쪽 일곱 절이 초기 설계라는 것·바뀐 이름(Inno Setup·파일 이름·채널)·이 버전의 스위치 사실·갈 곳을 적는다."""
         lines = self.release.splitlines()
         self.assertEqual(lines[0], "# 설치 파일·자동 업데이트·릴리스")
         banner = "\n".join(lines[1:5])
-        for needle in ("장래 설계(미구현)", "[`PACKAGE.md`](PACKAGE.md)", "[`PERSONAL_PC_TEST.md`](PERSONAL_PC_TEST.md)", "새 버전은 새로 풀어서 쓴다"):
+        for needle in ("[`PACKAGE.md`](PACKAGE.md)", "[`PERSONAL_PC_TEST.md`](PERSONAL_PC_TEST.md)", "[`SECURITY.md`](SECURITY.md)", "Inno Setup", "ChanceBlogDesktop-<버전>-Setup.exe", "ChanceBlogDesktop-<버전>-win64.zip",
+                       "`stable`", "`rc`", "앞쪽 일곱 절", "초기 설계"):
             self.assertIn(needle, banner, needle)
+        for old in ("장래 설계", "미구현", "아직 코드로 만들어지지 않았다", "개인 PC 제한 시험용 Package", "새 버전은 새로 풀어서 쓴다"):
+            self.assertNotIn(old, banner, old)
         self.assertEqual((lines[1], lines[4]), ("", ""), "제목 아래 빈 줄, 배너 두 줄(맨 위), 빈 줄")
-        self.assertTrue(lines[2].startswith("> **장래 설계(미구현)") and lines[3].startswith("> 지금의 배포 경로는"), "배너는 두 줄이다")
-        for kept in ("## 방식", "## 릴리스 절차", "## 코드 서명", "Velopack"):                       # 설계 내용은 지우지 않고 배너만 더했다
+        self.assertTrue(lines[2].startswith("> **이 문서는 설치 파일(Setup)·휴대용 압축 파일·릴리스 초안·서명 매니페스트를") and lines[3].startswith("> 정정: 설치 도구는 Velopack 이 아니라 Inno Setup 이고"), "배너는 두 줄이다")
+        for kept in ("## 방식", "## 릴리스 절차", "## 코드 서명", "Velopack"):                       # 초기 설계 내용은 지우지 않고 배너가 정정을 앞에 둔다
             self.assertIn(kept, self.release, kept)
+        for stale in ("장래 설계", "위 배너대로", "(맨 위 배너 그대로)", "맨 위 배너의 '아직 코드로", "personal-pc-preview"):          # 옛 배너를 가리키던 문장도 함께 고쳤다
+            self.assertNotIn(stale, self.release, stale)
         clean(self, banner)
+
+    def test_the_off_switch_claims_in_the_readme_and_the_release_banner_are_true_exactly_while_the_switches_are_off(self):
+        """A7(D-901, 점검표 A03·A04·A05·D01): '이 버전에서는 …이 꺼져 있다' 는 문장은 스위치 아홉이 모두 꺼진 동안의 사실이다 — 누군가 스위치를 켜면 이 시험이 빨개져 문서를 함께 고치게 한다."""
+        from chanceblog_desktop import capabilities
+        all_off = capabilities.open_switch_names() == ()
+        readme = read("README.md")
+        for claim in ("이 버전에서는 외부 게시가 꺼져 있습니다", "스위치 아홉이 모두 꺼진 채 나갑니다", "이 버전에서는 어느 서비스도 실제로 부르지 않습니다", "Blogger 로그인 정보(OAuth)는 이 버전이 받지 않습니다"):
+            with self.subTest(claim=claim):
+                self.assertEqual(claim in readme, all_off, "스위치 상태가 바뀌었다 — README 의 이 문장을 사실에 맞게 고친다")
+        banner = "\n".join(self.release.splitlines()[1:5])
+        self.assertEqual("인터넷 접속·업데이트 스위치가 모두 꺼진 채 나가서" in banner, all_off, "스위치 상태가 바뀌었다 — RELEASE.md 배너의 이 문장을 사실에 맞게 고친다")
+        self.assertEqual(len(capabilities.SWITCH_NAMES), 9, "README 의 '스위치 아홉' — 스위치 수가 바뀌면 문장도 고친다")
 
     def test_package_section_10_states_the_merged_workflow_facts_that_the_workflow_file_really_has(self):
         facts = self.facts()

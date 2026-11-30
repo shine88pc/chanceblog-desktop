@@ -1,4 +1,4 @@
-"""화면 '정보' 카드의 버전·커밋 앞 7자리·'개인 PC 제한 시험용, 미서명 Package' 한 줄(`ui/core/version.py` 의 `PACKAGE_INFO.json` 읽기와 `settings_view.info_vm`) 시험 — PySide6 없이 돈다.
+"""화면 '정보' 카드의 버전·커밋 앞 7자리·'코드 서명 없음' 한 줄(`ui/core/version.py` 의 `PACKAGE_INFO.json` 읽기와 `settings_view.info_vm`) 시험 — PySide6 없이 돈다.
 
 지키는 것: ① 묶음의 정보 파일이 있고 모양이 맞을 때만 더한다(없거나 틀리면 개발 화면과 한 글자도 다르지 않다) ② 파일 안의 글을 그대로 보이지 않는다(커밋은 40자리 16진수일 때만 앞 7자리,
 안내 문장은 코드의 고정 문장) ③ 빌드 도구가 만든 진짜 정보 파일이 이 읽기를 통과한다(생성기와 읽개의 약속) ④ 기존 시험이 못박은 `{label, text}` 두 칸 모양은 그대로다.
@@ -17,7 +17,7 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 
 def info_text(**changes):
-    data = {"version": NUMBER, "channel": "personal-pc-preview", "git": {"commit": COMMIT, "clean": True}, "signing": {"signed": False}, "files": {}}
+    data = {"version": NUMBER, "channel": "dev", "git": {"commit": COMMIT, "clean": True}, "signing": {"signed": False}, "files": {}}
     for key, value in changes.items():
         if value is None:
             data.pop(key, None)
@@ -28,12 +28,33 @@ def info_text(**changes):
 
 class ParsePackageInfoTest(unittest.TestCase):
     def test_a_good_file_gives_the_first_seven_commit_characters_and_the_fixed_notice(self):
-        self.assertEqual(app_version.parse_package_info(info_text(), NUMBER), (COMMIT[:7], "개인 PC 제한 시험용, 미서명 Package"))
+        self.assertEqual(app_version.parse_package_info(info_text(), NUMBER), (COMMIT[:7], "코드 서명 없음"))          # 의도적 갱신(A7, D-901): 1.0.0 의 사실 — 코드 서명이 없다(개인 PC 제한 시험용이 아니다)
 
     def test_the_notice_comes_from_the_code_never_from_the_file(self):
         text = info_text(notice="전혀 다른 글 <b>x</b>", smartscreen="무엇이든")
         self.assertEqual(app_version.parse_package_info(text, NUMBER)[1], app_version.PACKAGE_NOTICE)
         self.assertNotIn("전혀 다른 글", " ".join(app_version.parse_package_info(text, NUMBER)))
+
+    def test_every_official_channel_name_turns_the_line_on_and_nothing_else_does(self):
+        """A7(D-901, 점검표 E01·E02): 정식(stable)·후보(rc)·개발 빌드(dev)의 정보 파일이 같은 한 줄을 켠다 — 옛 이름 personal-pc-preview 는 더는 켜지 않는다."""
+        self.assertEqual(app_version.PACKAGE_CHANNELS, ("stable", "rc", "dev"))
+        for channel in app_version.PACKAGE_CHANNELS:
+            with self.subTest(channel=channel):
+                self.assertEqual(app_version.parse_package_info(info_text(channel=channel), NUMBER), (COMMIT[:7], app_version.PACKAGE_NOTICE))
+        for channel in ("personal-pc-preview", "release", "beta", "STABLE", " stable", "stable\n", 1, True, {"a": 1}):
+            with self.subTest(channel=channel):
+                self.assertEqual(app_version.parse_package_info(info_text(channel=channel), NUMBER), (COMMIT[:7], ""))
+
+    def test_the_real_json_of_a_release_and_of_a_candidate_gets_the_line_with_their_own_official_channel(self):
+        for version, channel in (("1.0.0", "stable"), ("1.0.0-rc.1", "rc")):
+            with self.subTest(version=version):
+                raw = ps.make_manifest.render_json(ps.sample_info("inner", version=version))
+                self.assertEqual(json.loads(raw)["channel"], channel)
+                self.assertEqual(app_version.parse_package_info(raw, version), (ps.FAKE_COMMIT[:7], "코드 서명 없음"))
+
+    def test_the_notice_names_no_personal_pc_test_and_no_ban_on_giving_it_away(self):
+        for old in ("개인 PC 제한 시험용", "공개 배포용", "미서명 Package", "personal-pc-preview"):
+            self.assertNotIn(old, app_version.PACKAGE_NOTICE + " ".join(app_version.PACKAGE_CHANNELS), old)
 
     def test_anything_wrong_gives_nothing(self):
         bad = {
@@ -59,7 +80,8 @@ class ParsePackageInfoTest(unittest.TestCase):
                 self.assertEqual(app_version.parse_package_info(info_text(git={"commit": commit}), NUMBER), ("", app_version.PACKAGE_NOTICE), name)
         for name, git in (("not a dict", "x"), ("none", None), ("list", [COMMIT])):
             self.assertEqual(app_version.parse_package_info(info_text(git=git), NUMBER)[0], "", name)
-        for name, changes in (("other channel", dict(channel="stable")), ("no channel", dict(channel=None)), ("signed", dict(signing={"signed": True})), ("signed as text", dict(signing={"signed": "false"})),
+        for name, changes in (("old preview channel name", dict(channel="personal-pc-preview")), ("other channel", dict(channel="nightly")), ("capital letter", dict(channel="Stable")), ("empty channel", dict(channel="")),
+                              ("channel as list", dict(channel=["stable"])), ("no channel", dict(channel=None)), ("signed", dict(signing={"signed": True})), ("signed as text", dict(signing={"signed": "false"})),
                               ("signed zero", dict(signing={"signed": 0})), ("no signed", dict(signing={})), ("signing not a dict", dict(signing="x")), ("no signing", dict(signing=None))):
             with self.subTest(name=name):
                 self.assertEqual(app_version.parse_package_info(info_text(**changes), NUMBER), (COMMIT[:7], ""), name)
@@ -92,7 +114,7 @@ class ParsePackageInfoTest(unittest.TestCase):
                 self.assertEqual(app_version.parse_package_info(info_text(trial=value), NUMBER), (COMMIT[:7], app_version.PACKAGE_NOTICE), name)
 
     def test_the_trial_sentence_needs_the_unsigned_preview_channel_too_and_never_comes_from_the_file(self):
-        self.assertEqual(app_version.parse_package_info(info_text(trial=True, channel="stable"), NUMBER), (COMMIT[:7], ""))
+        self.assertEqual(app_version.parse_package_info(info_text(trial=True, channel="personal-pc-preview"), NUMBER), (COMMIT[:7], ""))
         self.assertEqual(app_version.parse_package_info(info_text(trial=True, signing={"signed": True}), NUMBER), (COMMIT[:7], ""))
         text = info_text(trial=True, notice="다른 글", trial_text="다른 시험 글")
         self.assertNotIn("다른", " ".join(app_version.parse_package_info(text, NUMBER)))
@@ -190,7 +212,7 @@ class InfoViewModelTest(unittest.TestCase):
     def test_a_package_adds_the_commit_to_the_text_and_the_notice_as_its_own_key(self):
         view = sv.info_vm(None, False, None, VersionInfo("v" + NUMBER, "file", COMMIT[:7], app_version.PACKAGE_NOTICE))["version"]
         self.assertEqual(view["text"], f"v{NUMBER} · 커밋 {COMMIT[:7]}")
-        self.assertEqual(view["notice"], "개인 PC 제한 시험용, 미서명 Package")
+        self.assertEqual(view["notice"], "코드 서명 없음")
         self.assertEqual(set(view), {"label", "text", "notice"})
 
     def test_the_commit_and_the_notice_are_independent(self):

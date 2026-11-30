@@ -164,7 +164,7 @@ def check_package_info(root, info, frozen):
     signing = info.get("signing") if isinstance(info.get("signing"), dict) else {}
     if info.get("schema") != pc.SCHEMA:
         problems.append("schema")
-    if info.get("channel") != pc.CHANNEL or info.get("variant") != "inner":
+    if info.get("channel") != pc.channel_of(info.get("version")) or info.get("variant") != "inner":          # 채널은 늘 버전에서 만든다(정식 stable·후보 rc·그 밖 dev)
         problems.append("channel/variant")
     if not isinstance(info.get("trial"), bool):
         problems.append("trial 칸(시험 빌드 표시)")

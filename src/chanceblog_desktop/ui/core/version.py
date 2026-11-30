@@ -3,7 +3,7 @@
 - 읽으면 `v` + 번호(예 `v0.0.0`), 못 읽으면(파일 없음·읽기 실패·모양이 번호가 아님) 개발 화면에는 `개발 버전`.
 - **Release 에서는 못 읽는 것을 오류로 잡는다**(`release_problem`) — Release 판정은 묶음 실행 파일(`sys.frozen`) 이거나 환경 변수 `CHANCEBLOG_RELEASE=1` 일 때다. 릴리스 도구는 아직 없어 이 묶음은 함수·시험·문서까지 하고, 앱 시작(`ui/launcher.py`)이 Release 인데 못 읽으면 쉬운 한국어 안내로 끝낸다.
 - 새 오류 코드를 만들지 않는다(시작 때 한 번 보이는 안내 글뿐 — 카탈로그에 올릴 실패 경로가 아니다).
-- 개인 PC 제한 시험용 묶음(Package)에는 `VERSION` 옆에 `PACKAGE_INFO.json` 이 있다 — 있고 모양이 맞으면 커밋 앞 7자리와 '개인 PC 제한 시험용, 미서명 Package' 한 줄이 '정보' 카드에 더해진다. 시험 빌드(정보 파일의 `trial` 이 참)면 그 줄 뒤에 '시험 빌드 — 개인 PC 로 보내지 않는 빌드예요' 가 이어진다.(파일 안의 글을 그대로 보이지 않는다: 커밋은 40자리 16진수일 때만 앞 7자리, 안내 글은 이 파일의 고정 문장이고 `channel`·`signed`·`trial` 값이 맞을 때만. 없거나 틀리면 아무것도 더하지 않는다.)
+- 묶음(Package — 설치 파일과 휴대용 압축 파일이 같은 바탕으로 쓴다)에는 `VERSION` 옆에 `PACKAGE_INFO.json` 이 있다 — 있고 모양이 맞으면 커밋 앞 7자리와 '코드 서명 없음' 한 줄(1.0.0 의 사실: 실행 파일과 설치 파일에 코드 서명이 없다)이 '정보' 카드에 더해진다. 시험 빌드(정보 파일의 `trial` 이 참)면 그 줄 뒤에 '시험 빌드 — 개인 PC 로 보내지 않는 빌드예요' 가 이어진다.(파일 안의 글을 그대로 보이지 않는다: 커밋은 40자리 16진수일 때만 앞 7자리, 안내 글은 이 파일의 고정 문장이고 `channel`·`signed`·`trial` 값이 맞을 때만. 없거나 틀리면 아무것도 더하지 않는다.)
 """
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ RELEASE_ENV = "CHANCEBLOG_RELEASE"
 SOURCE_FILE = "file"                                   # VERSION 파일에서 읽음
 SOURCE_DEV = "dev"                                     # 못 읽어 개발 표시
 PACKAGE_INFO_NAME = "PACKAGE_INFO.json"                     # 묶음의 정보 파일 — `VERSION` 과 같은 폴더(packaging/make_manifest.py 가 만든다)
-PACKAGE_CHANNEL = "personal-pc-preview"                     # 이 갈래의 묶음에서만 안내 한 줄이 켜진다(packaging/pkgcommon.py 의 CHANNEL 과 같다 — 시험이 지킨다)
-PACKAGE_NOTICE = "개인 PC 제한 시험용, 미서명 Package"
+PACKAGE_CHANNELS = ("stable", "rc", "dev")                  # 정보 파일의 `channel` 이 이 이름일 때만 안내 한 줄이 켜진다 — 정식(`stable`)·후보(`rc`)는 업데이트 매니페스트·릴리스 사슬이 쓰는 이름이고 `dev` 는 그 두 모양이 아닌 개발 빌드다(packaging/pkgcommon.py 의 CHANNELS 와 같다 — 시험이 지킨다)
+PACKAGE_NOTICE = "코드 서명 없음"                            # packaging/pkgcommon.py 의 NOTICE 와 같다 — 시험이 지킨다
 PACKAGE_TRIAL_NOTICE = "시험 빌드 — 개인 PC 로 보내지 않는 빌드예요"     # 정보 파일의 `trial` 이 참일 때만 위 안내 뒤에 붙는다(packaging/pkgcommon.py 의 TRIAL_NOTICE 와 같다 — 시험이 지킨다)
 COMMIT_LABEL = "커밋"
 INFO_READ_LIMIT = 4 * 1024 * 1024                           # 정보 파일은 파일마다 해시 목록이 있어 수백 KB 다 — 이보다 크면 읽지 않는다
@@ -34,7 +34,7 @@ class VersionInfo:
     text: str                                          # 화면에 보일 글 — `v0.0.0` 또는 `개발 버전`
     source: str                                        # `file` 또는 `dev`
     commit: str = ""                                    # 묶음의 `PACKAGE_INFO.json` 에서 읽은 커밋 앞 7자리 — 개발 화면은 빈 글
-    notice: str = ""                                    # '개인 PC 제한 시험용, 미서명 Package' — 묶음의 정보 파일이 그렇다고 알릴 때만
+    notice: str = ""                                    # '코드 서명 없음' — 묶음의 정보 파일이 그렇다고 알릴 때만
 
     @property
     def known(self):
@@ -79,8 +79,8 @@ def parse_package_info(raw, number):
     git, signing = data.get("git"), data.get("signing")
     commit = git.get("commit") if isinstance(git, dict) else None
     short = commit[:7] if isinstance(commit, str) and _COMMIT.fullmatch(commit) else ""
-    restricted = data.get("channel") == PACKAGE_CHANNEL and isinstance(signing, dict) and signing.get("signed") is False
-    if not restricted:
+    unsigned = data.get("channel") in PACKAGE_CHANNELS and isinstance(signing, dict) and signing.get("signed") is False
+    if not unsigned:
         return short, ""
     return short, f"{PACKAGE_NOTICE} · {PACKAGE_TRIAL_NOTICE}" if data.get("trial") is True else PACKAGE_NOTICE      # `trial` 은 참(true)일 때만 인정한다 — 글·숫자 1 은 무시
 

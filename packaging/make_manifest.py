@@ -1,7 +1,7 @@
 """Package 정보 파일 만들기 — `PACKAGE_INFO.md`·`PACKAGE_INFO.json`·`SHA256SUMS` (운영자 2026-11-11 결정 8항의 여덟 가지를 한곳에).
 
 여덟 가지: Version · Git Commit · SHA-256 · Dependency 목록 · Build 방법 · Malware 검사 결과 · 서명 여부 · SmartScreen 예상 동작.
-맨 위에 굵게 '개인 PC 제한 시험용, 미서명 Package — 공개 배포용이 아닙니다' 를 둔다.
+맨 위에 굵게 '코드 서명 없음 — 처음 실행할 때 윈도 경고(SmartScreen)가 뜰 수 있습니다' 를 둔다.
 
 정보 파일은 두 갈래다(같은 입력이면 같은 바이트가 나오는 빌드를 지키려고):
   · inner — 묶음 폴더 안에 들어가는 사본(`PACKAGE_INFO.json`·`.md`). 시계·압축 파일 해시·검사 결과를 담지 않는다(압축 파일을 만들기 전에 만들고, 자기 자신은 해시 목록에서 뺀다).
@@ -60,7 +60,7 @@ LIMITS = (
     "Qt(PySide6) 안에 들어 있는 제3자 구성 요소(libpng·FreeType·HarfBuzz·zlib 등)의 고지는 Qt 공식 문서를 따르며, 이 묶음의 LICENSES 폴더가 그 전문을 모두 담았다고 보장하지 않습니다(법률 판단이 아닙니다).",
     "의존성 잠금 파일은 정확한 버전을 못박았지만 배포 파일(wheel)의 해시는 담지 못했습니다(빌드 PC 의 네트워크 금지) — 대신 설치된 파일 내용의 지문(RECORD 해시 요약)을 기록했습니다.",
     "같은 커밋·같은 잠금 파일의 도구·같은 Python 이고 묶음에 들어가는 DLL 이 같은 곳(가상환경·기본 Python·Windows 폴더)에서 오면 같은 압축 파일이 나오도록 만들었습니다 — 그 밖의 폴더(빌드 PC 의 PATH 에 있는 다른 프로그램 등)에서 온 DLL 이 있으면 빌드가 거절합니다. 다른 PC 에서 같은 해시가 나오는지는 시험하지 못했습니다(Windows 시스템 DLL 의 버전·zlib·Python 패치 버전이 다르면 달라질 수 있습니다).",
-    "공개 배포용이 아닙니다. 앱 자체의 라이선스는 아직 정해지지 않았습니다(D-13).",
+    "앱 자체의 라이선스는 아직 정해지지 않았습니다(D-13).",
 )
 _REQ_LINE = re.compile(r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)==(?P<version>[0-9A-Za-z.+!_-]+)(?P<hashes>(?:\s+--hash=sha256:[0-9a-f]{64})*)\s*$")
 _ROLE_LINE = re.compile(r"^#\s*\[(?P<role>[a-z]+)\]")
@@ -410,7 +410,7 @@ def build_info(*, variant, version, git, requirements, python_version, lock_sha2
     info = {
         "schema": pc.SCHEMA,
         "product": pc.PRODUCT,
-        "channel": pc.CHANNEL,
+        "channel": pc.channel_of(version),
         "notice": pc.NOTICE_LONG,
         "trial": bool(trial),
         "variant": variant,
@@ -478,6 +478,16 @@ def installer_lines(info):
     return lines
 
 
+def version_note(version):
+    """`## 1. Version` 의 괄호 설명 — 버전 모양에 따른 사실만 적는다(정식 번호·릴리스 후보·그 밖의 모양). 어느 쪽이든 `VERSION` 파일과 같은 값이라는 말이 끝에 붙는다."""
+    channel = pc.channel_of(version)
+    if channel == pc.CHANNEL_STABLE:
+        return "사전판 표시가 없는 정식 번호 — `VERSION` 파일과 같은 값"
+    if channel == pc.CHANNEL_RC:
+        return "`rc` 는 릴리스 후보(공개 전에 시험하는 판)라는 뜻이며 정식 판이 아닙니다 — `VERSION` 파일과 같은 값"
+    return "릴리스 모양(`X.Y.Z` 또는 `X.Y.Z-rc.N`)이 아닌 번호입니다 — `VERSION` 파일과 같은 값"
+
+
 def render_markdown(info):
     version = info["version"]
     git = info["git"]
@@ -491,7 +501,7 @@ def render_markdown(info):
         lines += [f"**이 빌드는 시험 빌드({pc.TRIAL_TAG})입니다 — 외부 쓰기 관문 모듈이 아직 없는 소스를 `--allow-missing-gate` 로 만들었습니다. 개인 PC 로 보내지 않습니다. 압축 파일 이름에도 {pc.TRIAL_TAG} 가 들어 있습니다.**", ""]
     elif outer and not info.get("release_eligible"):
         lines += ["**이 빌드는 시험 빌드입니다 — 외부 쓰기 관문 확인이 빠졌거나 자가 점검이 실패했습니다. 개인 PC 로 보내지 않습니다(아래 자가 점검 결과 참고).**", ""]
-    lines += ["## 1. Version", "", f"- `{version}` (`preview` 는 시험판이라는 뜻이며 정식 0.1.0 이 아닙니다 — `VERSION` 파일과 같은 값)", ""]
+    lines += ["## 1. Version", "", f"- `{version}` ({version_note(version)})", ""]
     lines += ["## 2. Git Commit", "",
               f"- 저장소: `{git['repository']}`", f"- 커밋(전체 해시): `{git['commit']}`", f"- 트리 해시: `{git['tree']}`", f"- 작업 트리: {'깨끗함(커밋되지 않은 변경 0)' if git['clean'] else '깨끗하지 않음'}",
               f"- 커밋 시각(UTC): {git['committed_utc']}", ""]
@@ -531,7 +541,7 @@ def render_markdown(info):
         lines += ["- 압축 파일을 만든 뒤에 검사하므로 결과는 압축 파일 옆의 `PACKAGE_INFO.md` 에 있습니다."]
     lines += [""]
     signing = info["signing"]
-    lines += ["## 7. 서명 여부", "", f"- **{pc.NOTICE}**: " + ("서명 있음" if signing["signed"] else "미서명") + f" (실행 파일 서명 확인: {signing['exe']})", f"- {signing['summary']}",
+    lines += ["## 7. 서명 여부", "", "- **코드 서명**: " + ("서명 있음" if signing["signed"] else "미서명") + f" (실행 파일 서명 확인: {signing['exe']})", f"- {signing['summary']}",
               f"- 묶음 안 서명된 외부 구성 요소(DLL·pyd): {signing['signed_third_party_binaries']}개", ""]
     lines += ["## 8. SmartScreen 예상 동작", "", SMARTSCREEN_TEXT, ""]
     if outer and info.get("installer"):

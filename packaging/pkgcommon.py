@@ -1,4 +1,4 @@
-"""개인 PC 제한 시험용 Package 의 공통 상수·작은 부품 — 빌드 도구(`build_package.py`·`make_manifest.py`)와 묶음의 시작 파일(`gui_entry.py`)이 같이 쓴다.
+"""Package(설치 파일과 휴대용 압축 파일의 바탕이 되는 묶음)의 공통 상수·작은 부품 — 빌드 도구(`build_package.py`·`make_manifest.py`)와 묶음의 시작 파일(`gui_entry.py`)이 같이 쓴다.
 
 표준 라이브러리만 쓴다(묶음 실행 파일 안에도 들어가므로 가볍게 둔다). 시계·무작위·네트워크가 없다.
 이름과 문구를 한곳에 두는 까닭: 빌드가 만드는 파일 이름·`PACKAGE_INFO.json` 의 칸·묶음 안 `--selftest` 가 찾는 이름이 어긋나면 '빌드는 되는데 실행하면 막히는' 묶음이 나온다.
@@ -14,9 +14,12 @@ from pathlib import Path
 
 PRODUCT = "ChanceBlog Desktop"
 EXE_NAME = "ChanceBlogDesktop"                    # 실행 파일 이름(`.exe` 는 윈도에서 붙는다) — 데이터 폴더 `ChanceblogDesktop`(소문자 b)과 글자 하나 다르다(D-1 M7: 이름 유지)
-CHANNEL = "personal-pc-preview"                   # 이 묶음의 갈래 — `PACKAGE_INFO.json` 의 `channel` 이고 화면 '정보' 카드의 한 줄을 켠다
-NOTICE = "개인 PC 제한 시험용, 미서명 Package"
-NOTICE_LONG = NOTICE + " — 공개 배포용이 아닙니다"
+CHANNEL_STABLE, CHANNEL_RC, CHANNEL_DEV = "stable", "rc", "dev"
+CHANNELS = (CHANNEL_STABLE, CHANNEL_RC, CHANNEL_DEV)     # `PACKAGE_INFO.json` 의 `channel` 로 올 수 있는 이름 — 앞의 둘은 업데이트 매니페스트(`update/manifest.py` 의 `CHANNELS_OFFLINE`)·릴리스 사슬(`release_chain.py` 의 `KIND_STABLE`·`KIND_RC`)이 쓰는 정식 이름이고, `dev` 는 그 두 모양이 아닌 버전(사전판 글자가 붙은 개발 빌드)의 이름이다. 화면 '정보' 카드(`ui/core/version.py` 의 `PACKAGE_CHANNELS`)와 같다(시험이 지킨다)
+_STABLE_VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", re.ASCII)       # `release_chain.py` 의 STABLE_RE·RC_RE 와 같은 모양(시험이 같은 답을 내는지 지킨다)
+_RC_VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-rc\.[1-9][0-9]*", re.ASCII)
+NOTICE = "코드 서명 없음"                          # 화면 '정보' 카드의 한 줄(`ui/core/version.py` 의 PACKAGE_NOTICE 와 같다 — 시험이 지킨다)·윈도 버전 정보 설명·자가 점검 첫 줄. 이 버전의 사실: 실행 파일과 설치 파일에 코드 서명(Authenticode)이 없다(유료 인증서를 쓰지 않는다, D-05)
+NOTICE_LONG = NOTICE + " — 처음 실행할 때 윈도 경고(SmartScreen)가 뜰 수 있습니다"          # `PACKAGE_INFO.json` 의 `notice`·`PACKAGE_INFO.md` 맨 위 줄·제3자 고지 맨 위 줄
 TRIAL_TAG = "TESTBUILD"                           # 시험 빌드(관문 모듈이 아직 없는 소스를 `--allow-missing-gate` 로 만든 것)의 압축 파일·묶음 폴더 이름에 붙는 낱말 — 개인 PC 로 보내지 않는 빌드를 이름만 봐도 알아보게 한다(D-416)
 TRIAL_NOTICE = "시험 빌드 — 개인 PC 로 보내지 않는 빌드예요"      # 화면 '정보' 카드의 시험 빌드 표시 — `ui/core/version.py` 의 PACKAGE_TRIAL_NOTICE 와 같다(시험이 같음을 지킨다)
 GATE_MISSING_TEXT = "외부 쓰기 관문(capabilities) 모듈이 없어요"    # `--selftest` 의 capabilities 점검이 '모듈 자체가 없을 때' 쓰는 글의 앞부분 — `--allow-missing-gate` 는 이 글로 시작하는 실패만 넘긴다(D-419)
@@ -75,6 +78,17 @@ _INSTALL_PROBLEM_UNREADABLE = "폴더 경로를 읽을 수 없어요 — 비어 
 _INSTALL_PROBLEM_SAME = "설치 폴더와 데이터 폴더가 같은 폴더예요(윈도는 대소문자·끝의 점·공백을 같게 봐요) — 제거하거나 다시 설치할 때 데이터가 지워질 수 있어요."
 _INSTALL_PROBLEM_INSTALL_INSIDE = "설치 폴더가 데이터 폴더 안에 있어요 — 설치와 제거가 데이터 폴더 안을 건드려요."
 _INSTALL_PROBLEM_DATA_INSIDE = "데이터 폴더가 설치 폴더 안에 있어요 — 설치·제거·업데이트가 데이터에 닿아요."
+
+
+def channel_of(version):
+    """버전 글 → `PACKAGE_INFO.json` 의 `channel` 이름 — 정식 `X.Y.Z` 는 `stable`, 후보 `X.Y.Z-rc.N` 은 `rc`, 그 밖의 모양(사전판 글자가 붙은 개발 빌드·글이 아님)은 `dev`.
+    릴리스 사슬(`release_chain.py`)은 정보 파일의 채널이 `stable`·`rc` 이면 버전의 모양과 같은지 따지므로, 채널은 늘 버전에서 만든다(버전과 따로 정하지 않는다)."""
+    if isinstance(version, str):
+        if _STABLE_VERSION.fullmatch(version):
+            return CHANNEL_STABLE
+        if _RC_VERSION.fullmatch(version):
+            return CHANNEL_RC
+    return CHANNEL_DEV
 
 
 def top_folder(version, trial=False):
