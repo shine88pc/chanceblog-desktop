@@ -1,5 +1,5 @@
 name: "diag-relinstall · 설치 파일 설치·실행·제거 스모크 예행연습(병합 금지)"
-run-name: "RELINSTALL-REHEARSAL-3 · 설치 스모크 (진단 가지 push)"
+run-name: "RELINSTALL-REHEARSAL-4 · 설치 스모크 (진단 가지 push)"
 
 # 진단 전용(병합 금지) - release.yml 이 만든 설치 파일(Setup)과 휴대용 압축 파일을, 운영자의 개인 PC 시험(T-INST)에 앞서 깨끗한 윈도 러너에서 미리 설치·실행·제거해 보는 예행연습이다.
 # build 잡은 release.yml 의 build 잡을 글자 그대로 옮겼다(같은 40자리 고정 액션 코드·같은 명령·같은 입력). install-smoke 잡이 새로 더한 것이다.
@@ -117,7 +117,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: "스모크 도우미 풀기 1/5 (진단 전용 파이썬 파일 하나를 러너 임시 폴더에 쓴다)"
+      - name: "스모크 도우미 풀기 1/6 (진단 전용 파이썬 파일 하나를 러너 임시 폴더에 쓴다)"
         if: always()
         shell: python {0}
         run: |
@@ -527,7 +527,7 @@ jobs:
           with open(os.path.join(folder, "smoke_lib.py"), "w", encoding="utf-8", newline="\n") as handle:
               handle.write(PART)
 
-      - name: "스모크 도우미 풀기 2/5 (진단 전용 파이썬 파일 하나를 러너 임시 폴더에 쓴다)"
+      - name: "스모크 도우미 풀기 2/6 (진단 전용 파이썬 파일 하나를 러너 임시 폴더에 쓴다)"
         if: always()
         shell: python {0}
         run: |
@@ -878,7 +878,7 @@ jobs:
           with open(os.path.join(folder, "smoke_lib.py"), "a", encoding="utf-8", newline="\n") as handle:
               handle.write(PART)
 
-      - name: "스모크 도우미 풀기 3/5 (진단 전용 파이썬 파일 하나를 러너 임시 폴더에 쓴다)"
+      - name: "스모크 도우미 풀기 3/6 (진단 전용 파이썬 파일 하나를 러너 임시 폴더에 쓴다)"
         if: always()
         shell: python {0}
         run: |
@@ -1090,7 +1090,7 @@ jobs:
           with open(os.path.join(folder, "smoke_lib.py"), "a", encoding="utf-8", newline="\n") as handle:
               handle.write(PART)
 
-      - name: "스모크 도우미 풀기 4/5 (진단 전용 파이썬 파일 하나를 러너 임시 폴더에 쓴다)"
+      - name: "스모크 도우미 풀기 4/6 (진단 전용 파이썬 파일 하나를 러너 임시 폴더에 쓴다)"
         if: always()
         shell: python {0}
         run: |
@@ -1157,42 +1157,42 @@ jobs:
                       worst = "threats"
                   elif done["rc"] != 0 and worst == "clean":
                       worst = "failed"
-              detections = ps_json("Get-MpThreatDetection | Select-Object ThreatID,ProcessName,Resources", 90)
+              detections = ps_json("Get-MpThreatDetection | Select-Object ThreatID,ProcessName,Resources", 90)     # 양성 대조보다 먼저 읽는다
               if detections:
                   worst = "threats"
+              # 양성 대조: 표준 안티바이러스 시험 문자열 파일(해로운 코드가 아니다)을 같은 방법으로 검사해, 이 검사가 이 러너에서 파일을 실제로 보는지 확인한다
+              control_dir = os.path.join(P["smoke"], "av-control")
+              control = os.path.join(control_dir, "standard-av-test.txt")
+              control_seen, control_text, control_output = None, "양성 대조를 하지 못했다", ""
+              try:
+                  os.makedirs(control_dir, exist_ok=True)
+                  with open(control, "w", encoding="ascii", newline="") as handle:
+                      handle.write(eicar_text())
+                  done = run([program, "-Scan", "-ScanType", "3", "-File", control, "-DisableRemediation"], timeout=300)
+                  text = (done["out"] + done["err"]).lower()
+                  control_seen = done["rc"] == 2 or ("found" in text and "no threats" not in text)
+                  control_output = tail(done["out"] + "\n" + done["err"], 240)
+                  control_text = "양성 대조(표준 안티바이러스 시험 문자열 파일, 검사 대상은 임시 폴더 - 제외 경로 %s): %s · 종료 코드 %s · %s초" % (
+                      "안" if excluded(control, pref.get("ExclusionPath")) else "밖", "탐지됨 - 같은 방법의 검사는 제외 경로 안의 파일도 실제로 본다" if control_seen else "탐지되지 않음 - 이 검사는 그 자리의 파일을 보지 못한다", done["rc"], done["sec"])
+              finally:
+                  try:
+                      os.remove(control)
+                  except OSError:
+                      pass
               verdict = {"clean": "위협 없음(종료 코드 0)", "threats": "위협이 보고됨", "failed": "검사가 끝나지 못함"}[worst]
               exclusions = json.dumps(pref.get("ExclusionPath"), ensure_ascii=False)[:200]
               detail = "엔진 %s · 정의 %s · 제외 경로 %s · 제외 확장자 %s · 제외 프로세스 %s · 압축 검사 끔 %s · %s%s" % (
                   status.get("AMEngineVersion"), status.get("AntivirusSignatureVersion"), exclusions, json.dumps(pref.get("ExclusionExtension"), ensure_ascii=False)[:80],
                   json.dumps(pref.get("ExclusionProcess"), ensure_ascii=False)[:80], pref.get("DisableArchiveScanning"), " / ".join(outputs),
                   (" · 탐지 기록: " + json.dumps(detections[:3], ensure_ascii=False)[:400]) if detections else "")
-              if worst == "clean" and blind:
-                  # 검사 대상이 Defender 의 제외 경로 안에 있으면 '위협 없음' 은 아무것도 안 봤다는 뜻일 수 있다 - 통과로 세지 않는다
-                  item(st, "D1", "info", "Defender 읽기 전용 검사(치료 없음): %s · %s · 그러나 검사 대상(%s)이 이 러너 Defender 의 제외 경로 %s 안에 있어 실제로 파일을 본 것인지 알 수 없다 - 통과로 세지 않는다 · 실시간 보호 %s" % (
-                      verdict, "; ".join(parts), ", ".join(blind), exclusions, status.get("RealTimeProtectionEnabled")), "", detail)
+              summary = "Defender 읽기 전용 검사(치료 없음): %s · %s · 이 작업 안 탐지 기록 %d건 · 실시간 보호 %s · 러너의 제외 경로 %s · 압축 파일 안쪽 검사 %s" % (
+                  verdict, "; ".join(parts), len(detections), status.get("RealTimeProtectionEnabled"), exclusions, "꺼짐(그래서 압축을 푼 폴더도 따로 검사함)" if pref.get("DisableArchiveScanning") else "켜짐")
+              if worst == "clean" and blind and control_seen is not True:
+                  # 검사 대상이 제외 경로 안에 있고 양성 대조도 못 잡았으면 '위협 없음' 은 아무것도 안 봤다는 뜻일 수 있다 - 통과로 세지 않는다
+                  item(st, "D1", "info", summary + " · 양성 대조가 탐지하지 못해 통과로 세지 않는다", "", detail)
               else:
-                  item(st, "D1", "pass" if worst == "clean" else "fail", "Defender 읽기 전용 검사(치료 없음): %s · %s · 이 작업 안 탐지 기록 %d건 · 실시간 보호 %s" % (
-                      verdict, "; ".join(parts), len(detections), status.get("RealTimeProtectionEnabled")), "", detail)
-              # 양성 대조: 표준 안티바이러스 시험 문자열 파일(해로운 코드가 아니다)을 같은 방법으로 검사해 이 검사가 무엇을 볼 수 있는지 확인한다
-              control_dir = os.path.join(P["smoke"], "av-control")
-              control = os.path.join(control_dir, "standard-av-test.txt")
-              try:
-                  os.makedirs(control_dir, exist_ok=True)
-                  with open(control, "w", encoding="ascii", newline="") as handle:
-                      handle.write(eicar_text())
-                  done = run([program, "-Scan", "-ScanType", "3", "-File", control, "-DisableRemediation"], timeout=300)
-                  seen = done["rc"] == 2 or "found" in (done["out"] + done["err"]).lower() and "no threats" not in (done["out"] + done["err"]).lower()
-                  found = ps_json("Get-MpThreatDetection | Select-Object ThreatID,ProcessName,Resources", 90)
-                  item(st, "D2", "info",
-                       "양성 대조(표준 안티바이러스 시험 문자열 파일, 검사 대상은 임시 폴더 %s): %s · 종료 코드 %s · %s초 · 탐지 기록 %d건" % (
-                           "제외 경로 안" if excluded(control, pref.get("ExclusionPath")) else "제외 경로 밖",
-                           "탐지됨 - 이 러너의 검사는 파일을 실제로 본다" if (seen or found) else "탐지되지 않음 - 이 러너의 Defender 검사는 이 자리의 파일을 보지 못한다(위의 '위협 없음' 은 의미가 약하다)", done["rc"], done["sec"], len(found)),
-                       "", "출력: " + tail(done["out"] + "\n" + done["err"], 240))
-              finally:
-                  try:
-                      os.remove(control)
-                  except OSError:
-                      pass
+                  item(st, "D1", "pass" if worst == "clean" else "fail", summary, "", detail)
+              item(st, "D2", "info", control_text, "", "출력: " + control_output)
 
 
           def phase_gui(st):
@@ -1315,7 +1315,7 @@ jobs:
           with open(os.path.join(folder, "smoke_lib.py"), "a", encoding="utf-8", newline="\n") as handle:
               handle.write(PART)
 
-      - name: "스모크 도우미 풀기 5/5 (진단 전용 파이썬 파일 하나를 러너 임시 폴더에 쓴다)"
+      - name: "스모크 도우미 풀기 5/6 (진단 전용 파이썬 파일 하나를 러너 임시 폴더에 쓴다)"
         if: always()
         shell: python {0}
         run: |
@@ -1385,7 +1385,7 @@ jobs:
 
 
           def phase_x3(st):
-              """추가 시험 한 바퀴: 한글·공백·긴 경로·다른 드라이브에 설치 → 자가 점검 → 한글 데이터 폴더로 앱 → 켜 둔 채 업데이트 호출(/CLOSEAPPLICATIONS) → 앱을 켜 둔 채 제거 → 마무리 제거."""
+              """추가 시험 한 바퀴: 한글·공백·긴 경로·다른 드라이브에 설치 → 자가 점검 → 한글 데이터 폴더로 앱 → 켜 둔 채 업데이트 호출(/CLOSEAPPLICATIONS) → 앱을 켜 둔 채 제거 → 설치 파일 다시 돌려 복구 → 마무리 제거."""
               P = st["paths"]
               setup = find_setup(P)
               zip_map = st.get("zip_map", {})
@@ -1402,6 +1402,7 @@ jobs:
               log2 = os.path.join(P["smoke"], "logs", "x3-update.log")
               log3 = os.path.join(P["smoke"], "logs", "x3-uninstall.log")
               log4 = os.path.join(P["smoke"], "logs", "x3-uninstall-running.log")
+              log5 = os.path.join(P["smoke"], "logs", "x3-repair.log")
               mine = []
               try:
                   result = run([setup, *SILENT_INSTALL, "/DIR=" + base, "/LOG=" + log1], timeout=300)
@@ -1454,12 +1455,33 @@ jobs:
                       removed = run([uninstaller, *SILENT_UNINSTALL, "/LOG=" + log4], timeout=300)
                       gone4 = wait_until(lambda: not os.path.exists(exe) and not os.path.exists(uninstaller), 60, 0.5)
                       closed4 = running.poll() is not None
+                      left_count, left_bytes = folder_size(base) if os.path.isdir(base) else (0, 0)
                       left = sorted(os.listdir(base))[:8] if os.path.isdir(base) else []
+                      vanished = sorted(name for name in set(key.split("/")[0] for key in installed) if not os.path.exists(os.path.join(base, name)))
+                      registry_gone4 = not any(reg_state().values())
                       tail4 = log_summary(log4)
                       item(st, "X4", "info" if (removed["rc"] == 0 and not removed["timed_out"]) else "fail",
-                           "앱을 켜 둔 채 무음 제거(%s): 종료 코드 %s · %s초 · 켜 둔 앱 %s · 60초 안에 파일 %s · 설치 폴더에 남은 것 %s" % (
-                               " ".join(SILENT_UNINSTALL), removed["rc"], removed["sec"], "닫힘" if closed4 else "그대로 켜져 있음", "모두 사라짐" if gone4 else "남아 있음", left or "없음"),
-                           "T-INST-10 관련(측정)", "로그 사실: " + " ## ".join(tail4["fact_lines"][:10]) + " ## 경고성 %d줄: %s" % (tail4["warn_count"], " ## ".join(tail4["warn_lines"][:4])) + " ## 로그 끝 줄: " + " ## ".join(tail4["tail_lines"]))
+                           "앱을 켜 둔 채 무음 제거(%s): 종료 코드 %s · %s초 · 켜 둔 앱 %s · 60초 안에 파일 %s · 설치 폴더에 남은 것 %s(파일 %d개 %.1f MB) · 지워진 것 %s · 제거 항목(앱 및 기능) %s" % (
+                               " ".join(SILENT_UNINSTALL), removed["rc"], removed["sec"], "닫힘" if closed4 else "그대로 켜져 있음", "모두 사라짐" if gone4 else "남아 있음", left or "없음", left_count, left_bytes / 1e6,
+                               ", ".join(vanished[:8]) or "없음", "사라짐" if registry_gone4 else "남음"),
+                           "T-INST-10 관련(측정)", "로그 사실: " + " ## ".join(tail4["fact_lines"][:10]) + " ## 경고성 %d줄: %s" % (tail4["warn_count"], " ## ".join(tail4["warn_lines"][:3])) + " ## 로그 끝 줄: " + " ## ".join(tail4["tail_lines"]))
+                  # 복구: 켜 둔 채 제거해서 반쯤 남은 상태에서 운영자가 설치 파일을 다시 돌리면(같은 위치) 정상으로 돌아오는가
+                  for proc in mine:
+                      kill_tree(proc.pid)
+                  kill_pids(procs_of(exe))
+                  wait_until(lambda: not procs_of(exe), 20, 0.5)
+                  fix = run([setup, *SILENT_INSTALL, "/DIR=" + base, "/LOG=" + log5], timeout=300)
+                  ready5 = wait_until(lambda: os.path.isfile(exe) and os.path.isfile(uninstaller), 60, 1.0)
+                  again = compare(zip_map, tree_hashes(base)) if ready5 else {"same": [], "diff": [], "only_left": ["(설치 안 됨)"], "only_right": []}
+                  unknown5 = [name for name in again["only_right"] if name not in ("unins000.exe", "unins000.dat", "unins000.msg")]
+                  entry5 = reg_app_entry("HKCU", 64) or {}
+                  outcome5 = run_selftest(exe, base) if ready5 else None
+                  ok5 = (fix["rc"] == 0 and ready5 and not again["diff"] and not again["only_left"] and not unknown5 and bool(outcome5 and outcome5["good"])
+                         and same_path(str(entry5.get("InstallLocation", "")).rstrip(BS), base))
+                  item(st, "X5", "pass" if ok5 else "fail",
+                       "반쯤 남은 설치 폴더에 설치 파일을 다시 돌리면(같은 위치, 복구): 종료 코드 %s · %s초 · 파일 바이트 %s · 제거 항목 %s · 자가 점검 %s" % (
+                           fix["rc"], fix["sec"], "압축 파일과 같음" if (ready5 and not again["diff"] and not again["only_left"] and not unknown5) else cmp_text(again), "다시 생김" if entry5 else "없음",
+                           "13/13" if (outcome5 and outcome5["good"]) else ("문제 " + outcome5["problems"] if outcome5 else "못 함")), "T-INST-13 관련(복구 측정)")
               finally:
                   for proc in mine:
                       kill_tree(proc.pid)
@@ -1480,7 +1502,20 @@ jobs:
                        "한글 데이터 폴더가 앱을 켜기만 해서 생겼나: %s" % data_left)
 
 
-          def phase_summary(st):
+          '''
+
+          folder = os.path.join(os.environ["RUNNER_TEMP"], "smoke")
+          os.makedirs(folder, exist_ok=True)
+          with open(os.path.join(folder, "smoke_lib.py"), "a", encoding="utf-8", newline="\n") as handle:
+              handle.write(PART)
+
+      - name: "스모크 도우미 풀기 6/6 (진단 전용 파이썬 파일 하나를 러너 임시 폴더에 쓴다)"
+        if: always()
+        shell: python {0}
+        run: |
+          import os
+
+          PART = r'''def phase_summary(st):
               items = st.get("items", [])
               counts = {status: sum(1 for row in items if row["status"] == status) for status in STATUS_LABEL}
               t = st.get("t", {})
@@ -1548,7 +1583,7 @@ jobs:
 
           import hashlib
 
-          EXPECTED = "be98bafbaf6bc40c31591e544096d6b3849c554b86d6c8eaa70885c4a6c4ef87"
+          EXPECTED = "e5c635100aebd70a109b80e96398a08288d963943a8f7b11b81dc2a6dcc448de"
           actual = hashlib.sha256(open(os.path.join(folder, "smoke_lib.py"), "rb").read()).hexdigest()
           print("smoke_lib sha256", actual, "expected", EXPECTED, flush=True)
           if actual != EXPECTED:
