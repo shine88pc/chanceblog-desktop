@@ -8,7 +8,7 @@ v1.0 시험지 초안(`docs/PERSONAL_PC_TEST_V1_DRAFT.md`)·이관 노트 틀(`d
   3) 낡은 문장 표가 스스로 맞다 — 줄 모양·번호·상태 낱말·담당 이름이 틀리지 않고, 파일이 있고, `대기`·`고치지 않음` 행의 찾는 조각이 그 파일에 지금도 있고 `고침` 행의 조각은 없으며, 같이 볼 시험 모듈이 실제로 있다.
   4) 릴리스 노트 규칙의 참고 구현(절 고르기)이 실제 CHANGELOG 의 모든 머리 줄을 읽을 수 있고 규칙대로 거절한다. 규칙이 '아직 없다' 고 쓴 스크립트는 정말 없다(생기면 문서를 고치게 한다).
   5) 시험지 초안이 단계·체크 칸·보고 표를 갖추고, 앱 화면 글자와 같은 단추 이름을 부르고, 가짜 키만 쓰고, 승인 전 두 단계를 승인 뒤에만 하라고 적는다.
-  6) 이관 노트 틀의 사실이 코드와 같다 — 구조 번호(글 보관함 2·주제 엔진 보관함 2)·오류 이름·백업이 담는/담지 않는 파일.
+  6) 이관 노트 틀의 사실이 코드와 같다 — 구조 번호(글 보관함·주제 엔진 보관함)·오류 이름·백업이 담는/담지 않는 파일. 7) 만든 이관 노트(`docs/MIGRATION_NOTES.md`)의 맨 위 절이 틀을 지키고 변경 이력·코드와 같은 사실이다. 8) 실제 변경 이력의 맨 위 절이 정식·후보 버전이면 릴리스 노트 모양 검사(`release_chain.notes_problems`)를 통과한다.
 
 병합 때 빨개질 수 있는 곳(재작업 — 검증 Q R5) — 정당한 변경이면 시험을 약하게 하지 말고 아래 짝을 함께 고친다:
   · 화면 글자·연결 용도 이름을 바꾼 갈래(GUI·NET·BLOGGER) → 시험지 초안(PERSONAL_PC_TEST_V1_DRAFT.md)의 같은 글자(PersonalPcTestDraftTest 의 화면 글자 시험).
@@ -41,7 +41,7 @@ URL = re.compile(r"(?i)(https?|ftp)://|www[.]")
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 DEV_WORDS = ("python", "pip ", "git ", "PyInstaller", "pyinstaller", "venv")          # 운영자 시험지는 개발 도구 낱말을 쓰지 않는다(test_packaging_docs 와 같은 규칙)
 
-NEW_DOCS = ("docs/DECISIONS_INDEX.md", "docs/V1_RELEASE_CHECKLIST.md", "docs/PERSONAL_PC_TEST_V1_DRAFT.md", "docs/MIGRATION_NOTES_TEMPLATE.md")
+NEW_DOCS = ("docs/DECISIONS_INDEX.md", "docs/V1_RELEASE_CHECKLIST.md", "docs/PERSONAL_PC_TEST_V1_DRAFT.md", "docs/MIGRATION_NOTES_TEMPLATE.md", "docs/MIGRATION_NOTES.md")
 
 
 def read(rel):
@@ -718,9 +718,111 @@ class MigrationNotesTemplateTest(unittest.TestCase):
             self.assertIn(needle, self.text, needle)
         self.assertIn("STORE_VERSION_UNSUPPORTED", self.text)
         self.assertIn("글 보관함은 `STORE_VERSION_UNSUPPORTED`, 주제 엔진 보관함은 `TOPIC_STORE_VERSION_UNSUPPORTED`", self.text, "열지 않는 규칙은 두 보관함 모두의 것이다(검증 S 참고-6)")
-        self.assertIn("이 틀로 **만든 노트**를 지키는 시험은 아직 없다", self.text)
+        self.assertIn("이 틀로 **만든 노트**(`docs/MIGRATION_NOTES.md`)는 `tests/test_v1_docs.py` 의 MigrationNotesTest 가 지킨다", self.text)
         self.assertIn('"TOPIC_STORE_VERSION_UNSUPPORTED"', read("src/chanceblog_desktop/topicdb/file.py"), "주제 엔진 보관함이 이 오류를 일으키는 곳")
         self.assertIn('"STORE_VERSION_UNSUPPORTED"', read("src/chanceblog_desktop/content/store.py"), "글 보관함이 이 오류를 일으키는 곳")
+
+
+class MigrationNotesTest(unittest.TestCase):
+    """만든 이관 노트(`docs/MIGRATION_NOTES.md`) — 맨 위 절이 틀을 지키고 변경 이력·코드와 같은 사실이다(틀 §4 의 7: 같은 버전의 변경 이력 '이관 노트' 줄과 같은 사실).
+    다음 버전의 절이 '달라지는 것 없음' 이어도(표에 글 보관함 줄이 없어도) 돌도록 만들었다 — 구조 번호가 나오는 줄이 있으면 그 줄이 코드와 같아야 한다."""
+    SUBHEADINGS = ("### 한눈에", "### 올리기 전에", "### 데이터가 바뀌는 곳", "### 직접 해야 할 일", "### 올린 뒤에 확인할 것", "### 문제가 생기면", "### 되돌리기", "### 알려 둔 한계", "### 근거")
+
+    def setUp(self):
+        self.text = read("docs/MIGRATION_NOTES.md")
+        match = re.search(r"(?m)^## \[([^\]]+)\] — (\d{4}-\d{2}-\d{2}) \((.+) 에서 올릴 때\)$", self.text)
+        self.assertIsNotNone(match, "맨 위 절의 머리 줄이 `## [X.Y.Z] — YYYY-MM-DD (이전 버전 에서 올릴 때)` 꼴이 아니다")
+        self.version, self.date, self.previous = match.groups()
+        self.section = part(self.text, match.group(0), NEXT_SECTION)
+        table = part(self.section, "### 데이터가 바뀌는 곳", "### 직접 해야 할 일")
+        self.rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in table.splitlines() if line.startswith("| ") and "---" not in line and not line.startswith("| 데이터 ")]
+        self.store_row = next((row for row in self.rows if "`chanceblog.db`" in row[1]), None)
+        self.topic_row = next((row for row in self.rows if "`topic_engine/topic_engine.db`" in row[1]), None)
+
+    def test_the_top_section_is_the_changelog_top_section_and_the_version_file(self):
+        headings = re.findall(r"(?m)^## \[([^\]]+)\] — (\d{4}-\d{2}-\d{2})", self.text)
+        self.assertEqual(headings[0], (self.version, self.date))
+        self.assertEqual(len({heading[0] for heading in headings}), len(headings), "같은 버전의 절이 둘이다")
+        top = re.search(r"(?m)^## \[([^\]]+)\] — (\d{4}-\d{2}-\d{2})", read("CHANGELOG.md"))
+        self.assertEqual((top.group(1), top.group(2)), (self.version, self.date), "이관 노트 맨 위 절과 변경 이력 맨 위 절의 버전·날짜가 같다")
+        self.assertEqual(read("VERSION").strip(), self.version)
+        self.assertTrue(self.text.startswith("# 이관 노트(MIGRATION_NOTES) — "))
+
+    def test_the_section_has_every_sub_heading_of_the_template_in_order_and_each_one_is_filled(self):
+        positions = [self.section.index(sub) for sub in self.SUBHEADINGS]
+        self.assertEqual(positions, sorted(positions), "소제목 차례가 틀과 다르다")
+        for sub, following in zip(self.SUBHEADINGS, self.SUBHEADINGS[1:] + (None,)):
+            body = part(self.section, sub, following).split(chr(10), 1)[1]
+            self.assertTrue(body.strip(), f"{sub} 가 비었다")
+
+    def test_the_structure_numbers_and_the_copy_name_in_the_table_are_the_code_values(self):
+        for row, current, label in ((self.store_row, content_store.SCHEMA_VERSION, "글 보관함"), (self.topic_row, topic_store.SCHEMA_VERSION, "주제 엔진 보관함")):
+            if row is None:
+                continue                                          # 이 버전이 그 보관함을 건드리지 않아 표에 줄이 없다
+            self.assertEqual((len(row), row[3]), (6, f"판 {current}"), f"{label}: 표의 '이 버전 모양' 이 코드의 구조 번호와 다르다")
+            if row[2] != row[3]:
+                old = int(row[2].split()[-1])
+                self.assertTrue(1 <= old < current, f"{label}: 이전 모양 {row[2]}")
+                if row is self.store_row:
+                    self.assertEqual(row[5], f"`chanceblog.db.v{old}.bak`", "남기는 사본의 이름이 코드(`<파일>.v<번호>.bak`)와 다르다")
+                    self.assertIn(f"구조 번호를 {old} 에서 {current} 으로", part(self.section, "### 한눈에", "### 올리기 전에"))
+        self.assertEqual(set(content_store.MIGRATIONS), set(range(1, content_store.SCHEMA_VERSION)), "글 보관함 판 올리기 단계가 현재 판까지 이어지지 않는다 — 이관 노트의 설명을 다시 읽는다")
+
+    def test_every_error_like_name_is_a_real_error_code_the_troubleshooting_table_knows_or_a_known_file_name(self):
+        names = set(re.findall(r"(?<![A-Za-z0-9_])[A-Z]{2,}(?:_[A-Z0-9]+)+(?![A-Za-z0-9_])", self.text))
+        other = {"MIGRATION_NOTES", "MIGRATION_NOTES_TEMPLATE"}            # 파일 이름(오류 코드가 아니다)
+        self.assertEqual({name for name in names if name not in other and name not in CATALOG}, set(), "오류 이름의 오타이거나 없어진 코드")
+        trouble = read("docs/TROUBLESHOOTING.md")
+        for code in ("MIGRATION_FAILED", "MIGRATION_BLOCKED", "STORE_VERSION_UNSUPPORTED", "TOPIC_STORE_VERSION_UNSUPPORTED", "STORE_CORRUPT"):
+            self.assertIn(code, self.text, code)
+            self.assertIn(f"| `{code}` |", trouble, code)
+
+    def test_it_says_that_a_lower_version_does_not_open_newer_data_and_how_to_go_back(self):
+        for needle in ("올리기 전에 만든 백업을 복원", "낮은 버전이 열지 않는다", "한 바이트도 바꾸지 않는다", "Credential 제외됨", "Windows 자격 증명 관리자"):
+            self.assertIn(needle, self.section, needle)
+
+    def test_the_changelog_migration_line_says_the_same_facts_and_points_here(self):
+        _heading, notes = release_section(read("CHANGELOG.md"), self.version)
+        block = part(notes, "### 이관 노트", None)
+        self.assertIn("docs/MIGRATION_NOTES.md", block)
+        if self.store_row is not None and self.store_row[2] != self.store_row[3]:
+            old, new = int(self.store_row[2].split()[-1]), int(self.store_row[3].split()[-1])
+            for needle in (f"{old} 에서 {new}", f"chanceblog.db.v{old}.bak", self.previous, "백업을 복원"):
+                self.assertIn(needle, block, needle)
+        else:
+            self.assertIn("달라지는 것 없음", block, "이관 노트가 글 보관함의 구조가 바뀐다고 하지 않으면 변경 이력의 이관 노트 줄도 '달라지는 것 없음' 이어야 한다")
+
+
+class RealChangelogTopSectionTest(unittest.TestCase):
+    """실제 변경 이력의 맨 위 절이 정식·후보 버전이면 릴리스 노트 모양을 지킨다 — 릴리스 워크플로의 사전 점검 4번과 후보 목록 만들기(`release_chain.py assemble`)가 같은 검사를 하므로
+    모양이 틀린 채 병합되면 첫 실행이 거기서 멈춘다. 병합 전에 잡는다(빌드 잡 예행연습 F1, 2026-11-30). 미리보기 버전(`0.1.0-preview.1` 꼴)은 옛 모양이라 검사하지 않는다."""
+
+    def setUp(self):
+        packaging = str(ROOT / "packaging")
+        if packaging not in sys.path:
+            sys.path.insert(0, packaging)
+        import release_chain
+        self.rc = release_chain
+        self.version = read("VERSION").strip()
+        self.changelog = read("CHANGELOG.md")
+        if self.rc.version_kind(self.version) is None:
+            self.skipTest("VERSION 이 정식(X.Y.Z)·후보(X.Y.Z-rc.N) 모양이 아니다 — 이 검사는 그런 버전부터 돈다")
+
+    def test_the_top_section_is_the_version_and_passes_the_release_notes_shape_check(self):
+        rc = self.rc
+        self.assertEqual(rc.top_changelog_version(self.changelog), self.version)
+        heading, notes = rc.notes_section(self.changelog, self.version)
+        self.assertEqual([rc.describe(problem) for problem in rc.notes_problems(heading, notes, self.version)], [], "릴리스 노트 모양이 틀리다 — 첫 실행의 사전 점검 4번이 멈춘다")
+
+    def test_the_summary_fits_the_manifest_notes_field_and_the_release_body_is_the_section(self):
+        rc = self.rc
+        _heading, notes = rc.notes_section(self.changelog, self.version)
+        summary = rc.summary_of(notes)
+        self.assertTrue(rc.MIN_SUMMARY_LINES <= len(summary.split(chr(10))) <= rc.MAX_SUMMARY_LINES, summary)
+        self.assertLessEqual(len(summary), rc.MAX_SUMMARY_CHARS)
+        body = rc.release_body(self.changelog, self.version)
+        self.assertTrue(rc.body_matches_changelog(body, self.changelog, self.version))
+        self.assertTrue(body.startswith(notes.split(chr(10))[0]))
 
 
 if __name__ == "__main__":
