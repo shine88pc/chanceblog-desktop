@@ -134,18 +134,18 @@ OLD_COMMANDS = {
     "FULL_BACKUP_INVALID": ["backups"],
     "GIT_IDENTITY_MISSING": ["git config --global user.name \"표시할 이름\"", "git config --global user.email \"GitHub 에 등록한 이메일 또는 noreply 주소\""],
     "GIT_NOT_INSTALLED": ["MIGRATION.md"],
-    "GIT_PUSH_AUTH": ["git push"],
+    "GIT_PUSH_AUTH": ["Git Bash"],            # PUBPR: 꼬리가 '터미널에서 git push 를 한 번 실행' 에서 'Git 을 쓰는 프로그램에서 한 번 로그인' 으로 바뀌었다(main 으로 가는 push 를 권하는 말이 없다)
     "KEY_AUTH_FAILED": ["keys remove", "keys add"],
     "KEY_DUPLICATE": ["keys list"],
     "KEY_ENTRY_LIMIT": ["keys remove 번호 --yes"],
     "KEY_FAILOVER_TERMS_REQUIRED": ["--i-understand-terms"],
     "KEY_STORE_UNAVAILABLE": ["keys list"],
     "NAVER_PROFILE_MISSING": ["naver-profile set 블로그구분 --name 표시명 --url https://blog.naver.com/블로그아이디", "naver_a", "naver_b"],
-    "PAGES_LOCAL_REPO_DIVERGED": ["publish-pages 글번호 --yes", "--cancel --yes", "review", "--data-dir", "doctor"],
+    "PAGES_LOCAL_REPO_DIVERGED": ["--cancel --yes", "publish-pages 글번호 --cancel --yes", "review", "--data-dir", "doctor"],          # 재작업 2: 이어서 올리던 `publish-pages 글번호 --yes` 는 사실이 아니라 `DROPPED_ON_PURPOSE` 로 옮겼다
     "PAGES_LOCAL_REPO_INVALID": ["git clone https://github.com/shine88pc/chanceblog.git", "git config --global --add safe.directory 그폴더경로"],
     "PAGES_LOCAL_REPO_NOT_MAIN": ["git switch main"],
     "PROFILE_INVALID": ["naver-profile set 블로그구분 --옵션 값", "https://blog.naver.com/블로그아이디"],
-    "PUBLISH_ALREADY_PUSHED": ["--cancel", "publish-pages 글번호 --yes", "check-deploy 글번호", "check-deploy", "delete 글번호 --yes"],
+    "PUBLISH_ALREADY_PUSHED": ["--cancel", "check-deploy 글번호", "check-deploy", "delete 글번호 --yes"],          # 재작업 2: `publish-pages 글번호 --yes`(올림 기록을 마친다)는 `DROPPED_ON_PURPOSE` 로 옮겼다
     "PUBLISH_CANCELLED": ["review"],
     "PUBLISH_CONTENT_CHANGED": ["publish-pages 글번호 --cancel --yes", "review"],
     "PUBLISH_IN_PROGRESS": ["list"],
@@ -170,6 +170,9 @@ OLD_COMMANDS = {
 # 일부러 뺀 조각과 이유는 DECISIONS D-544 에 있다
 DROPPED_ON_PURPOSE = {
     "KEYS_BUSY": ["keys"],
+    # 재작업 2(시험 렌즈 Q 권고 4): 옛 방식(main 에 곧바로 올리던 시절)에서 멈춘 글을 이어서 올리던 명령 — 새 흐름에는 그 길이 없어 `STATUS_TRANSITION_INVALID` 로 막힌다. 사실이 아닌 안내가 되살아나지 않게 못박는다.
+    "PAGES_LOCAL_REPO_DIVERGED": ["publish-pages 글번호 --yes"],
+    "PUBLISH_ALREADY_PUSHED": ["publish-pages 글번호 --yes"],
 }
 
 # 글 속에 **이름으로 그냥 쓴** 실제 화면 이름이 어느 코드(사용자 문구 + 하실 일 전체)에서 쓰였는지 — 사람이 읽고 정한 표(D-548).
@@ -237,8 +240,10 @@ SAFETY_SENTENCES = {
         "연결한 저장소에 정리되지 않은 변경이 있어 글을 올리지 않았어요.",
     ),
     "PAGES_LOCAL_REPO_DIVERGED": (
-        "연결한 저장소가 원격 main 과 같지 않아 글을 올리지 않았어요.",
-        "앱이 만든 것이 아닌 기록은 앱이 지우거나 되돌리지 않으니",
+        "연결한 저장소의 main 이 원격 main 과 같지 않거나 올리지 않은 기록이 있어요.",              # 재작업 2: 낡은 '글을 올리지 않았어요' 를 상태 설명으로 바꿨다 — 새 올리기는 앞선 commit 에 막히지 않는다(NotAdoptedTest·Q 탐침 P1)
+        "새 글을 올리는 일은 이 때문에 막히지 않아요.",                                          # 재작업 2: 새로 더한 안전 문장 — 막히지 않는다는 사실을 카드에 못박는다
+        "앱은 이 저장소의 기록과 작업 폴더를 바꾸지 않고 새 가지에만 올려요.",                      # 재작업 2: 새로 더한 안전 문장 — 앱이 연결한 저장소의 HEAD·작업 폴더를 건드리지 않는다(PT-12)
+        "앱이 만든 것이 아닌 기록은 앱이 지우거나 되돌리지 않으니",                                  # 그대로 — 남의 기록을 건드리지 않는 약속
     ),
     "PAGES_LOCAL_REPO_NOT_MAIN": ("앱은 브랜치를 마음대로 바꾸지 않아요.",),
     "PROFILE_INVALID": ("저장된 프로필은 바뀌지 않았어요.",),
@@ -306,7 +311,7 @@ SAFETY_SENTENCES = {
 PLAIN_SENTENCES = {
     "ACTIONS_RUN_FAILED": ("그 링크로 배포 기록을 열어 실패한 단계를 확인해 주세요.",),
     "NAVER_PROFILE_MISSING": ("네이버 블로그 프로필을 아직 정하지 않았어요. 프로필을 정한 뒤 다시 시도해 주세요.",),
-    "PAGES_LOCAL_REPO_DIVERGED": ("그때는 그 앱에서도 같은 방법으로 가장 나중에 기록한 글부터 되돌린 뒤 남은 글을 올려 주세요.",),
+    "PAGES_LOCAL_REPO_DIVERGED": ("그때는 그 앱에서도 같은 방법으로 가장 나중에 기록한 글부터 되돌려 주세요.",),          # 재작업 2: 되돌린 뒤 남은 글을 이어서 올리는 길은 없어졌다
     "TOPIC_BACKUP_BLOCKED": ("깨졌다면 보관함이 어떤 상태인지 먼저 확인해 주세요.",),
     "UPDATE_DOWNGRADE_BLOCKED": ("복구 모드에서만 가능해요. 자세한 방법은 배포 안내 문서에 있어요.",),
 }

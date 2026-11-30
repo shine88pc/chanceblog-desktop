@@ -217,6 +217,17 @@ class Settings:
         data["repo_path"] = str(path)
         write_json(self.path, data)
 
+    def clear_repo_path(self):
+        """연결 해제(PUBPR) — 설정의 `repo_path` **하나만** 비운다(네이버 프로필 같은 다른 칸은 그대로). 저장소 폴더·원격 가지·글은 건드리지 않는다. 연결한 적이 없으면 설정 파일을 만들지도 않는다 → 비웠는가."""
+        if not self.path.exists():
+            return False
+        data = self._read()
+        if not data["repo_path"]:
+            return False
+        data["repo_path"] = ""
+        write_json(self.path, data)
+        return True
+
     def naver_profile(self, key):
         """저장된 블로그 프로필. 없으면 NAVER_PROFILE_MISSING, 저장된 값이 올바르지 않으면 SETTINGS_INVALID."""
         raw = self._read()["naver_profiles"].get(key)
@@ -292,6 +303,11 @@ class Context:
         if not chosen.strip():
             raise AppError("PAGES_LOCAL_REPO_INVALID", detail="연결한 chanceblog 폴더가 없다(connect 로 연결한다)")
         return Path(os.path.expanduser(chosen))
+
+    def repo_set_by_environment(self):
+        """환경 변수 CHANCEBLOG_LOCAL_REPO 가 정해져 있는가 — 연결 해제(`disconnect`)는 설정 한 칸만 비우므로 이 변수가 있으면 연결이 계속 보인다고 알리려고 읽는다(환경 변수는 이 모듈만 읽는다)."""
+        env = os.environ if self.env is None else self.env
+        return bool(str(env.get(ENV_REPO) or "").strip())
 
     def repo_path_or_none(self):
         """연결한 폴더, 아직 연결하지 않았으면 None. 설정 파일이 깨진 것까지 '연결 안 함' 으로 숨기지 않는다(SETTINGS_INVALID 는 그대로 낸다)."""

@@ -326,6 +326,18 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(self.load().done, 1)                                            # 새 글은 아직 완료가 아니다
         self.assertEqual(other.project_id != project_id, True)
 
+    def test_a_post_waiting_for_a_merge_counts_as_written_and_not_as_published(self):
+        """재작업 2(시험 렌즈 Q 권고 8 — 변이 Q-M59) — 새 가지에 올려 병합을 기다리는 글(`MERGE_PENDING`)은 홈의 '작성 완료' 에 센다(발행 완료는 아니다). `DONE_STATES` 에서 빠지면 병합 기다리는 글이 집계에서 사라진다."""
+        project_id = support.make_approved(self.ctx)
+        self.assertEqual(self.load().done, 1)
+        with self.ctx.store() as store:
+            project = store.load(project_id)
+            project.transition("github_pages", st.MERGE_PENDING, remote_id="desktop/post-20261102-103012-3bf91f62@" + "c" * 40, now=self.ctx.stamp())
+            store.save(project)
+        self.assertEqual(support.status_of(self.ctx, project_id), st.MERGE_PENDING)
+        data = self.load()
+        self.assertEqual((data.done, data.pub), (1, 0), "병합을 기다리는 글도 작성 완료 하나로 센다 — 발행 완료는 아직 0")
+
     def test_a_broken_settings_file_is_reported_not_hidden(self):
         self.ctx.workspace.root.mkdir(parents=True, exist_ok=True)
         self.ctx.workspace.settings_path.write_text("{ 깨진 파일", encoding="utf-8")
