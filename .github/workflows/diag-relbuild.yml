@@ -146,6 +146,24 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: "diag: 같은 이름 산출물 시험 파일 만들기"
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/diag_dup"
+          echo "diag duplicate artifact test" > "$RUNNER_TEMP/diag_dup/dup.txt"
+
+      # 같은 이름의 산출물을 같은 실행에서 한 번 더 올려 본다 — '모든 잡 다시 실행' 이 같은 실행 번호에서 올리기를 되풀이할 때(docs/RELEASE.md 8절 11번)를 흉내 낸다.
+      # 실패해도 계속한다(진단 전용). 진짜 올리기 단계가 성공한 실행에서만 뜻이 있다.
+      - name: "diag: 같은 이름 산출물 다시 올리기(다시 실행 흉내, 실패해도 계속)"
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: release-candidate
+          path: ${{ runner.temp }}/diag_dup/dup.txt
+          retention-days: 1
+          if-no-files-found: error
+
       - name: "diag: 러너 환경·폴더·묶음 크기"
         if: always()
         shell: python {0}
