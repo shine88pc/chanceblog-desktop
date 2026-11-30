@@ -1,0 +1,514 @@
+name: "diag-relbuild · 릴리스 build 잡 예행연습(병합 금지)"
+run-name: "RELBUILD-REHEARSAL · 릴리스 build 잡 예행연습 (진단 가지 push)"
+
+# 진단 전용(병합 금지) — release.yml 의 build 잡이 GitHub 러너에서 끝까지 도는지, 운영자의 첫 실제 실행 전에 미리 보는 예행연습이다.
+# build 잡의 단계 아홉 개는 release.yml 에서 프로그램으로 그대로 잘라 옮겼다(같은 40자리 고정 액션 코드·같은 명령·같은 입력). 다른 점은 아래 다섯 가지뿐이다.
+#  1 실행 조건: 수동 실행(Run workflow)이 아니라 이 진단 가지의 push 하나(다른 가지·PR·예약·수동 실행으로는 돌지 않는다).
+#  2 사전 점검 단계에만 continue-on-error 를 더했다 — 이 점검은 수동 실행·main 가지·후보 모양의 VERSION 을 요구해서 진단 가지에서는 설계대로 실패한다.
+#  3 사전 점검 바로 뒤와 build 잡 맨 끝에 진단 단계(이름이 diag 로 시작, 읽기만 하고 작업 폴더를 바꾸지 않는다)를 더해
+#    비밀 없는 사실(환경·산출물 이름과 크기·정보 파일 요약·PyInstaller 경고)을 GitHub 주석으로 낸다. 로그는 익명으로 읽을 수 없어서다.
+#  4 build 잡이 실패하면 report 잡이 그 잡의 로그 끝 30줄을 주석 최대 아홉 개로 낸다(읽기 권한 actions 하나만 쓴다).
+#  5 sign-and-draft 잡이 없다 — 환경·시크릿·쓰기 권한·릴리스·태그·초안이 모두 없고, 파일 올리기는 같은 실행 안의 upload-artifact(보존 1일)뿐이다.
+# 병합하지 않는다(NO-MERGE). 확인이 끝나면 가지와 이 파일을 지운다.
+
+on:
+  push:
+    branches:
+      - 'ai/claude/NO-MERGE-diag-relbuild'
+
+permissions: {}
+
+concurrency:
+  group: diag-relbuild
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: DIAG 빌드 — 설치 파일·휴대용 압축 파일·후보 목록 (Windows, 비밀 없음)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - name: 가져오기
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: 사전 점검
+        # DIAG 전용: 이 단계의 이름·env·명령은 release.yml 과 같다. 진단 가지는 push 이고 main 이 아니며 VERSION 이 후보 모양이 아니라서
+        # 이 점검은 설계대로 실패한다 — 뒤 단계(빌드)를 보려고 실패해도 계속하게만 한다. 결과는 바로 아래 진단 단계가 주석으로 낸다.
+        # 진짜 release.yml 에는 이 줄이 없어서 실패하면 거기서 멈춘다.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/release_preflight.py
+
+      - name: "diag: 사전 점검 출력 재현(같은 명령, 출력을 주석으로)"
+        if: always()
+        shell: python {0}
+        env:
+          OWNER: ${{ github.repository_owner }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import os
+          import re
+          import sys
+
+          OWNER = os.environ.get("OWNER", "")
+          _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+          _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
+
+
+          def mask(text):
+              text = str(text)
+              if OWNER:
+                  text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
+              text = _EMAIL.sub("<mail>", text)
+              return _WINUSER.sub(lambda found: found.group(1) + "<user>", text)
+
+
+          def _esc(text, prop=False):
+              text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+          def emit(level, title, message, limit=480):
+              msg = mask(message).replace("\r", " ").replace("\n", " | ")
+              if len(msg) > limit:
+                  msg = msg[:limit - 3] + "..."
+              print("::%s title=%s::%s" % (level, _esc(mask(title)[:80], True), _esc(msg)), flush=True)
+
+          import subprocess
+
+          try:
+              done = subprocess.run([sys.executable, "scripts/release_preflight.py"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+              lines = [line.strip() for line in (done.stdout + "\n" + done.stderr).splitlines() if line.strip()]
+              for number, line in enumerate(lines[:10], 1):
+                  emit("notice", "preflight rerun %d/%d" % (number, len(lines)), ("exit_code=%s | " % done.returncode if number == 1 else "") + line, 400)
+          except Exception as exc:
+              emit("warning", "preflight rerun", "could not run: " + type(exc).__name__)
+
+      - name: 파이썬 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: '3.12'
+
+      - name: 빌드 도구 설치(바깥에서 받는 유일한 단계)
+        run: python -m pip install -r packaging/requirements-package.txt
+
+      - name: 묶음과 휴대용 압축 파일 만들기
+        run: python packaging/build_package.py --out-dir "$RUNNER_TEMP/package"
+
+      - name: 설치 파일 만들기(Inno Setup 판 확인·기록 포함)
+        run: python packaging/build_installer.py --out-dir "$RUNNER_TEMP/package"
+
+      # 설치 스모크(설계서 단계 8)와 업데이트 시뮬레이션(단계 9)은 이 자리에 다음 갈래가 단계를 더한다 — 지금은 그 스크립트가 없다.
+
+      - name: 후보 목록 만들기(버전 사슬 확인)
+        run: python packaging/release_chain.py assemble --source "$RUNNER_TEMP/package/release" --out "$RUNNER_TEMP/release"
+
+      - name: 올리기(후보 파일 여섯, 1일)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: release-candidate
+          path: |
+            ${{ runner.temp }}/release/ChanceBlogDesktop-*-Setup.exe
+            ${{ runner.temp }}/release/ChanceBlogDesktop-*-win64.zip
+            ${{ runner.temp }}/release/SHA256SUMS
+            ${{ runner.temp }}/release/PACKAGE_INFO.json
+            ${{ runner.temp }}/release/PACKAGE_INFO.md
+            ${{ runner.temp }}/release/release_candidate.json
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: 작업 요약(승인 전에 눈으로 확인)
+        run: |
+          {
+            echo "### 릴리스 후보 - 승인 전에 이름·크기·SHA-256 을 눈으로 확인한다"
+            echo '```json'
+            cat "$RUNNER_TEMP/release/release_candidate.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: "diag: 러너 환경·폴더·묶음 크기"
+        if: always()
+        shell: python {0}
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          import os
+          import re
+          import sys
+
+          OWNER = os.environ.get("OWNER", "")
+          _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+          _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
+
+
+          def mask(text):
+              text = str(text)
+              if OWNER:
+                  text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
+              text = _EMAIL.sub("<mail>", text)
+              return _WINUSER.sub(lambda found: found.group(1) + "<user>", text)
+
+
+          def _esc(text, prop=False):
+              text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+          def emit(level, title, message, limit=480):
+              msg = mask(message).replace("\r", " ").replace("\n", " | ")
+              if len(msg) > limit:
+                  msg = msg[:limit - 3] + "..."
+              print("::%s title=%s::%s" % (level, _esc(mask(title)[:80], True), _esc(msg)), flush=True)
+
+          import shutil
+          import subprocess
+
+          tmp = os.environ.get("RUNNER_TEMP", "")
+
+
+          def first_line(command):
+              try:
+                  done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+                  text = (done.stdout or done.stderr or "").strip()
+                  return text.splitlines()[0][:100] if text else ""
+              except Exception as exc:
+                  return type(exc).__name__
+
+
+          def folder_listing(folder):
+              try:
+                  names = sorted(os.listdir(folder))
+              except OSError:
+                  return None
+              shown = []
+              for name in names:
+                  path = os.path.join(folder, name)
+                  shown.append("%s %d" % (name, os.path.getsize(path)) if os.path.isfile(path) else name + "/")
+              return shown
+
+
+          try:
+              known = r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+              facts = ["ImageOS=" + os.environ.get("ImageOS", "?"), "ImageVersion=" + os.environ.get("ImageVersion", "?"), "python=" + sys.version.split()[0],
+                       "git=" + first_line(["git", "--version"]), "which_bash=" + str(shutil.which("bash")), "ISCC_on_PATH=" + str(shutil.which("ISCC.exe")),
+                       "ISCC_known_path=" + str(os.path.isfile(known)), "free_GB=%.1f" % (shutil.disk_usage(tmp or ".").free / 1e9)]
+              emit("notice", "runner", " ; ".join(facts))
+          except Exception as exc:
+              emit("warning", "runner", "facts failed: " + type(exc).__name__)
+
+          for label, parts in (("folder package", ("package",)), ("folder package/release (names and bytes)", ("package", "release")), ("folder release after assemble (names and bytes)", ("release",))):
+              try:
+                  listing = folder_listing(os.path.join(tmp, *parts))
+                  if listing is None:
+                      emit("warning", label, "folder not found")
+                  else:
+                      emit("notice", label, " ; ".join(listing))
+              except Exception as exc:
+                  emit("warning", label, "failed: " + type(exc).__name__)
+
+          try:
+              root = os.path.join(tmp, "package", "bundle")
+              for top in sorted(os.listdir(root)):
+                  base = os.path.join(root, top)
+                  total, count, big = 0, 0, []
+                  for current, _dirs, files in os.walk(base):
+                      for name in files:
+                          path = os.path.join(current, name)
+                          size = os.path.getsize(path)
+                          total += size
+                          count += 1
+                          big.append((size, os.path.relpath(path, base)))
+                  big.sort(reverse=True)
+                  emit("notice", "bundle folder", "%s files=%d bytes=%d | largest: %s" % (top, count, total, " ; ".join("%s %d" % (name, size) for size, name in big[:5])))
+          except Exception as exc:
+              emit("warning", "bundle folder", "failed: " + type(exc).__name__)
+
+      - name: "diag: 정보 파일 요약(자가 점검·검사·설치 도구·산출물)"
+        if: always()
+        shell: python {0}
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          import os
+          import re
+          import sys
+
+          OWNER = os.environ.get("OWNER", "")
+          _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+          _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
+
+
+          def mask(text):
+              text = str(text)
+              if OWNER:
+                  text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
+              text = _EMAIL.sub("<mail>", text)
+              return _WINUSER.sub(lambda found: found.group(1) + "<user>", text)
+
+
+          def _esc(text, prop=False):
+              text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+          def emit(level, title, message, limit=480):
+              msg = mask(message).replace("\r", " ").replace("\n", " | ")
+              if len(msg) > limit:
+                  msg = msg[:limit - 3] + "..."
+              print("::%s title=%s::%s" % (level, _esc(mask(title)[:80], True), _esc(msg)), flush=True)
+
+          import json
+
+          tmp = os.environ.get("RUNNER_TEMP", "")
+
+
+          def load(parts):
+              with open(os.path.join(tmp, *parts), "r", encoding="utf-8") as handle:
+                  return json.load(handle)
+
+
+          try:
+              info = load(("package", "release", "PACKAGE_INFO.json"))
+              git = info.get("git") or {}
+              emit("notice", "package info", "version=%s trial=%s release_eligible=%s channel=%s file_count=%s commit=%s keys=%d" % (
+                  info.get("version"), info.get("trial"), info.get("release_eligible"), info.get("channel"), info.get("file_count"), str(git.get("commit"))[:12], len(info)))
+              selftest = info.get("selftest") or {}
+              passed = selftest.get("passed") or []
+              emit("notice", "selftest", "passed=%d failed=%s skipped=%s exit_code=%s gate_present=%s gate_override=%s | passed names: %s" % (
+                  len(passed), selftest.get("failed"), selftest.get("skipped"), selftest.get("exit_code"), selftest.get("gate_present"), selftest.get("gate_override"), ",".join(passed)))
+              scan = info.get("malware_scan") or {}
+              emit("notice", "malware scan", "status=%s seconds=%s engine=%s signatures=%s exit_codes=%s reason=%s" % (
+                  scan.get("status"), scan.get("seconds"), scan.get("engine_version"), scan.get("signature_version"), scan.get("exit_codes"), scan.get("reason")))
+              installer = info.get("installer") or {}
+              emit("notice", "installer", "tool=%s version=%s built_on=%s iscc_sha256=%s" % (installer.get("tool"), installer.get("tool_version"), installer.get("built_on"), str(installer.get("iscc_sha256"))[:16]))
+              artifacts = info.get("artifacts") or {}
+              emit("notice", "artifacts", " ; ".join("%s=%s %s bytes sha256=%s" % (role, item.get("name"), item.get("bytes"), str(item.get("sha256"))[:12]) for role, item in artifacts.items()) or "none")
+              package = info.get("package") or {}
+              emit("notice", "package zip", "%s %s bytes sha256=%s" % (package.get("name"), package.get("bytes"), str(package.get("sha256"))[:12]))
+              host = info.get("host") or {}
+              build = info.get("build") or {}
+              emit("notice", "host and build", "python=%s platform=%s seconds=%s entries_in_zip=%s | build tool=%s zlib=%s env=%s" % (
+                  host.get("python"), host.get("platform"), host.get("seconds"), host.get("entries_in_zip"), build.get("tool"), build.get("zlib"), json.dumps(build.get("env"))))
+          except Exception as exc:
+              emit("warning", "package info", "not readable: " + type(exc).__name__)
+
+          try:
+              cand = load(("release", "release_candidate.json"))
+              assets = cand.get("assets") or []
+              emit("notice", "release candidate", "version=%s tag=%s channel=%s commit=%s image=%s installer=%s | %s" % (
+                  cand.get("version"), cand.get("tag"), cand.get("channel"), str(cand.get("commit"))[:12], cand.get("image"), cand.get("installer"),
+                  " ; ".join("%s %s %s" % (item.get("role"), item.get("name"), item.get("size")) for item in assets)))
+          except Exception as exc:
+              emit("notice", "release candidate", "not present or unreadable: " + type(exc).__name__)
+
+      - name: "diag: PyInstaller 경고 요약"
+        if: always()
+        shell: python {0}
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          import os
+          import re
+          import sys
+
+          OWNER = os.environ.get("OWNER", "")
+          _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+          _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
+
+
+          def mask(text):
+              text = str(text)
+              if OWNER:
+                  text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
+              text = _EMAIL.sub("<mail>", text)
+              return _WINUSER.sub(lambda found: found.group(1) + "<user>", text)
+
+
+          def _esc(text, prop=False):
+              text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+          def emit(level, title, message, limit=480):
+              msg = mask(message).replace("\r", " ").replace("\n", " | ")
+              if len(msg) > limit:
+                  msg = msg[:limit - 3] + "..."
+              print("::%s title=%s::%s" % (level, _esc(mask(title)[:80], True), _esc(msg)), flush=True)
+
+          import glob
+
+          tmp = os.environ.get("RUNNER_TEMP", "")
+
+
+          def read_lines(path):
+              try:
+                  with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                      return handle.read().splitlines()
+              except OSError:
+                  return None
+
+
+          try:
+              log = read_lines(os.path.join(tmp, "package", "build.log"))
+              if log is None:
+                  emit("warning", "pyinstaller log", "build.log not found")
+              else:
+                  warns = [line for line in log if re.search(r"\bWARNING\b", line)]
+                  errors = [line for line in log if re.search(r"\bERROR\b", line)]
+                  emit("notice", "pyinstaller log", "lines=%d WARNING=%d ERROR=%d" % (len(log), len(warns), len(errors)))
+                  seen, shown = set(), 0
+                  for line in warns:
+                      message = re.sub(r"^\s*\d+\s+WARNING:\s*", "", line).strip()
+                      key = re.sub(r"[\"'][^\"']*[\"']", "X", message)[:80]
+                      if key in seen:
+                          continue
+                      seen.add(key)
+                      if shown < 5:
+                          shown += 1
+                          emit("notice", "pyinstaller warning %d" % shown, message, 400)
+                  qt = [line for line in warns + errors if re.search(r"(?i)qt|pyside|plugin", line)]
+                  emit("notice", "pyinstaller warning kinds", "distinct=%d qt_or_plugin_related=%d | first: %s" % (len(seen), len(qt), re.sub(r"^\s*\d+\s+", "", qt[0]).strip()[:300] if qt else "none"))
+              for path in glob.glob(os.path.join(tmp, "package", "work", "*", "warn-*.txt")):
+                  lines = read_lines(path) or []
+                  missing = [line for line in lines if line.startswith("missing module named")]
+                  top = [line for line in missing if "(top-level)" in line]
+                  emit("notice", "warn file", "%s lines=%d missing_modules=%d top_level=%d" % (os.path.basename(path), len(lines), len(missing), len(top)))
+                  names = []
+                  for line in top:
+                      found = re.match(r"missing module named (\S+)", line)
+                      if found and found.group(1) not in names:
+                          names.append(found.group(1))
+                  emit("notice", "warn file top-level missing", ", ".join(names[:30]) or "none", 480)
+          except Exception as exc:
+              emit("warning", "pyinstaller log", "failed: " + type(exc).__name__)
+
+  report:
+    name: report-tail
+    needs: build
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.run_id }}
+      OWNER: ${{ github.repository_owner }}
+      PYTHONIOENCODING: utf-8
+    steps:
+      - name: "diag: 실패한 잡의 로그 끝 30줄을 주석으로"
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          OWNER = os.environ.get("OWNER", "")
+          _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+          _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
+
+
+          def mask(text):
+              text = str(text)
+              if OWNER:
+                  text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
+              text = _EMAIL.sub("<mail>", text)
+              return _WINUSER.sub(lambda found: found.group(1) + "<user>", text)
+
+
+          def _esc(text, prop=False):
+              text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+          def emit(level, title, message, limit=480):
+              msg = mask(message).replace("\r", " ").replace("\n", " | ")
+              if len(msg) > limit:
+                  msg = msg[:limit - 3] + "..."
+              print("::%s title=%s::%s" % (level, _esc(mask(title)[:80], True), _esc(msg)), flush=True)
+
+          import json
+          import subprocess
+          import time
+
+          REPO = os.environ.get("REPO", "")
+          RUN_ID = os.environ.get("RUN_ID", "")
+
+
+          def api(path, tries=1, wait=10):
+              last = ""
+              for attempt in range(tries):
+                  try:
+                      done = subprocess.run(["gh", "api", path], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+                  except Exception as exc:
+                      last = type(exc).__name__
+                  else:
+                      if done.returncode == 0:
+                          return done.stdout
+                      last = (done.stderr or "").strip()[:200]
+                  if attempt + 1 < tries:
+                      time.sleep(wait)
+              raise RuntimeError(last or "gh api failed")
+
+
+          def tail_chunks(lines, count=30, max_chunks=8):
+              """the last `count` lines before the final error line -> at most `max_chunks` annotation texts (each at most 470 chars)"""
+              marks = [index for index, line in enumerate(lines) if line.startswith("##[error]")]
+              end = marks[-1] + 1 if marks else len(lines)
+              tail = lines[max(0, end - count):end]
+              limit = 440
+              while True:
+                  items = [mask(line)[:limit] for line in tail if line.strip()]
+                  chunks, current = [], ""
+                  for item in items:
+                      if current and len(current) + 3 + len(item) > 470:
+                          chunks.append(current)
+                          current = item
+                      else:
+                          current = current + " | " + item if current else item
+                  if current:
+                      chunks.append(current)
+                  if len(chunks) <= max_chunks or limit <= 40:
+                      return chunks[-max_chunks:]
+                  limit = int(limit * 0.8)
+
+
+          def main():
+              jobs = json.loads(api("repos/%s/actions/runs/%s/jobs?per_page=100" % (REPO, RUN_ID), tries=3))["jobs"]
+              failed = [job for job in jobs if job.get("conclusion") == "failure"]
+              if not failed:
+                  emit("notice", "log tail", "no failed job found: " + ", ".join("%s=%s" % (job.get("name"), job.get("conclusion")) for job in jobs))
+                  return
+              job = failed[0]
+              bad = [step for step in (job.get("steps") or []) if step.get("conclusion") == "failure"]
+              emit("error", "failed step", "job=%s | failed step(s): %s" % (job.get("name"), ", ".join("%s:%s" % (step.get("number"), step.get("name")) for step in bad) or "unknown"))
+              try:
+                  text = api("repos/%s/actions/jobs/%s/logs" % (REPO, job["id"]), tries=6)
+              except Exception as exc:
+                  emit("error", "log tail", "job log not readable: " + str(exc)[:200])
+                  return
+              lines = [re.sub(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ", "", line.rstrip("\r")) for line in text.splitlines()]
+              chunks = tail_chunks(lines)
+              for number, chunk in enumerate(chunks, 1):
+                  emit("error", "log tail %d/%d" % (number, len(chunks)), chunk, 480)
+
+
+          if __name__ == "__main__":
+              try:
+                  main()
+              except Exception as exc:
+                  emit("warning", "log tail", "report failed: " + type(exc).__name__ + " " + str(exc)[:200])
+          PY
