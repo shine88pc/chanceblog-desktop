@@ -7,7 +7,7 @@ run-name: "RELBUILD-REHEARSAL · 릴리스 build 잡 예행연습 (진단 가지
 #  2 사전 점검 단계에만 continue-on-error 를 더했다 — 이 점검은 수동 실행·main 가지·후보 모양의 VERSION 을 요구해서 진단 가지에서는 설계대로 실패한다.
 #  3 사전 점검 바로 뒤와 build 잡 맨 끝에 진단 단계(이름이 diag 로 시작, 읽기만 하고 작업 폴더를 바꾸지 않는다)를 더해
 #    비밀 없는 사실(환경·산출물 이름과 크기·정보 파일 요약·PyInstaller 경고)을 GitHub 주석으로 낸다. 로그는 익명으로 읽을 수 없어서다.
-#  4 build 잡이 실패하면 report 잡이 그 잡의 로그 끝 30줄을 주석 최대 아홉 개로 낸다(읽기 권한 actions 하나만 쓴다).
+#  4 report 잡이 build 잡의 로그를 읽어(읽기 권한 actions 하나만) 실패했으면 끝 30줄을 오류 주석 최대 아홉 개로, 성공했으면 진행 줄과 경고 줄 요약을 주석으로 낸다.
 #  5 sign-and-draft 잡이 없다 — 환경·시크릿·쓰기 권한·릴리스·태그·초안이 모두 없고, 파일 올리기는 같은 실행 안의 upload-artifact(보존 1일)뿐이다.
 # 병합하지 않는다(NO-MERGE). 확인이 끝나면 가지와 이 파일을 지운다.
 
@@ -67,8 +67,16 @@ jobs:
           _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
 
 
+          _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-\x7e]")
+          _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+          def clean(text):
+              return _CTRL.sub("", _ANSI.sub("", str(text)))
+
+
           def mask(text):
-              text = str(text)
+              text = clean(text)
               if OWNER:
                   text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
               text = _EMAIL.sub("<mail>", text)
@@ -153,8 +161,16 @@ jobs:
           _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
 
 
+          _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-\x7e]")
+          _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+          def clean(text):
+              return _CTRL.sub("", _ANSI.sub("", str(text)))
+
+
           def mask(text):
-              text = str(text)
+              text = clean(text)
               if OWNER:
                   text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
               text = _EMAIL.sub("<mail>", text)
@@ -199,8 +215,26 @@ jobs:
               return shown
 
 
+          def file_sha256(path):
+              import hashlib
+              digest = hashlib.sha256()
+              with open(path, "rb") as handle:
+                  for block in iter(lambda: handle.read(1 << 20), b""):
+                      digest.update(block)
+              return digest.hexdigest()
+
+
+          known = r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           try:
-              known = r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+              for label, path in (("ISCC found on PATH", shutil.which("ISCC.exe")), ("ISCC at the known install path", known)):
+                  if path and os.path.isfile(path):
+                      emit("notice", "iscc file", "%s: %s bytes=%d sha256_first16=%s" % (label, path, os.path.getsize(path), file_sha256(path)[:16]))
+                  else:
+                      emit("notice", "iscc file", "%s: not a file (%s)" % (label, path))
+          except Exception as exc:
+              emit("warning", "iscc file", "failed: " + type(exc).__name__)
+
+          try:
               facts = ["ImageOS=" + os.environ.get("ImageOS", "?"), "ImageVersion=" + os.environ.get("ImageVersion", "?"), "python=" + sys.version.split()[0],
                        "git=" + first_line(["git", "--version"]), "which_bash=" + str(shutil.which("bash")), "ISCC_on_PATH=" + str(shutil.which("ISCC.exe")),
                        "ISCC_known_path=" + str(os.path.isfile(known)), "free_GB=%.1f" % (shutil.disk_usage(tmp or ".").free / 1e9)]
@@ -250,8 +284,16 @@ jobs:
           _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
 
 
+          _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-\x7e]")
+          _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+          def clean(text):
+              return _CTRL.sub("", _ANSI.sub("", str(text)))
+
+
           def mask(text):
-              text = str(text)
+              text = clean(text)
               if OWNER:
                   text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
               text = _EMAIL.sub("<mail>", text)
@@ -328,8 +370,16 @@ jobs:
           _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
 
 
+          _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-\x7e]")
+          _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+          def clean(text):
+              return _CTRL.sub("", _ANSI.sub("", str(text)))
+
+
           def mask(text):
-              text = str(text)
+              text = clean(text)
               if OWNER:
                   text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
               text = _EMAIL.sub("<mail>", text)
@@ -397,7 +447,7 @@ jobs:
   report:
     name: report-tail
     needs: build
-    if: failure()
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -409,7 +459,7 @@ jobs:
       OWNER: ${{ github.repository_owner }}
       PYTHONIOENCODING: utf-8
     steps:
-      - name: "diag: 실패한 잡의 로그 끝 30줄을 주석으로"
+      - name: "diag: build 잡 로그 읽기 — 실패면 끝 30줄, 성공이면 진행 줄과 경고 줄"
         run: |
           python3 - <<'PY'
           import os
@@ -421,8 +471,16 @@ jobs:
           _WINUSER = re.compile(r"(?i)([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s;:\"']+")
 
 
+          _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-\x7e]")
+          _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+          def clean(text):
+              return _CTRL.sub("", _ANSI.sub("", str(text)))
+
+
           def mask(text):
-              text = str(text)
+              text = clean(text)
               if OWNER:
                   text = re.sub(re.escape(OWNER), "<owner>", text, flags=re.I)
               text = _EMAIL.sub("<mail>", text)
@@ -446,13 +504,18 @@ jobs:
 
           REPO = os.environ.get("REPO", "")
           RUN_ID = os.environ.get("RUN_ID", "")
+          PROGRESS = re.compile(r"^\[\d+/\d+\] ")
+          STEP_RESULT = re.compile(r"^(Successfully installed |- ChanceBlogDesktop-|- (SHA256SUMS|PACKAGE_INFO\.(json|md)|release_candidate\.json) )")
+          ASSEMBLED = re.compile(r"^(모았다|모으지 못했다|사슬)")
+          WARNISH = re.compile(r"(?i)\bwarn(ing)?s?\b|deprecat|traceback|\bfail(ed|ure)\b|not found|could not|unable to|permission denied|\bexception\b|\berror:")
+          NOISE = re.compile(r"^(##\[|::|\[통과\]|\[실패\]|사전 점검)")
 
 
-          def api(path, tries=1, wait=10):
+          def api(path, tries=1, wait=10, extra=()):
               last = ""
               for attempt in range(tries):
                   try:
-                      done = subprocess.run(["gh", "api", path], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+                      done = subprocess.run(["gh", "api", *extra, path], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
                   except Exception as exc:
                       last = type(exc).__name__
                   else:
@@ -464,51 +527,108 @@ jobs:
               raise RuntimeError(last or "gh api failed")
 
 
+          def log_lines(text):
+              stamp = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ")
+              return [clean(stamp.sub("", line.rstrip("\r"))) for line in text.splitlines()]
+
+
+          def outside_scripts(lines):
+              """skip the echoed script and env text that the runner prints inside each Run group (only the real output remains)"""
+              inside = False
+              for line in lines:
+                  if line.startswith("##[group]Run "):
+                      inside = True
+                  elif line.startswith("##[endgroup]"):
+                      inside = False
+                  elif not inside:
+                      yield line
+
+
+          def pack(items, limit_each, limit_chunk=470):
+              chunks, current = [], ""
+              for item in items:
+                  item = mask(item)[:limit_each]
+                  if current and len(current) + 3 + len(item) > limit_chunk:
+                      chunks.append(current)
+                      current = item
+                  else:
+                      current = current + " | " + item if current else item
+              if current:
+                  chunks.append(current)
+              return chunks
+
+
           def tail_chunks(lines, count=30, max_chunks=8):
-              """the last `count` lines before the final error line -> at most `max_chunks` annotation texts (each at most 470 chars)"""
+              """the last `count` lines up to the final error line -> at most `max_chunks` annotation texts (each at most 470 chars)"""
               marks = [index for index, line in enumerate(lines) if line.startswith("##[error]")]
               end = marks[-1] + 1 if marks else len(lines)
-              tail = lines[max(0, end - count):end]
+              tail = [line for line in lines[max(0, end - count):end] if line.strip()]
               limit = 440
               while True:
-                  items = [mask(line)[:limit] for line in tail if line.strip()]
-                  chunks, current = [], ""
-                  for item in items:
-                      if current and len(current) + 3 + len(item) > 470:
-                          chunks.append(current)
-                          current = item
-                      else:
-                          current = current + " | " + item if current else item
-                  if current:
-                      chunks.append(current)
+                  chunks = pack(tail, limit)
                   if len(chunks) <= max_chunks or limit <= 40:
                       return chunks[-max_chunks:]
                   limit = int(limit * 0.8)
 
 
+          def digest(lines):
+              """success path: progress lines of the build scripts -> notices (at most 8 plus one), warning-like lines -> warnings (at most 9)"""
+              real = [line.strip() for line in outside_scripts(lines) if line.strip()]
+              progress = [line for line in real if PROGRESS.match(line) or STEP_RESULT.match(line) or ASSEMBLED.match(line)]
+              limit = 200
+              while True:
+                  chunks = pack(progress, limit)
+                  if len(chunks) <= 8 or limit <= 60:
+                      chunks = chunks[:8]
+                      break
+                  limit = int(limit * 0.8)
+              for number, chunk in enumerate(chunks, 1):
+                  emit("notice", "log progress %d/%d" % (number, len(chunks)), chunk, 480)
+              seen, shown, total = set(), 0, 0
+              for text in real:
+                  if NOISE.match(text) or PROGRESS.match(text) or not WARNISH.search(text):
+                      continue
+                  total += 1
+                  key = re.sub(r"\d+", "N", re.sub(r"'[^']*'|\"[^\"]*\"", "Q", text))[:80]
+                  if key in seen:
+                      continue
+                  seen.add(key)
+                  if shown < 9:
+                      shown += 1
+                      emit("warning", "log line %d" % shown, text, 400)
+              emit("notice", "log digest", "log_lines=%d real_output_lines=%d progress_lines=%d warning_like_lines=%d distinct_warning_lines=%d shown=%d" % (len(lines), len(real), len(progress), total, len(seen), shown))
+
+
           def main():
               jobs = json.loads(api("repos/%s/actions/runs/%s/jobs?per_page=100" % (REPO, RUN_ID), tries=3))["jobs"]
-              failed = [job for job in jobs if job.get("conclusion") == "failure"]
-              if not failed:
-                  emit("notice", "log tail", "no failed job found: " + ", ".join("%s=%s" % (job.get("name"), job.get("conclusion")) for job in jobs))
+              builds = [job for job in jobs if job.get("name") != "report-tail"]
+              if not builds:
+                  emit("notice", "log", "no build job found")
                   return
-              job = failed[0]
-              bad = [step for step in (job.get("steps") or []) if step.get("conclusion") == "failure"]
-              emit("error", "failed step", "job=%s | failed step(s): %s" % (job.get("name"), ", ".join("%s:%s" % (step.get("number"), step.get("name")) for step in bad) or "unknown"))
+              job = next((item for item in builds if item.get("conclusion") == "failure"), builds[0])
+              failed = job.get("conclusion") == "failure"
+              if failed:
+                  bad = [step for step in (job.get("steps") or []) if step.get("conclusion") == "failure"]
+                  emit("error", "failed step", "job=%s | failed step(s): %s" % (job.get("name"), ", ".join("%s:%s" % (step.get("number"), step.get("name")) for step in bad) or "unknown"))
+              else:
+                  emit("notice", "build job result", "job=%s conclusion=%s (log digest follows)" % (job.get("name"), job.get("conclusion")))
               try:
-                  text = api("repos/%s/actions/jobs/%s/logs" % (REPO, job["id"]), tries=6)
+                  text = api("repos/%s/actions/jobs/%s/logs" % (REPO, job["id"]), tries=6, extra=("--allow-escape-sequences",))
               except Exception as exc:
-                  emit("error", "log tail", "job log not readable: " + str(exc)[:200])
+                  emit("error" if failed else "warning", "log", "job log not readable: " + str(exc)[:200])
                   return
-              lines = [re.sub(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ", "", line.rstrip("\r")) for line in text.splitlines()]
-              chunks = tail_chunks(lines)
-              for number, chunk in enumerate(chunks, 1):
-                  emit("error", "log tail %d/%d" % (number, len(chunks)), chunk, 480)
+              lines = log_lines(text)
+              if failed:
+                  chunks = tail_chunks(lines)
+                  for number, chunk in enumerate(chunks, 1):
+                      emit("error", "log tail %d/%d" % (number, len(chunks)), chunk, 480)
+              else:
+                  digest(lines)
 
 
           if __name__ == "__main__":
               try:
                   main()
               except Exception as exc:
-                  emit("warning", "log tail", "report failed: " + type(exc).__name__ + " " + str(exc)[:200])
+                  emit("warning", "log", "report failed: " + type(exc).__name__ + " " + str(exc)[:200])
           PY
