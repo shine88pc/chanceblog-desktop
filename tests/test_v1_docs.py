@@ -482,8 +482,9 @@ class ReleaseNotesRuleTest(unittest.TestCase):
     def test_the_existing_release_document_still_starts_with_its_banner_and_keeps_its_old_sections(self):
         text = read("docs/RELEASE.md")
         self.assertTrue(text.startswith("# 설치 파일·자동 업데이트·릴리스"))
-        for kept in ("## 방식", "## 릴리스 절차", "## 코드 서명", "Velopack", "장래 설계(미구현)"):
+        for kept in ("## 방식", "## 릴리스 절차", "## 코드 서명", "Velopack", "앞쪽 일곱 절"):          # 의도적 갱신(A7, D-901, 점검표 D01): 옛 배너 문구 '장래 설계(미구현)' 는 사실이 아니게 되어 새 배너의 '앞쪽 일곱 절' 로 바꿨다
             self.assertIn(kept, text, kept)
+        self.assertNotIn("장래 설계(미구현)", text, "점검표 D01 은 '고침' 이다 — 옛 배너 문구가 다시 들어오면 안 된다")
         self.assertEqual(text.count("## 릴리스 노트 규칙"), 1)
 
 

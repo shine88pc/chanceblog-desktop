@@ -409,6 +409,12 @@ class CardTextTest(unittest.TestCase):
         card = cards_of(view_of(info("naver_searchad")))["naver_searchad"]
         self.assertEqual((card["gray"], card["ready"]["text"], card["note"]), (True, "준비 중", "아직 연결 기능이 없어요. 키가 없어도 핵심 기능은 그대로예요."))         # 의도적 갱신(UI-C1b, D-183 카드 글 줄이기): 옛 문장 '아직 실제로 연결하는 기능이 없어요. …' — 뜻(연결 기능 없음 + 핵심 기능은 그대로)은 같다
 
+    def test_the_three_off_notes_say_this_version_and_never_this_test_version(self):
+        for key in ("nokey_note_off", "purpose_github_repo_off", "purpose_blogger_off"):          # 점검표에 행이 없는 `purpose_github_repo_off` 까지 — 같은 카드에 함께 보인다(A7 독립 검증 권고)
+            with self.subTest(key=key):
+                self.assertNotIn("시험 버전", text.T[key])
+                self.assertTrue(text.T[key].startswith("이 버전은"))
+
     def test_github_takes_no_key_and_has_no_connection_badge(self):
         card = cards_of(view_of(info("github_repo")))["github_repo"]
         self.assertEqual((card["ready"]["text"], card["conn"], card["note"], card["choices"], card["policy"], card["gray"]),

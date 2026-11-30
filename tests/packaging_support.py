@@ -375,7 +375,8 @@ def workflow_violations(text):
     return problems
 
 
-def sample_info(variant="outer", *, gate=True, failed=(), scan=None, files=None, signed=False, trial=False):
+def sample_info(variant="outer", *, gate=True, failed=(), scan=None, files=None, signed=False, trial=False, version=None):
+    version = VERSION if version is None else version
     state = {"commit": FAKE_COMMIT, "tree": FAKE_TREE, "clean": True, "dirty_count": 0, "committed_epoch": COMMIT_EPOCH, "committed_utc": "2026-11-11T01:00:00Z"}
     requirements = make_manifest.parse_requirements((PACKAGING / "requirements-package.txt").read_text(encoding="utf-8"))
     dependencies = [{"name": item["name"], "version": item["version"], "role": item["role"], "license": "MIT", "fingerprint": "sha256:" + "1" * 64, "files": 3} for item in requirements]
@@ -384,9 +385,9 @@ def sample_info(variant="outer", *, gate=True, failed=(), scan=None, files=None,
     signing = {"signed": signed, "exe": "signed" if signed else "unsigned", "summary": make_manifest.SIGNING_TEXT, "signed_third_party_binaries": 3}
     kwargs = {}
     if variant == "outer":
-        kwargs = dict(package={"name": pkgcommon.zip_name(VERSION), "sha256": "f" * 64, "bytes": 12345}, scan=scan, built_utc="2026-11-11T02:00:00Z",
+        kwargs = dict(package={"name": pkgcommon.zip_name(version), "sha256": "f" * 64, "bytes": 12345}, scan=scan, built_utc="2026-11-11T02:00:00Z",
                       selftest={"passed": ["utf8_mode"], "failed": list(failed), "skipped": [], "gate_present": gate, "gate_override": not gate}, host={"python": "3.12.10"})
-    return make_manifest.build_info(variant=variant, version=VERSION, git=state, requirements=requirements, python_version="3.12.10", lock_sha256="9" * 64, build=build,
+    return make_manifest.build_info(variant=variant, version=version, git=state, requirements=requirements, python_version="3.12.10", lock_sha256="9" * 64, build=build,
                          dependencies=dependencies, files=files, signing=signing, trial=trial, **kwargs)
 
 

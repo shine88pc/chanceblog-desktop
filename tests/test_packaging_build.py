@@ -500,6 +500,8 @@ class VendorAndLicenseTest(unittest.TestCase):
         self.assertNotIn(chr(0x7E), text)
         self.assertNotRegex(text, r"(?i)https?://|www[.]")
         self.assertEqual(text, bp.notices_text(ps.VERSION, deps, ps.FAKE_COMMIT))
+        self.assertNotIn("개인 시험용", text)                                                        # 1.0.0 은 공개 Releases 로 나가는 정식판이라 맨 위 줄(코드 서명 없음)과 끝 줄이 어긋나면 안 된다(A7 독립 검증 필수)
+        self.assertIn("라이선스가 정해지기 전에는 이 묶음을 다시 배포하지 마세요", text)            # 라이선스(D-13)는 아직 미정 — 새 문구를 짓지 않고 기본값(저작자에게 모든 권리)만 말한다
 
 
 class BundleProblemsTest(unittest.TestCase):
