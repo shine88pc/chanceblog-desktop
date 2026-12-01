@@ -19,8 +19,11 @@
     여러 이유가 겹치면 FAIL, 아직, 수동, PASS 순서로 센 쪽이 이긴다(틀린 것을 가장 먼저 보이고, 안 끝난 것을 끝난 것처럼 말하지 않는다).
   · 종료 코드: FAIL 이 하나라도 있으면 1, 없으면 0(아직·수동은 0 이지만 표에 그대로 보인다). 사용법 오류는 2.
   · 구현이 있는지는 파일 이름과 소스 글로 본다 — 어림짐작이다. 이름이 맞으면 수동으로 오르고 이름이 다르면 아직에 머문다. 이름만 같은 빈 껍데기가 오르지 않게 9번은 함수(def)가 든 `update` 파이썬 파일,
-    11번은 설치 정의 파일(`.iss`·`.nsi`·`.wxs`·`.nuspec`, 이름에 spike 가 든 시험용 경로는 뺀다), 7번은 `naver_flow` 를 가져오는 import 문(파이썬 구문으로 읽는다 — 독스트링·주석 속 낱말은 연결이 아니다)만 센다.
-    어느 규칙인지는 `docs/ARCHITECTURE.md` 의 '릴리스 후보 점검' 절에 있다.
+    11번은 설치 정의 파일(`.iss`·`.nsi`·`.wxs`·`.nuspec`, 이름에 spike 가 든 시험용 경로는 뺀다), 7번은 화면(ui)이 네이버 흐름을 부른다는 증거 둘 중 하나만 센다 — `naver_flow` 를 가져오는 import 문,
+    또는 서비스 `review` 의 진입 함수 다섯(`NAVER_SCREEN_CALLS`)을 함수 몸통 안에서 모두 실제로 부르고 다른 화면 파일이 가져와 꽂아 둔 어댑터 한 파일(파이썬 구문으로만 읽는다 — 독스트링·주석·글자·이름만 같은 함수·죽은 분기 속 낱말은 연결이 아니다).
+    5번은 스위치 셋(`EXTERNAL_WRITE`·`PAGES_BRANCH_PUSH`·`NET_PAGES_SITE`)이, 6번은 스위치 넷(`BLOGGER_OAUTH_INPUT`·`NET_BLOGGER_OAUTH`·`NET_BLOGGER_DRAFT`·`EXTERNAL_WRITE`)이 **모두** 켜져 있어야 수동으로 오른다.
+    5·6·7번은 이 도구에서 수동까지만 오르고 PASS 는 받지 못한다(운영자 실기 없이는 판정되지 않는다). 7번은 '호출이 있다' 까지만 본다 — 정의만 있고 아무도 부르지 않는 함수·화면에 보이는 문구·유사도 경고가 승인을 막는지는 못 본다.
+    어느 규칙인지는 `docs/ARCHITECTURE.md` 의 '릴리스 후보 점검' 절과 결정 D-910·D-911 에 있다.
 
 후보 산출물 훑기(`scan_folder`)는 새 검사 규칙을 만들지 않고 `security/scan.py` 의 `scan_secrets` 만 부른다. 규칙:
   · 폴더 안 모든 파일을 글이든 이진 파일이든 끝까지 읽어 훑는다(글자 부호는 UTF-8, 맨 앞이 UTF-16 표지면 UTF-16, UTF-32 표지면 UTF-32). 큰 파일은 1MiB 덩어리로 읽고 덩어리 사이를 65,536 글자 겹쳐 경계에 걸친 키를 한 번만 센다.
@@ -112,6 +115,11 @@ SKIP_DIRS = frozenset({"__pycache__", ".git"})
 SEMVER = re.compile(r"(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:[.](?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?"
                     r"(?:[+][0-9A-Za-z-]+(?:[.][0-9A-Za-z-]+)*)?")           # semver.org 2.0.0 의 공식 모양
 CAPABILITY_NAMES = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR")
+PAGES_SWITCHES = ("EXTERNAL_WRITE", "PAGES_BRANCH_PUSH", "NET_PAGES_SITE")                                           # 5번 — Pages 가지 올리기(첫째·둘째)와 올린 글의 공개 확인(첫째·셋째)이 모두 열려야 수동이다(`capabilities.require_net` 진리표, D-910)
+BLOGGER_SWITCHES = ("BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "EXTERNAL_WRITE")                # 6번 — 1단계(입력·로그인)는 앞의 둘, 2단계(초안 저장)는 뒤의 둘(초안 저장은 둘째도 함께 요구한다)이 모두 열려야 수동이다(D-910)
+ITEM56_SWITCH_NAMES = ("EXTERNAL_WRITE", "PAGES_BRANCH_PUSH", "NET_PAGES_SITE", "BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT")        # 5·6번이 읽는 이름 여섯 — 4번이 쓰는 `CAPABILITY_NAMES`(세 이름)와 따로 둔다(4번 판정과 근거 글은 바뀌지 않는다)
+NAVER_SCREEN_CALLS = ("request_review", "grant_approval", "read_naver_package", "mark_naver_copied", "record_naver_published")       # 7번 — 화면의 어댑터가 서비스 `review` 에서 모두 실제로 불러야 하는 진입 함수 다섯(D-911). 줄이라고 하면 이 한 줄만 바꾼다
+NAVER_REVIEW_PATH = ("service", "review")                                                                            # 서비스 모듈 `review` 의 경로 끝 두 마디(앞에 앱 꾸러미 이름이 붙는다)
 PURPOSE_FIELDS = ("works_without_key", "fallback_providers", "implemented")
 UNREADABLE = object()                                    # 소스 상수·기본값이 글자 그대로의 값이 아니라서 읽지 못했다는 표시
 
@@ -266,8 +274,10 @@ def _literal(node):
         return UNREADABLE
 
 
-def read_capabilities(repo):
-    """`capabilities.py` 의 소스 상수 → {이름: 값}(글자 그대로 쓰인 값만 — 계산식이면 UNREADABLE). 파일이 없거나 구문이 깨졌으면 None. 가져오지 않고 구문만 읽는다."""
+def read_capabilities(repo, names=None):
+    """`capabilities.py` 의 소스 상수 → {이름: 값}(글자 그대로 쓰인 값만 — 계산식이면 UNREADABLE). 파일이 없거나 구문이 깨졌으면 None. 가져오지 않고 구문만 읽는다.
+    `names` 를 주지 않으면 4번이 쓰는 세 이름(`CAPABILITY_NAMES`)만 읽는다 — 기본 호출의 결과는 그대로다. 5·6번은 `ITEM56_SWITCH_NAMES` 를 준다."""
+    wanted = CAPABILITY_NAMES if names is None else tuple(names)
     text = repo.read(CAPABILITIES)
     if text is None:
         return None
@@ -284,7 +294,7 @@ def read_capabilities(repo):
         else:
             continue
         for target in targets:
-            if isinstance(target, ast.Name) and target.id in CAPABILITY_NAMES:
+            if isinstance(target, ast.Name) and target.id in wanted:
                 found[target.id] = _literal(value)
     return found
 
@@ -451,16 +461,30 @@ def check_4(repo):
     return _row(4, STATUS_PASS, f"관문 상수({_gate_text(caps)}) · 용도 {len(calls)}개가 모두 키 없이 동작하고 다음 공급자 자동 전환이 없다 · 호출 코드가 있는 용도 {len(callable_now)}개 · 정적 읽기(상수·용도 기본값)만 — 실제 0 호출은 기본 설정 시험(네트워크 갈래)으로 확인")
 
 
+def _read_switches(repo, names):
+    """5·6번이 읽는 스위치 상수 → (읽은 값 {이름: 값}, `names` 중 읽지 못한 이름들). 소스에 글자 그대로의 True·False 로 적힌 것만 읽은 것으로 센다 — 없거나 `1`·`'yes'`·계산식이거나 파일이 없고 구문이 깨졌으면 읽지 못한 것이다(FAIL)."""
+    caps = read_capabilities(repo, ITEM56_SWITCH_NAMES)
+    if caps is None:
+        return {}, list(names)
+    return caps, [name for name in names if not isinstance(caps.get(name), bool)]
+
+
+def _switch_line(caps, names):
+    """근거 글에 보일 `이름=False` 목록(소스에 적힌 글자 그대로)."""
+    return " · ".join(f"{name}={caps[name]}" for name in names)
+
+
 def check_5(repo):
     missing = _missing(repo, [f"{APP}/{rel}" for rel in PAGES_FILES])
     if missing:
         return _row(5, STATUS_FAIL, f"GitHub Pages 올리기 코드 파일이 없다: {_names(missing)}")
-    caps = read_capabilities(repo)
-    if caps is None or not isinstance(caps.get("EXTERNAL_WRITE"), bool):
-        return _row(5, STATUS_FAIL, "외부 쓰기 관문 상수(EXTERNAL_WRITE)를 읽지 못했다")
-    if caps["EXTERNAL_WRITE"] is False:
-        return _row(5, STATUS_NOT_YET, f"Pages 올리기 코드 {len(PAGES_FILES)}개는 있지만 외부 쓰기 관문이 꺼져 있다(EXTERNAL_WRITE=False) — 가지 올리기 설계·승인 전이라 시험 글을 올릴 수 없다")
-    return _row(5, STATUS_MANUAL, "외부 쓰기 관문이 켜져 있다 — 시험 글을 만들어 승인하고 배포되는지는 운영자 PC 에서 직접 해 봐야 한다")
+    caps, unread = _read_switches(repo, PAGES_SWITCHES)
+    if unread:
+        return _row(5, STATUS_FAIL, f"Pages 스위치 상수를 읽지 못했다(소스에 없거나 True·False 글자 그대로가 아니다): {_names(unread)}")
+    closed = [name for name in PAGES_SWITCHES if caps[name] is False]
+    if closed:
+        return _row(5, STATUS_NOT_YET, f"Pages 올리기 코드 {len(PAGES_FILES)}개는 있지만 스위치가 꺼져 있다 — 꺼져 있는 것: {_switch_line(caps, closed)} (셋이 모두 켜져야 수동으로 오른다) — 켜는 변경은 구현·독립 검증 뒤 운영자 승인(번호 있는 확인)을 받는다")
+    return _row(5, STATUS_MANUAL, f"Pages 스위치 셋({' · '.join(PAGES_SWITCHES)})이 모두 켜져 있다 — 시험 글을 만들어 승인하고 배포되는지는 운영자 PC 에서 직접 해 봐야 한다")
 
 
 def _blogger_modules(repo):
@@ -474,17 +498,22 @@ def _blogger_modules(repo):
 
 
 def check_6(repo):
-    caps = read_capabilities(repo)
-    if caps is None or not isinstance(caps.get("BLOGGER_OAUTH_INPUT"), bool):
-        return _row(6, STATUS_FAIL, "Blogger 입력 관문 상수(BLOGGER_OAUTH_INPUT)를 읽지 못했다")
+    caps, unread = _read_switches(repo, BLOGGER_SWITCHES)
+    if unread:
+        return _row(6, STATUS_FAIL, f"Blogger 스위치 상수를 읽지 못했다(소스에 없거나 True·False 글자 그대로가 아니다): {_names(unread)}")
     modules = _blogger_modules(repo)
-    if caps["BLOGGER_OAUTH_INPUT"] is True and not modules:
-        return _row(6, STATUS_FAIL, "Blogger 입력 관문이 켜져 있는데 Blogger 호출 코드가 없다")
+    opened = [name for name in BLOGGER_SWITCHES if caps[name] is True]
+    if opened and not modules:
+        return _row(6, STATUS_FAIL, f"Blogger 스위치가 켜져 있는데 Blogger 호출 코드가 없다(켜져 있는 것: {_switch_line(caps, opened)})")
+    first = caps["BLOGGER_OAUTH_INPUT"] is True and caps["NET_BLOGGER_OAUTH"] is True          # 1단계 — 입력 칸과 로그인
+    second = caps["EXTERNAL_WRITE"] is True and caps["NET_BLOGGER_DRAFT"] is True              # 2단계 — 초안 저장
+    stages = f"입력·로그인(1단계) {'열림' if first else '닫힘'} · 초안 저장(2단계) {'열림' if second else '닫힘'}"
     if not modules:
-        return _row(6, STATUS_NOT_YET, "Blogger 초안 저장 코드가 아직 없다(BLOGGER_OAUTH_INPUT=False)")
-    if caps["BLOGGER_OAUTH_INPUT"] is False:
-        return _row(6, STATUS_NOT_YET, f"Blogger 코드 {len(modules)}개는 있지만 입력 관문이 꺼져 있다(BLOGGER_OAUTH_INPUT=False) — 운영자 승인 전이다")
-    return _row(6, STATUS_MANUAL, "Blogger 입력 관문이 켜져 있다 — 테스트 글 초안이 저장되는지는 운영자가 로그인해서 직접 해 봐야 한다")
+        return _row(6, STATUS_NOT_YET, f"Blogger 초안 저장 코드가 아직 없다 — {stages}(스위치 넷이 모두 꺼져 있다)")
+    closed = [name for name in BLOGGER_SWITCHES if caps[name] is False]
+    if closed:
+        return _row(6, STATUS_NOT_YET, f"Blogger 코드 {len(modules)}개는 있지만 스위치가 꺼져 있다 — {stages} — 꺼져 있는 것: {_switch_line(caps, closed)} (넷이 모두 켜져야 수동으로 오른다) — 켜는 변경은 구현·독립 검증 뒤 운영자 승인(번호 있는 확인)을 받는다")
+    return _row(6, STATUS_MANUAL, f"Blogger 스위치 넷({' · '.join(BLOGGER_SWITCHES)})이 모두 켜져 있다 — 테스트 글 초안이 저장되는지는 운영자가 로그인해서 직접 해 봐야 한다")
 
 
 def _python_tree(text):
@@ -520,14 +549,352 @@ def _ui_imports(repo, module):
     return hits
 
 
+# ---- 7번: 화면이 서비스 `review` 의 진입 함수를 실제로 부르는가(D-911) — 구문 나무만 읽는다(가져오지도 실행하지도 않는다) -----------------------------------------------
+_COMPARE_OPS = {ast.Eq: lambda a, b: a == b, ast.NotEq: lambda a, b: a != b, ast.Lt: lambda a, b: a < b, ast.LtE: lambda a, b: a <= b,
+                ast.Gt: lambda a, b: a > b, ast.GtE: lambda a, b: a >= b, ast.In: lambda a, b: a in b, ast.NotIn: lambda a, b: a not in b,
+                ast.Is: lambda a, b: a is b, ast.IsNot: lambda a, b: a is not b}
+_TERMINATORS = (ast.Return, ast.Raise, ast.Break, ast.Continue)
+_TRY_TYPES = tuple(getattr(ast, name) for name in ("Try", "TryStar") if hasattr(ast, name))
+_MATCH_TYPE = getattr(ast, "Match", None)
+_LITERAL_ERRORS = (ValueError, TypeError, SyntaxError, MemoryError, RecursionError)
+
+
+def _truth(test):
+    """조건식이 글자 그대로 정해지는가 → True·False, 아니면 None(실행해 봐야 안다). `TYPE_CHECKING` 은 실행할 때 늘 거짓이다."""
+    if isinstance(test, ast.Name) and test.id == "TYPE_CHECKING" or isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING":
+        return False
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        inner = _truth(test.operand)
+        return None if inner is None else not inner
+    if isinstance(test, ast.BoolOp):
+        values = [_truth(item) for item in test.values]
+        if isinstance(test.op, ast.And):
+            return False if any(value is False for value in values) else True if all(value is True for value in values) else None
+        return True if any(value is True for value in values) else False if all(value is False for value in values) else None
+    try:
+        if isinstance(test, ast.Compare) and len(test.ops) == 1 and type(test.ops[0]) in _COMPARE_OPS:
+            left, right = ast.literal_eval(test.left), ast.literal_eval(test.comparators[0])
+            if isinstance(test.ops[0], (ast.Is, ast.IsNot)) and not all(value is None or isinstance(value, bool) for value in (left, right)):
+                return None                                  # 글자 상수끼리의 `is` 는 실행 환경마다 다르다 — None·True·False 만 풀어 준다
+            return bool(_COMPARE_OPS[type(test.ops[0])](left, right))
+        return bool(ast.literal_eval(test))
+    except _LITERAL_ERRORS:
+        return None
+
+
+def _empty_literal(node):
+    """반복 대상이 글자 그대로 비어 있는가(`[]`·`()`·`{}`·`''`) — 그러면 그 반복의 몸은 한 번도 실행되지 않는다."""
+    try:
+        value = ast.literal_eval(node)
+    except _LITERAL_ERRORS:
+        return False
+    return isinstance(value, (list, tuple, set, frozenset, dict, str, bytes)) and len(value) == 0
+
+
+def _dotted(node):
+    """`a.b.c` 꼴의 이름 식 → ('a', 'b', 'c'). 호출 결과·첨자 같은 다른 모양이면 None."""
+    names = []
+    while isinstance(node, ast.Attribute):
+        names.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None
+    names.append(node.id)
+    return tuple(reversed(names))
+
+
+class _Scope:
+    """이름을 묶는 한 범위(모듈·함수·클래스·람다). `bindings`: 이름 → 묶기 목록 — 묶기는 가져온 대상의 절대 경로(튜플) 또는 None(가져온 것이 아닌 묶기: 대입·인자·정의·for·with 따위).
+    `calls`: 함수 몸통(def·async def) 안의 호출만 모은다 — 모듈·클래스 몸통 바로 아래, 람다 몸통, 데코레이터·기본값의 호출은 함수가 불릴 때가 아니라 가져올 때 실행되거나 부르는 일이 아니라서 세지 않는다."""
+
+    def __init__(self, kind, parent):
+        self.kind, self.parent = kind, parent
+        self.bindings, self.declared_global, self.calls = {}, set(), []
+
+
+class _Info:
+    def __init__(self):
+        self.imports, self.scopes = set(), []           # 살아 있는 가져오기의 절대 경로 모음 · 훑은 범위들(모듈·클래스·함수·람다 — 호출은 함수 범위만 모은다)
+
+
+def _bind(scope, name, target):
+    holder = scope
+    if name in scope.declared_global:                    # `global 이름` 으로 선언한 이름의 묶기는 모듈의 것이다
+        while holder.parent is not None:
+            holder = holder.parent
+    holder.bindings.setdefault(name, []).append(target)
+
+
+def _bind_names(scope, node):
+    """대입·for·with·삭제의 대상에 든 이름을 '가져온 것이 아닌 묶기' 로 적는다."""
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name) and isinstance(sub.ctx, (ast.Store, ast.Del)):
+            _bind(scope, sub.id, None)
+
+
+def _bind_params(scope, args):
+    every = args.posonlyargs + args.args + args.kwonlyargs + [item for item in (args.vararg, args.kwarg) if item is not None]
+    for item in every:
+        _bind(scope, item.arg, None)
+
+
+def _from_base(node, package):
+    """`from … import …` 의 모듈 경로를 앞에서부터 푼 튜플 — 점(.)은 그 파일이 든 꾸러미에서 센다. 꾸러미 밖으로 나가면 None."""
+    parts = tuple(node.module.split(".")) if node.module else ()
+    if node.level == 0:
+        return parts
+    keep = len(package) - (node.level - 1)
+    return None if keep < 1 else package[:keep] + parts
+
+
+def _expr(node, scope, info):
+    """식 하나를 훑는다 — 함수 몸통 안이면 호출을 모으고, 람다·내포·`:=` 가 만드는 이름 묶기를 적는다(이름을 가리는 쪽으로만 보수적으로). 글자 그대로 정해지는 죽은 쪽 —
+    거짓 조건의 삼항 한쪽·`False and …`·`True or …` 의 뒤·글자 그대로 비어 있는 반복이나 거짓 조건이 붙은 내포의 몸 — 은 훑지 않는다."""
+    if node is None:
+        return
+    if isinstance(node, ast.Lambda):
+        for default in node.args.defaults + [item for item in node.args.kw_defaults if item is not None]:
+            _expr(default, scope, info)
+        inner = _Scope("lambda", scope)
+        _bind_params(inner, node.args)
+        info.scopes.append(inner)
+        _expr(node.body, inner, info)
+        return
+    if isinstance(node, ast.IfExp):
+        _expr(node.test, scope, info)
+        truth = _truth(node.test)
+        if truth is not False:
+            _expr(node.body, scope, info)
+        if truth is not True:
+            _expr(node.orelse, scope, info)
+        return
+    if isinstance(node, ast.BoolOp):
+        for value in node.values:
+            _expr(value, scope, info)
+            if _truth(value) is isinstance(node.op, ast.Or):          # `False and …`·`True or …` — 뒤의 값은 계산되지 않는다
+                break
+        return
+    if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+        dead = False
+        for generator in node.generators:
+            _bind_names(scope, generator.target)
+            _expr(generator.iter, scope, info)
+            for condition in generator.ifs:
+                _expr(condition, scope, info)
+            dead = dead or _empty_literal(generator.iter) or any(_truth(condition) is False for condition in generator.ifs)
+        if not dead:
+            for part in ((node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)):
+                _expr(part, scope, info)
+        return
+    if isinstance(node, ast.Call) and scope.kind == "function":
+        scope.calls.append(node)
+    if isinstance(node, ast.NamedExpr):
+        _bind(scope, node.target.id, None)
+    for child in ast.iter_child_nodes(node):
+        _expr(child, scope, info)
+
+
+def _collect(scope, statements, package, info):
+    """문장들을 훑는다 — 실행될 수 있는 문장만(`return`·`raise`·`break`·`continue` 뒤 문장은 뺀다)."""
+    for statement in statements:
+        _statement(scope, statement, package, info)
+        if isinstance(statement, _TERMINATORS) or (isinstance(statement, ast.Assert) and _truth(statement.test) is False):          # `assert False` 도 그 뒤로 가지 못한다
+            break
+
+
+def _statement(scope, stmt, package, info):
+    if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        for part in stmt.decorator_list + stmt.args.defaults + [item for item in stmt.args.kw_defaults if item is not None]:
+            _expr(part, scope, info)
+        _bind(scope, stmt.name, None)
+        inner = _Scope("function", scope)
+        _bind_params(inner, stmt.args)
+        info.scopes.append(inner)
+        _collect(inner, stmt.body, package, info)
+    elif isinstance(stmt, ast.ClassDef):
+        for part in stmt.decorator_list + stmt.bases + [item.value for item in stmt.keywords]:
+            _expr(part, scope, info)
+        _bind(scope, stmt.name, None)
+        inner = _Scope("class", scope)
+        info.scopes.append(inner)
+        _collect(inner, stmt.body, package, info)
+    elif isinstance(stmt, (ast.If, ast.While)):
+        _expr(stmt.test, scope, info)
+        truth = _truth(stmt.test)
+        if truth is not False:                           # 글자 그대로 거짓인 조건의 몸통은 실행되지 않는다(`if False:`·`if 0:`·`if TYPE_CHECKING:`·`while 0:`)
+            _collect(scope, stmt.body, package, info)
+        if truth is not True:                            # 글자 그대로 참인 조건의 else 는 실행되지 않는다
+            _collect(scope, stmt.orelse, package, info)
+    elif isinstance(stmt, (ast.For, ast.AsyncFor)):
+        _expr(stmt.iter, scope, info)
+        _bind_names(scope, stmt.target)
+        if not _empty_literal(stmt.iter):                # 글자 그대로 비어 있는 반복의 몸은 실행되지 않는다(else 는 실행된다)
+            _collect(scope, stmt.body, package, info)
+        _collect(scope, stmt.orelse, package, info)
+    elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+        for item in stmt.items:
+            _expr(item.context_expr, scope, info)
+            if item.optional_vars is not None:
+                _bind_names(scope, item.optional_vars)
+        _collect(scope, stmt.body, package, info)
+    elif isinstance(stmt, _TRY_TYPES):
+        _collect(scope, stmt.body, package, info)
+        for handler in stmt.handlers:
+            _expr(handler.type, scope, info)
+            if handler.name:
+                _bind(scope, handler.name, None)
+            _collect(scope, handler.body, package, info)
+        _collect(scope, stmt.orelse, package, info)
+        _collect(scope, stmt.finalbody, package, info)
+    elif _MATCH_TYPE is not None and isinstance(stmt, _MATCH_TYPE):
+        _expr(stmt.subject, scope, info)
+        for case in stmt.cases:
+            for node in ast.walk(case.pattern):
+                for attribute in ("name", "rest"):
+                    value = getattr(node, attribute, None)
+                    if isinstance(value, str):
+                        _bind(scope, value, None)
+            _expr(case.guard, scope, info)
+            _collect(scope, case.body, package, info)
+    elif isinstance(stmt, ast.Import):
+        for alias in stmt.names:
+            full = tuple(alias.name.split("."))
+            info.imports.add(full)
+            if alias.asname:
+                _bind(scope, alias.asname, full)
+            else:
+                _bind(scope, full[0], full[:1])           # `import a.b.c` 는 이름 `a` 를 묶는다
+    elif isinstance(stmt, ast.ImportFrom):
+        base = _from_base(stmt, package)
+        for alias in stmt.names:
+            if alias.name == "*":
+                continue
+            if base is None:
+                _bind(scope, alias.asname or alias.name, None)
+                continue
+            info.imports.update({base, base + (alias.name,)})
+            _bind(scope, alias.asname or alias.name, base + (alias.name,))
+    elif isinstance(stmt, ast.Global):
+        scope.declared_global.update(stmt.names)
+    elif isinstance(stmt, (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.Delete)):
+        for child in ast.iter_child_nodes(stmt):
+            if child is not getattr(stmt, "annotation", None):          # 형식 주석은 부르는 일이 아니다
+                _expr(child, scope, info)
+        for target in (stmt.targets if isinstance(stmt, (ast.Assign, ast.Delete)) else [stmt.target]):
+            _bind_names(scope, target)
+    else:
+        for child in ast.iter_child_nodes(stmt):
+            _expr(child, scope, info)
+
+
+def _resolve(call, scope):
+    """호출 대상 `a.b.c(…)` 의 절대 경로 튜플 — 뿌리 이름 `a` 의 모든 묶기가 가져오기이고 같은 곳을 가리킬 때만. 아니면 None(이름만 같은 자기 함수·다른 모듈 별칭·인자·변수로 가린 이름은 풀리지 않는다)."""
+    chain = _dotted(call.func)
+    if chain is None:
+        return None
+    holder, found = scope, None
+    while holder is not None and found is None:
+        if holder.kind != "class":                       # 클래스 몸통의 이름은 그 안의 메서드에서 보이지 않는다
+            found = holder.bindings.get(chain[0])
+        holder = holder.parent
+    if not found or any(target is None for target in found):
+        return None
+    targets = {target + chain[1:] for target in found}
+    return targets.pop() if len(targets) == 1 else None
+
+
+def _analyze(tree, package, review):
+    """파이썬 구문 나무 하나 → (살아 있는 가져오기 경로 모음, 함수 몸통 안에서 실제로 부르는 서비스 review 진입 이름 모음, review 를 가져왔는가)."""
+    info, module = _Info(), _Scope("module", None)
+    info.scopes.append(module)
+    _collect(module, tree.body, package, info)
+    called = set()
+    for scope in info.scopes:
+        for call in scope.calls:
+            path = _resolve(call, scope)
+            if path is not None and path[:-1] == review and path[-1] in NAVER_SCREEN_CALLS:
+                called.add(path[-1])
+    return info.imports, called, any(path[:len(review)] == review for path in info.imports)
+
+
+@dataclass(frozen=True)
+class _ScreenFile:
+    rel: str             # 저장소 안 상대 경로
+    module: tuple        # 그 파일의 모듈 경로(앱 꾸러미 이름부터)
+    imports: frozenset   # 살아 있는 가져오기의 절대 경로(`from a import b` 는 a 와 a.b 둘 다)
+    called: frozenset    # 함수 몸통 안에서 실제로 부르는 서비스 review 진입 이름
+    review: bool         # 서비스 review 를 가져왔는가
+
+
+def _module_of(rel):
+    """저장소 안 상대 경로 → (모듈 경로, 그 파일이 든 꾸러미 경로) — 앱 폴더 밖이면 None."""
+    prefix = f"{APP}/"
+    if not rel.startswith(prefix):
+        return None
+    parts = rel[len(prefix):].split("/")
+    name = parts.pop()
+    package = (APP.rsplit("/", 1)[-1],) + tuple(parts)
+    return (package, package) if name == "__init__.py" else (package + (name[:-3],), package)
+
+
+def _screen_files(repo):
+    """`ui` 아래 파이썬 파일마다 구문 나무로 읽은 것 — 읽지 못하거나 구문이 깨진 파일은 건너뛴다(어느 쪽에서도 연결이 아니다)."""
+    review = (APP.rsplit("/", 1)[-1],) + NAVER_REVIEW_PATH
+    found = []
+    for rel, _full in repo.walk_files(f"{APP}/ui"):
+        where = _module_of(rel) if rel.endswith(".py") else None
+        text = repo.read(rel) if where else None
+        tree = None if text is None else _python_tree(text)
+        if tree is None:
+            continue
+        try:
+            imports, called, imported = _analyze(tree, where[1], review)
+        except (RecursionError, MemoryError):          # 너무 깊게 겹친 글 — 그 파일은 연결로 세지 않는다
+            continue
+        found.append(_ScreenFile(rel, where[0], frozenset(imports), frozenset(called), imported))
+    return found
+
+
+def _screen_evidence(repo):
+    """화면이 서비스 review 로 네이버 흐름을 부른다는 새 증거(D-911) → (어댑터 파일들, 일부만 부르는 파일들, 부르지만 아무 화면 파일도 가져오지 않는 파일들). 어댑터 = review 를 가져오고
+    진입 함수 다섯을 모두 함수 몸통 안에서 실제로 부르며 `ui` 아래 다른 파일이 가져와 꽂아 둔 파일."""
+    files = _screen_files(repo)
+    wanted = set(NAVER_SCREEN_CALLS)
+    adapters, partial, loose = [], [], []
+    for item in files:
+        if not item.called:
+            continue
+        if not (item.review and wanted <= item.called):
+            partial.append(item.rel)
+        elif any(other.module != item.module and item.module in other.imports for other in files):
+            adapters.append(item.rel)
+        else:
+            loose.append(item.rel)
+    return adapters, partial, loose
+
+
+def _short(paths):
+    return [path[len(APP) + 1:] if path.startswith(f"{APP}/") else path for path in paths]
+
+
 def check_7(repo):
     missing = _missing(repo, [f"{APP}/{rel}" for rel in NAVER_FILES])
     if missing:
         return _row(7, STATUS_FAIL, f"네이버 패키지·중복 경고 코드 파일이 없다: {_names(missing)}")
     callers = _ui_imports(repo, "naver_flow")
-    if not callers:
-        return _row(7, STATUS_NOT_YET, "네이버 패키지·중복 경고 서비스는 있지만 화면이 아직 그것을 부르지 않는다(ui 아래 naver_flow 를 가져오는 import 0)")
-    return _row(7, STATUS_MANUAL, f"서비스와 화면 연결({len(callers)}곳)이 있다 — 네이버 A·B 독립 패키지와 중복 경고는 운영자 시험지로 직접 해 봐야 한다")
+    adapters, partial, loose = _screen_evidence(repo)
+    if not callers and not adapters:
+        hints = ""
+        if partial or loose:
+            hints = f" · 참고: 다섯 중 일부만 부르는 파일 {len(partial)}곳·아무 화면 파일도 가져오지 않는 파일 {len(loose)}곳"
+        return _row(7, STATUS_NOT_YET, "네이버 패키지·중복 경고 서비스는 있지만 화면이 그것을 부른다는 증거가 아직 없다(ui 아래 naver_flow 를 가져오는 import 0 · ui 아래 서비스 review 의 진입 함수 "
+                                       f"{len(NAVER_SCREEN_CALLS)}개를 모두 부르고 다른 화면 파일이 가져온 어댑터 0{hints})")
+    parts = []
+    if callers:
+        parts.append(f"옛 증거 — 화면의 naver_flow import {len(callers)}곳")
+    if adapters:
+        parts.append(f"새 증거 — 서비스 review 의 진입 함수 {len(NAVER_SCREEN_CALLS)}개를 모두 부르고 다른 화면 파일이 가져온 어댑터 {len(adapters)}곳({_names(_short(adapters))})")
+    return _row(7, STATUS_MANUAL, f"서비스와 화면 연결이 있다({' · '.join(parts)}) — 네이버 A·B 독립 패키지와 중복 경고는 운영자 시험지로 직접 해 봐야 한다 · 점검은 호출이 있다는 것까지만 본다(안 쓰는 함수·화면에 보이는 문구·유사도 경고가 승인을 막는지는 못 본다)")
 
 
 def check_8(repo):
