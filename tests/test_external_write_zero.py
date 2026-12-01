@@ -22,6 +22,7 @@ from chanceblog_desktop.service import cli  # noqa: E402
 from chanceblog_desktop.service.context import make_context  # noqa: E402
 from chanceblog_desktop.ui.adapters import ServiceHomeProvider  # noqa: E402
 from chanceblog_desktop.ui.core.drafts import SaveRequest  # noqa: E402
+from chanceblog_desktop.ui.core.pages import (AbandonRequest, ConnectRequest, DeployRequest, DisconnectRequest, LegacyCancelRequest, MergeCheckRequest, PlanRequest, PublishRequest)  # noqa: E402
 
 MISSING_DRAFT = "dd-" + "0" * 20
 REQUIRED_VALUES = {"--title": "시험 글", "--topic": "시험 주제", "--keyword": "시험 키워드", "--blog": "naver_a", "--name": "기본", "--url": "https://blog.naver.com/exampleaaa/1",
@@ -139,6 +140,7 @@ class EveryScreenActionTest(unittest.TestCase):
             home = ServiceHomeProvider(data)                                                           # 기본 부품(make_context)으로 만든 홈 공급자와 짝 공급자들
             blogs, candidates, drafts, seeds, keys = home.blogs_provider(), home.candidates_provider(), home.drafts_provider(), home.seeds_provider(), home.connections_provider()
             backups = home.backups_provider()                                                           # 설정 화면의 백업·복원 카드가 서비스로 가는 문(BACKUPUI — 목록·지금 백업·복원·멈춘 복원 되돌리기)
+            pages = home.pages_provider()                                                               # 'GitHub 에 글 올리기'(UI1C-PAGES B1)가 서비스로 가는 문 — 연결·올리기·병합 확인·공개 확인 열 동작
             Path(data).mkdir(parents=True, exist_ok=True)                                               # 데이터 폴더를 먼저 만든다 — 없으면 어댑터가 첫 줄에서 `DATA_DIR_NOT_FOUND` 로 끝나 실제 길이 돌지 않는다
             calls = [
                 ("home.load_home", lambda: home.load_home(progress, cancelled)), ("home.load_connections", lambda: home.load_connections(progress, cancelled)),
@@ -162,6 +164,11 @@ class EveryScreenActionTest(unittest.TestCase):
                 ("keys.test_key", lambda: keys.test_key("ai_assist", "00000000", progress, cancelled)),
                 ("backups.load_backups", lambda: backups.load_backups(progress, cancelled)), ("backups.create_backup", lambda: backups.create_backup(progress, cancelled)),
                 ("backups.restore_backup", lambda: backups.restore_backup("full-20261111-120000", progress, cancelled)), ("backups.revert_interrupted", lambda: backups.revert_interrupted(progress, cancelled)),
+                ("pages.load_connection", lambda: pages.load_connection(progress, cancelled)), ("pages.connect", lambda: pages.connect(ConnectRequest(str(Path(tmp) / "없는 저장소")), progress, cancelled)),
+                ("pages.disconnect", lambda: pages.disconnect(DisconnectRequest(True), progress, cancelled)), ("pages.check_access", lambda: pages.check_access(progress, cancelled)),
+                ("pages.plan_publish", lambda: pages.plan_publish(PlanRequest("ffffffff"), progress, cancelled)), ("pages.publish", lambda: pages.publish(PublishRequest("ffffffff", True), progress, cancelled)),
+                ("pages.merge_check", lambda: pages.merge_check(MergeCheckRequest("ffffffff"), progress, cancelled)), ("pages.abandon", lambda: pages.abandon(AbandonRequest("ffffffff", True), progress, cancelled)),
+                ("pages.check_deploy", lambda: pages.check_deploy(DeployRequest("ffffffff"), progress, cancelled)), ("pages.cancel_legacy", lambda: pages.cancel_legacy(LegacyCancelRequest("ffffffff", True), progress, cancelled)),
             ]
             with og.Tripwire() as wire:
                 for label, call in calls:
@@ -180,7 +187,7 @@ class EveryScreenActionTest(unittest.TestCase):
         import ast
         ui = ss.ROOT / "src" / "chanceblog_desktop" / "ui"
         found = set()
-        for name, prefix in (("adapters.py", "home"), ("blogs_adapter.py", "blogs"), ("candidates_adapter.py", "candidates"), ("drafts_adapter.py", "drafts"), ("seeds_adapter.py", "seeds"), ("keys_adapter.py", "keys"), ("backups_adapter.py", "backups")):
+        for name, prefix in (("adapters.py", "home"), ("blogs_adapter.py", "blogs"), ("candidates_adapter.py", "candidates"), ("drafts_adapter.py", "drafts"), ("seeds_adapter.py", "seeds"), ("keys_adapter.py", "keys"), ("backups_adapter.py", "backups"), ("pages_adapter.py", "pages")):
             tree = ast.parse((ui / name).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.ClassDef) and node.name.startswith("Service") and node.name != "ServiceEngine":
@@ -190,7 +197,8 @@ class EveryScreenActionTest(unittest.TestCase):
         expected = {"home.load_home", "home.load_connections", "blogs.load_blogs", "blogs.save_blog", "blogs.clone_blog", "blogs.clear_blog", "candidates.load_candidates", "candidates.preview_make",
                     "candidates.make_candidates", "drafts.make_draft", "drafts.save_draft", "drafts.list_saved", "drafts.open_saved", "drafts.restore_photos", "drafts.clear_photos_trash", "drafts.delete_saved", "seeds.load_seeds", "seeds.set_state", "seeds.set_states", "seeds.edit_seed", "seeds.create_seed", "seeds.preview_import",
                     "seeds.apply_import", "keys.add_key", "keys.remove_key", "keys.set_key_state", "keys.rename_key", "keys.move_key", "keys.test_key",
-                    "backups.load_backups", "backups.create_backup", "backups.restore_backup", "backups.revert_interrupted"}
+                    "backups.load_backups", "backups.create_backup", "backups.restore_backup", "backups.revert_interrupted",
+                    "pages.load_connection", "pages.connect", "pages.disconnect", "pages.check_access", "pages.plan_publish", "pages.publish", "pages.merge_check", "pages.abandon", "pages.check_deploy", "pages.cancel_legacy"}
         self.assertEqual(found, expected, "화면 어댑터의 공개 동작과 이 시험의 표가 달라졌다 — 새 동작을 표에 더한다")
 
 
