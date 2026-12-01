@@ -15,6 +15,8 @@ from . import channel_names
 from . import diagnostics as dg
 from . import settings_view as sv
 from .backup_view import BackupController
+from .blogger_fake import FakeBloggerProvider
+from .blogger_view import BloggerController
 from .blogs import FakeBlogsProvider
 from .blogs_view import BlogsController
 from .candidates import FakeCandidatesProvider
@@ -139,7 +141,7 @@ def trend_vm(topic):
 
 
 class AppState:
-    def __init__(self, provider=None, *, runner=None, connections=None, version=None, blogs=None, seeds=None, candidates=None, drafts=None, backups=None, photos=None, ocr=None, posts=None, pages=None):
+    def __init__(self, provider=None, *, runner=None, connections=None, version=None, blogs=None, seeds=None, candidates=None, drafts=None, backups=None, photos=None, ocr=None, posts=None, pages=None, blogger=None):
         self.provider = provider or FakeHomeProvider()
         self.runner = runner or JobRunner()
         self.version = version                                       # 앱이 이미 읽어 둔 버전(`VersionInfo`) — 설정 화면의 '정보' 묶음이 보인다. 이 순수 상태는 파일을 읽지 않는다(못 받으면 '개발 버전')
@@ -188,6 +190,11 @@ class AppState:
         paired_posts = getattr(self.provider, "posts_provider", None)
         self.posts_provider = posts if posts is not None else (paired_posts() if paired_posts else FakePostsProvider())
         self.posts = PostsController(self.posts_provider, self.runner)
+        # Blogger 연결 구역·'Blogger 초안' 카드(UI1C-BLOGGER, D-935에서 D-940) — 공급자는 주입값 → 홈 공급자의 짝(`blogger_provider`) → 가짜 순서로 정한다(진짜 앱에는 짝이 있어 가짜가 붙지 않는다 — 시험이 지킨다, D-940).
+        # 짝을 만드는 것만으로는 아무것도 읽지 않고(파일·접속 0) 읽기·쓰기는 스위치가 열려 있고 사용자가 눌렀을 때만 시작한다
+        paired_blogger = getattr(self.provider, "blogger_provider", None)
+        self.blogger_provider = blogger if blogger is not None else (paired_blogger() if paired_blogger else FakeBloggerProvider())
+        self.blogger = BloggerController(self.blogger_provider, self.runner)
         # 발행 기록(글 흐름 1b, D-649·D-650) — 글 검토와 같은 공급자의 읽기 둘(목록·작업 로그)만 쓴다. 읽기뿐이라 쓰기 틈새(`save_gate`)가 필요 없다
         self.history = HistoryController(self.posts_provider, self.runner)
         # 'GitHub 에 글 올리기'(Pages, UI1C-PAGES B1, 결정 D-920–D-929) — 공급자는 **주입값 → 홈 공급자의 짝(`pages_provider()`) → 가짜** 순서로 정한다(진짜 앱은 짝이 있어 가짜가 보이지 않는다 — D-924, `PagesProductionWiringTest`).
@@ -200,7 +207,7 @@ class AppState:
         paired_photos = getattr(self.provider, "photos_provider", None)
         self.drafts.photos.provider = photos if photos is not None else (paired_photos() if paired_photos else FakePhotoProvider())
         # 복원 중 저장 겹침 막기(F030, D-534) — 복원이 도는 동안은 저장 길을, 저장 길이 도는 동안은 복원을 시작하지 않는다(`save_gate.py`). 지금 백업(만들기)은 읽기만 해서 막지 않는다
-        for controller in (self.blogs, self.seeds, self.candidates, self.drafts, self.posts, self.pages):
+        for controller in (self.blogs, self.seeds, self.candidates, self.drafts, self.posts, self.pages, self.blogger):
             controller.save_gate = self.save_blocked
         if self.backups is not None:
             self.backups.restore_gate = self.writers_busy
@@ -236,7 +243,7 @@ class AppState:
 
     def writers_busy(self):
         """복원이 바꾸는 파일(글 보관함·주제 보관함·채널 프로필·Seed)에 쓰는 일이 도는 중인가 — 그런 일이 도는 동안은 복원을 시작하지 않는다(`BackupController.restore_gate`). 저장한 초안은 목록·열기도 같은 작업 이름이라 함께 센다(잠깐이라 조심하는 쪽이다)."""
-        return bool(self.blogs.busy or self.seeds.busy or self.candidates.busy or self.drafts.store_busy or self.posts.busy or self.pages.busy)
+        return bool(self.blogs.busy or self.seeds.busy or self.candidates.busy or self.drafts.store_busy or self.posts.busy or self.pages.busy or self.blogger.busy)
 
     def nav(self, key, force=False):
         """화면을 옮긴다. 초안 작성 화면을 떠날 때 고친 내용이 있으면 `force`(확인창에서 `그래도 이동` 을 눌렀다)가 아니면 옮기지 않는다 — 그리고 떠나면 초안은 메모리에서 지운다(저장하지 않는다)."""
@@ -439,6 +446,7 @@ class AppState:
         diag = diagnostic_text(self.conn_failure, self.conn_failed_at) if self.conn_failure else ""
         view = sv.build_settings_view(self.conn_data, self.conn_state, failure=self.conn_failure, error_diag=diag, loaded_at=self.conn_loaded_at, open_groups=self.conn_open, version=self.version, keys=self.keys)
         view["backup"] = self.backups_view()                                          # 백업·복원 카드 — 연결 정보와 따로 읽고 따로 상태를 가진다(연결 정보를 못 읽어도 백업은 할 수 있다)
+        view["blogger"] = self.blogger.connection_view()                              # Blogger 연결 구역(UI1C-BLOGGER) — 로그인 스위치가 닫혀 있으면 단추 없이 꺼짐 한 줄(입력 스위치도 닫혀 있으면 구역이 없다)
         return view
 
     def backups_view(self):
@@ -505,12 +513,13 @@ class AppState:
         홈 새 구역 중 따로 읽지 못한 구역의 실패 가운데 남아 있는 것들에서 시각(`failed_at`)이 가장 늦은 것(목록·구역 실패는 시각이 없어 시각이 있는 실패가 있으면 그쪽이 먼저다). 남은 실패가 하나도 없으면 None(나아져서 지워진 실패는 없다).
         **저장·복원·키 등록·삭제처럼 단추를 눌러 하는 일의 실패와 대화상자(참고 글·문체 참고값)의 실패는 코드를 상태로 들고 있지 않아(화면에 안내 줄·고정 문장만 남는다) 여기에 없다** — 그 일이 막힌 뒤에도 None 일 수 있다(한계는 D-541). 코드만 쓰고 실패의 안내 문장(`user_message`)은 읽지 않는다."""
         slots = [(self.failure, self.failed_at), (self.conn_failure, self.conn_failed_at)]
-        for controller in (self.candidates, self.drafts, self.seeds, self.blogs, self.backups, self.posts, self.history):
+        for controller in (self.candidates, self.drafts, self.seeds, self.blogs, self.backups, self.posts, self.history, self.blogger):
             if controller is not None:                                                       # 백업은 짝 공급자가 없으면 없다
                 slots.append((getattr(controller, "failure", None), getattr(controller, "failed_at", None)))
         slots.append((self.posts.detail_failure, self.posts.detail_failed_at))                # 글 검토에서 글 하나를 읽지 못한 실패(목록의 실패와 따로 쥔다)
         slots.append((self.pages.conn_failure, None))                                         # Pages 연결 정보를 읽지 못한 실패(글 상세 구역의 쓰기 실패는 알림 줄뿐이라 코드를 들고 있지 않다)
         slots.append((self.history.log_failure, self.history.log_failed_at))                   # 발행 기록의 작업 로그를 읽지 못한 실패(목록의 실패와 따로 쥔다)
+        slots.append((self.blogger.post_failure, self.blogger.post_failed_at))                 # 글 상세의 Blogger 모습을 읽지 못한 실패(연결 상태의 실패와 따로 쥔다)
         if getattr(self.drafts, "list_state", "") == "error":                                  # 저장한 초안 목록을 못 읽은 것 — 초안 작성이 따로 들고 있는 읽기 실패(목록 자리의 오류·`다시 시도`)이고 시각은 없다
             slots.append((getattr(self.drafts, "list_failure", None) or object(), None))        # 실패 값이 비었으면 코드를 모르는 실패(빈 값)로 센다
         slots.extend((failure, None) for failure in self._board_failures())

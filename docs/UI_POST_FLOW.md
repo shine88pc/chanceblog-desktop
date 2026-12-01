@@ -178,6 +178,10 @@ D-18 은 14항목이고 아래는 이를 하위 기능까지 풀어 25줄로 적
 | M30 | Pages 생성·배포 | 승인한 글을 새 가지에만 올리기(계획·확인창·비교 링크는 글자) | 명령줄 `publish-pages` | 1c | `PagesConfirmGateCoreTest` `PagesAdapterRealServiceTest` `PagesQtPublishFlowTest` |
 | M31 | Pages 생성·배포 | 병합 기다리는 글(최대 3개)·병합했는지 확인·병합하지 않기 | 명령줄 `merge-check`·`abandon` | 1c | `PagesButtonTableTest` `PagesQtPendingBandTest` |
 | M32 | Pages 생성·배포 | 공개 주소 확인(최대 12분·중단 단추) | 명령줄 `check-deploy` | 1c | `PagesDeployCancelTest` `PagesQtDeployProgressTest` |
+| M33 | Blogger 초안 | 키 별칭 고르기·로그인·연결 확인·연결 끊기 | 명령줄 `blogger login`·`check`·`disconnect` | 1c | `BloggerAdapterRealServiceTest` `BloggerDisconnectTwoStepTest` `BloggerQtCardTest` `BloggerQtKeyAliasChoiceTest` |
+| M34 | Blogger 초안 | 스위치가 닫힌 판의 안내(호출 0) | 설정 카드 '받지 않아요' | 1c | `BloggerOffCoreTest` `BloggerAdapterOffTest` `BloggerQtOffTest` |
+| M35 | Blogger 초안 | Blogger 용 검토·승인·승인 취소 | 명령줄 `blogger review`·`approve`·`revoke` | 1c | `BloggerButtonTableTest` `BloggerConfirmGateCoreTest` `BloggerPostCardCoreTest` |
+| M36 | Blogger 초안 | 초안으로 저장(확인창·사진 글은 막힘·공개는 사람이 Blogger 에서) | 명령줄 `blogger save-draft` | 1c | `BloggerAdapterRealServiceTest` `BloggerTwentyFourHourTest` `BloggerQtPostCardTest` |
 
 **AI 없이 동작**: 위 1a 줄은 모두 AI 호출 코드가 없고(화면 소스에 AI 공급자 이름·호출이 없음을 시험이 훑는다), 가짜 공급자와 임시 데이터 폴더만으로 끝까지 돈다.
 
