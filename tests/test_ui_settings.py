@@ -389,7 +389,7 @@ class SingleKeyRuleTest(unittest.TestCase):
         self.assertEqual(set(view), {"title", "sub", "sample", "sample_tag", "state", "fetched", "banners", "refresh", "section", "groups", "keys_note", "info", "loading", "empty", "error",
                                      "writable", "notice", "busy"})         # 의도적 갱신(UI-C1b): 옛 칸 `advanced`(고급 > 진단 정보) 가 '정보' 묶음 `info`(버전 + 진단 정보)로 옮겨 갔다 · 의도적 갱신(P4f, D-251): 키 행동 칸 셋(`writable`·`notice`·`busy`)이 더해졌다 — 읽기 전용 공급자에서는 거짓·None·거짓이다
         self.assertEqual((view["writable"], view["notice"], view["busy"]), (False, None, False))
-        self.assertEqual(set(view["info"]), {"key", "title", "open", "chips", "summary", "a11y", "version", "diag", "copy"})         # 의도적 갱신(L3, D-539): `진단 정보 복사` 단추의 글 칸 `copy` 가 더해졌다(복사되는 글은 이 뷰모델에 없다 — 누를 때 만든다)
+        self.assertEqual(set(view["info"]), {"key", "title", "open", "chips", "summary", "a11y", "version", "open_switches", "diag", "copy"})         # 의도적 갱신(UI1C-BASE, D-946): 새 칸 `open_switches`(열려 있는 인터넷 기능 줄 — 닫힌 판은 '없음') · 의도적 갱신(L3, D-539): `진단 정보 복사` 단추의 글 칸 `copy` 가 더해졌다(복사되는 글은 이 뷰모델에 없다 — 누를 때 만든다)
         self.assertEqual((set(view["info"]["version"]), set(view["info"]["diag"]), set(view["info"]["copy"])), ({"label", "text"}, {"show", "hide", "note", "text"}, {"text", "note"}))
         usage = cards_of(view_of(info("naver_apihub", usage=services.UsageInfo((("오늘", 1, 100),), True, 30000))))["naver_apihub"]["usage"]
         self.assertEqual({tuple(sorted(row)) for row in usage["rows"]}, {("bar", "note", "tag", "text")})          # 한도 줄의 칸도 글·꼬리표·작은 글 여부·막대 숫자뿐이다(동작 칸 없음)
@@ -419,7 +419,7 @@ class CardTextTest(unittest.TestCase):
         card = cards_of(view_of(info("github_repo")))["github_repo"]
         self.assertEqual((card["ready"]["text"], card["conn"], card["note"], card["choices"], card["policy"], card["gray"]),
                          ("키 없음", None, text.T["nokey_note_off"], None, "", False))                  # 의도적 갱신(PCSEC1 H3): 외부 게시가 꺼진 빌드는 'Git 로그인을 써요' 라고 말하지 않는다
-        with mock.patch.object(capabilities, "EXTERNAL_WRITE", True):                                  # 켜면(시험에서만) 예전 문장 그대로다
+        with mock.patch.object(capabilities, "EXTERNAL_WRITE", True), mock.patch.object(capabilities, "PAGES_BRANCH_PUSH", True):          # 켜면(시험에서만) 예전 문장 그대로다 — 의도적 갱신(UI1C-BASE, D-945): GitHub 에 올리는 길은 외부 쓰기와 가지 올리기가 **함께** 열릴 때다(외부 쓰기만 열려도 닫힌 문장 그대로 — `OpenStateTruthTableTest`)
             card = cards_of(view_of(info("github_repo")))["github_repo"]
         self.assertEqual(card["note"], "키를 받지 않고 컴퓨터의 Git 로그인을 써요. 로그인 확인은 아직 못 해요.")      # 연결 상태를 말하지 않는 대신 '확인은 아직 못 한다' 고 알린다(L5). 의도적 갱신(UI-C1b, D-183): 앞 두 문장을 하나로 줄였다 — 뜻은 같다
         self.assertEqual(card["entries"], [])
@@ -495,7 +495,8 @@ class InfoGroupTest(unittest.TestCase):
         info_view = sv.build_settings_view(self.DATA, "normal", loaded_at=self.WHEN, version=app_version.VersionInfo("v1.2.3", "file"))["info"]
         self.assertEqual((info_view["open"], info_view["chips"], info_view["summary"], info_view["a11y"]), (False, [], "", "정보, 접혀 있어요"))
         self.assertEqual(info_view["version"], {"label": "버전", "text": "v1.2.3"})
-        self.assertEqual(info_view["diag"], {"show": "진단 정보 보기", "hide": "진단 정보 숨기기", "note": text.T["diag_note"], "text": sv.diag_text(self.DATA, self.WHEN)})
+        self.assertEqual(info_view["diag"], {"show": "진단 정보 보기", "hide": "진단 정보 숨기기", "note": text.T["diag_note"],
+                                          "text": sv.diag_text(self.DATA, self.WHEN) + "\nopen_switches: " + (", ".join(capabilities.open_switch_names()) or "none")})            # 의도적 갱신(UI1C-BASE, D-946): 접힌 진단 정보 맨 끝에 실행 때 읽은 열린 스위치 이름 한 줄(이 모듈은 Blogger 입력을 임시로 열어 둔다)
         self.assertIn("키와 입력한 글은 담기지 않아요", info_view["diag"]["note"])                            # 비밀 값 안내는 그대로
         self.assertNotIn("cards", info_view)
         opened = sv.build_settings_view(self.DATA, "normal", open_groups={"info"})

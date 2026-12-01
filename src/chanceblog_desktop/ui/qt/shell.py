@@ -20,6 +20,7 @@ from ..core.blogs_view import WRITE_KEY as BLOGS_WRITE_KEY
 from ..core.candidates import MakePreview
 from ..core.candidates_view import WRITE_KEY as CANDIDATES_WRITE_KEY
 from ..core.drafts_view import STORE_KEY
+from ..core.open_url import guarded_open
 from ..core.seeds_view import WRITE_KEY as SEEDS_WRITE_KEY
 from ..core.keys_view import WRITE_KEY as KEYS_WRITE_KEY
 from ..core.clock import SystemClock
@@ -77,8 +78,9 @@ def qt_clipboard_wipe(texts):
 
 
 def qt_open_url(url):
-    """주소를 기본 브라우저로 연다(`네이버 글쓰기 열기`) — **주소만 연다**(로그인·입력·발행은 하지 않는다). 열었으면 True. 시험·사진은 이 함수 대신 가짜 열기 함수를 넣는다."""
-    return bool(QDesktopServices.openUrl(QUrl(url)))
+    """주소를 기본 브라우저로 연다(`네이버 글쓰기 열기`) — **주소만 연다**(로그인·입력·발행은 하지 않는다). 열었으면 True. 시험·사진은 이 함수 대신 가짜 열기 함수를 넣는다.
+    **먼저 `guarded_open` 이 주소 모양을 본다**(`ui/core/open_url.py` — 구글 로그인·네이버 글쓰기·Unsplash 출처 세 모양뿐이고 그 밖은 열지 않고 False) — 호출하는 쪽의 검사에만 기대지 않는다(결정 D-947)."""
+    return guarded_open(url, lambda checked: QDesktopServices.openUrl(QUrl(checked)))
 
 
 def qt_file_picker(parent, title, filter_text):

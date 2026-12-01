@@ -298,6 +298,10 @@ def info_card(info, shell=None, with_diag=True):
     inner.addLayout(row)
     if info["version"].get("notice"):                                              # 개인 PC 제한 시험용 묶음의 안내 한 줄(미서명 표시) — 개발 화면에는 없다
         inner.addWidget(UI.label(info["version"]["notice"], "caption", wrap=True))
+    if info.get("open_switches"):                                                  # 열려 있는 인터넷 기능 한 줄(닫힌 판은 '없음') — 묶음 정보와 다르게 열려 있으면 경보 한 줄이 더 붙는다(UI1C-BASE B3, 결정 D-946)
+        inner.addWidget(UI.label(info["open_switches"]["text"], "caption", wrap=True))
+        if info["open_switches"]["alert"]:
+            inner.addWidget(UI.label(info["open_switches"]["alert"], "caption", wrap=True))
     if with_diag:
         inner.addWidget(UI.Disclosure(info["diag"]["show"], info["diag"]["hide"], info["diag"]["text"], left=True))
         inner.addWidget(UI.label(info["diag"]["note"], "caption", wrap=True))
