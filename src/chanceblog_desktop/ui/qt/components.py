@@ -17,6 +17,7 @@ from ..core import tokens as K
 from ..core.attribution import UTM_SOURCE, check_url, with_utm
 from ..core.channel_names import button_text as ampersand_safe_text                        # `StateCard` 의 매개변수 `button_text` 가 가리지 않게 다른 이름으로 가져온다(검증 S3-4)
 from ..core.notify import ToastPolicy
+from ..core.open_url import guarded_open
 from ..core.part_rules import BADGE_MAX_CHARS, chip_accessible, chip_caption, clip_text, drawer_width
 from ..core.text import T
 from . import theme
@@ -746,6 +747,11 @@ def Banner(icon_name, text):
 
 
 # ---- 출처 표시(Unsplash) ----------------------------------------------------------------------------------------------------
+def _open_in_browser(url):
+    """출처 링크의 기본 열기 함수 — **먼저 `guarded_open` 이 주소 모양을 본다**(허용한 세 모양뿐이고 그 밖은 열지 않고 False, 결정 D-947). 앱은 연결하지 않고 기본 브라우저가 연다."""
+    return guarded_open(url, lambda checked: QDesktopServices.openUrl(QUrl(checked)))
+
+
 class AttributionRow(QWidget):
     """사진 출처 표시 — `Photo by 작가 on Unsplash`(작가 이름은 프로필, Unsplash 는 홈으로 UTM 이 붙은 링크) + `출처 복사` 단추(두 줄이 복사된다 — 둘째 줄은 사진 페이지 주소).
     복사하면 `copied` 가 나가고 화면 틀이 `출처 복사됨` 토스트를 보인다. 링크는 Unsplash 의 https 주소만 연다."""
@@ -754,7 +760,7 @@ class AttributionRow(QWidget):
     def __init__(self, credit, copy_text, opener=None, source=UTM_SOURCE):
         super().__init__()
         self._credit, self._copy, self._source = credit, copy_text, source
-        self._opener = opener or (lambda url: QDesktopServices.openUrl(QUrl(url)))
+        self._opener = opener or _open_in_browser
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(12)
