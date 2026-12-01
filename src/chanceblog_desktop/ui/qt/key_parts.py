@@ -189,7 +189,12 @@ class KeyDialog(QWidget):
         self.alias_edit.setText(vm["alias"]["value"])
         self.alias_edit.textEdited.connect(self._alias_edited)
         column.addWidget(self.alias_edit)
-        column.addWidget(UI.label(vm["alias"]["hint"], "caption", wrap=True))
+        self.alias_hint = UI.label(vm["alias"]["hint"], "caption", wrap=True)
+        column.addWidget(self.alias_hint)
+        self.alias_chips = {}
+        fixed = tuple(getattr(self.draft.info, "fixed_names", ()))                                  # 이름을 고르는 용도(Blogger: 영문·한글 — UI1C-BLOGGER, D-936)는 입력 줄 대신 고르기 칩이다 — 값 입력 칸은 아래에서 그대로다
+        if fixed:
+            self._build_alias_chips(column, fixed)
         self.errors["name"] = self._error_label()
         column.addWidget(self.errors["name"])
         if vm["providers"]:
@@ -228,6 +233,36 @@ class KeyDialog(QWidget):
         self.next_button.clicked.connect(self.go_next)
         row.addWidget(self.cancel_button)
         row.addWidget(self.next_button)
+
+    def _build_alias_chips(self, column, fixed):
+        """별칭 고르기 — 고정 이름마다 칩 하나(이미 있는 이름의 칩은 꺼지고 이유 '이미 있어요'). 처음 이름은 비어 있는 첫 이름이다. 눈에 보이는 입력 줄은 숨긴다(칩이 같은 값을 넣는다)."""
+        taken = {item.name for item in self.draft.info.entries}
+        free = [name for name in fixed if name not in taken]
+        if self.draft.alias not in fixed and free:
+            self.draft.set_alias(free[0])
+            self.alias_edit.setText(free[0])
+        self.alias_edit.setVisible(False)
+        self.alias_hint.setVisible(False)
+        group = QButtonGroup(self)
+        group.setExclusive(True)
+        chips = []
+        for name in fixed:
+            chip = UI.FilterChip(name, None, name == self.draft.alias, focus_key=f"keydlg:alias:{name}")
+            if name in taken:
+                chip.setEnabled(False)
+                UI.with_tooltip(chip, T["bg_alias_taken"])
+                chip.setAccessibleName(f"{name}, {T['bg_alias_taken']}")
+            chip.clicked.connect(lambda _=False, value=name: self._alias_chosen(value))
+            group.addButton(chip)
+            self.alias_chips[name] = chip
+            chips.append(chip)
+        column.addWidget(UI.chip_row(chips))
+        column.addWidget(UI.label(T["bg_alias_hint"], "caption", wrap=True))
+
+    def _alias_chosen(self, name):
+        self.alias_edit.setText(name)
+        self.draft.set_alias(name)
+        self.refresh()
 
     def _build_confirm(self, vm):
         column = QVBoxLayout(self.confirm_page)
@@ -276,6 +311,8 @@ class KeyDialog(QWidget):
             label.setVisible(bool(messages.get(name)))
         for key, chip in self.chips.items():
             chip.setChecked(key == self.draft.provider)
+        for name, chip in self.alias_chips.items():
+            chip.setChecked(name == self.draft.alias)
         for label, line in zip(self.summary, vm["confirm"]["lines"]):
             label.set_text(line)
         terms = vm["confirm"]["terms"]
@@ -312,6 +349,8 @@ class KeyDialog(QWidget):
         order = ["name", *self.secret_edits]
         first = next((name for name in order if name in self.draft.problems), None)
         target = self.alias_edit if first == "name" else self.secret_edits.get(first) or next(iter(self.secret_edits.values()), self.alias_edit)
+        if target is self.alias_edit and self.alias_chips:                                          # 별칭을 칩으로 고르는 용도 — 입력 줄은 숨겨져 있어 첫 켜진 칩에 포커스를 둔다
+            target = next((chip for chip in self.alias_chips.values() if chip.isEnabled()), self.alias_edit)
         target.setFocus(Qt.OtherFocusReason)
 
     # ---- 동작 ----

@@ -26,6 +26,7 @@ PATTERNS = ("core/open_state.py", "core/pages*.py", "core/blogger*.py", "pages_a
 EXPECTED = {
     "UI1C-BASE": ("core/open_state.py",),
     "UI1C-PAGES": ("core/pages.py", "core/pages_fake.py", "core/pages_rules.py", "core/pages_text.py", "core/pages_view.py", "pages_adapter.py", "qt/pages_actions.py", "qt/pages_area.py", "qt/pages_card.py"),
+    "UI1C-BLOGGER": ("core/blogger.py", "core/blogger_fake.py", "core/blogger_rules.py", "core/blogger_text.py", "core/blogger_view.py", "blogger_adapter.py", "qt/blogger_actions.py", "qt/blogger_card.py", "qt/blogger_post_card.py"),
 }
 OPENER_WORDS = {"openUrl", "QDesktopServices", "webbrowser", "startfile", "open_new", "open_new_tab"}
 PAGES_OPENER_WORDS = OPENER_WORDS | {"url_opener", "_url_opener", "qt_open_url"}

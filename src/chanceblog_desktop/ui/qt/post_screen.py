@@ -14,6 +14,7 @@ from ..core.text import T
 from . import components as UI
 from .blog_parts import NoticeBar
 from .pages_area import add_pages_area, add_pages_band
+from .blogger_post_card import blogger_post_card
 from .post_parts import post_list_card, preview_card, review_card
 from .screens import page_head
 
@@ -85,6 +86,7 @@ def _detail_mode(shell, vm, outer, ui):
     ui.review = review_card(shell, detail["review"])
     outer.addWidget(ui.review)
     add_pages_area(shell, outer)                                                                 # Pages 구역(그리는 코드는 `pages_area.py` — Pages 칩을 골랐고 구역이 있는 상태일 때만 더한다)
+    blogger_post_card(shell, outer)                                                      # 'Blogger 초안' 카드(UI1C-BLOGGER) — 로그인 스위치가 닫힌 판에서는 그려지지 않는다. 그리는 코드는 `blogger_post_card.py` 에 있다
 
 
 def posts_screen(shell, vm):

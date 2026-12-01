@@ -15,6 +15,7 @@ from . import board
 from . import components as UI
 from .backup_parts import backup_section
 from .blog_parts import NoticeBar
+from .blogger_card import blogger_section
 from .gauges import UsageBar
 from .key_parts import key_section
 from .pages_card import add_pages_connection
@@ -235,7 +236,7 @@ def badge_line(caption, badge):
     return row
 
 
-def purpose_card(card, shell=None):
+def purpose_card(card, shell=None, blogger=None):
     """용도 카드 — 이름·한 줄 설명·배지 두 줄·안내·한도에 닿았을 때 계속하는 방법·키 항목·사용량(기간마다 막대 한 줄 + 작은 글). 준비 중인 용도는 회색 톤이다.
     **쓰는 공급자일 때만**(`card["keys"]` 가 있을 때 — P4f) 키 구역이 단추(등록·삭제·시험·사용/예비·별칭·우선순위)를 가진다. 읽기만 하는 공급자에서는 누르는 것이 하나도 없다(이전과 같다)."""
     frame, inner = UI.Card((18, 16, 18, 16), kind="quiet" if card["gray"] else "true")
@@ -268,6 +269,9 @@ def purpose_card(card, shell=None):
             inner.addWidget(UI.label(entry["state_line"], "caption"))
             if entry["missing"]:
                 inner.addWidget(UI.label(entry["missing"], "caption", wrap=True))
+    if blogger is not None and blogger["visible"] and shell is not None:                       # Blogger 연결 구역(UI1C-BLOGGER) — 설정 뷰모델의 `blogger` 칸을 Blogger 카드에 붙인다. 로그인 스위치가 열려 있을 때만 단추가 있고, 입력만 열린 판은 꺼짐 한 줄뿐이다
+        inner.addSpacing(4)
+        inner.addWidget(blogger_section(blogger, shell))
     if card["usage"]:
         inner.addSpacing(4)
         inner.addWidget(UI.label(card["usage"]["title"], "small"))
@@ -361,7 +365,7 @@ def settings_screen(shell, vm):
         inner.addWidget(info_card(info, shell, with_diag=False))
     else:
         for group in vm["groups"]:
-            grid = FlowGrid([purpose_card(card, shell) for card in group["cards"]], (2, 1), 440)
+            grid = FlowGrid([purpose_card(card, shell, vm.get("blogger") if card["key"] == "blogger" else None) for card in group["cards"]], (2, 1), 440)
             accordion = UI.Accordion(group["key"], group["title"], group["chips"], grid, group["open"], T["conn_group_open"], T["conn_group_closed"], group["summary"])
             accordion.toggled.connect(shell.set_group_open)                         # 펴고 접은 것은 기억만 한다(다시 그리지 않는다)
             inner.addWidget(accordion)
