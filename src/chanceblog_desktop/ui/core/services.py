@@ -353,6 +353,7 @@ class PurposeInfo:
     fields: tuple = ()                # FieldInfo — 키 입력 칸들(P4f)
     can_test: bool = False            # 연결 시험을 할 수 있나 — 호출 코드가 있고 이용 약관 확인 전 용도가 아닐 때만(P4f)
     test_blocked: str = ""            # 시험을 못 하는 까닭: '' · 'terms'(약관 확인 전이라 호출하지 않음) — 호출 코드가 없으면 '준비 중' 이 까닭이다
+    fixed_names: tuple = ()           # 항목 이름을 고르는 용도의 고정 이름들(Blogger: 영문·한글 — UI1C-BLOGGER, D-936) — 비어 있으면 별칭은 자유 글이다. 키 등록 대화가 별칭 칸 대신 고르기 칩으로 보인다
 
 
 @dataclass(frozen=True)

@@ -199,6 +199,11 @@ class ServiceHomeProvider(HomeProvider):
         from .pages_adapter import ServicePagesProvider
         return ServicePagesProvider(self._data_dir, context_factory=self._factory)
 
+    def blogger_provider(self):
+        """설정의 Blogger 연결 구역·글 상세의 'Blogger 초안' 카드(UI1C-BLOGGER, 결정 D-940)의 짝 공급자 — 같은 데이터 폴더를 쓴다. 이 메서드는 어댑터 객체만 만든다(서비스도 접속 부품도 가져오지 않고 파일도 읽지 않는다 — 읽기·쓰기는 스위치가 열려 있고 사용자가 눌렀을 때만 시작한다, `ui/blogger_adapter.py`)."""
+        from .blogger_adapter import ServiceBloggerProvider
+        return ServiceBloggerProvider(self._data_dir, context_factory=self._factory)
+
     def _projects(self, ctx):
         """(작성 완료 수, 발행 완료 수) — 집계할 수 없으면 (None, None). 글 저장소가 없으면 0 이다. 읽은 글 목록(`rows`)과 오류(`error`)도 들고 있다(`Counts`)."""
         try:
@@ -458,7 +463,8 @@ class ServiceConnectionsProvider(ConnectionsProvider):
                 providers = tuple(ProviderInfo(item.key, item.label, spec.entry_cap(item.key), item.second_key_needs_terms) for item in spec.providers) if accepts else ()
                 fields = tuple(FieldInfo(item.name, item.label, item.min_len) for item in spec.entered_fields()) if accepts else ()
                 infos.append(PurposeInfo(key, spec.label, spec.implemented, accepts, spec.max_entries, spec.providers[0].rotation, bool(spec.legacy_to), status, tuple(entries),
-                                         usage_of(spec, usages.get(key)), key in ON_DEMAND, providers, fields, self._can_test(spec), "terms" if key in TERMS_PENDING else ""))
+                                         usage_of(spec, usages.get(key)), key in ON_DEMAND, providers, fields, self._can_test(spec), "terms" if key in TERMS_PENDING else "",
+                                         tuple(connection_service.BLOGGER_SLOT_NAMES) if (key == connection_service.BLOGGER_PURPOSE and accepts) else ()))
         except AppError as error:
             raise settings_failure(error) from None
         if cancelled():

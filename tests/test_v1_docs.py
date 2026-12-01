@@ -657,6 +657,44 @@ class PersonalPcTestDraftTest(unittest.TestCase):
             self.assertIn(needle, line, needle)
         self.assertNotIn("'글 쓰기(초안)' 범위뿐인지", self.text, "확인하지 못한 Blogger 권한 이름을 단정하던 옛 문장이 되살아났다")
 
+    def test_the_blogger_step_presses_only_words_the_app_really_shows_and_quotes_its_sentences_exactly(self):
+        """UI1C-BLOGGER — 10단계가 누르라고 하는 낱말은 앱 글자 표 `T` 의 값과 정확히 같고(부분 일치가 아니다) '보입니다' 라고 따옴표로 옮긴 문장은 실제 화면 문장과 같다. 화면 글을 바꾼 갈래가 시험지도 함께 고친다.
+        서비스 용도 표의 이름(`클라이언트 ID`·`클라이언트 시크릿`)은 `T` 의 값이 아니라 용도 표로 견준다(REVIEW W-11)."""
+        real = {value for value in T.values() if isinstance(value, str)}
+        step10 = part(self.text, "## 10단계.", "## 11단계.")
+        words = ("블로그 관리", "블로그 ID 또는 주소", "저장", "설정", "발행·연결", "Blogger", "키 등록", "별칭", "한글", "영문", "다음", "저장된 키", "로그인", "시작", "연결 확인", "맞아요", "연결됨", "Blogger 초안",
+                 "Blogger 용으로 검토 시작", "승인하기", "승인", "Blogger 에 초안으로 저장", "초안으로 저장", "연결 끊기", "끊기", "다시 시도", "이 PC 의 값만 지우기", "연결 관리", "정보", "진단 정보 복사")
+        for word in words:
+            with self.subTest(word=word):
+                self.assertIn(word, real, f"시험지 10단계가 부르는 '{word}' 이 앱의 화면 글자에 없다 — 화면 글자를 바꾼 갈래가 시험지도 함께 고친다")
+                self.assertIn(f"`{word}`", step10, word)
+        purpose = connections.PURPOSES["blogger"]
+        hint = "연결 용도 이름을 바꾼 갈래가 시험지 10단계의 같은 이름도 함께 고친다"
+        self.assertEqual(purpose.label, "Blogger", hint)
+        self.assertEqual([field.label for field in purpose.fields if field.entered], ["클라이언트 ID", "클라이언트 시크릿"], hint + " — 키 등록 대화상자에 값을 넣는 칸은 이 둘뿐이다")
+        for label in ("클라이언트 ID", "클라이언트 시크릿"):
+            self.assertIn(f"`{label}`", step10, label)
+        quoted = (("로그인을 마쳤어요. 갱신용 값은 자격 증명 관리자에만 보관했어요.", "bg_login_done", "start"), ("Blogger 에 초안으로 저장할까요?", "bg_save_title", "equal"),
+                  ("공개는 하지 않아요", "bg_save_warn1", "in"), ("초안으로 저장했어요. 공개는 Blogger 의 초안 목록에서 직접 해 주세요.", "bg_saved_done", "equal"),
+                  ("연결 확인이 필요해요", "bg_save_need_check", "start"), ("초안이 아니라고 답했어요", "bg_block_not_draft_body", "in"), ("저장됐는지 알 수 없어요", "bg_block_unknown_title", "equal"))
+        for sentence, key, how in quoted:
+            with self.subTest(sentence=sentence):
+                self.assertIn(f"'{sentence}'", step10, "시험지가 따옴표로 옮긴 문장이 사라졌다")
+                shown = T[key]
+                self.assertTrue({"equal": shown == sentence, "start": shown.startswith(sentence), "in": sentence in shown}[how], f"시험지가 옮긴 문장이 화면 문장({key})과 다르다 — 화면 글을 바꾼 갈래가 시험지도 함께 고친다")
+        self.assertIn("'이 버전에서 열려 있는 …'", step10)
+        self.assertTrue(T["info_open_some"].startswith("이 버전에서 열려 있는"), "정보 카드의 열려 있는 기능 줄(UI1C-BASE) 첫 말이 시험지가 부르는 말과 같다")
+        self.assertTrue(T["info_open_mismatch"].startswith("묶음 정보와 다르게 열려 있어요"))
+        self.assertIn("'묶음 정보와 다르게 열려 있어요'", step10)
+        examples = "GitHub 에 글 올리기·공개 주소 확인·Blogger 로그인 정보 입력·Blogger 로그인·Blogger 초안 저장·글을 밖으로 보내는 일 허용"
+        self.assertIn(examples, step10)
+        for name in examples.split(T["info_open_sep"]):
+            with self.subTest(open_kind=name):
+                self.assertTrue(any(value.startswith(name) for key, value in T.items() if key.startswith("open_kind_")), f"시험지가 예로 든 '{name}' 이 정보 카드의 쉬운 이름이 아니다")
+        self.assertIn(T["bg_pair_ko"], step10, "한글 칸 = 블로그 관리의 첫째 Blogger 카드(화면의 짝 안내와 같은 말)")
+        self.assertIn("둘째가 `영문`", step10)
+        self.assertEqual(T["bg_pair_en"], "블로그 관리의 둘째 Blogger 카드")
+
 
 class MigrationNotesTemplateTest(unittest.TestCase):
     def setUp(self):

@@ -1040,7 +1040,7 @@ class PostsQtSidebarTest(Base):
         import ast
         qt_dir = ROOT / "src" / "chanceblog_desktop" / "ui" / "qt"
         klass = next(node for node in ast.parse((qt_dir / "shell.py").read_text(encoding="utf-8")).body if isinstance(node, ast.ClassDef) and node.name == "AppShell")
-        self.assertEqual([ast.unparse(base) for base in klass.bases], ["HistoryFlowMixin", "PostFlowMixin", "QMainWindow"])
+        self.assertEqual([ast.unparse(base) for base in klass.bases], ["PagesActionsMixin", "BloggerActionsMixin", "HistoryFlowMixin", "PostFlowMixin", "QMainWindow"])    # 의도적 갱신(UI1C-BLOGGER, 결정 D-935): 설정의 Blogger 연결 구역·글 상세 카드의 동작 묶음이 Pages 묶음 바로 뒤에 더해졌다(Pages 묶음은 UI1C-PAGES 가 앞에 더했다) — 목록은 여전히 순서까지 정확히 못박는다
         self.assertIn("_history_builder", [node.name for node in ast.parse((qt_dir / "screens.py").read_text(encoding="utf-8")).body if isinstance(node, ast.FunctionDef)])
 
 
