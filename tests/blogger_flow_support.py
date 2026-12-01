@@ -219,3 +219,22 @@ class FlowCase(unittest.TestCase):
     def journals(self):
         folder = self.journal_dir()
         return sorted(path.name for path in folder.glob("*.json")) if folder.exists() else []
+
+    # ---- 진짜 검토·승인 길로 준비하기(BLOGGERREVIEW, 결정 D-930에서 D-932) — 위의 `approve()`·`reapprove()` 는 그대로 둔다(저장소를 직접 만져 상태를 만든다) ----------------------
+    def approve_via_service(self, slot="blogger_en", title=TITLE, markdown=BODY_MARKDOWN, references=(), assets=(), tags=()):
+        """글을 만들고 **진짜 검토·승인 길**(`service/blogger_review.py` 의 `request_review` → `grant_approval`)로 승인까지 한다 — 저장소를 직접 만지지 않는다. 글 번호를 돌려준다."""
+        from chanceblog_desktop.service import blogger_review
+        view = projects.new_project(self.ctx, title, markdown, references=references, assets=assets)
+        blogger_review.request_review(self.ctx, view.project_id, slot, tags=tags)
+        blogger_review.grant_approval(self.ctx, view.project_id, slot)
+        return view.project_id
+
+    def reapprove_via_service(self, project_id, slot="blogger_en", markdown=None, title=None, tags=()):
+        """원고(또는 제목)를 **실제 고치기 길**(`ContentProject.edit`)로 고친 뒤 진짜 검토·승인 길로 다시 승인한다(`reapprove()` 의 진짜 길 판)."""
+        from chanceblog_desktop.service import blogger_review
+        with self.ctx.store() as store:
+            project = store.load(project_id)
+            project.edit(source_content=markdown, title=title)
+            store.save(project)
+        blogger_review.request_review(self.ctx, project_id, slot, tags=tags)
+        blogger_review.grant_approval(self.ctx, project_id, slot)

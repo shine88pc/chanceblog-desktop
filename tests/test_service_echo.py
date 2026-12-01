@@ -188,7 +188,8 @@ def number_commands():
 NUMBER_COMMANDS = number_commands()
 # 번호 자리의 수(TableTest 가 못박고, NormalPathTest 의 횟수도 이 값에서 나온다) — 새 번호 자리가 생기면 이 한 곳만 고친다(표는 저절로 따라온다).
 # 이력: P3 가 `topics show`·`topics restore` 둘을 더해 27 → 29, DB 가 `draft body` 를 더해 29 → 30, BLOGGER(D-775)가 `blogger save-draft` 를 더해 30 → 31, PUBPR(D-744)이 `merge-check`·`abandon` 둘을 더해 31 → 33(새 가지로 올린 글의 병합 확인·정리 — 글번호 자리 하나씩).
-PINNED_NUMBER_SLOTS = 33
+# BLOGGERREVIEW(D-930)가 `blogger review`·`blogger approve`·`blogger revoke` 셋을 더해 33 → 36(글번호 자리 하나씩 — 번호를 먼저 풀어 '찾을 수 없습니다' 를 알리는 규칙을 새 명령도 지킨다).
+PINNED_NUMBER_SLOTS = 36
 
 
 def set_aside_slot_count():
