@@ -162,9 +162,14 @@ def has_key_shape(value):
     spaced = _spaced(text, clean)
     if any(pattern.search(spaced) for pattern in _raw_shapes()):                                      # 원문 눈(SECSEP2, 결정 D-820): 숨은 글자가 앞뒤 경계가 되어 붙은 키를 찾는다(공백으로 읽히는 구분 글자는 공백 한 칸으로)
         return True
-    touching = _touching(_hidden_cuts(text, clean))
+    mapping = _hidden_cuts(text, clean)
+    touching = _touching(mapping)
     for pattern in _relaxed_shapes():                                                                   # 이음 눈: 낱말에 붙고 속도 쪼개진 키 — 지운 글에 경계 조각 없는 패턴을 걸고 지운 자리에 닿는 일치만
         if next(_loose_matches(pattern, clean, touching), False) is not False:                         # 일치(또는 병적으로 후보가 많아 믿을 수 없는 글 — None)는 모두 '있다'
+            return True
+    cutset, low = frozenset(mapping), _lowered(clean)
+    for variant, need in _gap_shapes():                                                                 # 공백 자리 눈(SECSEP3, 결정 D-822): 공백 자리를 숨은 글자가 대신한 개인 키 머리말·`Bearer`
+        if (not _USE_PREFILTERS or _applies(clean, low, need)) and next(_gap_matches(variant, clean, cutset, touching), False) is not False:
             return True
     return False
 
@@ -707,8 +712,17 @@ def _collapse_hidden(text):
     clean = _strip_invisible(text)
     if len(clean) == len(text):
         return text
-    removed = "".join(re.escape(char) for char in sorted(set(text).difference(clean)))
-    return re.sub("([" + removed + "])[" + removed + "]+", r"\1", text)
+    removed = set(text).difference(clean)
+    pieces, inside = [], False                                                                       # 덩어리 안에서는 첫 글자만 남긴다 — 글자 모음 정규식 없이 한 번 훑는다(서로 다른 숨은 글자가 아주 많은 글에서 제곱으로 느려지던 것을 없앴다, 독립 검증 S 권고-3, 결과는 같다)
+    for char in text:
+        if char in removed:
+            if not inside:
+                pieces.append(char)
+            inside = True
+        else:
+            pieces.append(char)
+            inside = False
+    return "".join(pieces)
 
 
 def _raw_index(value, mapping):
@@ -737,11 +751,11 @@ def _near_hidden(mapping):
     return near
 
 
-def _loose_zone(pattern, text, touching, originals, begin, last, stop, budget):
+def _loose_zone(pattern, text, touching, originals, begin, last, stop, budget, accept=None):
     """이음 눈이 한 구역을 훑는다 — 후보가 시작할 수 있는 자리는 `begin` 에서 `last` 까지이고 `stop` 너머는 보지 않는다(글 전체를 훑을 때는 0·글 길이·글 길이). 닿는 일치를 차례로 낸다.
     닿지도 않고 경계도 안 맞는 후보는 건너뛴다: 원래 패턴도 같은 자리에서 일치하는(경계가 이미 맞는) 것은 지운 글 눈의 몫이라 세지 않고 그 끝에서 다시 찾고, 그 밖의 것은 훑은 글자 수(일치의 길이)를 예산(`budget[0]`)에서 빼고 시작 바로 다음부터 다시 찾는다(안에서 시작하는 일치를 놓치지 않게).
     예산이 모자라면(남은 것이 0 아래로 내려가면 — 딱 맞게 쓴 것은 넘은 것이 아니다) 그 후보의 시작 다음 자리를 돌려주고, 구역을 끝까지 훑었으면 None 을 돌려준다. 구역 끝(`stop`)에서 잘린 일치는 글 전체에서 같은 자리를 다시 읽어 끝까지 본다(잘린 채로 가리면 키 꼬리가 남는다).
-    마지막으로 지워진 자리(`touching.cuts` 의 끝) 뒤에서 시작하는 후보는 어떤 숨은 글자에도 닿을 수 없으므로 훑지도 세지도 않는다(독립 검증 S 권고 1 — 닿지도 않는 후보를 영원히 세던 것). 출력은 그대로이고 글 앞쪽에 숨은 글자 하나(BOM 등)만 있는 긴 글에서 시간이 준다."""
+    마지막으로 지워진 자리(`touching.cuts` 의 끝) 뒤에서 시작하는 후보는 어떤 숨은 글자에도 닿을 수 없으므로 훑지도 세지도 않는다(독립 검증 S 권고 1 — 닿지도 않는 후보를 영원히 세던 것). 출력은 그대로이고 글 앞쪽에 숨은 글자 하나(BOM 등)만 있는 긴 글에서 시간이 준다. `accept` 가 있으면 닿는지(`touching`) 대신 그 함수가 일치를 받을지 정한다(공백 자리 눈 — SECSEP3, 결정 D-822)."""
     cuts = getattr(touching, "cuts", None)
     if cuts is not None:
         last = min(last, cuts[-1]) if cuts else -1
@@ -760,7 +774,7 @@ def _loose_zone(pattern, text, touching, originals, begin, last, stop, budget):
                 position = start + 1
                 continue
         end = found.end()
-        if touching(start, end):
+        if (touching(start, end) if accept is None else accept(found)):
             yield found
             position = max(end, start + 1)
             continue
@@ -789,7 +803,7 @@ def _loose_windows(cuts, resume, reach, size):
     return windows
 
 
-def _loose_matches(pattern, text, touching, limit=None, reach=None):
+def _loose_matches(pattern, text, touching, limit=None, reach=None, accept=None):
     """경계 없는 패턴의 일치 가운데 `touching` 이 참인 것을 차례로 낸다(닿지 않는 후보를 건너뛰는 방법은 `_loose_zone`). **훑은 글자 수 예산**(`limit` 글자, 기본 `_LOOSE_BUDGET`)을 넘으면 글 전체를 더 훑지 않고 숨은 글자가 지워진 자리(`touching.cuts`) 앞뒤 `reach` 자(기본 `_LOOSE_REACH`)의 창에서만 다시 훑는다.
     예산은 글 길이 상한보다 커서 서로 겹치지 않는 후보(평범한 글의 식별자 목록)는 넘지 못한다 — 넘는 것은 후보가 서로 겹치는 병적 글뿐이고, 그때도 숨은 글자에 닿는 후보는 창 안에서 찾는다(창 밖은 숨은 글자에 닿을 수 없다. 숨은 글자보다 `reach` 자 넘게 앞에서 시작한 후보만 놓친다).
     창에서도 예산(새로 `limit` 글자)을 넘으면 None 을 하나 내고 끝낸다 — 숨은 글자 곁에 후보가 병적으로 몰려 이 눈이 끝까지 볼 수 없다는 뜻이다(부르는 쪽이 '있다'로 읽거나 글 전체를 가린다)."""
@@ -797,14 +811,293 @@ def _loose_matches(pattern, text, touching, limit=None, reach=None):
     limit = _LOOSE_BUDGET if limit is None else limit
     reach = _LOOSE_REACH if reach is None else reach
     size = len(text)
-    resume = yield from _loose_zone(pattern, text, touching, originals, 0, size, size, [limit])
+    resume = yield from _loose_zone(pattern, text, touching, originals, 0, size, size, [limit], accept)
     if resume is None:
         return
     budget = [limit]
     for begin, last, stop in _loose_windows(getattr(touching, "cuts", ()), resume, reach, size):
-        if (yield from _loose_zone(pattern, text, touching, originals, begin, last, stop, budget)) is not None:
+        if (yield from _loose_zone(pattern, text, touching, originals, begin, last, stop, budget, accept)) is not None:
             yield None
             return
+
+
+# ---- 네 번째 눈: 공백 자리 눈(SECSEP3, 결정 D-822) ----------------------------------------------------------------------------------------------------------
+# 글자 그대로의 공백을 요구하는 모양 — 개인 키 머리말(`BEGIN` + 공백 + `PRIVATE KEY`)·`Bearer`·`Basic`·이름 낱말 + 공백 + 값 — 에서 그 공백 자리를 숨은 글자(ZWSP·WJ·BOM·소프트 하이픈·한글 채움 글자 …)가 대신하면
+# 지운 글에서는 두 낱말이 붙어 버려 앞의 세 눈이 모두 못 본다(독립 검증 S 의 `p12`·`p13`: 개인 키 본문이 그대로 올라갈 수 있었다). 그래서 그런 규칙(코드로 뽑은 목록 — 시험 `SpaceRuleListTest`)마다 공백 요구를 '있어도 없어도 되는 이름 붙은 틈' 으로 푼
+# 같은 패턴을 만들어(`_gap_variant`) 지운 글에 걸고, **틈이 비었다면 그 자리에서 숨은 글자가 지워진 것일 때만** 받는다(`_gap_accepts` — 숨은 글자 덩어리는 길이가 몇이든 지운 자리 하나이고, 낱말 안쪽에서 지워진 글자는 틈이 아니라 그대로 지워진다).
+# 공백 한 칸을 요구하는 틈에 진짜 공백이 둘 이상 이어졌고 그 사이에서 숨은 글자가 지워졌다면(공백 + 숨은 글자 + 공백) 그것도 틈 하나로 읽는다 — 진짜 공백 둘(숨은 글자 없이)은 예전 그대로 받지 않는다.
+# 숨은 글자를 모두 공백으로 바꾸지 않는 까닭: 낱말 한가운데·값 속에 낀 숨은 글자까지 공백이 되어 낱말과 값을 쪼개 버린다(`BEGIN` + 숨은 글자 + `PRI` + 숨은 글자 + `VATE KEY` 처럼 섞인 모양과 길게 늘어난 값을 놓친다). 틈 눈은 틈 자리만 풀고 나머지는 지운 글 그대로다.
+# 가리기는 합집합(`_union_replace`)에 한 눈으로 더한다 — 눈마다 따로 가리지 않는다. 후보 훑기는 이음 눈과 같은 예산(`_loose_matches`)을 쓰고, 앞내다보기 속 `*` 는 `_GAP_BOUND` 자로 막아 후보마다 값 덩어리를 끝까지 훑는 일(이름 + 숨은 글자 + 짧은 값 반복)이 제곱이 되지 않게 한다.
+_GAP_BOUND = 256
+_GAP_SPACES = 8                                                                                                                  # 공백 한 칸을 요구하는 틈이 받는 진짜 공백의 상한 — 문자 모음 `[A-Z ]*` 와 이웃한 틈이 공백 덩어리를 나눠 갖는 경우의 수가 상수로 묶인다(제곱으로 느려지지 않게)
+_GAP_CHAIN = None
+_GAP_SHAPES = None
+_GAP_META = {}                                                                                                                   # 틈으로 푼 패턴 → (원래 패턴, 앞 경계가 있었나, 앞에 낱말 끝 `s` 선택이 붙은 틈 이름들, 리터럴 공백 틈 이름들)
+_BS = chr(92)
+
+
+def _class_end(source, index):
+    """`source[index]` 의 `[` 로 연 문자 모음이 닫히는 `]` 의 다음 자리(닫는 짝이 없으면 글 끝)."""
+    at = index + 1
+    if source[at:at + 1] == "^":
+        at += 1
+    if source[at:at + 1] == "]":
+        at += 1
+    while at < len(source):
+        if source[at] == _BS:
+            at += 2
+        elif source[at] == "]":
+            return at + 1
+        else:
+            at += 1
+    return len(source)
+
+
+def _gap_source(source):
+    """패턴 글 → `(틈으로 푼 글, 틈 개수, 앞에 낱말 끝 s 선택이 붙은 틈 번호 집합, 리터럴 공백 틈 번호 집합)`. 푸는 것은 문자 모음 밖의 세 가지 — 리터럴 공백 한 칸·공백 문자 종류의 한 칸 이상 반복·공백과 탭 모음의 한 칸 이상 반복 — 이고
+    하나하나가 이름 붙은 선택 묶음(`_g0`…)이 된다(공백 문자 종류·공백과 탭 모음은 0 번 이상, 리터럴 공백은 0–`_GAP_SPACES` 칸). **앞·뒤내다보기 속은 글자를 쓰지 않으므로 풀지 않는다**(가림 표지 속 공백 `[가림: …]` 을 건너뛰는 앞내다보기가 있다 — 사용자 글의 공백이 아니다).
+    앞내다보기 속 문자 모음 뒤의 `*` 는 `{0,_GAP_BOUND}` 로 막는다. 그 밖의 글자는 그대로다(문자 모음 속 공백은 건드리지 않는다)."""
+    out, gaps, plural, literal, index, last = [], 0, set(), set(), 0, ""
+    depth, looks = 0, []                                                                                                         # 안긴 내다보기들의 (괄호 깊이, 앞내다보기인가)
+    while index < len(source):
+        char = source[index]
+        take, body = 0, ""
+        if char == _BS:
+            if source.startswith(_BS + "s+", index) and not looks:
+                take, body = 3, _BS + "s*"
+            else:
+                out.append(source[index:index + 2])
+                index += 2
+                last = "escape"
+                continue
+        elif char == "[":
+            end = _class_end(source, index)
+            piece = source[index:end]
+            if piece == "[ " + _BS + "t]" and source[end:end + 1] == "+" and not looks:
+                take, body = len(piece) + 1, piece + "*"
+            else:
+                out.append(piece)
+                index = end
+                if any(ahead for _depth, ahead in looks) and source[index:index + 1] == "*":
+                    out.append("{0,%d}" % _GAP_BOUND)
+                    index += 1
+                last = "class"
+                continue
+        elif char == " " and not looks:
+            take, body = 1, " {0,%d}" % _GAP_SPACES
+            literal.add(gaps)
+        if take:
+            if last == "s?":
+                plural.add(gaps)
+            out.append("(?P<_g%d>%s)" % (gaps, body))
+            gaps += 1
+            index += take
+            last = "gap"
+            continue
+        if char == "(":
+            depth += 1
+            for opener in ("(?=", "(?!", "(?<=", "(?<!"):
+                if source.startswith(opener, index):
+                    looks.append((depth, opener[2] in "=!"))
+                    break
+        elif char == ")":
+            if looks and looks[-1][0] == depth:
+                looks.pop()
+            depth -= 1
+        out.append(char)
+        index += 1
+        last = "s?" if char == "?" and len(out) > 1 and out[-2] == "s" else char
+    return "".join(out), gaps, plural, literal
+
+
+def _gap_variant(pattern):
+    """공백 자리 눈에 거는 패턴 — 글자 그대로의 공백을 요구하는 자리를 틈으로 푼 같은 패턴. 맨 앞의 경계 조각(`(?<![A-Za-z0-9])`) 하나는 뺀다(낱말에 붙은 키 앞의 숨은 글자가 경계 노릇을 하는 것은 `_gap_accepts` 가 지운 자리를 헤아려 따로 본다).
+    푸는 자리가 없거나(공백을 요구하지 않는 패턴) 맨 앞 하나 밖의 경계 조각이 있으면(지원하지 않는다 — 시험이 이 경우가 없음을 못박는다) None."""
+    source = pattern.pattern
+    flags = re.match(r"\(\?[a-z]+\)", source)
+    head = flags.group(0) if flags else ""
+    rest = source[len(head):]
+    bounded = rest.startswith(_NOT_AFTER)
+    if bounded:
+        rest = rest[len(_NOT_AFTER):]
+    if _strip_boundaries(rest) != rest:
+        return None
+    text, gaps, plural, literal = _gap_source(head + rest)
+    if not gaps:
+        return None
+    variant = re.compile(text, pattern.flags)
+    _GAP_META[variant] = (pattern, bounded, frozenset("_g%d" % number for number in plural), frozenset("_g%d" % number for number in literal))
+    origins = _LOOSE_ORIGIN.setdefault(variant, [])
+    if pattern not in origins:
+        origins.append(pattern)
+    return variant
+
+
+def _gap_chain():
+    """`_CHAIN` 에서 틈으로 풀 수 있는 규칙의 `(풀린 패턴, 바꿀 글, 사전 확인)` — 처음 쓸 때 한 번 만든다. 사전 확인은 원래 규칙의 것에서 앞뒤 공백을 뺀 낱말이다(`password ` → `password` — 공백 자리를 숨은 글자가 대신한 글에는 공백이 없다)."""
+    global _GAP_CHAIN
+    chain = _GAP_CHAIN
+    if chain is None:
+        items = []
+        for pattern, replacement, need in _CHAIN:
+            variant = _gap_variant(pattern)
+            if variant is not None:
+                items.append((variant, replacement, tuple(tuple(dict.fromkeys(word.strip(" \t") for word in group)) for group in need)))
+        chain = _GAP_CHAIN = tuple(items)
+    return chain
+
+
+def _gap_shapes():
+    """`_SHAPE_PATTERNS` 에서 틈으로 풀 수 있는 패턴의 `(풀린 패턴, 사전 확인)`(`has_key_shape` 의 공백 자리 눈) — 처음 쓸 때 한 번 만든다."""
+    global _GAP_SHAPES
+    shapes = _GAP_SHAPES
+    if shapes is None:
+        needs = {pattern: need for pattern, _replacement, need in _CHAIN}
+        seen, items = set(), []
+        for pattern in _SHAPE_PATTERNS:
+            variant = _gap_variant(pattern)
+            if variant is not None and variant not in seen:
+                seen.add(variant)
+                need = needs.get(pattern, _NO_NEED)
+                items.append((variant, tuple(tuple(dict.fromkeys(word.strip(" \t") for word in group)) for group in need)))
+        shapes = _GAP_SHAPES = tuple(items)
+    return shapes
+
+
+def _ascii_alnum(char):
+    return char.isascii() and char.isalnum()
+
+
+def _gap_accepts(found, clean, cutset):
+    """틈으로 푼 패턴의 일치를 받을까 — 틈이 빈 채 일치한 자리마다 지운 자리(`cutset`)여야 하고, 공백 한 칸을 요구하는 틈에 진짜 공백이 둘 이상 잡혔다면 그 사이(공백과 공백 사이)에서 숨은 글자가 지워졌어야 한다.
+    그런 틈이 하나는 있어야 한다(없으면 원래 패턴이 그대로 일치하는 것이라 지운 글 눈의 몫이다).
+    낱말 끝 `s` 선택이 앞에 붙은 틈은 그 `s` 를 값의 첫 글자로 읽은 모양도 받는다(`password` + 숨은 글자 + `short…` 를 `passwords` + 틈 + `hort…` 로 먼저 읽는 일 — 정규식은 첫 읽기만 낸다).
+    앞 경계가 있던 패턴은 일치의 시작 바로 앞이 ASCII 영숫자가 아니거나 시작 자리에서 숨은 글자가 지워졌을 때만 받는다(숨은 글자가 경계 노릇을 한다 — `낱말` + 숨은 글자 + `Bearer` + 숨은 글자 + 값)."""
+    _original, bounded, plural, literal = _GAP_META[found.re]
+    special = 0
+    for name in found.re.groupindex:
+        shown = found.group(name) if name.startswith("_g") else None
+        if shown is None:
+            continue
+        at = found.start(name)
+        if shown == "":
+            if at not in cutset and not (name in plural and at - 1 in cutset and clean[at - 1] in "sS"):
+                return False
+            special += 1
+        elif len(shown) > 1 and name in literal:                                                       # 공백 한 칸을 요구하는 틈에 공백이 둘 이상 — 그 사이에서 숨은 글자가 지워진 것만(진짜 공백 둘은 예전과 같다)
+            if not any(inner in cutset for inner in range(at + 1, at + len(shown))):
+                return False
+            special += 1
+    if not special:
+        return False
+    if bounded:
+        start = found.start()
+        return start == 0 or start in cutset or not _ascii_alnum(clean[start - 1])
+    return True
+
+
+def _gap_matches(variant, clean, cutset, touching):
+    """틈으로 푼 패턴의 받을 일치를 차례로 낸다(후보를 건너뛰는 방법·예산·창은 이음 눈과 같다 — `_loose_matches`). 예산을 넘어 끝까지 볼 수 없으면 None 을 하나 낸다."""
+    yield from _loose_matches(variant, clean, touching, accept=lambda found: _gap_accepts(found, clean, cutset))
+
+
+def _gap_expand(found, replacement):
+    """바꿀 글 — 원래 규칙의 바꿀 글을 풀고, 낱말을 남기는 규칙(`Bearer` + 표지)은 낱말과 표지 사이에 공백 한 칸을 둔다(틈이 비어 있었으므로 — 진짜 공백으로 이은 글을 가린 모양과 같다)."""
+    text = found.expand(replacement)
+    if replacement.startswith(_BS + "1"):
+        head = found.group(1)
+        if head and not head[-1:].isspace():
+            text = head + " " + text[len(head):]
+    return text
+
+
+def _gap_spans(clean, mapping, whole):
+    """공백 자리 눈이 찾은 `(시작, 끝, 바꿀 글)` 목록 — 자리는 원문 자리다(`mapping` 은 지운 글자의 위치표). 후보가 병적으로 많아 끝까지 볼 수 없으면 글 전체(`whole` 글자)를 표지 하나로 가리는 구간을 더한다(막는 쪽)."""
+    chain = _gap_chain()
+    cutset = frozenset(mapping)
+    touching = _touching(mapping)
+    low = _lowered(clean) if _USE_PREFILTERS else None
+    spans = []
+    for variant, replacement, need in chain:
+        if low is not None and not _applies(clean, low, need):
+            continue
+        for found in _gap_matches(variant, clean, cutset, touching):
+            if found is None:
+                spans.append((0, whole, _CAPPED))
+                break
+            start, end = found.span()
+            spans.append((_raw_index(start, mapping), _raw_index(end - 1, mapping) + 1, _gap_expand(found, replacement)))
+    return spans
+
+
+_SPACE_LIKE = frozenset(map(chr, (0xA0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x202F, 0x205F, 0x3000)))     # 범주 Zs 의 공백 모양 글자(ASCII 공백 제외) — 숨은 글자가 아니다. 시험이 모든 코드 포인트에서 견준다
+
+
+_SPACE_LIKE_RE = re.compile("[" + "".join(sorted(_SPACE_LIKE)) + "]")
+
+
+_SPACE_LIKE_TABLE = {ord(char): " " for char in _SPACE_LIKE}
+
+
+def _spaced_at(clean, cuts):
+    """`clean` 의 `cuts`(지운 자리 — 글자 `at` 바로 앞, 작은 것부터) 가운데 앞뒤가 모두 공백 아닌 글자인 자리마다 공백 한 칸을 끼운 글 — 끼울 곳이 없으면 `clean` 그대로(같은 글 객체)."""
+    pieces, last, size = [], 0, len(clean)
+    for at in cuts:
+        if 0 < at < size and not clean[at - 1].isspace() and not clean[at].isspace():
+            pieces.append(clean[last:at])
+            pieces.append(" ")
+            last = at
+    if not pieces:
+        return clean
+    pieces.append(clean[last:])
+    return "".join(pieces)
+
+
+def hidden_as_space(text, clean=None):
+    """숨은 글자(`_strip_invisible` 이 지우는 글자)가 이어진 덩어리와 공백 모양 글자(`_SPACE_LIKE` — 범주 Zs)를 공백 한 칸으로 읽은 글 — 덩어리 바로 앞이나 뒤가 이미 공백이거나 글의 맨 앞·맨 끝이면 덩어리를 그냥 지운다(공백이 둘이 되지 않게).
+    올리기 직전 관문(`publish/pages.py` 의 `secret_labels`)이 글자 그대로의 공백을 요구하는 정본 패턴·저장 검사 규칙에 이 글을 한 번 더 건다(SECSEP3, 결정 D-822). 공백 모양 글자도 읽는 까닭: 저장 검사는 NFKC 로 NBSP 같은 글자를 공백으로 접지만
+    U+1680 은 접히지 않아 개인 키 머리말의 공백 자리를 그 글자가 대신하면 관문이 통과시켰다. 읽을 것이 없으면 같은 글 객체. `clean` 은 `_strip_invisible(text)` 를 이미 구했을 때 넘긴다(이 글의 지운 글이 아니면 엉뚱한 글자를 숨은 글자로 읽는다 — 안에서만 부른다).
+    **낱말 속 숨은 글자도 공백이 된다**: 이 글은 '모든 덩어리 = 공백' 이라 `PRI` + 숨은 글자 + `VATE` 가 `PRI VATE` 가 된다. 낱말 속과 공백 자리를 가르는 눈은 엔진의 틈 눈과 `anchored_space_read` 다.
+    덩어리는 글자 모음 정규식이 아니라 위치표(`_hidden_cuts`)로 찾는다 — 서로 다른 숨은 글자가 아주 많은 글에서 글자 모음이 커져 제곱으로 느려지던 것을 없앴다(독립 검증 S 권고-3, 결과는 같다)."""
+    clean = _strip_invisible(text) if clean is None else clean
+    like = not text.isascii() and _SPACE_LIKE_RE.search(text) is not None
+    if len(clean) == len(text) and not like:
+        return text
+    cuts = dict.fromkeys(_hidden_cuts(text, clean)) if len(clean) != len(text) else ()                # 지운 자리(덩어리마다 하나, 작은 것부터)
+    if like:
+        clean = clean.translate(_SPACE_LIKE_TABLE)                                                    # 같은 길이 — 위치표는 번역 전의 글로 구했고 지운 자리는 그대로다
+    return _spaced_at(clean, cuts)
+
+
+# ---- 다섯 번째 읽기: 열쇠 낱말 곁 공백 읽기(SECSEP3 독립 검증 S 필수-1·필수-2, 결정 D-822) --------------------------------------------------------------
+# 올리기 직전 관문의 앞 읽기 셋(전부 지움·전부 공백·원문)은 낱말 속 숨은 글자와 공백 자리 숨은 글자를 따로 읽지 못한다: 둘이 함께 있고 모양이 저장 검사(`scan.py`)만 아는 문법(소문자·첫 글자 대문자·숫자 낱말·`KEY -----`·탭·전각)이면
+# 지운 글에서는 공백 자리가 붙어 버리고 공백으로 읽은 글에서는 낱말이 쪼개져 둘 다 못 본다. 엔진의 틈 눈은 엔진 문법(대문자 ASCII 개인 키 머리말·`Bearer`)에만 건다. 저장 검사 패턴을 틈 눈으로 푸는 대신 — 저장 검사의 정규식은 반복 묶음·선택 낱말이
+# 있어 기계적으로 풀기 어렵고 `scan.py` 는 이 갈래가 바꾸지 않는다 — **글자 그대로의 공백을 요구하는 낱말이 정해져 있다는 점을 쓴다**: 개인 키 머리말의 `BEGIN` 뒤·`PRIVATE` 앞·`KEY` 앞·`BLOCK` 앞과 `Bearer` 앞뒤. 그 낱말 곁에서 숨은 글자가
+# 지워진 자리(지운 자리)만 공백 한 칸으로 읽고 낱말 한가운데·그 밖의 자리는 그냥 지운다. 낱말은 저장 검사와 같은 글자 모양 맞추기(전각 → ASCII)를 한 글에서 찾고(대소문자 무시), 읽은 글은 공백 모양 글자(Zs)도 공백으로 바꾼 글이다.
+# 이 글을 정본 패턴·저장 검사에 한 번 더 걸면 저장 검사 문법의 모든 변형(소문자·숫자 낱말·`KEY -----`·탭·NBSP·전각)이 진짜 공백으로 이은 글과 같은 판정이 된다 — 문법을 베끼지 않고 그 패턴을 그대로 쓰므로 어긋날 수 없다.
+_ANCHORS = re.compile(r"(?i)(?P<bearer>bearer)|(?P<begin>begin)|(?P<private>private)|(?P<key>key)|(?P<block>block)")
+_ANCHOR_SIDES = {"bearer": (True, True), "begin": (False, True), "private": (True, False), "key": (True, False), "block": (True, False)}       # (낱말 앞, 낱말 뒤) 가운데 공백이 필요한 쪽 — `-----BEGIN` 은 붙어 있어야 하므로 앞은 아니다
+
+
+def anchored_space_read(text, clean=None):
+    """숨은 글자가 열쇠 낱말(`Bearer`·`BEGIN`·`PRIVATE`·`KEY`·`BLOCK`, 대소문자 무시·전각도 같은 낱말)의 공백이 필요한 쪽 곁에 있으면 그 자리를 공백 한 칸으로, 그 밖의 숨은 글자는 지우고, 공백 모양 글자(Zs)는 공백으로 바꾼 글
+    (`secret_labels` 의 넷째 눈 — 저장 검사 전용 문법에서 낱말 속 숨은 글자와 공백 자리 숨은 글자가 함께 있는 모양을 읽는다). 앞뒤가 이미 공백이면 더하지 않는다. 숨은 글자가 없는 글은 같은 글 객체(공백 모양 글자만 있는 글은 `hidden_as_space` 가 읽는다).
+    `clean` 은 `_strip_invisible(text)` 를 이미 구했을 때 넘긴다."""
+    clean = _strip_invisible(text) if clean is None else clean
+    if len(clean) == len(text):
+        return text
+    from . import scan                                                                              # 늦게 — 저장 검사의 글자 모양 맞추기(`_fold`, 글자 하나를 글자 하나로만 바꾼다)를 그대로 쓴다
+    cuts = set(_hidden_cuts(text, clean))
+    wanted = set()
+    for found in _ANCHORS.finditer(scan._fold(clean)):
+        start_side, end_side = _ANCHOR_SIDES[found.lastgroup]
+        if start_side and found.start() in cuts:
+            wanted.add(found.start())
+        if end_side and found.end() in cuts:
+            wanted.add(found.end())
+    if not clean.isascii():
+        clean = clean.translate(_SPACE_LIKE_TABLE)
+    return _spaced_at(clean, sorted(wanted))
 
 
 def _chain_spans(view, mapping, chain, touching=None, whole=0):
@@ -861,6 +1154,7 @@ def _premask_hidden(text, clean):
     near = _near_hidden(mapping)
     found = [item for item in _chain_spans(_spaced(text, clean), None, _raw_chain()) if near(item[0], item[1])]      # 원문 눈(공백으로 읽히는 구분 글자는 공백 한 칸으로 — 같은 길이라 자리가 그대로다). 숨은 글자에 닿지 않는 일치는 지운 글 눈과 같으니 뺀다
     found += _chain_spans(clean, mapping, _relaxed_chain(), _touching(mapping), len(text))           # 이음 눈
+    found += _gap_spans(clean, mapping, len(text))                                                    # 공백 자리 눈(SECSEP3, 결정 D-822): 공백 자리를 숨은 글자가 대신한 개인 키 머리말·`Bearer`·`Basic`·이름 + 값
     if any(item[2] == _CAPPED for item in found):                                                       # 이음 눈이 끝까지 볼 수 없는 글 — 글 전체를 표지 하나로 가린다(아래 거름은 지운 글 눈이 같은 자리에서 더 짧게 끝낸 것을 버리는데 이 표지도 버려 글이 키·`Bearer 값`·`password: 값` 으로 시작하면 표지가 꺼졌다 — 검증자 Q 의 권고 1)
         return _CAPPED
     if not found:

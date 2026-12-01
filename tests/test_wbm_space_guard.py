@@ -1,6 +1,6 @@
 """합친 `would_be_masked`(`ui/core/post_rules.py`)가 글 흐름 1b 의 공백 대체 방어를 지키는지 — SECSEP2 병합 확인(변경분 재확인 R1)이 제안한 시험이다.
-글자 그대로의 공백을 요구하는 모양에서 그 공백 자리를 숨은 글자가 대신한 글은 엔진(`mask`)이 아직 못 가린다(SECSEP3 ①). `would_be_masked` 는 숨은 글자를 공백으로 바꾼 글도 물어 참이어야 하고,
-`_invisible_as_spaces` 를 걷으면 이 시험이 빨개져야 SECSEP3 가 걷을 때 '엔진이 이미 막는다' 는 사실을 시험으로 확인하게 된다. 입력·기대값은 제안 그대로다(합친 나무에서 초록, 그 호출을 지운 변이에서 30건 빨강).
+글자 그대로의 공백을 요구하는 모양에서 그 공백 자리를 숨은 글자가 대신한 글은 엔진(`mask`)이 못 가렸다(SECSEP3 ① — D-822 가 닫았다: 엔진이 이제 직접 가리므로 이 방어는 겹쳐 지키는 둘째 겹이고 이 시험은 `would_be_masked` 가 참인 것을 그대로 못박는다). `would_be_masked` 는 숨은 글자를 공백으로 바꾼 글도 물어 참이어야 한다. 이 시험은 그 결과가 참인 것만 못박으므로 엔진이 먼저 막는 지금은 `_invisible_as_spaces`(둘째 겹)를 걷어도 초록이다 —
+둘째 겹 자체를 지키는 것은 엔진 틈 눈을 끈 채 보는 `test_security_gap_eyes` 의 `BlockedPathsTest.test_the_would_be_masked_second_layer_reads_hidden_characters_as_spaces_even_when_the_engine_gap_eye_is_off` 다(시험 렌즈 Q 의 R-2 — 이 머리말의 '그 호출을 지운 변이에서 30건 빨강' 은 SECSEP3 ① 이 엔진에 틈 눈을 더하기 전의 일이었다). 입력·기대값은 제안 그대로다(합친 나무에서 초록).
 네트워크·실제 비밀 없이 돈다."""
 import sys
 import unittest

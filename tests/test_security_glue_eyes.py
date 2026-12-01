@@ -1172,23 +1172,30 @@ class KnownLimitsTest(unittest.TestCase):
         self.assertFalse(hidden(app_state.unexpected_line(ValueError, "word" + zwsp + key), key), "한계: 낱말 + 숨은 글자 + 키 앞붙임이 진단 줄에 남는다")
         self.assertFalse(hidden(app_state.unexpected_line(ValueError, key[:12] + ls + key[12:]), key), "한계: 줄 구분 글자로 쪼갠 키가 진단 줄에 남는다")
 
-    def test_known_limit_a_space_replaced_by_a_hidden_character_is_not_found_in_the_shapes_that_need_a_literal_space(self):
-        """독립 검증 S 권고 3(탐침 p12·p13) — 글자 그대로의 공백을 요구하는 모양(개인 키 머리말·`Bearer`·이름 뒤 값)에서 그 공백 자리를 ZWSP·WJ·BOM·소프트 하이픈이 대신하면 기준과 이 묶음 모두 가리기가 못 가리고 올리기 관문이 통과시킨다 —
-        후속 갈래 SECSEP3 가 닫는다(D-821). 줄 구분 글자 아홉이 그 자리를 대신하는 경우는 이 묶음이 닫았다(`EyesAgreeTest`). 닫으면 이 시험이 빨개지고, 그때 단언을 '가려진다·막힌다' 로 뒤집는다."""
+    def test_closed_a_space_replaced_by_a_hidden_character_is_found_in_the_shapes_that_need_a_literal_space(self):
+        """독립 검증 S 권고 3(탐침 p12·p13)이 찾은 구멍 — 글자 그대로의 공백을 요구하는 모양(개인 키 머리말·`Bearer`·이름 뒤 값)에서 그 공백 자리를 ZWSP·WJ·BOM·소프트 하이픈이 대신하면 기준과 SECSEP2 모두 가리기가 못 가리고
+        올리기 관문이 통과시켰다. **SECSEP3 가 닫았다(D-822)** — 이 시험은 SECSEP2 의 한계 핀(`test_known_limit_a_space_replaced_by_a_hidden_character_is_not_found_in_the_shapes_that_need_a_literal_space`)을 지우지 않고 같은 입력에서
+        단언만 반대로 뒤집은 것이다(핀이 말하던 '아직 못 가린다·관문이 통과시킨다' 가 '가려진다·관문이 막는다' 로). 이유: 엔진에 공백 자리 눈(틈 눈)이 생기고 올리기 직전 관문이 숨은 글자를 공백 한 칸으로 읽은 글도 건다 — 닫힌 범위의 표·글자·길은
+        `tests/test_security_gap_eyes.py` 가 못박는다. 이름 뒤 값과 `Basic` 은 가리기 전용 규칙이라 올리기 관문이 진짜 공백으로 이은 글도 막지 않는다 — 그 모양은 관문이 진짜 공백판과 같은 판정을 낸다(막히지 않는다는 뜻이다)."""
         value, body = S.body(30, S.ALNUM, 3) + "9", S.body(64, S.ALNUM, 1)
         forms = {
-            "Bearer + 값": (lambda sep: "Bearer" + sep + value, value), "password + 값": (lambda sep: "password" + sep + value, value), "client secret + 값": (lambda sep: "client secret" + sep + value, value),
-            "BEGIN + PRIVATE KEY 머리말": (lambda sep: "-----BEGIN" + sep + "PRIVATE KEY-----\n" + body + "\n-----END PRIVATE KEY-----", body),
-            "PRIVATE + KEY 머리말": (lambda sep: "-----BEGIN PRIVATE" + sep + "KEY-----\n" + body + "\n-----END PRIVATE KEY-----", body),
+            "Bearer + 값": (lambda sep: "Bearer" + sep + value, value, True), "password + 값": (lambda sep: "password" + sep + value, value, False), "client secret + 값": (lambda sep: "client secret" + sep + value, value, False),
+            "BEGIN + PRIVATE KEY 머리말": (lambda sep: "-----BEGIN" + sep + "PRIVATE KEY-----\n" + body + "\n-----END PRIVATE KEY-----", body, True),
+            "PRIVATE + KEY 머리말": (lambda sep: "-----BEGIN PRIVATE" + sep + "KEY-----\n" + body + "\n-----END PRIVATE KEY-----", body, True),
         }
-        for name, (make, secret) in forms.items():
+        for name, (make, secret, blocked) in forms.items():
             self.assertTrue(hidden(engine.mask("앞 " + make(" ") + " 뒤"), secret), name + ": 진짜 공백으로 이은 같은 글은 가려진다 — 이 시험이 빈 시험이 아니다")
+            real_labels = publish_pages.secret_labels("앞 " + make(" ") + " 뒤")
+            real_ok = gate.run_gates(render(ss.ko_text(extra="값은 " + make(" ") + "\n입니다."))).ok
+            self.assertEqual(bool(real_labels), blocked, name + ": 진짜 공백판을 올리기 관문이 막는지(막는 모양과 가리기 전용 규칙의 차이)")
             for hidden_name, code in (("ZWSP", 0x200B), ("WJ", 0x2060), ("BOM", 0xFEFF), ("SHY", 0xAD)):
                 text = "앞 " + make(chr(code)) + " 뒤"
                 with self.subTest(form=name, hidden=hidden_name):
-                    self.assertFalse(hidden(engine.mask(text), secret), "한계: 공백 자리를 숨은 글자가 대신한 모양은 아직 못 가린다 — 닫으면 이 단언을 뒤집는다(SECSEP3)")
-                    self.assertEqual(publish_pages.secret_labels(text), set(), "한계: 올리기 관문의 이름이 비어 있다(SECSEP3)")
-                    self.assertTrue(gate.run_gates(render(ss.ko_text(extra="값은 " + make(chr(code)) + "\n입니다."))).ok, "한계: 진짜 올리기 관문이 통과시킨다(SECSEP3)")
+                    self.assertTrue(hidden(engine.mask(text), secret), "닫혔다: 공백 자리를 숨은 글자가 대신한 모양도 가려진다(SECSEP3, D-822)")
+                    self.assertEqual(bool(publish_pages.secret_labels(text)), blocked, "닫혔다: 올리기 관문의 이름이 진짜 공백판과 같다(막는 모양은 비어 있지 않다)")
+                    self.assertEqual(gate.run_gates(render(ss.ko_text(extra="값은 " + make(chr(code)) + "\n입니다."))).ok, real_ok, "닫혔다: 진짜 올리기 관문이 진짜 공백판과 같은 판정이다")
+                    if blocked:
+                        self.assertFalse(gate.run_gates(render(ss.ko_text(extra="값은 " + make(chr(code)) + "\n입니다."))).ok, "닫혔다: 개인 키 머리말·`Bearer` 는 올리기 관문이 막는다")
 
     def test_the_other_named_forms_are_not_open_to_the_glue(self):
         """`--cookie`·`-b`·`--api-key`·XML 태그·탭으로 이은 값은 낱말 + 숨은 글자 앞붙임에도 가려진다(경계가 없는 규칙) — 한계가 위 다섯 가지에 한정됨을 못박는다."""
@@ -1413,12 +1420,15 @@ class DocsTest(unittest.TestCase):
         self.assertIn("BLOGGER |", blogger[0])
         for word in ("원고도 관문에 건넨다", "HTML 과 원고", "행동 시험", "한 줄", "`SECRET_IN_TEXT_BLOCKED`", "`SECRET_SHAPE_FOUND`", "병합 가지에서 원고를 건네는 한 줄을 더했다"):
             self.assertIn(word, blogger[0], word)
-        pinned = "test_known_limit_a_space_replaced_by_a_hidden_character_is_not_found_in_the_shapes_that_need_a_literal_space"
+        old_pin = "test_known_limit_a_space_replaced_by_a_hidden_character_is_not_found_in_the_shapes_that_need_a_literal_space"
+        closed = "test_closed_a_space_replaced_by_a_hidden_character_is_found_in_the_shapes_that_need_a_literal_space"
         secsep3 = [line for line in section.splitlines() if line.startswith("| ") and "SECSEP3" in line]
         self.assertEqual(len(secsep3), 1, "켜기 전 필수 조건 표에 SECSEP3 행이 정확히 하나 있어야 한다(공백 자리를 숨은 글자가 대신한 모양)")
-        for word in ("`EXTERNAL_WRITE`", "`PAGES_BRANCH_PUSH`", "D-821", pinned, "`p12`", "개인 키"):
+        for word in ("`EXTERNAL_WRITE`", "`PAGES_BRANCH_PUSH`", "D-821", "D-822", closed, "`p12`", "개인 키", "묶였다", "tests/test_security_gap_eyes.py", "`secret_labels`", "`hidden_as_space`"):
             self.assertIn(word, secsep3[0], word)
-        self.assertTrue(hasattr(KnownLimitsTest, pinned), "표가 가리키는 한계 시험이 있다")
+        self.assertNotIn("안 묶임", secsep3[0], "닫혔다 — 표 행이 더는 '안 묶임' 이 아니다")
+        self.assertTrue(hasattr(KnownLimitsTest, closed), "표가 가리키는 시험이 있다(한계 핀을 뒤집은 시험)")
+        self.assertFalse(hasattr(KnownLimitsTest, old_pin), "옛 한계 핀 이름은 없다 — 지우지 않고 이름과 단언을 뒤집었다")
         self.plain("\n".join(rows + blogger + secsep3), "켜기 전 필수 조건 표의 새 행")
 
     def test_the_changelog_has_one_line_of_this_bundle(self):
