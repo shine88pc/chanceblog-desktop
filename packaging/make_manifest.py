@@ -404,7 +404,8 @@ def build_info(*, variant, version, git, requirements, python_version, lock_sha2
                package=None, scan=None, built_utc=None, selftest=None, host=None, trial=False, installer=None, artifacts=None):
     """정보 사전 하나. `variant` 가 'inner' 이면 시계·압축 파일 해시·검사 결과·자가 점검·만든 PC 정보를 담지 않는다(같은 입력이면 같은 바이트).
     `trial` 은 시험 빌드(외부 쓰기 관문 모듈이 아직 없는 소스를 `--allow-missing-gate` 로 만든 것) 표시 — 개인 PC 로 보내지 않는 빌드다.
-    `installer`·`artifacts` 는 설치 파일(Inno Setup)을 만든 뒤에만 바깥 사본에 더하는 **선택 칸**이다(V1INSTALL, D-833 — schema 번호는 그대로 1, 안쪽 사본에는 절대 넣지 않는다)."""
+    `installer`·`artifacts` 는 설치 파일(Inno Setup)을 만든 뒤에만 바깥 사본에 더하는 **선택 칸**이다(V1INSTALL, D-833 — schema 번호는 그대로 1, 안쪽 사본에는 절대 넣지 않는다).
+    `open_switches` 는 켜진 채 출하하는 스위치 이름의 선택 칸이다(출하 표 `pkgcommon.SHIPPED_OPEN_SWITCHES` 의 정렬된 목록 — 지금은 빈 목록) — 안쪽·바깥 사본 모두에 `signing` 다음에 더하고 `schema` 번호는 올리지 않는다(UI1C-BASE, 결정 D-946)."""
     if variant not in ("inner", "outer"):
         raise ValueError("variant 는 inner 또는 outer")
     info = {
@@ -420,6 +421,7 @@ def build_info(*, variant, version, git, requirements, python_version, lock_sha2
                          "packages": dependencies},
         "build": build,
         "signing": signing,
+        "open_switches": sorted(pc.SHIPPED_OPEN_SWITCHES),
         "smartscreen": SMARTSCREEN_TEXT,
         "limits": list(LIMITS),
         "file_count": len(files),
@@ -488,6 +490,14 @@ def version_note(version):
     return "릴리스 모양(`X.Y.Z` 또는 `X.Y.Z-rc.N`)이 아닌 번호입니다 — `VERSION` 파일과 같은 값"
 
 
+def open_switches_lines(info):
+    """`open_switches` 칸이 있는 정보에만 한 줄 — 켜진 채 출하하는 스위치(출하 표). 칸이 없는 옛 정보는 줄을 더하지 않는다(예전과 글자까지 같다)."""
+    names = info.get("open_switches")
+    if not isinstance(names, list):
+        return []
+    return ["- 켜진 채 출하하는 인터넷 접속·외부 쓰기 스위치(출하 표): " + (", ".join(f"`{name}`" for name in names) if names else "없음 — 모두 꺼진 채 출하해요")]
+
+
 def render_markdown(info):
     version = info["version"]
     git = info["git"]
@@ -531,7 +541,7 @@ def render_markdown(info):
         lines += ["", f"- **이 빌드는 `python packaging/build_package.py --allow-missing-gate` 로 만든 시험 빌드입니다**(외부 쓰기 관문 모듈이 아직 없는 소스). 정식 빌드는 이 옵션 없이 만들고, 위 5단계의 압축 파일 이름에는 {pc.TRIAL_TAG} 가 없습니다."]
     lines += ["", f"실제로 실행한 PyInstaller 명령(경로는 `<저장소>`·`<출력>` 으로 줄임): `{' '.join(build['command'])}`", "",
               f"- 빌드 도구: {build['tool']} · 결정적 빌드 환경 변수: {', '.join(f'{k}={v}' for k, v in build['env'].items())} · zlib {build['zlib']}",
-              f"- 외부 쓰기 관문(capabilities) 없이 만든 시험 빌드인가: {'예' if build.get('gate_override') else '아니요'}", ""]
+              f"- 외부 쓰기 관문(capabilities) 없이 만든 시험 빌드인가: {'예' if build.get('gate_override') else '아니요'}"] + open_switches_lines(info) + [""]
     lines += ["## 6. Malware 검사 결과", ""]
     if outer:
         lines += [f"- {malware_text(info.get('malware_scan'))}"]

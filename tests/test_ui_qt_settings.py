@@ -783,7 +783,8 @@ class StatesTest(Base):
         window = self.make()
         diag = window.screen_widget.findChild(UI.Disclosure)
         self.assertFalse(diag.is_open)
-        self.assertEqual(diag.body.plain_text().splitlines()[1:], ["purposes: 6", "entries: 5", "keystore: ok", "usage: ok"])
+        from chanceblog_desktop import capabilities
+        self.assertEqual(diag.body.plain_text().splitlines()[1:], ["purposes: 6", "entries: 5", "keystore: ok", "usage: ok", "open_switches: " + (", ".join(capabilities.open_switch_names()) or "none")])         # 의도적 갱신(UI1C-BASE, D-946): 접힌 진단 정보 맨 끝에 실행 때 읽은 열린 스위치 이름 한 줄 — 이 모듈은 Blogger 입력을 임시로 열어 둔다(`test_ui_settings` 의 같은 줄과 한 쌍)
         self.assertTrue(diag.body.plain_text().startswith("time: "))
         self.assertNotIn("예시 키", diag.body.plain_text())
 

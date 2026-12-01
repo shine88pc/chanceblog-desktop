@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import datetime
 
-from ... import capabilities
 from . import gauges as G
+from .open_state import read_open_state
 from .services import CONN_PROBLEMS, CONN_STATUSES, GROUP_ORDER, PURPOSE_GROUPS
 from .text import T, display_text
 from .version import COMMIT_LABEL
@@ -132,7 +132,7 @@ def card_vm(info, sample, keys=None):
     conn = {"text": T["status_" + status], "tone": STATUS_TONE[status]} if status else None
     note = {"prep": T["prep_note"], "nokey": T["nokey_note"], "legacy": T["legacy_note"], "ok": ""}[kind]
     desc = T.get("purpose_" + info.key, "")
-    if kind == "nokey" and info.key == "github_repo" and not capabilities.external_write_enabled():          # 외부 게시가 꺼진 빌드는 Git 로그인을 쓰지 않는다 — 그렇게 말하지 않는다
+    if kind == "nokey" and info.key == "github_repo" and not read_open_state().pages_push:          # GitHub 에 올리는 길(외부 쓰기 + 가지 올리기)이 닫힌 빌드는 Git 로그인을 쓰지 않는다 — 그렇게 말하지 않는다(외부 쓰기만 열려도 같다 — 다른 길이 먼저 열릴 수 있다)
         desc, note = T["purpose_github_repo_off"], T["nokey_note_off"]
     elif kind == "nokey" and info.key == "blogger":                                                         # Blogger 입력이 꺼진 빌드 — 입력 칸·단추 없이 이유만 보인다
         desc, note = T["purpose_blogger_off"], T["blogger_off_note"]
@@ -198,7 +198,24 @@ def group_vm(key, infos, opened, sample, keys=None):
             "a11y": ", ".join(part for part in (title, summary, state) if part)}
 
 
-def info_vm(data, opened, loaded_at, version):
+def open_switches_vm(state, version):
+    """정보 카드의 '열려 있는 인터넷 기능' 줄(UI1C-BASE B3, 결정 D-946) → `{"text": 줄, "alert": 경보 줄 또는 빈 글}`. 열린 스위치가 하나도 없으면(닫힌 판) '없음' 한 줄뿐이고, 있으면 그 **용도** 이름들을 `KINDS` 의 순서로 보인다 —
+    스위치 이름이 아니라 쉬운 말이다(이름은 접힌 진단 정보에만). 경보는 묶음 정보 파일이 있고(커밋을 읽었다) 거기 적힌 출하 스위치와 지금 열려 있는 스위치가 다를 때만 — 개발 화면(정보 파일 없음)에는 없다."""
+    if state.names:
+        text = T["info_open_some"].format(names=(" " + T["info_open_sep"] + " ").join(T["open_kind_" + kind] for kind in state.kinds))
+    else:
+        text = T["info_open_none"]
+    listed = version is not None and bool(version.commit)
+    alert = T["info_open_mismatch"] if listed and sorted(version.open_switches) != sorted(state.names) else ""
+    return {"text": text, "alert": alert}
+
+
+def diag_with_open(text, state):
+    """접힌 진단 정보 맨 끝에 '실행 때 읽은 열린 스위치 이름' 한 줄을 더한다 — 영문·숫자뿐(`open_switches: none` 또는 `open_switches: 이름, 이름`)."""
+    return text + "\n" + f"{T['diag_open']}: " + (", ".join(state.names) if state.names else T["diag_none"])
+
+
+def info_vm(data, opened, loaded_at, version, open_state=None):
     """'정보' 묶음(UI-C1b) — **버전**(UI-C1a 의 버전 규칙 그대로: 읽으면 `v0.0.0`, 못 읽으면 개발 화면의 `개발 버전`)과 접어 둔 **진단 정보**(+ '키와 입력한 글은 담기지 않아요' 안내)와 `진단 정보 복사` 단추의 글(`copy`, L3 — 설정 화면이 오류 상태일 때도 같은 칸이 그려진다, D-540). 요약 칩은 없다.
     버전은 앱이 이미 읽어 둔 값(`VersionInfo`)을 받는다 — 이 순수 규칙이 파일을 읽지 않는다. 못 받았으면 개발 화면과 같은 `개발 버전`. 읽기만 한다(키·항목 이름·값은 어디에도 없다)."""
     title = T["conn_group_info"]
@@ -209,9 +226,10 @@ def info_vm(data, opened, loaded_at, version):
         shown_version["text"] = f"{shown} · {COMMIT_LABEL} {version.commit}"
     if version is not None and version.notice:
         shown_version["notice"] = version.notice
+    switches = open_state if open_state is not None else read_open_state()                  # 부를 때마다 읽는다(캐시 없음) — 닫힌 판은 '없음' 한 줄
     return {"key": INFO_GROUP, "title": title, "open": opened, "chips": [], "summary": "", "a11y": ", ".join((title, state)),
-            "version": shown_version,
-            "diag": {"show": T["diag_show"], "hide": T["diag_hide"], "note": T["diag_note"], "text": diag_text(data, loaded_at) if data else ""},
+            "version": shown_version, "open_switches": open_switches_vm(switches, version),
+            "diag": {"show": T["diag_show"], "hide": T["diag_hide"], "note": T["diag_note"], "text": diag_with_open(diag_text(data, loaded_at), switches) if data else ""},
             "copy": {"text": T["diag_copy"], "note": T["diag_copy_note"]}}                # 진단 정보 복사 단추의 글과 담기는 것 안내 한 줄(L3, D-539) — 복사되는 글은 누를 때 `AppState.diagnostic_report` 가 만든다(이 뷰모델에는 없다)
 
 
