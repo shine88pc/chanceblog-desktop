@@ -3,9 +3,10 @@
 지키는 것:
   1) 표 모양: 항목 열두 개가 번호 순으로 나오고, 상태는 넷 중 하나이며 근거는 한 줄이다. FAIL 이 있어야만 종료 코드가 1 이다.
   2) 항목마다 길: 1 새 clone 준비물 · 2 문서와 결정 색인 · 3 D-18 표 · 4 기본 설정의 유료 호출 · 5 Pages · 6 Blogger · 7 네이버 · 8 티스토리 · 9 업데이트 · 10 키 모양 훑기 · 11 자가 점검 · 12 버전.
-     점검이 읽는 파일 목록·개수는 시험에 글자 그대로 적는다(소스의 상수를 되풀이해 돌면 목록에서 항목을 빼도 초록이다). 7·9·11번은 이름만 같은 빈 껍데기가 수동으로 오르지 않는다(import 문·함수가 든 파일·설치 정의 파일만).
+     점검이 읽는 파일 목록·개수는 시험에 글자 그대로 적는다(소스의 상수를 되풀이해 돌면 목록에서 항목을 빼도 초록이다). 7·9·11번은 이름만 같은 빈 껍데기가 수동으로 오르지 않는다(7번은 화면이 서비스 review 의 진입 함수 다섯을 실제로 부르는 구문 또는 naver_flow import 문, 9번은 함수가 든 파일, 11번은 설치 정의 파일만).
+     5번은 스위치 셋·6번은 스위치 넷이 모두 켜져야 수동이고, 5·6·7번은 어떤 입력에서도 PASS 가 나오지 않는다(N7CHECK, 결정 D-910·D-911).
   3) 읽기 전용: 하위 프로세스·접속을 부르면 시험이 알리고, 점검 전후 폴더의 바이트 지문이 같다. 소스에 쓰기 호출·밖으로 나가는 모듈이 없다. 건너뜀 이유에 화면 부품 이름이 없다(정식 CI 의 Qt 칸 가드).
-  4) 실제 저장소: 점검이 끝까지 돌고(예상 못 한 오류 0) 안전 항목(1·4·8·12)이 FAIL 이 아니다. 다른 갈래가 병합돼 바뀔 수 있는 항목(2·3·5–7·9–11)의 상태는 못박지 않는다 — 끝에서 끝 시험의 종료 코드도 표의 exit_code 와 견줄 뿐 0 을 못박지 않는다.
+  4) 실제 저장소: 점검이 끝까지 돌고(예상 못 한 오류 0) 안전 항목(1·4·8·12)이 FAIL 이 아니다. 다른 갈래가 병합돼 바뀔 수 있는 항목(2·3·5–7·9–11)의 상태는 못박지 않는다(단 5·6번은 `capabilities` 의 실제 값에서 진리표로 기대값을 계산해 견주고, 7번은 화면 어댑터가 있는 한 수동이어야 한다 — N7CHECK) — 끝에서 끝 시험의 종료 코드도 표의 exit_code 와 견줄 뿐 0 을 못박지 않는다.
   5) 문서: 결정 D-670–D-675(D-675 는 독립 검증 재작업 결정)와 변경 이력·구조 문서가 이 도구를 적고, 겹침·놓치지 않는 길이·알려 둔 한계의 숫자와 이름이 스크립트와 같다.
 후보 폴더 훑기는 `test_release_check_scan.py` 가 지킨다. 네트워크·실제 비밀 없이 돈다.
 """
@@ -213,6 +214,16 @@ class ExpectedListsTest(unittest.TestCase):
                 self.assertIn(f"{APP}/{rel}", files, rel)
         for rel in rs.EXPECTED_PAID_GUARD_FILES:
             self.assertIn(rel, files, rel)
+
+    def test_the_lists_for_items_five_six_and_seven_are_written_out_with_their_counts_and_the_fake_gate_file_has_every_name(self):
+        for name, expected, count in (("PAGES_SWITCHES", rs.EXPECTED_PAGES_SWITCHES, 3), ("BLOGGER_SWITCHES", rs.EXPECTED_BLOGGER_SWITCHES, 4),
+                                      ("ITEM56_SWITCH_NAMES", rs.EXPECTED_ITEM56_SWITCH_NAMES, 6), ("NAVER_SCREEN_CALLS", rs.EXPECTED_NAVER_SCREEN_CALLS, 5)):
+            with self.subTest(name=name):
+                self.assertEqual(getattr(rc, name), expected)
+                self.assertEqual(len(getattr(rc, name)), count)
+                self.assertEqual(len(set(expected)), count)                              # 겹치는 항목 없음
+        for name in rs.EXPECTED_ITEM56_SWITCH_NAMES:
+            self.assertIn(f"{name} = False", rs.CAPABILITIES_TEXT, name)               # 기준 사본의 관문 파일에 5·6번이 읽는 이름이 모두 있다(기존 세 줄 + 새 넷)
 
 
 class Item1Test(RepoCase):
@@ -490,7 +501,9 @@ class Item5Test(RepoCase):
         self.assertIn("EXTERNAL_WRITE=False", row.basis)
 
     def test_an_open_gate_is_manual(self):
-        self.build(extra={f"{APP}/capabilities.py": rs.CAPABILITIES_TEXT.replace("EXTERNAL_WRITE = False", "EXTERNAL_WRITE = True")})
+        # 강화(N7CHECK, D-910): 옛 모양은 EXTERNAL_WRITE 하나만 켜고 수동을 기대했다 — 이제 셋(EXTERNAL_WRITE·PAGES_BRANCH_PUSH·NET_PAGES_SITE)이 모두 켜져야 수동이다.
+        # 한 스위치만 켠 옛 모양이 '아직' 임은 Item5SwitchTest 가 못박는다.
+        self.build(extra={f"{APP}/capabilities.py": rs.capabilities_text(**rs.switch_values(rs.EXPECTED_PAGES_SWITCHES, rs.EXPECTED_PAGES_SWITCHES))})
         self.assertEqual(self.status(5), MANUAL)
 
     def test_every_missing_pages_file_is_a_fail(self):
@@ -507,6 +520,112 @@ class Item5Test(RepoCase):
         self.assertEqual(self.status(5), FAIL)
 
 
+class Item5SwitchTest(RepoCase):
+    """5번 판정식(D-910) — Pages 스위치 셋(`EXTERNAL_WRITE`·`PAGES_BRANCH_PUSH`·`NET_PAGES_SITE`)이 **모두** 켜져야 수동이다(`capabilities.require_net` 의 Pages 가지 올리기와 공개 확인이 모두 열려야
+    시험 글을 올리고 배포까지 본다). 옛 식은 `EXTERNAL_WRITE` 하나만 봤다 — Blogger 초안 쓰기에도 쓰이는 스위치라 그것만 켜도 거짓으로 수동에 올랐다."""
+
+    SWITCHES = rs.EXPECTED_PAGES_SWITCHES
+
+    def five(self, **values):
+        self.build(extra={f"{APP}/capabilities.py": rs.capabilities_text(**values)})
+        return rc.check_5(rc.Repo(self.root))
+
+    def combos(self):
+        names = self.SWITCHES
+        return [tuple(name for index, name in enumerate(names) if mask >> index & 1) for mask in range(1 << len(names))]
+
+    def closed_names_in(self, basis):
+        """근거 글의 '꺼져 있는 것: …' 목록에 이름이 적힌 스위치들."""
+        listed = basis.split("꺼져 있는 것:", 1)[1].split(" (", 1)[0]
+        mentioned = {name for name in self.SWITCHES if name in listed}
+        self.assertTrue(all(f"{name}=False" in listed for name in mentioned), listed)          # 목록에 적힌 이름은 모두 꺼진 것(=False)으로 적혀 있다
+        return mentioned
+
+    def test_the_truth_table_over_all_eight_combinations(self):
+        for on in self.combos():
+            with self.subTest(on=on):
+                row = self.five(**rs.switch_values(on, self.SWITCHES))
+                closed = {name for name in self.SWITCHES if name not in on}
+                if not closed:
+                    self.assertEqual(row.status, MANUAL)
+                    continue
+                self.assertEqual(row.status, NOT_YET)
+                self.assertIn("꺼져 있는 것:", row.basis)
+                self.assertEqual(self.closed_names_in(row.basis), closed)         # 꺼진 이름만 말한다(켜진 이름은 목록에 없다)
+
+    def test_the_old_one_switch_shape_is_now_not_yet_and_names_the_two_that_are_still_closed(self):
+        """옛 시험은 `EXTERNAL_WRITE` 하나만 켜고 수동을 기대했다 — 이제 아직이다."""
+        row = self.five(EXTERNAL_WRITE="True")
+        self.assertEqual(row.status, NOT_YET)
+        self.assertEqual(self.closed_names_in(row.basis), {"PAGES_BRANCH_PUSH", "NET_PAGES_SITE"})
+        self.assertNotIn("EXTERNAL_WRITE=False", row.basis)
+
+    def test_the_blogger_switches_do_not_open_item_five(self):
+        row = self.five(EXTERNAL_WRITE="True", BLOGGER_OAUTH_INPUT="True", NET_BLOGGER_OAUTH="True", NET_BLOGGER_DRAFT="True")
+        self.assertEqual(row.status, NOT_YET)
+
+    def test_all_three_open_is_manual_and_the_basis_says_the_operator_must_try_it(self):
+        row = self.five(**rs.switch_values(self.SWITCHES, self.SWITCHES))
+        self.assertEqual(row.status, MANUAL)
+        self.assertIn("운영자 PC 에서 직접 해 봐야 한다", row.basis)
+        for name in self.SWITCHES:
+            self.assertIn(name, row.basis)
+
+    def test_look_alike_values_are_not_read_as_open(self):
+        for value in ("1", "'yes'", "'True'", "bool(1)", "not False", "None", "1.0", "[True]", "(True,)"):
+            for name in self.SWITCHES:
+                with self.subTest(value=value, name=name):
+                    values = rs.switch_values(self.SWITCHES, self.SWITCHES)
+                    values[name] = value
+                    row = self.five(**values)
+                    self.assertEqual(row.status, FAIL)
+                    self.assertIn(name, row.basis)
+                    self.assertIn("읽지 못했다", row.basis)
+
+    def test_a_switch_that_is_missing_from_the_source_is_a_fail_naming_it(self):
+        for name in self.SWITCHES:
+            with self.subTest(name=name):
+                row = self.five(**{name: None})
+                self.assertEqual(row.status, FAIL)
+                self.assertIn(name, row.basis)
+                self.assertIn("읽지 못했다", row.basis)
+                self.assertNotIn("예상하지 못한 오류", row.basis)
+
+    def test_a_gate_file_that_cannot_be_read_at_all_is_a_fail(self):
+        for label, text in (("깨진 구문", "EXTERNAL_WRITE = (\n"), ("빈 파일", ""), ("글자 없는 주석", "# 관문 없음\n")):
+            with self.subTest(label=label):
+                self.build(extra={f"{APP}/capabilities.py": text})
+                row = rc.check_5(rc.Repo(self.root))
+                self.assertEqual(row.status, FAIL)
+                self.assertIn("읽지 못했다", row.basis)
+
+    def test_the_source_is_read_without_importing_it(self):
+        text = "raise RuntimeError('가져오면 안 된다')\n" + rs.capabilities_text(**rs.switch_values(self.SWITCHES, self.SWITCHES))
+        self.build(extra={f"{APP}/capabilities.py": text})
+        self.assertEqual(rc.check_5(rc.Repo(self.root)).status, MANUAL)
+
+    def test_a_typed_assignment_and_the_last_assignment_are_read_like_the_gate_does(self):
+        typed = "EXTERNAL_WRITE: bool = True\nPAGES_BRANCH_PUSH: bool = True\nNET_PAGES_SITE: bool = True\n"
+        self.build(extra={f"{APP}/capabilities.py": typed})
+        self.assertEqual(rc.check_5(rc.Repo(self.root)).status, MANUAL)
+        self.build(extra={f"{APP}/capabilities.py": rs.capabilities_text(**rs.switch_values(self.SWITCHES, self.SWITCHES)) + "NET_PAGES_SITE = False\n"})
+        self.assertEqual(rc.check_5(rc.Repo(self.root)).status, NOT_YET)           # 나중 대입이 이긴다(가져오면 그 값이 되는 것과 같다)
+
+    def test_the_closed_text_points_at_the_approval_step_and_not_at_the_old_design_wait(self):
+        """옛 글의 '가지 올리기 설계·승인 전이라' 는 M145 로 낡았다 — 켜는 변경은 구현·독립 검증 뒤 운영자 승인(번호 있는 확인)을 받는다."""
+        row = self.five()
+        self.assertIn("켜는 변경은 구현·독립 검증 뒤 운영자 승인(번호 있는 확인)을 받는다", row.basis)
+        self.assertNotIn("설계·승인 전", row.basis)
+
+    def test_a_missing_pages_file_is_a_fail_even_when_every_switch_is_open(self):
+        for rel in rs.EXPECTED_PAGES_FILES:
+            with self.subTest(rel=rel):
+                self.build(drop=[f"{APP}/{rel}"], extra={f"{APP}/capabilities.py": rs.capabilities_text(**rs.switch_values(self.SWITCHES, self.SWITCHES))})
+                row = rc.check_5(rc.Repo(self.root))
+                self.assertEqual(row.status, FAIL)
+                self.assertIn(rel, row.basis)
+
+
 class Item6Test(RepoCase):
     def test_no_blogger_code_and_a_closed_input_gate_is_not_yet(self):
         self.build()
@@ -519,7 +638,9 @@ class Item6Test(RepoCase):
         self.assertIn("꺼져 있다", row.basis)
 
     def test_blogger_code_with_an_open_input_gate_is_manual(self):
-        self.build(extra={f"{APP}/service/Blogger_flow.py": "# Blogger(가짜)\n", f"{APP}/capabilities.py": rs.CAPABILITIES_TEXT.replace("BLOGGER_OAUTH_INPUT = False", "BLOGGER_OAUTH_INPUT = True")})
+        # 강화(N7CHECK, D-910): 옛 모양은 BLOGGER_OAUTH_INPUT 하나만 켜고 수동을 기대했다 — 이제 넷(BLOGGER_OAUTH_INPUT·NET_BLOGGER_OAUTH·NET_BLOGGER_DRAFT·EXTERNAL_WRITE)이 모두 켜져야 수동이다.
+        # 입력 칸만 켠 옛 모양이 '아직' 임은 Item6SwitchTest 가 못박는다.
+        self.build(extra={f"{APP}/service/Blogger_flow.py": "# Blogger(가짜)\n", f"{APP}/capabilities.py": rs.capabilities_text(**rs.switch_values(rs.EXPECTED_BLOGGER_SWITCHES, rs.EXPECTED_BLOGGER_SWITCHES))})
         self.assertEqual(self.status(6), MANUAL)
 
     def test_an_open_input_gate_without_blogger_code_is_a_fail(self):
@@ -535,6 +656,120 @@ class Item6Test(RepoCase):
     def test_an_unreadable_gate_is_a_fail(self):
         self.build(extra={f"{APP}/capabilities.py": "BLOGGER_OAUTH_INPUT = 0\n"})
         self.assertEqual(self.status(6), FAIL)
+
+
+class Item6SwitchTest(RepoCase):
+    """6번 판정식(D-910) — Blogger 스위치 넷(`BLOGGER_OAUTH_INPUT`·`NET_BLOGGER_OAUTH`·`NET_BLOGGER_DRAFT`·`EXTERNAL_WRITE`)이 **모두** 켜지고 Blogger 코드가 있을 때만 수동이다.
+    1단계(입력·로그인) = 앞의 둘, 2단계(초안 저장) = 뒤의 둘(`docs/BLOGGER_SETUP.md` 의 두 단계). 옛 식은 `BLOGGER_OAUTH_INPUT` 하나만 봤다 — 1단계만 켜도 거짓으로 수동에 올랐다."""
+
+    SWITCHES = rs.EXPECTED_BLOGGER_SWITCHES
+    CODE = {f"{APP}/publish/blogger_draft.py": "# Blogger(가짜)\n"}
+
+    def six(self, *, code=True, **values):
+        extra = {f"{APP}/capabilities.py": rs.capabilities_text(**values)}
+        if code:
+            extra.update(self.CODE)
+        self.build(extra=extra)
+        return rc.check_6(rc.Repo(self.root))
+
+    def combos(self):
+        names = self.SWITCHES
+        return [tuple(name for index, name in enumerate(names) if mask >> index & 1) for mask in range(1 << len(names))]
+
+    def closed_names_in(self, basis):
+        listed = basis.split("꺼져 있는 것:", 1)[1].split(" (", 1)[0]
+        mentioned = {name for name in self.SWITCHES if name in listed}
+        self.assertTrue(all(f"{name}=False" in listed for name in mentioned), listed)          # 목록에 적힌 이름은 모두 꺼진 것(=False)으로 적혀 있다
+        return mentioned
+
+    def test_the_truth_table_with_blogger_code_over_all_sixteen_combinations(self):
+        for on in self.combos():
+            with self.subTest(on=on):
+                row = self.six(**rs.switch_values(on, self.SWITCHES))
+                closed = {name for name in self.SWITCHES if name not in on}
+                if not closed:
+                    self.assertEqual(row.status, MANUAL)
+                    continue
+                self.assertEqual(row.status, NOT_YET)
+                self.assertIn("꺼져 있다", row.basis)
+                self.assertEqual(self.closed_names_in(row.basis), closed)
+                first = "BLOGGER_OAUTH_INPUT" in on and "NET_BLOGGER_OAUTH" in on
+                second = "EXTERNAL_WRITE" in on and "NET_BLOGGER_DRAFT" in on
+                self.assertIn("입력·로그인(1단계) " + ("열림" if first else "닫힘"), row.basis)           # 어느 단계가 닫혔는지 근거 글이 말한다
+                self.assertIn("초안 저장(2단계) " + ("열림" if second else "닫힘"), row.basis)
+
+    def test_the_old_one_switch_shape_is_now_not_yet_with_both_stages_closed(self):
+        """옛 시험은 `BLOGGER_OAUTH_INPUT` 하나만 켜고 수동을 기대했다 — 이제 아직이다."""
+        row = self.six(BLOGGER_OAUTH_INPUT="True")
+        self.assertEqual(row.status, NOT_YET)
+        self.assertIn("입력·로그인(1단계) 닫힘", row.basis)
+        self.assertIn("초안 저장(2단계) 닫힘", row.basis)
+
+    def test_stage_one_alone_and_stage_two_alone_are_both_still_not_yet(self):
+        one = self.six(BLOGGER_OAUTH_INPUT="True", NET_BLOGGER_OAUTH="True")
+        self.assertEqual(one.status, NOT_YET)
+        self.assertIn("입력·로그인(1단계) 열림", one.basis)
+        self.assertIn("초안 저장(2단계) 닫힘", one.basis)
+        two = self.six(EXTERNAL_WRITE="True", NET_BLOGGER_DRAFT="True")
+        self.assertEqual(two.status, NOT_YET)
+        self.assertIn("입력·로그인(1단계) 닫힘", two.basis)
+        self.assertIn("초안 저장(2단계) 열림", two.basis)
+
+    def test_the_pages_switches_do_not_open_item_six(self):
+        row = self.six(EXTERNAL_WRITE="True", PAGES_BRANCH_PUSH="True", NET_PAGES_SITE="True")
+        self.assertEqual(row.status, NOT_YET)
+
+    def test_without_blogger_code_any_open_switch_is_a_fail_and_all_closed_is_not_yet(self):
+        for on in self.combos():
+            with self.subTest(on=on):
+                row = self.six(code=False, **rs.switch_values(on, self.SWITCHES))
+                if on:
+                    self.assertEqual(row.status, FAIL)
+                    self.assertIn("Blogger", row.basis)
+                    for name in on:
+                        self.assertIn(f"{name}=True", row.basis)
+                else:
+                    self.assertEqual(row.status, NOT_YET)
+                    self.assertIn("입력·로그인(1단계) 닫힘", row.basis)
+                    self.assertIn("초안 저장(2단계) 닫힘", row.basis)
+
+    def test_look_alike_values_are_not_read_as_open(self):
+        for value in ("1", "'yes'", "'True'", "bool(1)", "not False", "None", "1.0", "[True]"):
+            for name in self.SWITCHES:
+                with self.subTest(value=value, name=name):
+                    values = rs.switch_values(self.SWITCHES, self.SWITCHES)
+                    values[name] = value
+                    row = self.six(**values)
+                    self.assertEqual(row.status, FAIL)
+                    self.assertIn(name, row.basis)
+                    self.assertIn("읽지 못했다", row.basis)
+
+    def test_a_switch_that_is_missing_from_the_source_is_a_fail_naming_it(self):
+        for name in self.SWITCHES:
+            with self.subTest(name=name):
+                row = self.six(**{name: None})
+                self.assertEqual(row.status, FAIL)
+                self.assertIn(name, row.basis)
+                self.assertIn("읽지 못했다", row.basis)
+                self.assertNotIn("예상하지 못한 오류", row.basis)
+
+    def test_a_gate_file_that_cannot_be_read_at_all_is_a_fail(self):
+        for label, text in (("깨진 구문", "BLOGGER_OAUTH_INPUT = (\n"), ("빈 파일", "")):
+            with self.subTest(label=label):
+                self.build(extra={f"{APP}/capabilities.py": text, **self.CODE})
+                row = rc.check_6(rc.Repo(self.root))
+                self.assertEqual(row.status, FAIL)
+                self.assertIn("읽지 못했다", row.basis)
+
+    def test_all_four_open_with_code_is_manual_and_the_basis_says_the_operator_must_log_in(self):
+        row = self.six(**rs.switch_values(self.SWITCHES, self.SWITCHES))
+        self.assertEqual(row.status, MANUAL)
+        self.assertIn("운영자가 로그인해서 직접 해 봐야 한다", row.basis)
+
+    def test_the_closed_text_points_at_the_approval_step(self):
+        row = self.six()
+        self.assertIn("켜는 변경은 구현·독립 검증 뒤 운영자 승인(번호 있는 확인)을 받는다", row.basis)
+        self.assertNotIn("운영자 승인 전이다", row.basis)
 
 
 class Item7Test(RepoCase):
@@ -578,6 +813,459 @@ class Item7Test(RepoCase):
                 row = self.row_after(7, drop=[f"{APP}/{rel}"])
                 self.assertEqual(row.status, FAIL)
                 self.assertIn(rel, row.basis)
+
+
+class Item7ScreenTest(RepoCase):
+    """7번 판정식(D-911) — 화면(ui)이 네이버 흐름을 부른다는 증거 둘: (가) 옛 증거 — `ui` 아래 파일이 `naver_flow` 를 가져온다(`Item7Test` 가 지킨다), (나) 새 증거 — `ui` 아래 어댑터 한 파일이 서비스 `review` 의 진입 함수
+    다섯(`NAVER_SCREEN_CALLS`)을 함수 몸통 안에서 모두 **실제로 부르고**, `ui` 아래 다른 파일이 그 어댑터를 가져와 꽂아 둔다. 구문 나무로만 읽는다. 속이는 길(가짜 호출·이름만 같은 함수·죽은 분기·문자열 속 이름)로는 오르지 않는다."""
+
+    ALL = rs.EXPECTED_NAVER_SCREEN_CALLS
+    ACCEPTED = (
+        ("from 가져와 별칭", "from ..service import review as review_service", "review_service."),
+        ("별칭 없이 모듈 이름 그대로", "from ..service import review", "review."),
+        ("절대 경로로 가져와 별칭", "from chanceblog_desktop.service import review as rv", "rv."),
+        ("import 점 경로와 별칭", "import chanceblog_desktop.service.review as rev", "rev."),
+        ("import 점 경로 그대로", "import chanceblog_desktop.service.review", "chanceblog_desktop.service.review."),
+        ("그 모듈에서 이름 가져오기", "from ..service.review import " + ", ".join(rs.EXPECTED_NAVER_SCREEN_CALLS), ""),
+        ("한 줄에 여럿", "import os, chanceblog_desktop.service.review as rev, sys", "rev."),
+        ("괄호로 묶어 이름 가져오기", "from ..service.review import (" + ",\n                              ".join(rs.EXPECTED_NAVER_SCREEN_CALLS) + ")", ""),
+    )
+
+    def seven(self, extra):
+        self.build(extra=extra)
+        return rc.check_7(rc.Repo(self.root))
+
+    def wired(self, adapter, **more):
+        """어댑터 글을 화면 어댑터 자리에 놓고, 그것을 가져오는 짝 파일도 둔다."""
+        files = {rs.ADAPTER_REL: adapter, rs.WIRING_REL: rs.WIRING_TEXT}
+        files.update(more)
+        return self.seven(files)
+
+    def wrapped(self, head):
+        """다섯 호출을 `head`(예: `if False:`) 아래에 넣은 어댑터 글 — 머리줄은 메서드 몸통(들여쓰기 8칸)에 둔다."""
+        body = "".join(f"            review_service.{name}(ctx)\n" for name in self.ALL)
+        return f'"""가짜."""\nimport typing\nfrom typing import TYPE_CHECKING\n{rs.ALIAS_IMPORT}\n\n\nclass Provider:\n    def run(self, ctx):\n        {head}\n{body}'
+
+    # ---- 오르는 길 ------------------------------------------------------------------------------------------------------------------------------
+    def test_an_adapter_that_calls_all_five_and_is_wired_makes_it_manual_and_the_basis_names_it(self):
+        self.build(extra={rs.ADAPTER_REL: rs.adapter_text(), rs.WIRING_REL: rs.WIRING_TEXT})
+        row = self.rows()[7]
+        self.assertEqual(row.status, MANUAL)
+        self.assertIn("posts_adapter", row.basis)
+        self.assertIn("새 증거", row.basis)
+        self.assertNotIn("옛 증거", row.basis)
+        self.assertIn("운영자 시험지로 직접 해 봐야 한다", row.basis)
+        self.assertIn("호출이 있다는 것까지만 본다", row.basis)
+
+    def test_every_accepted_import_form_with_real_calls_counts(self):
+        for label, import_line, prefix in self.ACCEPTED:
+            with self.subTest(label=label):
+                self.assertEqual(self.wired(rs.adapter_text(import_line=import_line, prefix=prefix)).status, MANUAL, label)
+
+    def test_a_renamed_import_of_each_function_counts(self):
+        names = ", ".join(f"{name} as call_{index}" for index, name in enumerate(self.ALL))
+        calls = "".join(f"        call_{index}(ctx)\n" for index in range(len(self.ALL)))
+        text = f'"""가짜."""\nfrom ..service.review import {names}\n\n\nclass Provider:\n    def run(self, ctx):\n{calls}'
+        self.assertEqual(self.wired(text).status, MANUAL)
+
+    def test_a_late_import_inside_the_function_counts(self):
+        body = "".join(f"    def run_{name}(self, ctx):\n        from ..service import review as review_service\n        return review_service.{name}(ctx)\n\n" for name in self.ALL)
+        self.assertEqual(self.wired('"""가짜."""\n\n\nclass Provider:\n' + body).status, MANUAL)
+
+    def test_plain_functions_and_async_functions_count_like_methods(self):
+        plain = '"""가짜."""\n' + rs.ALIAS_IMPORT + "\n\n\n" + "".join(f"def run_{name}(ctx):\n    return review_service.{name}(ctx)\n\n\n" for name in self.ALL)
+        self.assertEqual(self.wired(plain).status, MANUAL)
+        asyn = '"""가짜."""\n' + rs.ALIAS_IMPORT + "\n\n\n" + "".join(f"async def run_{name}(ctx):\n    return await review_service.{name}(ctx)\n\n\n" for name in self.ALL)
+        self.assertEqual(self.wired(asyn).status, MANUAL)
+
+    def test_calls_spread_over_branches_loops_and_handlers_count(self):
+        text = (f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\nclass Provider:\n    def run(self, ctx, flag):\n'
+                "        try:\n            review_service.request_review(ctx)\n        except ValueError:\n            review_service.grant_approval(ctx)\n"
+                "        else:\n            pass\n        finally:\n            review_service.read_naver_package(ctx)\n"
+                "        if flag:\n            review_service.mark_naver_copied(ctx)\n"
+                "        for item in ctx:\n            with item:\n                review_service.record_naver_published(ctx)\n")
+        self.assertEqual(self.wired(text).status, MANUAL)
+
+    def test_an_adapter_in_a_deeper_folder_with_a_relative_import_that_matches_its_place_counts(self):
+        adapter = rs.adapter_text(import_line="from ...service import review as review_service")
+        row = self.seven({f"{APP}/ui/qt/post_adapter.py": adapter, f"{APP}/ui/qt/screen.py": "from .post_adapter import Provider\n"})
+        self.assertEqual(row.status, MANUAL)
+        row = self.seven({f"{APP}/ui/qt/deep/post_adapter.py": rs.adapter_text(import_line="from ....service import review as review_service"),
+                          f"{APP}/ui/qt/screen.py": "from .deep import post_adapter\n"})
+        self.assertEqual(row.status, MANUAL)
+
+    def test_a_call_inside_an_f_string_or_an_argument_list_is_still_a_call(self):
+        text = (f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\nclass Provider:\n    def run(self, ctx):\n'
+                "        text = f'{review_service.request_review(ctx)}'\n        self.keep(review_service.grant_approval(ctx), [review_service.read_naver_package(ctx)])\n"
+                "        return {'a': review_service.mark_naver_copied(ctx), 'b': (review_service.record_naver_published(ctx),)}\n")
+        self.assertEqual(self.wired(text).status, MANUAL)
+
+    # ---- 다섯이 모두 필요하다 ------------------------------------------------------------------------------------------------------------------
+    def test_all_five_calls_are_needed_every_smaller_set_stays_not_yet(self):
+        for mask in range(1, (1 << len(self.ALL)) - 1):
+            part = tuple(name for index, name in enumerate(self.ALL) if mask >> index & 1)
+            with self.subTest(part=part):
+                row = self.wired(rs.adapter_text(part))
+                self.assertEqual(row.status, NOT_YET, part)
+                self.assertIn("일부만 부르는 파일 1곳", row.basis)                         # 왜 안 오르는지 힌트가 있다
+
+    def test_the_five_names_are_one_constant_the_check_reads_when_it_runs(self):
+        """총괄이 줄이라고 하면 `NAVER_SCREEN_CALLS` 한 줄만 바꾼다 — 점검은 그 값을 실행할 때 읽는다."""
+        first_three = self.ALL[:-2]                                                                          # 지금은 앞의 셋(상수가 줄거나 늘어도 끝의 둘을 뺀 것)
+        adapter = rs.adapter_text(first_three)
+        self.assertEqual(self.wired(adapter).status, NOT_YET)
+        with mock.patch.object(rc, "NAVER_SCREEN_CALLS", first_three):
+            self.assertEqual(self.wired(adapter).status, MANUAL)
+            self.assertEqual(self.wired(rs.adapter_text(first_three[:-1])).status, NOT_YET)
+        self.assertEqual(self.wired(adapter).status, NOT_YET)
+
+    def test_a_screen_file_that_imports_the_service_but_calls_nothing_does_not_count(self):
+        for label, import_line, _prefix in self.ACCEPTED:
+            with self.subTest(label=label):
+                text = f'"""가짜."""\n{import_line}\n\n\nclass Provider:\n    def run(self, ctx):\n        return ctx\n'
+                self.assertEqual(self.wired(text).status, NOT_YET, label)
+
+    # ---- 속이는 길 ----------------------------------------------------------------------------------------------------------------------------
+    def test_a_mention_that_is_not_a_call_does_not_count(self):
+        """독스트링·주석·글자 상수·호출하지 않는 이름·이름 목록은 호출이 아니다."""
+        names = ", ".join(self.ALL)
+        for label, body in (("독스트링", f'        """{names} 를 부른다 — review_service.request_review(ctx)"""\n        return ctx\n'),
+                            ("주석", "".join(f"        # review_service.{name}(ctx)\n" for name in self.ALL) + "        return ctx\n"),
+                            ("글자 상수", "".join(f"        text_{index} = 'review_service.{name}(ctx)'\n" for index, name in enumerate(self.ALL)) + "        return ctx\n"),
+                            ("부르지 않고 이름만 꺼냄", "        return [" + ", ".join(f"review_service.{name}" for name in self.ALL) + "]\n"),
+                            ("호출하지 않고 넘김", "        return list(map(review_service.request_review, ctx))\n"),
+                            ("낱말 목록", "        return " + repr(tuple(self.ALL)) + "\n"),
+                            ("이름을 글자로 받아 부름", "        return getattr(review_service, 'request_review')(ctx)\n")):
+            with self.subTest(label=label):
+                text = f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\nclass Provider:\n    def run(self, ctx):\n{body}'
+                self.assertEqual(self.wired(text).status, NOT_YET, label)
+
+    def test_a_function_of_the_screens_own_with_the_same_name_does_not_count(self):
+        defs = "".join(f"def {name}(ctx):\n    return ctx\n\n\n" for name in self.ALL)
+        calls = "".join(f"        {name}(ctx)\n" for name in self.ALL)
+        text = f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\n{defs}class Provider:\n    def run(self, ctx):\n{calls}'
+        self.assertEqual(self.wired(text).status, NOT_YET)
+        methods = "".join(f"    def {name}(self, ctx):\n        return ctx\n\n" for name in self.ALL)
+        calls = "".join(f"        self.{name}(ctx)\n" for name in self.ALL)
+        text = f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\nclass Provider:\n{methods}    def run(self, ctx):\n{calls}'
+        self.assertEqual(self.wired(text).status, NOT_YET)
+
+    def test_a_same_named_function_of_another_module_does_not_count(self):
+        for label, import_lines, prefix in (("다른 서비스 모듈 별칭", "from ..service import other_service", "other_service."),
+                                            ("앱 밖 모듈", "import elsewhere_module", "elsewhere_module."),
+                                            ("서비스가 아닌 review 라는 모듈", "from ..other import review as review_service", "review_service."),
+                                            ("ui 안의 service 라는 꾸러미", "from .service import review as review_service", "review_service."),
+                                            ("ui 안의 review 모듈", "from . import review as review_service", "review_service."),
+                                            ("이름이 비슷한 서비스 모듈", "from ..service import review_helper as review_service", "review_service."),
+                                            ("review 아래 더 깊은 모듈", "from ..service.review import extra as review_service", "review_service."),
+                                            ("다른 꾸러미의 service.review", "from other_pkg.service import review as review_service", "review_service."),
+                                            ("꾸러미 밖으로 나가는 점", "from .....service import review as review_service", "review_service.")):
+            with self.subTest(label=label):
+                text = rs.adapter_text(import_line=import_lines, prefix=prefix)
+                self.assertEqual(self.wired(text).status, NOT_YET, label)
+        mixed = rs.adapter_text(prefix="other_service.").replace("class Provider:", "from ..service import other_service\n\n\nclass Provider:")      # review 는 가져왔지만 다섯 호출은 다른 별칭으로 한다
+        self.assertEqual(self.wired(mixed).status, NOT_YET)
+
+    def test_a_name_that_the_screen_rebinds_is_not_the_service(self):
+        """가져온 별칭을 인자·변수·정의·반복·with·예외 이름·`global` 재대입·가져오기 실패 대비 대입으로 가리면 서비스 호출로 풀리지 않는다."""
+        def method(body, params="self, ctx"):
+            lines = "".join(f"        review_service.{name}(ctx)\n" for name in self.ALL)
+            return f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\nclass Provider:\n    def run({params}):\n{body}{lines}'
+        for label, text in (("인자로 가림", method("", "self, ctx, review_service")),
+                            ("지역 변수로 가림", method("        review_service = object()\n")),
+                            ("for 변수로 가림", method("        for review_service in ctx:\n            pass\n")),
+                            ("with 이름으로 가림", method("        with ctx as review_service:\n            pass\n")),
+                            ("예외 이름으로 가림", method("        try:\n            pass\n        except ValueError as review_service:\n            pass\n")),
+                            ("안쪽 정의로 가림", method("        def review_service():\n            pass\n")),
+                            ("내포 변수로 가림", method("        names = [review_service for review_service in ctx]\n")),
+                            ("바다코끼리 대입으로 가림", method("        if (review_service := ctx):\n            pass\n")),
+                            ("가져와 쓰는 곳에서 다시 가져옴", method("        from ..other import review as review_service\n")),
+                            ("모듈 쪽에서 다시 대입", f'"""가짜."""\n{rs.ALIAS_IMPORT}\nreview_service = object()\n\n\nclass Provider:\n    def run(self, ctx):\n' + "".join(f"        review_service.{name}(ctx)\n" for name in self.ALL)),
+                            ("다른 함수가 global 로 다시 대입", f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\ndef swap():\n    global review_service\n    review_service = object()\n\n\nclass Provider:\n    def run(self, ctx):\n' + "".join(f"        review_service.{name}(ctx)\n" for name in self.ALL)),
+                            ("가져오기 실패 대비 대입", f'"""가짜."""\ntry:\n    {rs.ALIAS_IMPORT}\nexcept ImportError:\n    review_service = None\n\n\nclass Provider:\n    def run(self, ctx):\n' + "".join(f"        review_service.{name}(ctx)\n" for name in self.ALL)),
+                            ("같은 이름으로 서로 다른 곳을 가져옴", f'"""가짜."""\n{rs.ALIAS_IMPORT}\nfrom ..other import review as review_service\n\n\nclass Provider:\n    def run(self, ctx):\n' + "".join(f"        review_service.{name}(ctx)\n" for name in self.ALL)),
+                            ("객체의 속성으로 부름", f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\nclass Provider:\n    def run(self, ctx):\n' + "".join(f"        self.review_service.{name}(ctx)\n" for name in self.ALL))):
+            with self.subTest(label=label):
+                self.assertEqual(self.wired(text).status, NOT_YET, label)
+
+    def test_a_shadowing_inside_one_function_does_not_hide_the_calls_of_the_other_functions(self):
+        """가림은 그 함수 안에서만이다 — 인자로 가린 함수의 호출은 세지 않고 다른 함수의 호출은 그대로 센다(가린 함수가 다섯째를 맡으면 넷만 세어 아직, 가리지 않은 함수가 다섯째를 맡으면 수동)."""
+        calls = "".join(f"    def run_{name}(self, ctx):\n        return review_service.{name}(ctx)\n\n" for name in self.ALL[:-1])
+        shadow = f"    def other(self, review_service):\n        return review_service.{self.ALL[-1]}(1)\n\n"
+        text = f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\nclass Provider:\n{calls}{shadow}'
+        self.assertEqual(self.wired(text).status, NOT_YET)
+        fifth = f"    def last(self, ctx):\n        return review_service.{self.ALL[-1]}(ctx)\n\n"
+        self.assertEqual(self.wired(text + fifth).status, MANUAL)
+
+    def test_dead_branches_do_not_count(self):
+        for head in ("if False:", "if 0:", "if None:", "if '':", "if []:", "if not True:", "if TYPE_CHECKING:", "if typing.TYPE_CHECKING:", "while False:", "while 0:",
+                     "if 1 > 2:", "if 1 == 2:", "if 'a' in 'bcd':", "if not 1:", "if False and ctx:", "if TYPE_CHECKING and ctx:", "if 0 or False:"):
+            with self.subTest(head=head):
+                self.assertEqual(self.wired(self.wrapped(head)).status, NOT_YET, head)
+
+    def test_the_live_side_of_a_constant_branch_still_counts(self):
+        for head in ("if True:", "if 1:", "if ctx:", "if not False:", "if not TYPE_CHECKING:", "while ctx:", "if False or ctx:", "if 1 < 2:", "if 'a' in 'abc':", "if True and ctx:"):
+            with self.subTest(head=head):
+                self.assertEqual(self.wired(self.wrapped(head)).status, MANUAL, head)
+        calls = "".join(f"            review_service.{name}(ctx)\n" for name in self.ALL)
+        for label, text in (("거짓 if 의 else", f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\nclass Provider:\n    def run(self, ctx):\n        if False:\n            pass\n        else:\n{calls}'),
+                            ("TYPE_CHECKING 의 else", f'"""가짜."""\nfrom typing import TYPE_CHECKING\n{rs.ALIAS_IMPORT}\n\n\nclass Provider:\n    def run(self, ctx):\n        if TYPE_CHECKING:\n            pass\n        else:\n{calls}'),
+                            ("거짓 while 의 else", f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\nclass Provider:\n    def run(self, ctx):\n        while False:\n            pass\n        else:\n{calls}')):
+            with self.subTest(label=label):
+                self.assertEqual(self.wired(text).status, MANUAL, label)
+
+    def test_the_dead_side_of_a_true_branch_and_code_after_a_stop_do_not_count(self):
+        calls = "".join(f"            review_service.{name}(ctx)\n" for name in self.ALL)
+        flat = "".join(f"        review_service.{name}(ctx)\n" for name in self.ALL)
+        head = f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\nclass Provider:\n    def run(self, ctx):\n'
+        for label, text in (("참 if 의 else", head + f"        if True:\n            pass\n        else:\n{calls}"),
+                            ("참 while 의 else", head + f"        while True:\n            break\n        else:\n{calls}"),
+                            ("return 뒤", head + "        return ctx\n" + flat),
+                            ("raise 뒤", head + "        raise ValueError('끝')\n" + flat),
+                            ("반복 안 break 뒤", head + "        for item in ctx:\n            break\n" + "".join(f"            review_service.{name}(ctx)\n" for name in self.ALL)),
+                            ("반복 안 continue 뒤", head + "        for item in ctx:\n            continue\n" + "".join(f"            review_service.{name}(ctx)\n" for name in self.ALL))):
+            with self.subTest(label=label):
+                self.assertEqual(self.wired(text).status, NOT_YET, label)
+
+    def test_calls_outside_a_function_body_do_not_count(self):
+        """모듈 바로 아래·클래스 몸통 바로 아래·람다 몸통·데코레이터·기본값의 호출은 가져올 때 실행되거나 부르는 일이 아니라서 세지 않는다."""
+        head = f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\n'
+        for label, text in (("모듈 바로 아래", head + "".join(f"review_service.{name}(1)\n" for name in self.ALL)),
+                            ("클래스 몸통 바로 아래", head + "class Provider:\n" + "".join(f"    value_{name} = review_service.{name}(1)\n" for name in self.ALL)),
+                            ("람다 몸통", head + "def build():\n    return [" + ", ".join(f"(lambda: review_service.{name}(1))" for name in self.ALL) + "]\n"),
+                            ("모듈 바로 아래 람다", head + "CALLS = (" + ", ".join(f"lambda: review_service.{name}(1)" for name in self.ALL) + ")\n"),
+                            ("데코레이터", head + "".join(f"@review_service.{name}(1)\ndef run_{name}():\n    pass\n\n\n" for name in self.ALL)),
+                            ("기본값", head + "".join(f"def run_{name}(value=review_service.{name}(1)):\n    pass\n\n\n" for name in self.ALL))):
+            with self.subTest(label=label):
+                self.assertEqual(self.wired(text).status, NOT_YET, label)
+
+    def test_a_dead_branch_at_module_level_hides_functions_defined_inside_it(self):
+        calls = "".join(f"        review_service.{name}(1)\n" for name in self.ALL)
+        text = f'"""가짜."""\n{rs.ALIAS_IMPORT}\nif False:\n    def run():\n{calls}'
+        self.assertEqual(self.wired(text).status, NOT_YET)
+        text = f'"""가짜."""\nfrom typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    {rs.ALIAS_IMPORT}\n\n\ndef run():\n{calls.replace("        ", "    ")}'
+        self.assertEqual(self.wired(text).status, NOT_YET)                  # 가져오기가 TYPE_CHECKING 안에만 있으면 실행 때 그 이름이 없다
+
+    # ---- 꽂혀 있어야 한다 -----------------------------------------------------------------------------------------------------------------------
+    def test_an_adapter_that_no_other_screen_file_imports_does_not_count(self):
+        row = self.seven({rs.ADAPTER_REL: rs.adapter_text()})
+        self.assertEqual(row.status, NOT_YET)
+        self.assertIn("아무 화면 파일도 가져오지 않는 파일 1곳", row.basis)
+
+    def test_every_way_of_importing_the_adapter_counts_as_wiring(self):
+        for label, files in (("상대 import 에서 이름 가져오기", {f"{APP}/ui/adapters.py": "from .posts_adapter import Provider\n"}),
+                             ("상대 import 로 모듈 가져오기", {f"{APP}/ui/adapters.py": "from . import posts_adapter\n"}),
+                             ("별칭", {f"{APP}/ui/adapters.py": "from . import posts_adapter as pa\n"}),
+                             ("절대 경로 from", {f"{APP}/ui/adapters.py": "from chanceblog_desktop.ui import posts_adapter\n"}),
+                             ("절대 경로 import", {f"{APP}/ui/adapters.py": "import chanceblog_desktop.ui.posts_adapter\n"}),
+                             ("절대 경로 이름 가져오기", {f"{APP}/ui/adapters.py": "from chanceblog_desktop.ui.posts_adapter import Provider\n"}),
+                             ("함수 안 늦은 import", {f"{APP}/ui/adapters.py": rs.WIRING_TEXT}),
+                             ("더 깊은 폴더에서 위로", {f"{APP}/ui/qt/screen.py": "from .. import posts_adapter\n"}),
+                             ("더 깊은 폴더에서 이름 가져오기", {f"{APP}/ui/qt/screen.py": "from ..posts_adapter import Provider\n"}),
+                             ("꾸러미의 __init__", {f"{APP}/ui/__init__.py": "from .posts_adapter import Provider\n"})):
+            with self.subTest(label=label):
+                self.assertEqual(self.seven({rs.ADAPTER_REL: rs.adapter_text(), **files}).status, MANUAL, label)
+
+    def test_what_is_not_an_import_of_the_adapter_is_not_wiring(self):
+        for label, files in (("낱말 언급(독스트링)", {f"{APP}/ui/adapters.py": '"""posts_adapter 를 쓴다."""\n'}),
+                             ("글자 상수", {f"{APP}/ui/adapters.py": "NAME = 'posts_adapter'\n"}),
+                             ("다른 꾸러미의 같은 이름", {f"{APP}/ui/adapters.py": "from ..service import posts_adapter\n"}),
+                             ("다른 위치의 같은 이름", {f"{APP}/ui/adapters.py": "from .qt import posts_adapter\n"}),
+                             ("이름이 비슷한 모듈", {f"{APP}/ui/adapters.py": "from . import posts_adapter_view\n"}),
+                             ("어댑터 자신의 import", {rs.ADAPTER_REL: rs.adapter_text() + "\nfrom .posts_adapter import Provider as Again\n"}),
+                             ("TYPE_CHECKING 안", {f"{APP}/ui/adapters.py": "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from .posts_adapter import Provider\n"}),
+                             ("거짓 if 안", {f"{APP}/ui/adapters.py": "if False:\n    from .posts_adapter import Provider\n"}),
+                             ("ui 밖 파일의 import", {f"{APP}/service/wire.py": "from chanceblog_desktop.ui import posts_adapter\n"}),
+                             ("파이썬이 아닌 파일", {f"{APP}/ui/adapters.md": "from .posts_adapter import Provider\n"}),
+                             ("깨진 구문의 import", {f"{APP}/ui/adapters.py": "from .posts_adapter import (\n"})):
+            with self.subTest(label=label):
+                files = {rs.ADAPTER_REL: rs.adapter_text(), **files}
+                self.assertEqual(self.seven(files).status, NOT_YET, label)
+
+    # ---- 자리와 파일 종류 ---------------------------------------------------------------------------------------------------------------------
+    def test_a_file_outside_the_screen_folder_does_not_count(self):
+        adapter = rs.adapter_text(import_line="from . import review as review_service")
+        for label, files in (("service 아래 어댑터와 service 아래 짝", {f"{APP}/service/screen_like.py": rs.adapter_text(), f"{APP}/service/wire.py": "from .screen_like import Provider\n"}),
+                             ("service 아래 어댑터와 ui 아래 짝", {f"{APP}/service/screen_like.py": rs.adapter_text(), f"{APP}/ui/adapters.py": "from ..service.screen_like import Provider\n"}),
+                             ("앱 맨 위 어댑터", {f"{APP}/top_adapter.py": rs.adapter_text(), f"{APP}/ui/adapters.py": "from .. import top_adapter\n"}),
+                             ("render 아래 어댑터", {f"{APP}/render/screen_like.py": adapter, f"{APP}/ui/adapters.py": "from ..render import screen_like\n"})):
+            with self.subTest(label=label):
+                self.assertEqual(self.seven(files).status, NOT_YET, label)
+
+    def test_a_file_that_is_not_python_does_not_count(self):
+        for suffix in (".md", ".txt", ".py.txt", ".pyw.txt", ".json", ""):
+            with self.subTest(suffix=suffix):
+                files = {f"{APP}/ui/posts_adapter{suffix}": rs.adapter_text(), rs.WIRING_REL: rs.WIRING_TEXT}
+                self.assertEqual(self.seven(files).status, NOT_YET, suffix)
+
+    def test_a_broken_file_is_skipped_and_never_stops_the_check(self):
+        """구문이 깨진 파일은 어느 쪽 증거도 아니다 — 점검이 죽지 않고(예상 못 한 오류 없음) 그 파일만 건너뛴다. 좋은 어댑터가 곁에 있으면 그것은 그대로 센다."""
+        broken = {"깨진 구문": "def run(:\n", "널 글자": "x = 1\x00\n", "열린 괄호": rs.adapter_text()[:-40] + "(", "들여쓰기": "class A:\nx = 1\n", "너무 깊은 괄호": "x = " + "(" * 3000 + "1" + ")" * 3000 + "\n"}
+        for label, text in broken.items():
+            with self.subTest(label=label):
+                self.assertEqual(self.seven({f"{APP}/ui/broken.py": text}).status, NOT_YET, label)
+                row = self.wired(rs.adapter_text(), **{f"{APP}/ui/broken.py": text})
+                self.assertEqual(row.status, MANUAL, label)
+                self.assertNotIn("예상하지 못한 오류", self.rows()[7].basis)
+
+    def test_a_broken_adapter_does_not_count_and_a_broken_importer_does_not_wire(self):
+        self.assertEqual(self.wired(rs.adapter_text() + "\ndef broken(:\n").status, NOT_YET)
+        self.assertEqual(self.seven({rs.ADAPTER_REL: rs.adapter_text(), rs.WIRING_REL: "from .posts_adapter import Provider\ndef broken(:\n"}).status, NOT_YET)
+
+    def test_the_screen_code_is_read_and_never_run(self):
+        marker = Path(self.root) / "ran.marker"
+        text = rs.adapter_text() + f"\nPath({str(marker)!r}).write_text('ran')\nraise RuntimeError('가져오면 안 된다')\n"
+        row = self.wired(text.replace("class Provider:", "from pathlib import Path\n\n\nclass Provider:", 1))
+        self.assertEqual(row.status, MANUAL)
+        self.assertFalse(marker.exists())
+
+    # ---- 옛 증거와 둘 다 -----------------------------------------------------------------------------------------------------------------------
+    def test_the_old_evidence_alone_still_makes_it_manual_and_is_named(self):
+        row = self.seven({f"{APP}/ui/adapters.py": "from ..service import naver_flow\n"})
+        self.assertEqual(row.status, MANUAL)
+        self.assertIn("옛 증거", row.basis)
+        self.assertNotIn("새 증거", row.basis)
+
+    def test_both_kinds_of_evidence_are_named_when_both_exist(self):
+        row = self.wired(rs.adapter_text(), **{f"{APP}/ui/qt/legacy.py": "import chanceblog_desktop.service.naver_flow\n"})
+        self.assertEqual(row.status, MANUAL)
+        self.assertIn("옛 증거", row.basis)
+        self.assertIn("새 증거", row.basis)
+
+    def test_nothing_at_all_is_not_yet_and_the_basis_says_both_kinds_are_zero(self):
+        self.build()
+        row = self.rows()[7]
+        self.assertEqual(row.status, NOT_YET)
+        self.assertIn("naver_flow 를 가져오는 import 0", row.basis)
+        self.assertIn("어댑터 0", row.basis)
+
+    def test_missing_naver_files_are_a_fail_even_with_every_kind_of_evidence(self):
+        for rel in rs.EXPECTED_NAVER_FILES:
+            with self.subTest(rel=rel):
+                self.build(drop=[f"{APP}/{rel}"], extra={rs.ADAPTER_REL: rs.adapter_text(), rs.WIRING_REL: rs.WIRING_TEXT, f"{APP}/ui/qt/legacy.py": "from ..service import naver_flow\n"})
+                row = rc.check_7(rc.Repo(self.root))
+                self.assertEqual(row.status, FAIL)
+                self.assertIn(rel, row.basis)
+
+    # ---- 알려진 한계 고정 시험(SECSEP 의 한계 시험 방식) --------------------------------------------------------------------------------------------------
+    def test_known_limit_a_dead_function_that_nobody_calls_still_counts(self):
+        """한계 고정(D-911 ④): 점검은 '호출이 있다' 까지만 본다 — 정의만 있고 아무도 부르지 않는 함수 안의 호출도 센다. 이 한계를 닫는 변경(호출 그래프를 따라가기 등)을 하면 이 단언을 뒤집는다."""
+        text = (f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\ndef never_called(ctx):\n' + "".join(f"    review_service.{name}(ctx)\n" for name in self.ALL))
+        self.assertEqual(self.wired(text).status, MANUAL)
+
+    def test_known_limit_a_wiring_file_that_is_itself_an_orphan_still_counts(self):
+        """한계 고정(D-911 ④): 꽂아 둔 쪽 파일이 또 다른 고아 파일이어도 한 단계만 본다."""
+        row = self.seven({rs.ADAPTER_REL: rs.adapter_text(), f"{APP}/ui/orphan_wiring.py": "from .posts_adapter import Provider\n"})
+        self.assertEqual(row.status, MANUAL)
+
+    def test_known_limit_the_check_does_not_look_at_what_the_screen_shows_or_whether_a_warning_blocks_approval(self):
+        """한계 고정(D-911 ④): 화면에 문구가 실제로 보이는지·유사도 경고가 승인을 막는지는 보지 못한다 — 호출만 있고 결과를 쓰지 않는 어댑터도 수동이다(그것은 7번 끝-끝 시험과 운영자 실기가 본다)."""
+        self.assertEqual(self.wired(rs.adapter_text()).status, MANUAL)
+
+    def test_calls_through_a_bare_package_import_without_importing_the_review_module_do_not_count(self):
+        """첫째 조건(서비스 모듈 review 를 가져온다) — 꾸러미만 가져와 `꾸러미.service.review.함수()` 로 부르는 것은 세지 않는다(그 하위 모듈이 이미 불러져 있어야만 되는 요행이라 가져오기가 아니다)."""
+        head = '"""가짜."""\n'
+        body = "\n\nclass Provider:\n    def run(self, ctx):\n"
+        text = head + "import chanceblog_desktop\n" + body + "".join(f"        chanceblog_desktop.service.review.{name}(ctx)\n" for name in self.ALL)
+        self.assertEqual(self.wired(text).status, NOT_YET)
+        text = head + "from chanceblog_desktop import service\n" + body + "".join(f"        service.review.{name}(ctx)\n" for name in self.ALL)
+        self.assertEqual(self.wired(text).status, NOT_YET)
+        text = head + "import chanceblog_desktop.service.review\n" + body + "".join(f"        chanceblog_desktop.service.review.{name}(ctx)\n" for name in self.ALL)
+        self.assertEqual(self.wired(text).status, MANUAL)                          # 같은 호출도 서비스 모듈 review 를 가져오면 센다
+
+    def test_known_limit_a_condition_that_is_not_written_as_a_literal_counts_as_live(self):
+        """한계 고정(D-911 ④): 글자 그대로 정해지지 않는 조건(환경 값·함수 호출 결과 같은 계산식)의 몸통은 살아 있는 것으로 센다 — 실행해 봐야 아는 것은 점검이 풀지 않는다.
+        이 한계를 닫는 변경을 하면 이 단언을 뒤집는다."""
+        for head in ("if os.environ.get('N7_NEVER_SET'):", "if ctx.never():", "while self.never:"):
+            with self.subTest(head=head):
+                text = self.wrapped(head).replace("import typing\n", "import os\nimport typing\n")
+                self.assertEqual(self.wired(text).status, MANUAL, head)
+
+    def expr_adapter(self, make_line):
+        """다섯 호출을 각각 `make_line(호출 글)` 이 만든 한 줄(메서드 몸통 — 들여쓰기 8칸)에 넣은 어댑터 글."""
+        lines = ""
+        for name in self.ALL:
+            lines += "        " + make_line(f"review_service.{name}(ctx)") + "\n"
+        return f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\nclass Provider:\n    def run(self, ctx):\n{lines}'
+
+    DEAD_EXPRESSIONS = (
+        ("거짓 조건 삼항의 참쪽", lambda call: f"value = {call} if False else None"),
+        ("0 조건 삼항의 참쪽", lambda call: f"value = {call} if 0 else None"),
+        ("참 조건 삼항의 else", lambda call: f"value = None if True else {call}"),
+        ("False and", lambda call: "value = False and " + call),
+        ("0 and", lambda call: "value = 0 and " + call),
+        ("None and", lambda call: "value = None and " + call),
+        ("True or", lambda call: "value = True or " + call),
+        ("1 or", lambda call: "value = 1 or " + call),
+        ("꼬리의 and", lambda call: "value = ctx and False and " + call),
+        ("꼬리의 or", lambda call: "value = ctx or True or " + call),
+        ("빈 목록 내포", lambda call: f"value = [{call} for _ in []]"),
+        ("빈 튜플 내포", lambda call: f"value = [{call} for _ in ()]"),
+        ("빈 글자 내포", lambda call: f"value = [{call} for _ in '']"),
+        ("내포의 거짓 조건", lambda call: f"value = [{call} for item in ctx if False]"),
+        ("내포의 0 조건", lambda call: f"value = [{call} for item in ctx if 0]"),
+        ("딕셔너리 내포", lambda call: "value = {1: " + call + " for _ in []}"),
+        ("제너레이터", lambda call: f"value = list({call} for _ in ())"),
+    )
+    LIVE_EXPRESSIONS = (
+        ("거짓 조건 삼항의 else", lambda call: f"value = None if False else {call}"),
+        ("참 조건 삼항의 참쪽", lambda call: f"value = {call} if True else None"),
+        ("모르는 조건의 삼항", lambda call: f"value = {call} if ctx else None"),
+        ("True and", lambda call: "value = True and " + call),
+        ("False or", lambda call: "value = False or " + call),
+        ("앞이 계산식인 and", lambda call: "value = ctx and " + call),
+        ("앞이 계산식인 or", lambda call: "value = ctx or " + call),
+        ("비지 않은 목록 내포", lambda call: f"value = [{call} for _ in [1]]"),
+        ("모르는 반복 내포", lambda call: f"value = [{call} for item in ctx]"),
+        ("참 조건 내포", lambda call: f"value = [{call} for item in ctx if True]"),
+        ("딕셔너리 내포(살아 있음)", lambda call: "value = {1: " + call + " for _ in [1]}"),
+    )
+
+    def test_dead_expressions_do_not_count(self):
+        """글자 그대로 정해지는 죽은 쪽 — 거짓 조건 삼항의 한쪽·`False and …`·`True or …` 의 뒤·글자 그대로 비어 있는 반복이나 거짓 조건이 붙은 내포의 몸 — 의 호출은 세지 않는다."""
+        for label, make_line in self.DEAD_EXPRESSIONS:
+            with self.subTest(label=label):
+                self.assertEqual(self.wired(self.expr_adapter(make_line)).status, NOT_YET, label)
+
+    def test_the_live_side_of_expressions_still_counts(self):
+        for label, make_line in self.LIVE_EXPRESSIONS:
+            with self.subTest(label=label):
+                self.assertEqual(self.wired(self.expr_adapter(make_line)).status, MANUAL, label)
+
+    def test_a_loop_over_a_literal_empty_container_and_the_none_true_false_identity_tests_hide_their_body(self):
+        for head in ("for _ in []:", "for _ in ():", "for _ in '':", "for _ in {}:", "if None is not None:", "if True is False:", "if False is True:"):
+            with self.subTest(dead=head):
+                self.assertEqual(self.wired(self.wrapped(head)).status, NOT_YET, head)
+        for head in ("for _ in [1]:", "for _ in ctx:", "if None is None:", "if True is True:", "if True is not False:"):
+            with self.subTest(live=head):
+                self.assertEqual(self.wired(self.wrapped(head)).status, MANUAL, head)
+        calls = "".join(f"            review_service.{name}(ctx)\n" for name in self.ALL)
+        start = f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\nclass Provider:\n    def run(self, ctx):\n'
+        self.assertEqual(self.wired(start + "        for _ in []:\n            pass\n        else:\n" + calls).status, MANUAL)          # 비어 있는 반복의 else 는 실행된다
+
+    def test_a_false_assert_hides_what_follows_but_an_unknown_assert_does_not(self):
+        flat = "".join(f"        review_service.{name}(ctx)\n" for name in self.ALL)
+        start = f'"""가짜."""\n{rs.ALIAS_IMPORT}\n\n\nclass Provider:\n    def run(self, ctx):\n'
+        for label, stop in (("assert False", "        assert False\n"), ("assert 0 와 글", "        assert 0, '끝'\n"), ("assert None", "        assert None\n")):
+            with self.subTest(label=label):
+                self.assertEqual(self.wired(start + stop + flat).status, NOT_YET, label)
+        self.assertEqual(self.wired(start + "        assert ctx\n" + flat).status, MANUAL)
+        self.assertEqual(self.wired(start + "        assert True\n" + flat).status, MANUAL)
+
+    def test_known_limit_a_loop_or_condition_whose_value_is_computed_is_live(self):
+        """한계 고정(D-911 ④): 반복이 비는지가 계산식(`range(0)`·`list()`·잘라 낸 것)이거나 조건이 글자 그대로가 아니면 살아 있는 것으로 센다. 이 한계를 닫는 변경을 하면 이 단언을 뒤집는다."""
+        for head in ("for _ in range(0):", "for _ in list():", "for _ in ctx[:0]:", "while ctx - ctx:"):
+            with self.subTest(head=head):
+                self.assertEqual(self.wired(self.wrapped(head)).status, MANUAL, head)
+        self.assertEqual(self.wired(self.expr_adapter(lambda call: f"value = [{call} for _ in range(0)]")).status, MANUAL)
+
+    def test_known_limit_the_old_evidence_counts_an_unused_import_even_in_a_dead_branch(self):
+        """한계 고정(D-911 ④): 옛 증거(가)는 지시서의 뜻대로 그대로라 `naver_flow` 를 가져오는 import 문만 본다 — 쓰지 않는 import 한 줄이나 `if TYPE_CHECKING:` 안의 import 도 센다.
+        호출 증거로 좁히는 변경(총괄이 정한다)을 하면 이 단언을 뒤집는다."""
+        for label, text in (("쓰지 않는 import", "from ..service import naver_flow\n"),
+                            ("TYPE_CHECKING 안의 import", "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from ..service import naver_flow\n")):
+            with self.subTest(label=label):
+                self.assertEqual(self.seven({f"{APP}/ui/orphan.py": text}).status, MANUAL, label)
 
 
 class Item8Test(RepoCase):
@@ -980,6 +1668,166 @@ class Item12Test(RepoCase):
         self.assertEqual(row.status, FAIL)
         self.assertLess(len(row.basis), 200)
         self.assertNotIn("\x07", row.basis)
+
+
+class SwitchReaderTest(RepoCase):
+    """`read_capabilities(repo, names)` — 이름 목록을 인자로 받게 넓혔다(D-910). 안 주면 4번이 쓰는 옛 세 이름만 읽는다(기본 호출의 결과는 그대로)."""
+
+    def test_the_default_call_reads_only_the_three_names_the_fourth_item_uses_even_when_the_file_has_more(self):
+        self.build()
+        self.assertIn("NET_PAGES_SITE", self.base_files[f"{APP}/capabilities.py"].decode("utf-8"))          # 기준 사본에는 새 이름도 있다
+        caps = rc.read_capabilities(rc.Repo(self.root))
+        self.assertEqual(sorted(caps), sorted(rs.EXPECTED_CAPABILITY_NAMES))
+        self.assertEqual(rc.read_capabilities(rc.Repo(self.root), None), caps)
+
+    def test_a_name_list_reads_exactly_those_names(self):
+        self.build()
+        caps = rc.read_capabilities(rc.Repo(self.root), rs.EXPECTED_ITEM56_SWITCH_NAMES)
+        self.assertEqual(sorted(caps), sorted(rs.EXPECTED_ITEM56_SWITCH_NAMES))
+        self.assertTrue(all(value is False for value in caps.values()))
+        self.assertEqual(rc.read_capabilities(rc.Repo(self.root), ("NET_PAGES_SITE",)), {"NET_PAGES_SITE": False})
+        self.assertEqual(rc.read_capabilities(rc.Repo(self.root), ()), {})
+
+    def test_values_that_are_not_plain_true_or_false_are_marked_unreadable_and_a_broken_or_missing_file_is_none(self):
+        self.build(extra={f"{APP}/capabilities.py": "NET_PAGES_SITE = 1\nPAGES_BRANCH_PUSH = bool(0)\nEXTERNAL_WRITE = True\n"})
+        caps = rc.read_capabilities(rc.Repo(self.root), rs.EXPECTED_PAGES_SWITCHES)
+        self.assertIs(caps["EXTERNAL_WRITE"], True)
+        self.assertIs(type(caps["NET_PAGES_SITE"]), int)                          # 글자 그대로의 1 은 읽히지만 bool 이 아니라서 5번이 읽지 못한 것으로 센다
+        self.assertIs(caps["PAGES_BRANCH_PUSH"], rc.UNREADABLE)                  # 계산식은 읽지 못한다
+        self.build(extra={f"{APP}/capabilities.py": "EXTERNAL_WRITE = (\n"})
+        self.assertIsNone(rc.read_capabilities(rc.Repo(self.root), rs.EXPECTED_PAGES_SWITCHES))
+        self.build(drop=[f"{APP}/capabilities.py"])
+        self.assertIsNone(rc.read_capabilities(rc.Repo(self.root), rs.EXPECTED_PAGES_SWITCHES))
+
+    def test_the_new_name_lists_are_exactly_the_ones_written_out(self):
+        self.assertEqual(rc.PAGES_SWITCHES, rs.EXPECTED_PAGES_SWITCHES)
+        self.assertEqual(rc.BLOGGER_SWITCHES, rs.EXPECTED_BLOGGER_SWITCHES)
+        self.assertEqual(rc.ITEM56_SWITCH_NAMES, rs.EXPECTED_ITEM56_SWITCH_NAMES)
+        self.assertEqual(rc.NAVER_SCREEN_CALLS, rs.EXPECTED_NAVER_SCREEN_CALLS)
+        self.assertEqual(rc.NAVER_REVIEW_PATH, ("service", "review"))
+        self.assertEqual(set(rc.ITEM56_SWITCH_NAMES), set(rc.PAGES_SWITCHES) | set(rc.BLOGGER_SWITCHES))        # 5·6번이 쓰는 이름의 합집합이 읽는 이름 여섯이다
+        self.assertEqual(len(set(rc.ITEM56_SWITCH_NAMES)), 6)
+        self.assertEqual(len(rc.NAVER_SCREEN_CALLS), 5)
+
+    def test_the_support_text_with_no_overrides_is_the_baseline_gate_file(self):
+        self.assertEqual(rs.capabilities_text(), rs.CAPABILITIES_TEXT)
+        for name in rs.EXPECTED_CAPABILITY_NAMES:                                          # 기존 세 줄은 그대로다
+            self.assertIn(f"{name} = False\n", rs.CAPABILITIES_TEXT)
+        for name in rs.NEW_SWITCH_NAMES:
+            self.assertIn(f"{name} = False\n", rs.CAPABILITIES_TEXT)
+
+
+class ItemFourUnchangedTest(RepoCase):
+    """4번의 판정과 근거 글은 5·6·7번 규칙이 바뀌어도 한 글자도 바뀌지 않는다(D-910 ⑤) — 4번은 옛 세 이름(`CAPABILITY_NAMES`)만 읽고, 새 스위치를 켜고 꺼도 4번 줄은 같다."""
+
+    BASELINE_BASIS = ("관문 상수(EXTERNAL_WRITE=꺼짐 · BLOGGER_OAUTH_INPUT=꺼짐 · LOCAL_OCR=꺼짐) · 용도 3개가 모두 키 없이 동작하고 다음 공급자 자동 전환이 없다 · 호출 코드가 있는 용도 0개 · "
+                      "정적 읽기(상수·용도 기본값)만 — 실제 0 호출은 기본 설정 시험(네트워크 갈래)으로 확인")
+
+    def test_the_baseline_fourth_row_is_exactly_the_old_text(self):
+        self.build()
+        row = rc.check_4(rc.Repo(self.root))
+        self.assertEqual((row.status, row.basis), (PASS, self.BASELINE_BASIS))
+
+    def test_the_fourth_row_does_not_change_when_the_new_switches_are_turned_on_or_removed(self):
+        self.build()
+        before = rc.check_4(rc.Repo(self.root))
+        for values in (rs.switch_values(rs.EXPECTED_ITEM56_SWITCH_NAMES, rs.EXPECTED_ITEM56_SWITCH_NAMES), {name: None for name in rs.NEW_SWITCH_NAMES}):
+            with self.subTest(values=values):
+                self.build(extra={f"{APP}/capabilities.py": rs.capabilities_text(**values)})
+                after = rc.check_4(rc.Repo(self.root))
+                if values.get("EXTERNAL_WRITE") == "True":                                 # 4번이 읽는 세 이름 중 EXTERNAL_WRITE 가 켜진 것만 글에 보인다(옛 규칙 그대로)
+                    self.assertEqual(after.status, PASS)
+                    self.assertEqual(after.basis, before.basis.replace("EXTERNAL_WRITE=꺼짐 · BLOGGER_OAUTH_INPUT=꺼짐", "EXTERNAL_WRITE=켜짐 · BLOGGER_OAUTH_INPUT=켜짐"))
+                else:
+                    self.assertEqual(after, before)
+
+    def test_the_gate_text_names_exactly_the_three_old_switches_and_the_old_read_stays_three_names(self):
+        self.assertEqual(rc.CAPABILITY_NAMES, rs.EXPECTED_CAPABILITY_NAMES)
+        self.assertEqual(rc._gate_text({"EXTERNAL_WRITE": True, "BLOGGER_OAUTH_INPUT": False, "LOCAL_OCR": False, "NET_PAGES_SITE": True}),
+                         "EXTERNAL_WRITE=켜짐 · BLOGGER_OAUTH_INPUT=꺼짐 · LOCAL_OCR=꺼짐")
+
+
+class ItemsFiveToSevenNeverPassTest(RepoCase):
+    """5·6·7번은 이 도구에서 수동까지만 오른다 — 어떤 입력 조합(스위치의 참·거짓 전부 × Blogger 코드 있음·없음 × 화면 증거 여섯 가지)에서도 PASS 가 나오지 않고,
+    상태는 진리표(시험이 따로 적은 것)와 같다(D-910·D-911 ④)."""
+
+    NAMES = rs.EXPECTED_ITEM56_SWITCH_NAMES
+    PAGES = rs.EXPECTED_PAGES_SWITCHES
+    BLOGGER = rs.EXPECTED_BLOGGER_SWITCHES
+    EVIDENCE = {                                   # 이름: (더할 파일들, 7번 기대 상태)
+        "없음": ({}, NOT_YET),
+        "옛 증거": ({f"{APP}/ui/adapters.py": "from ..service import naver_flow\n"}, MANUAL),
+        "새 증거": ({rs.ADAPTER_REL: rs.adapter_text(), rs.WIRING_REL: rs.WIRING_TEXT}, MANUAL),
+        "둘 다": ({rs.ADAPTER_REL: rs.adapter_text(), rs.WIRING_REL: rs.WIRING_TEXT, f"{APP}/ui/qt/legacy.py": "import chanceblog_desktop.service.naver_flow\n"}, MANUAL),
+        "일부 호출": ({rs.ADAPTER_REL: rs.adapter_text(rs.EXPECTED_NAVER_SCREEN_CALLS[:3]), rs.WIRING_REL: rs.WIRING_TEXT}, NOT_YET),
+        "꽂히지 않은 어댑터": ({rs.ADAPTER_REL: rs.adapter_text()}, NOT_YET),
+    }
+
+    def subsets(self, names):
+        return [tuple(name for index, name in enumerate(names) if mask >> index & 1) for mask in range(1 << len(names))]
+
+    def test_every_switch_combination_follows_the_truth_table_and_never_gives_pass_on_five_or_six(self):
+        seen = {5: set(), 6: set()}
+        for on in self.subsets(self.NAMES):
+            values = rs.switch_values(on, self.NAMES)
+            for code in (False, True):
+                extra = {f"{APP}/capabilities.py": rs.capabilities_text(**values)}
+                if code:
+                    extra[f"{APP}/publish/blogger_draft.py"] = "# Blogger(가짜)\n"
+                self.build(extra=extra)
+                repo = rc.Repo(self.root)
+                five, six = rc.check_5(repo), rc.check_6(repo)
+                want5 = MANUAL if all(name in on for name in self.PAGES) else NOT_YET
+                if any(name in on for name in self.BLOGGER) and not code:
+                    want6 = FAIL
+                elif not code:
+                    want6 = NOT_YET
+                else:
+                    want6 = MANUAL if all(name in on for name in self.BLOGGER) else NOT_YET
+                with self.subTest(on=on, code=code):
+                    self.assertEqual(five.status, want5, five.basis)
+                    self.assertEqual(six.status, want6, six.basis)
+                seen[5].add(five.status)
+                seen[6].add(six.status)
+        for number in (5, 6):
+            self.assertNotIn(PASS, seen[number])
+            self.assertEqual(seen[number], {FAIL, NOT_YET, MANUAL} if number == 6 else {NOT_YET, MANUAL})        # 모든 길이 실제로 한 번씩은 나왔다(길이 막혀 있지 않다)
+
+    def test_every_screen_evidence_gives_not_yet_or_manual_on_seven_and_never_pass(self):
+        seen = set()
+        for label, (files, want) in self.EVIDENCE.items():
+            with self.subTest(evidence=label):
+                self.build(extra=files)
+                row = rc.check_7(rc.Repo(self.root))
+                self.assertEqual(row.status, want, label)
+                seen.add(row.status)
+        self.assertEqual(seen, {NOT_YET, MANUAL})
+        self.assertNotIn(PASS, seen)
+
+    def test_with_everything_open_and_wired_the_full_table_still_gives_manual_on_five_six_and_seven(self):
+        files = {f"{APP}/capabilities.py": rs.capabilities_text(**rs.switch_values(self.NAMES, self.NAMES)), f"{APP}/publish/blogger_draft.py": "# Blogger(가짜)\n",
+                 rs.ADAPTER_REL: rs.adapter_text(), rs.WIRING_REL: rs.WIRING_TEXT}
+        self.build(extra=files)
+        rows = self.rows()
+        for number in (5, 6, 7):
+            self.assertEqual(rows[number].status, MANUAL, rows[number].basis)
+        self.assertEqual(sorted(number for number, row in rows.items() if row.status == PASS), [4, 8])             # PASS 는 안전 항목(4·8)뿐이다
+
+    def test_the_command_line_report_and_exit_code_when_everything_is_open_and_wired(self):
+        """명령줄 끝에서도: 5·6·7번이 수동으로 오르고 요약·수동 목록에 그대로 나오며 종료 코드는 0 이다(PASS 는 안전 항목 4·8 뿐)."""
+        files = {f"{APP}/capabilities.py": rs.capabilities_text(**rs.switch_values(self.NAMES, self.NAMES)), f"{APP}/publish/blogger_draft.py": "# Blogger(가짜)\n",
+                 rs.ADAPTER_REL: rs.adapter_text(), rs.WIRING_REL: rs.WIRING_TEXT}
+        self.build(extra=files)
+        out = io.StringIO()
+        code = rc.main(["--root", str(self.root), "--json"], out=out, selftest_runner=rs.selftest_ok)
+        data = json.loads(out.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(data["summary"], {PASS: 2, FAIL: 0, MANUAL: 6, NOT_YET: 4})
+        self.assertEqual({row["number"]: row["status"] for row in data["rows"]}, {1: MANUAL, 2: NOT_YET, 3: NOT_YET, 4: PASS, 5: MANUAL, 6: MANUAL, 7: MANUAL, 8: PASS, 9: NOT_YET, 10: MANUAL, 11: NOT_YET, 12: MANUAL})
+        text_out = io.StringIO()
+        rc.main(["--root", str(self.root)], out=text_out, selftest_runner=rs.selftest_ok)
+        self.assertIn("요약: PASS 2 · FAIL 0 · 수동(운영자) 6 · 아직(미구현) 4", text_out.getvalue())
+        self.assertIn("운영자가 직접 해 봐야 하는 항목(수동): 1, 5, 6, 7, 10, 12", text_out.getvalue())
 
 
 class CommandLineTest(RepoCase):
@@ -1393,6 +2241,40 @@ class RealRepositoryTest(unittest.TestCase):
     def test_the_line_counting_rule_is_the_same_as_the_scanner_modules(self):
         from chanceblog_desktop.security import scan
         self.assertEqual(rc._NEWLINE.pattern, scan._NEWLINE.pattern)
+
+    def test_items_five_and_six_follow_the_truth_table_computed_from_the_real_capabilities_module(self):
+        """기대값을 `chanceblog_desktop.capabilities` 의 실제 값에서 진리표로 계산해 점검 결과와 견준다 — 스위치를 켜는 뒤 갈래가 이 시험을 또 고치지 않게 5·6번 상태를 글자로 못박지 않는다(D-910)."""
+        from chanceblog_desktop import capabilities
+        rows = {row.number: row for row in rc.run_checks(ROOT, selftest_runner=rs.selftest_ok)}
+        on = {name for name in rs.EXPECTED_ITEM56_SWITCH_NAMES if getattr(capabilities, name) is True}
+        want5 = MANUAL if set(rs.EXPECTED_PAGES_SWITCHES) <= on else NOT_YET
+        self.assertEqual(rows[5].status, want5, rows[5].basis)
+        code = any("blogger" in path.name.lower() for folder in ("publish", "service", "render") for path in (ROOT / APP / folder).rglob("*.py"))
+        if any(name in on for name in rs.EXPECTED_BLOGGER_SWITCHES) and not code:
+            want6 = FAIL
+        elif not code:
+            want6 = NOT_YET
+        else:
+            want6 = MANUAL if set(rs.EXPECTED_BLOGGER_SWITCHES) <= on else NOT_YET
+        self.assertEqual(rows[6].status, want6, rows[6].basis)
+        for number in (5, 6, 7):
+            self.assertNotEqual(rows[number].status, PASS, number)
+
+    def test_item_seven_is_manual_here_through_the_screen_adapter_and_never_pass(self):
+        """진짜 나무에서 7번은 수동이고 근거 글에 화면 어댑터(`posts_adapter`)가 보인다 — 화면이 서비스 `review` 의 진입 함수 다섯을 모두 부르고 `ui/adapters.py` 가 그것을 가져온다(D-911)."""
+        row = {item.number: item for item in rc.run_checks(ROOT, selftest_runner=rs.selftest_ok)}[7]
+        self.assertEqual(row.status, MANUAL, row.basis)
+        self.assertIn("posts_adapter", row.basis)
+        self.assertNotEqual(row.status, PASS)
+
+    def test_the_real_screen_adapter_is_found_by_the_new_evidence_through_the_real_wiring_file(self):
+        """진짜 어댑터가 새 증거로 잡힌다(다른 어댑터가 더 생겨도 이 시험은 깨지지 않게 '들어 있는가' 만 본다) — 그 어댑터를 가져오는 쪽은 `ui/adapters.py` 의 함수 안 늦은 import 다."""
+        adapters, _partial, _loose = rc._screen_evidence(rc.Repo(ROOT))
+        self.assertIn(f"{APP}/ui/posts_adapter.py", adapters)
+        files = {item.rel: item for item in rc._screen_files(rc.Repo(ROOT))}
+        adapter = files[f"{APP}/ui/posts_adapter.py"]
+        self.assertTrue(set(rs.EXPECTED_NAVER_SCREEN_CALLS) <= adapter.called)
+        self.assertTrue(any(adapter.module in other.imports for rel, other in files.items() if rel != adapter.rel), "그 어댑터를 가져오는 다른 화면 파일이 있다")
 
 
 class DocumentationTest(unittest.TestCase):
