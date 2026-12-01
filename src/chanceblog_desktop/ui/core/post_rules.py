@@ -68,7 +68,7 @@ def _without_invisible(value):
 
 def _invisible_as_spaces(value):
     """`_without_invisible` 이 지우는 글자와 같은 글자를 지우는 대신 **공백으로 바꾼** 글 — 줄바꿈·탭은 둔다. 엔진은 키 바로 앞의 글자가 영문·숫자이면 키로 읽지 않는데, 낱말 바로 뒤에 숨은 글자를 두고 키를 붙이면
-    (`낱말` + 숨은 글자 + `키`) 숨은 글자를 지운 글에서는 키가 낱말에 붙어 버려 가려지지 않는다. 눈으로 보면 낱말과 키가 갈려 있으니 그 모습을 엔진에 한 번 더 물어 본다(독립 검증 S 권고-2 의 임시 방어 — SECSEP3 ① 이 닫을 때까지의 방어이고 앞붙임은 SECSEP2 가 닫았다)."""
+    (`낱말` + 숨은 글자 + `키`) 숨은 글자를 지운 글에서는 키가 낱말에 붙어 버려 가려지지 않는다. 눈으로 보면 낱말과 키가 갈려 있으니 그 모습을 엔진에 한 번 더 물어 본다(독립 검증 S 권고-2 의 방어 — 공백 자리를 숨은 글자가 대신한 모양은 이제 엔진이 직접 가린다(SECSEP3 ①, D-822). 이 둘째 겹은 겹쳐 지키려고 그대로 둔다. 앞붙임은 SECSEP2 가 닫았다)."""
     text = _INVISIBLE.sub(" ", value)
     if text.replace("\n", "").replace("\r", "").replace("\t", "").isprintable():
         return text
@@ -85,7 +85,7 @@ def would_be_masked(value):
     if not isinstance(value, str):
         return False
     clean = _without_invisible(value)
-    for plain in dict.fromkeys((clean, _invisible_as_spaces(value))):          # 숨은 글자가 없으면 두 글이 같다 — 같은 글은 한 번만 묻는다(GUI1b 의 방어 — 공백 자리를 숨은 글자가 대신한 모양은 SECSEP3 가 닫을 때까지 여기서만 막힌다)
+    for plain in dict.fromkeys((clean, _invisible_as_spaces(value))):          # 숨은 글자가 없으면 두 글이 같다 — 같은 글은 한 번만 묻는다(GUI1b 의 방어 — 공백 자리를 숨은 글자가 대신한 모양은 이제 엔진이 직접 가리고(SECSEP3 ①, D-822) 이 둘째 겹이 겹쳐 지킨다)
         flat = " ".join(plain.split())
         if flat and display_text(flat, len(flat) + 64) != flat:
             return True
@@ -366,7 +366,7 @@ def pages_health_extra(values):
 
 def copy_blocked(text):
     """복사할 글에 키·토큰 모양이 있나 — 저장 검사기(`secret_spots`)나 가리기 엔진(`would_be_masked`)이 하나라도 건드리면 참이다(그 글은 클립보드로 보내지 않는다). 낱말 뒤에 숨은 글자를 두고 붙인 키 모양은 `would_be_masked` 가 숨은 글자를 공백으로 바꾼 글도 물어 막는다
-    (SECSEP3 ① 이 닫을 때까지의 임시 방어 — 앞붙임은 SECSEP2 가 닫았다, 재작업 1). 작업 스레드에서 부른다(글 흐름 1b, D-643)."""
+    (엔진이 공백 자리 숨은 글자를 직접 가리는 길(SECSEP3 ①, D-822)과 겹쳐 지키는 둘째 겹 — 앞붙임은 SECSEP2 가 닫았다, 재작업 1). 작업 스레드에서 부른다(글 흐름 1b, D-643)."""
     return isinstance(text, str) and bool(text) and bool(secret_spots("", text) or would_be_masked(text))
 
 
