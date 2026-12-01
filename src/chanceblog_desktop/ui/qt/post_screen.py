@@ -13,6 +13,7 @@ from ..core import tokens as K
 from ..core.text import T
 from . import components as UI
 from .blog_parts import NoticeBar
+from .pages_area import add_pages_area, add_pages_band
 from .post_parts import post_list_card, preview_card, review_card
 from .screens import page_head
 
@@ -47,6 +48,7 @@ def _loading_card(vm_loading):
 
 def _list_mode(shell, vm, outer, ui):
     state = vm["state"]
+    add_pages_band(shell, outer)                                                                 # 병합 기다리는 글 띠(그리는 코드는 `pages_area.py` — 병합 기다리는 글이 없으면 아무것도 더하지 않는다)
     if state == "loading":
         outer.addWidget(_loading_card(vm["loading"]))
     elif state == "error":
@@ -82,6 +84,7 @@ def _detail_mode(shell, vm, outer, ui):
     outer.addWidget(ui.preview)
     ui.review = review_card(shell, detail["review"])
     outer.addWidget(ui.review)
+    add_pages_area(shell, outer)                                                                 # Pages 구역(그리는 코드는 `pages_area.py` — Pages 칩을 골랐고 구역이 있는 상태일 때만 더한다)
 
 
 def posts_screen(shell, vm):

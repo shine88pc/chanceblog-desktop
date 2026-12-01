@@ -17,6 +17,7 @@ from .backup_parts import backup_section
 from .blog_parts import NoticeBar
 from .gauges import UsageBar
 from .key_parts import key_section
+from .pages_card import add_pages_connection
 from .style_dialog import style_entry_card
 
 
@@ -254,6 +255,8 @@ def purpose_card(card, shell=None):
             inner.addWidget(UI.label(card["limit"]["desc"], "caption", wrap=True))
     if card["choices"]:
         inner.addWidget(UI.label(f"{card['choices']['label']}: {' · '.join(card['choices']['items'])}", "caption", wrap=True))
+    if card["key"] == "github_repo" and shell is not None:                                   # 'GitHub 저장소' 카드의 연결 구역(UI1C-PAGES B1) — 올리기 스위치가 닫힌 판은 아무것도 더하지 않는다
+        add_pages_connection(inner, shell)
     if card.get("keys") is not None and shell is not None:
         inner.addSpacing(4)
         inner.addWidget(key_section(card["keys"], shell, card["key"]))
