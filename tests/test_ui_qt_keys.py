@@ -251,7 +251,7 @@ class ScreenTest(Base):
         self.assertIn(T["nokey_note_off"], texts)                                        # 의도적 갱신(PCSEC1 H3): 이 빌드는 외부 게시가 꺼져 있어 'Git 로그인을 써요' 라고 말하지 않는다
         self.assertNotIn(T["nokey_note"], texts)
         from chanceblog_desktop import capabilities
-        with mock.patch.object(capabilities, "EXTERNAL_WRITE", True):                    # 켜진 모양(시험에서만)은 옛 문장 그대로
+        with mock.patch.object(capabilities, "EXTERNAL_WRITE", True), mock.patch.object(capabilities, "PAGES_BRANCH_PUSH", True):          # 켜진 모양(시험에서만)은 옛 문장 그대로 — 의도적 갱신(UI1C-BASE, D-945): 외부 쓰기와 가지 올리기가 함께 열릴 때다
             opened = self.make(keys.FakeKeysProvider("not_connected"))
             self.assertIn(T["nokey_note"], [label.plain_text() for label in opened.screen_widget.findChildren(UI.Label)])
 

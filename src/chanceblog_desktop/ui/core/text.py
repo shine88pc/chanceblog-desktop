@@ -135,6 +135,12 @@ T = {
     "cd_gallery_title": "부품 모음", "cd_gallery_sub": "새 화면에서 쓸 공통 부품을 한곳에 늘어놓은 개발용 화면이에요. 모든 이름·숫자는 예시예요.",
     # 진단 정보 영역은 고정폭이라 영문·숫자만 둔다(기본 화면에는 나가지 않는다)
     "diag_purposes": "purposes", "diag_entries": "entries", "diag_keystore": "keystore", "diag_usage": "usage", "diag_ok": "ok", "diag_unavailable": "unavailable",
+    # 정보 카드의 '열려 있는 인터넷 기능' 줄(UI1C-BASE B3, 결정 D-946) — 스위치 이름이 아니라 **용도**로 만든 쉬운 말이다(스위치 이름을 `capabilities.py` 밖에 글자로 쓰면 시험이 빨개진다). 순서는 `ui/core/open_state.py` 의 `KINDS`.
+    "info_open_none": "이 버전에서 열려 있는 인터넷 기능: 없음", "info_open_some": "이 버전에서 열려 있는 기능: {names}", "info_open_sep": "·", "info_open_mismatch": "묶음 정보와 다르게 열려 있어요. 알려 주세요",
+    "open_kind_pages_branch": "GitHub 에 글 올리기", "open_kind_pages_site": "공개 주소 확인", "open_kind_blogger_input": "Blogger 로그인 정보 입력", "open_kind_blogger_oauth": "Blogger 로그인",
+    "open_kind_blogger_draft": "Blogger 초안 저장", "open_kind_update_check": "업데이트 확인", "open_kind_update_apply": "업데이트 설치", "open_kind_local_ocr": "글자 읽기(이 PC 안에서만)",
+    "open_kind_external_write": "글을 밖으로 보내는 일 허용(다른 기능과 함께일 때만 써요)",
+    "diag_open": "open_switches", "diag_none": "none",                                  # 진단 정보 영역은 고정폭이라 영문·숫자만 둔다 — 실행 때 읽은 이름 그대로(없으면 none)
 }
 
 from .blog_text import BLOG_T  # noqa: E402
