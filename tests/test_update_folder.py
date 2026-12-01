@@ -121,7 +121,7 @@ class CheckTest(FolderCase):
 
     def test_the_rules_are_the_online_rules(self):
         cases = (("낮은 판", dict(current_version="2.0.0"), "UPDATE_DOWNGRADE_BLOCKED"), ("최소 버전", dict(current_version="0.9.0"), "UPDATE_NEEDS_MANUAL_INSTALL"),
-                 ("설치 종류", dict(install_kind="velopack"), "UPDATE_NEEDS_MANUAL_INSTALL"), ("출하 키(비어 있음)", dict(keyring=keys.shipped_keyring()), "UPDATE_SIGNATURE_INVALID"),
+                 ("설치 종류", dict(install_kind="velopack"), "UPDATE_NEEDS_MANUAL_INSTALL"), ("출하 키(운영자가 만든 공개키 — 시험용 서명은 모르는 키)", dict(keyring=keys.shipped_keyring()), "UPDATE_SIGNATURE_INVALID"),
                  ("현재 버전이 글이 아님", dict(current_version="not-a-version"), "UPDATE_CHECK_FAILED"))
         for label, overrides, code in cases:
             with self.subTest(label=label):

@@ -25,7 +25,7 @@ from chanceblog_desktop.update import keys  # noqa: E402
 SRC = ROOT / "src" / "chanceblog_desktop" / "update"
 
 
-# 운영자가 오프라인에서 만들어 요청 글의 지문과 대조한 출하 공개키(결정 D-902, 확인 E-2) — (역할, 공개키 base64, 지문). 키를 바꾸는 변경은 이 표도 함께 고치는 T3 다.
+# 운영자가 오프라인에서 만든 출하 공개키(결정 D-902, 확인 E-2 — 운영자가 PR 에서 오프라인 출력과 대조해 병합했다) — (역할, 공개키 base64, 지문). 키를 바꾸는 변경은 이 표도 함께 고치는 T3 다.
 EXPECTED_SHIPPED = (
     ("current", "91xsFCf6gX1ItoYfe7ucNkfPxv94uPFvRze2a2B4YWY=", "67283b2a5df9b854"),
     ("spare", "/7pHvoTDV6IBIxW8gFvpmCZsbXlPdJqwniBML05W7t8=", "db885eadefbacd05"),
