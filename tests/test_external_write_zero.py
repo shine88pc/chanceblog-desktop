@@ -21,6 +21,9 @@ import service_support as ss  # noqa: E402
 from chanceblog_desktop.service import cli  # noqa: E402
 from chanceblog_desktop.service.context import make_context  # noqa: E402
 from chanceblog_desktop.ui.adapters import ServiceHomeProvider  # noqa: E402
+from chanceblog_desktop.ui.core.blogger import ApproveRequest, CheckRequest, LoginRequest, ReviewRequest, RevokeRequest  # noqa: E402
+from chanceblog_desktop.ui.core.blogger import DisconnectRequest as BloggerDisconnectRequest  # noqa: E402
+from chanceblog_desktop.ui.core.blogger import SaveRequest as SaveRequest_  # noqa: E402
 from chanceblog_desktop.ui.core.drafts import SaveRequest  # noqa: E402
 from chanceblog_desktop.ui.core.pages import (AbandonRequest, ConnectRequest, DeployRequest, DisconnectRequest, LegacyCancelRequest, MergeCheckRequest, PlanRequest, PublishRequest)  # noqa: E402
 
@@ -139,6 +142,7 @@ class EveryScreenActionTest(unittest.TestCase):
             Path(data).mkdir(parents=True, exist_ok=True)                                              # 데이터 폴더를 먼저 만든다 — 저장한 초안 동작이 글 보관함 파일을 만들 때 폴더가 이미 있다
             home = ServiceHomeProvider(data)                                                           # 기본 부품(make_context)으로 만든 홈 공급자와 짝 공급자들
             blogs, candidates, drafts, seeds, keys = home.blogs_provider(), home.candidates_provider(), home.drafts_provider(), home.seeds_provider(), home.connections_provider()
+            blogger = home.blogger_provider()                                                           # 설정의 Blogger 연결 구역·글 상세의 'Blogger 초안' 카드가 서비스로 가는 문(UI1C-BLOGGER — 꺼진 채로는 쓰기가 관문에서 막히고 읽기는 파일만 읽는다)
             backups = home.backups_provider()                                                           # 설정 화면의 백업·복원 카드가 서비스로 가는 문(BACKUPUI — 목록·지금 백업·복원·멈춘 복원 되돌리기)
             pages = home.pages_provider()                                                               # 'GitHub 에 글 올리기'(UI1C-PAGES B1)가 서비스로 가는 문 — 연결·올리기·병합 확인·공개 확인 열 동작
             Path(data).mkdir(parents=True, exist_ok=True)                                               # 데이터 폴더를 먼저 만든다 — 없으면 어댑터가 첫 줄에서 `DATA_DIR_NOT_FOUND` 로 끝나 실제 길이 돌지 않는다
@@ -169,6 +173,11 @@ class EveryScreenActionTest(unittest.TestCase):
                 ("pages.plan_publish", lambda: pages.plan_publish(PlanRequest("ffffffff"), progress, cancelled)), ("pages.publish", lambda: pages.publish(PublishRequest("ffffffff", True), progress, cancelled)),
                 ("pages.merge_check", lambda: pages.merge_check(MergeCheckRequest("ffffffff"), progress, cancelled)), ("pages.abandon", lambda: pages.abandon(AbandonRequest("ffffffff", True), progress, cancelled)),
                 ("pages.check_deploy", lambda: pages.check_deploy(DeployRequest("ffffffff"), progress, cancelled)), ("pages.cancel_legacy", lambda: pages.cancel_legacy(LegacyCancelRequest("ffffffff", True), progress, cancelled)),
+                ("blogger.load_state", lambda: blogger.load_state(progress, cancelled)), ("blogger.load_post_state", lambda: blogger.load_post_state("0" * 8, progress, cancelled)),
+                ("blogger.login", lambda: blogger.login(LoginRequest("blogger_en", lambda url: True, True), progress, cancelled)), ("blogger.check_blog", lambda: blogger.check_blog(CheckRequest("blogger_en", True), progress, cancelled)),
+                ("blogger.disconnect", lambda: blogger.disconnect(BloggerDisconnectRequest("blogger_en", True, True, True), progress, cancelled)), ("blogger.review", lambda: blogger.review(ReviewRequest("0" * 8, "blogger_en", ("a",)), progress, cancelled)),
+                ("blogger.approve", lambda: blogger.approve(ApproveRequest("0" * 8, "blogger_en", 1, True), progress, cancelled)), ("blogger.revoke", lambda: blogger.revoke(RevokeRequest("0" * 8, "blogger_en"), progress, cancelled)),
+                ("blogger.save_draft", lambda: blogger.save_draft(SaveRequest_("0" * 8, "blogger_en", 1, True), progress, cancelled)),
             ]
             with og.Tripwire() as wire:
                 for label, call in calls:
@@ -187,7 +196,7 @@ class EveryScreenActionTest(unittest.TestCase):
         import ast
         ui = ss.ROOT / "src" / "chanceblog_desktop" / "ui"
         found = set()
-        for name, prefix in (("adapters.py", "home"), ("blogs_adapter.py", "blogs"), ("candidates_adapter.py", "candidates"), ("drafts_adapter.py", "drafts"), ("seeds_adapter.py", "seeds"), ("keys_adapter.py", "keys"), ("backups_adapter.py", "backups"), ("pages_adapter.py", "pages")):
+        for name, prefix in (("adapters.py", "home"), ("blogs_adapter.py", "blogs"), ("candidates_adapter.py", "candidates"), ("drafts_adapter.py", "drafts"), ("seeds_adapter.py", "seeds"), ("keys_adapter.py", "keys"), ("backups_adapter.py", "backups"), ("pages_adapter.py", "pages"), ("blogger_adapter.py", "blogger")):
             tree = ast.parse((ui / name).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.ClassDef) and node.name.startswith("Service") and node.name != "ServiceEngine":
@@ -198,7 +207,8 @@ class EveryScreenActionTest(unittest.TestCase):
                     "candidates.make_candidates", "drafts.make_draft", "drafts.save_draft", "drafts.list_saved", "drafts.open_saved", "drafts.restore_photos", "drafts.clear_photos_trash", "drafts.delete_saved", "seeds.load_seeds", "seeds.set_state", "seeds.set_states", "seeds.edit_seed", "seeds.create_seed", "seeds.preview_import",
                     "seeds.apply_import", "keys.add_key", "keys.remove_key", "keys.set_key_state", "keys.rename_key", "keys.move_key", "keys.test_key",
                     "backups.load_backups", "backups.create_backup", "backups.restore_backup", "backups.revert_interrupted",
-                    "pages.load_connection", "pages.connect", "pages.disconnect", "pages.check_access", "pages.plan_publish", "pages.publish", "pages.merge_check", "pages.abandon", "pages.check_deploy", "pages.cancel_legacy"}
+                    "pages.load_connection", "pages.connect", "pages.disconnect", "pages.check_access", "pages.plan_publish", "pages.publish", "pages.merge_check", "pages.abandon", "pages.check_deploy", "pages.cancel_legacy",
+                    "blogger.load_state", "blogger.load_post_state", "blogger.login", "blogger.check_blog", "blogger.disconnect", "blogger.review", "blogger.approve", "blogger.revoke", "blogger.save_draft"}
         self.assertEqual(found, expected, "화면 어댑터의 공개 동작과 이 시험의 표가 달라졌다 — 새 동작을 표에 더한다")
 
 
