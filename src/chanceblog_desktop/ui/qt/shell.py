@@ -40,6 +40,7 @@ from .references_dialog import ReferencesDialog
 from .ocr_runner import OcrRunner
 from .photo_screen import DIALOG_WIDTH as PHOTO_DIALOG_WIDTH
 from .photo_screen import PhotoSheet
+from .pages_actions import PagesActionsMixin
 from .post_flow import PostFlowMixin
 from .post_history_flow import HistoryFlowMixin
 from .style_dialog import DIALOG_WIDTH as STYLE_DIALOG_WIDTH
@@ -95,15 +96,20 @@ def qt_files_picker(parent, title, filter_text):
     return list(paths)
 
 
-class AppShell(HistoryFlowMixin, PostFlowMixin, QMainWindow):
-    def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None):
+def qt_folder_picker(parent, title):
+    """저장소 폴더 하나를 고르는 윈도 대화상자 — 고른 폴더의 **위치**(고르지 않으면 빈 글). 폴더 안을 읽거나 바꾸지 않는다(시험은 이 대화상자 대신 가짜 선택기를 넣는다)."""
+    return QFileDialog.getExistingDirectory(parent, title, "")
+
+
+class AppShell(PagesActionsMixin, HistoryFlowMixin, PostFlowMixin, QMainWindow):
+    def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None, folder_picker=None, pages=None):
         super().__init__()
         self.version_info = version_info or read_version()                                # 사이드바 아래에 보일 버전(`v0.0.0` 또는 `개발 버전`)
         self.clock = clock or SystemClock()                                              # 시계는 주입한다(시험·사진은 가짜 시계) — 위젯이 `datetime.now()` 를 직접 부르지 않는다
         self._relayout_timer = QTimer(self)                                              # 다시 그린 뒤·창 크기를 바꾼 뒤 한 번, 화면의 배치를 처음부터 다시 계산한다(굳어 버린 행 높이를 푼다 — `screens.relayout_screen`)
         self._relayout_timer.setSingleShot(True)
         self._relayout_timer.timeout.connect(self._relayout)
-        self.state = AppState(provider, runner=runner, connections=connections, version=self.version_info, blogs=blogs, seeds=seeds, candidates=candidates, drafts=drafts, backups=backups, photos=photos, ocr=ocr, posts=posts)           # 설정 화면의 '정보' 묶음이 사이드바와 같은 버전을 보인다
+        self.state = AppState(provider, runner=runner, connections=connections, version=self.version_info, blogs=blogs, seeds=seeds, candidates=candidates, drafts=drafts, backups=backups, photos=photos, ocr=ocr, posts=posts, pages=pages)           # 설정 화면의 '정보' 묶음이 사이드바와 같은 버전을 보인다
         self.ocr_runner = OcrRunner(self.state.ocr_panel, parent=self, **(ocr_options or {})) if self.state.ocr_panel is not None else None      # 글자 읽기(선택 기능, D-513) — 도구가 없거나 `LOCAL_OCR` 가 꺼져 있으면 없다(사진 정리 창은 지금과 같다)
         self._clipboard = clipboard or qt_clipboard_set
         self._environment = environment or self._read_environment                        # 진단 정보 복사에 넣을 이 PC 의 값(윈도 빌드 번호·화면 배율 — `{"windows_build": 정수, "scale_percent": 정수}`)을 읽는 함수(시험은 가짜를 주입한다)
@@ -112,6 +118,7 @@ class AppShell(HistoryFlowMixin, PostFlowMixin, QMainWindow):
         self._close_confirmed = False                                                    # 앱을 닫을 때 고친 내용이 사라진다는 확인창에서 `그래도 닫기` 를 눌렀다
         self._drafts_side = None                                                         # 초안 화면을 그릴 때의 두 칸 배치 여부(창 논리 폭이 문턱을 넘으면 다시 그린다)
         self._file_picker = file_picker or qt_file_picker                                 # 이미지 위치를 고르는 대화상자(시험·사진은 가짜 선택기를 주입한다)
+        self._folder_picker = folder_picker or qt_folder_picker                            # 저장소 폴더 위치를 고르는 대화상자('GitHub 저장소' 카드의 `폴더 연결` — 시험은 가짜 선택기를 주입한다)
         self._files_picker = files_picker or qt_files_picker                              # 사진 여러 장의 위치를 고르는 대화상자('사진 정리' — 시험은 가짜 선택기를 주입한다)
         self.photo_form = None                                                            # 열려 있는 '사진 정리' 창의 안쪽 부품(없으면 None)
         self.photo_preview_maker = photo_preview_maker                                    # 사진 미리보기를 만드는 함수(시험은 가짜를 주입한다 — 없으면 `imagecheck` 로 메모리에서만 만든다)
@@ -220,6 +227,7 @@ class AppShell(HistoryFlowMixin, PostFlowMixin, QMainWindow):
         self.references = ReferenceLibrary(references or (paired_references() if paired_references else FakeReferencesProvider()))
         self.references_form = None                                                      # 열려 있는 보관함 대화상자의 안쪽 부품(없으면 None)
         self._init_posts()                                                               # 글 검토 화면(글 흐름 1a, 결정 D-620)의 작업 다리와 대화상자 자리 — 동작은 `post_flow.py` 의 `PostFlowMixin` 이 한다
+        self._init_pages()                                                                # 'GitHub 에 글 올리기'(Pages) 화면(UI1C-PAGES B1, 결정 D-920)의 작업 다리 — 동작은 `pages_actions.py` 의 `PagesActionsMixin` 이 한다. 쓰기는 사용자가 단추를 눌렀을 때만이다
         self._init_history()                                                             # 발행 기록 화면(글 흐름 1b, 결정 D-649)의 작업 다리 둘(목록·작업 로그) — 동작은 `post_history_flow.py` 의 `HistoryFlowMixin` 이 한다. 읽기뿐이다
         self.setMinimumSize(*K.LAYOUT["window_min"])
         self.resize(*self.default_size())
@@ -562,6 +570,7 @@ class AppShell(HistoryFlowMixin, PostFlowMixin, QMainWindow):
                 self.state.start_conn_load(**self.conn_bridge.callbacks())
                 if self.state.backups is not None:
                     self.state.backups.start_load(**self.backups_bridge.callbacks())
+                self._pages_opened()                                                      # 'GitHub 저장소' 카드의 연결 구역이 쓸 연결 정보(파일만 읽는다 — 올리기 스위치가 닫힌 판은 읽지 않는다)
             elif key == "blogs":                                                      # 블로그 관리 화면도 열 때마다 읽는다(읽기만 — 파일도 폴더도 만들지 않는다). 쓰는 중이면 읽지 않는다
                 self.state.blogs.start_load(**self.blogs_bridge.callbacks())
             elif key == "seed":                                                       # Seed 관리 화면도 열 때마다 읽는다(읽기만). 쓰는 중이면 읽지 않는다
@@ -570,6 +579,7 @@ class AppShell(HistoryFlowMixin, PostFlowMixin, QMainWindow):
                 self.state.candidates.start_load(**self.cand_bridge.callbacks())
             elif key == "posts":                                                      # 글 검토 화면도 열 때마다 목록(과 열어 둔 글)을 읽는다(읽기만 — 파일도 폴더도 만들지 않는다). 쓰는 중이면 읽지 않는다
                 self._posts_opened()
+                self._pages_opened()                                                      # 'GitHub 에 올리기' 구역과 병합 기다리는 띠가 쓸 연결 정보(파일만 읽는다 — 올리기 스위치가 닫힌 판은 읽지 않는다)
             elif key == "history":                                                    # 발행 기록 화면도 열 때마다 목록(과 펼쳐 둔 작업 로그)을 읽는다(읽기만 — 파일도 폴더도 만들지 않는다)
                 self._history_opened()
             elif key == "drafts" and self.state.drafts.state == "empty":              # 초안 작성 화면을 후보 없이 열면 저장한 초안 목록을 읽는다(읽기만 — 저장 기능이 있는 공급자만)
@@ -2755,6 +2765,7 @@ class AppShell(HistoryFlowMixin, PostFlowMixin, QMainWindow):
             job = self.state.runner.job(SEEDS_WRITE_KEY)
             if job is not None:
                 job.join(WRITE_CLOSE_WAIT)
+        self._pages_close_cancel()                                                # 지금 도는 일이 취소할 수 있는 일(Pages 공개 주소 확인)일 때만 취소 신호를 먼저 보낸다(나머지 쓰기에는 보내지 않는다 — D-927)
         self._posts_close_wait()                                                  # 글 쓰기(가져오기·검토·승인)도 중간에 끊을 수 없다(한 트랜잭션) — 끝나기를 기다린다
         if self.state.candidates.busy:                                            # 후보 만들기도 중간에 끊을 수 없다(한 트랜잭션) — 끝나기를 기다린다
             job = self.state.runner.job(CANDIDATES_WRITE_KEY)

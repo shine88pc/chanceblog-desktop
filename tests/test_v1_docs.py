@@ -826,5 +826,39 @@ class RealChangelogTopSectionTest(unittest.TestCase):
         self.assertTrue(body.startswith(notes.split(chr(10))[0]))
 
 
+class PersonalPcTestPagesStepTest(unittest.TestCase):
+    """UI1C-PAGES(B1) — 시험지 초안 9단계가 누르라고 하는 화면 낱말이 앱의 글자 표 `T` 의 값과 **정확히 같다**(부분 일치가 아니다). 낱말 목록을 새 시험으로 덧붙인다(위의 `labels` 줄은 다른 갈래와 겹치지 않게 그대로 둔다 — REVIEW W-11)."""
+    LABELS = ("글 검토", "글 가져오기", "글 종류", "Markdown 글", "제목", "본문", "가져오기", "GitHub Pages", "GitHub Pages 검토 값", "분야", "언어", "대표 이미지 주소", "검토 시작", "승인하기", "승인", "발행·연결", "설정",
+              "폴더 연결", "올리기 권한 확인", "연결 끊기", "끊기", "GitHub 에 올리기", "올리기", "취소", "병합했는지 확인", "병합하지 않기로 했어요", "공개 주소 확인", "주소 복사", "중단",
+              "병합 기다리는 중", "올림(공개 확인 전)", "공개됨", "승인됨", "실패")
+
+    def setUp(self):
+        self.text = read("docs/PERSONAL_PC_TEST_V1_DRAFT.md")
+        self.step9 = part(self.text, "## 9단계.", "## 10단계.")
+
+    def test_every_screen_word_the_ninth_step_tells_the_operator_to_press_or_read_is_a_real_app_word_and_is_written_in_the_step(self):
+        real = {value for value in T.values() if isinstance(value, str)}
+        for label in self.LABELS:
+            with self.subTest(label=label):
+                self.assertIn(label, real, f"9단계가 부르는 '{label}' 이 앱의 화면 글자에 없다 — 화면 글자를 바꾼 갈래가 시험지 초안 9단계의 같은 글자도 함께 고친다")
+                self.assertIn(label, self.step9, label)
+
+    def test_the_connection_card_name_is_the_name_of_the_connection_purpose_and_not_a_screen_table_value(self):
+        self.assertEqual(connections.PURPOSES["github_repo"].label, "GitHub 저장소", "연결 용도 이름을 바꾼 갈래가 시험지 초안의 같은 이름도 함께 고친다")
+        self.assertIn("`GitHub 저장소` 카드", self.step9)
+
+    def test_the_step_keeps_both_halves_the_two_new_checks_and_the_safety_sentences_about_the_compare_link(self):
+        for needle in ("**1부 — 공개 영향 없음(병합하지 않습니다)**", "**2부 — 글이 공개됩니다(1부가 통과한 뒤, 번호 있는 확인을 한 번 더 받습니다)**", "**9-4a. ", "**9-4b. ", "앱이 브라우저로 열지 않습니다",
+                       "`취소` 가 처음부터 선택돼 있어 Enter 만 쳐서는 올라가지 않습니다", "**글자로**", "앱은 올라간 글을 지우지 않으므로"):
+            self.assertIn(needle, self.step9, needle)
+
+    def test_the_overview_row_and_the_report_rows_carry_the_new_times_and_questions(self):
+        for needle in ("45분(추정 — 1부 25분·2부 20분, 공개 확인 기다림 별도)", "앱이 비교 주소를 브라우저로 열었나(예/아니요):", "합치기 요청(PR)의 자동 검사 결과(초록/빨강):", "배포 뒤 열리기까지 걸린 시간(대략):"):
+            self.assertIn(needle, self.text, needle)
+        report = part(self.text, "## 11단계. 결과 보고", "## 12단계")
+        for row_id in ("9-4", "9-6", "9-7"):
+            self.assertEqual(len([line for line in report.splitlines() if line.startswith(f"| {row_id} |")]), 1, row_id)
+
+
 if __name__ == "__main__":
     unittest.main()

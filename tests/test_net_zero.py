@@ -127,7 +127,7 @@ class EverySwitchAloneTest(unittest.TestCase):
             progress, cancelled = (lambda *a, **k: None), (lambda: False)
             for call in (lambda: home.load_home(progress, cancelled), lambda: home.load_connections(progress, cancelled), lambda: home.blogs_provider().load_blogs(progress, cancelled),
                          lambda: home.candidates_provider().load_candidates(progress, cancelled), lambda: home.drafts_provider().list_saved(progress, cancelled), lambda: home.seeds_provider().load_seeds(progress, cancelled),
-                         lambda: home.backups_provider().load_backups(progress, cancelled)):
+                         lambda: home.backups_provider().load_backups(progress, cancelled), lambda: home.pages_provider().load_connection(progress, cancelled)):
                 with contextlib.suppress(Exception):
                     call()
             unregister_all()

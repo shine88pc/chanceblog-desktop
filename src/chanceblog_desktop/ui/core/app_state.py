@@ -28,6 +28,8 @@ from .keys_view import KeysController
 from .notify import ToastPolicy
 from .photo_ocr_panel import OcrPanel
 from .photo_ocr_view import OcrBoard
+from .pages_fake import FakePagesProvider
+from .pages_view import PagesController
 from .photo_view import FakePhotoProvider
 from .post_fake import FakePostsProvider
 from .post_history_view import HistoryController
@@ -137,7 +139,7 @@ def trend_vm(topic):
 
 
 class AppState:
-    def __init__(self, provider=None, *, runner=None, connections=None, version=None, blogs=None, seeds=None, candidates=None, drafts=None, backups=None, photos=None, ocr=None, posts=None):
+    def __init__(self, provider=None, *, runner=None, connections=None, version=None, blogs=None, seeds=None, candidates=None, drafts=None, backups=None, photos=None, ocr=None, posts=None, pages=None):
         self.provider = provider or FakeHomeProvider()
         self.runner = runner or JobRunner()
         self.version = version                                       # 앱이 이미 읽어 둔 버전(`VersionInfo`) — 설정 화면의 '정보' 묶음이 보인다. 이 순수 상태는 파일을 읽지 않는다(못 받으면 '개발 버전')
@@ -188,11 +190,17 @@ class AppState:
         self.posts = PostsController(self.posts_provider, self.runner)
         # 발행 기록(글 흐름 1b, D-649·D-650) — 글 검토와 같은 공급자의 읽기 둘(목록·작업 로그)만 쓴다. 읽기뿐이라 쓰기 틈새(`save_gate`)가 필요 없다
         self.history = HistoryController(self.posts_provider, self.runner)
+        # 'GitHub 에 글 올리기'(Pages, UI1C-PAGES B1, 결정 D-920–D-929) — 공급자는 **주입값 → 홈 공급자의 짝(`pages_provider()`) → 가짜** 순서로 정한다(진짜 앱은 짝이 있어 가짜가 보이지 않는다 — D-924, `PagesProductionWiringTest`).
+        # 쓰는 일은 사용자가 단추를 눌렀을 때만이고 글 흐름과 같은 작업 열쇠(`posts-write`)를 쓴다. 닫힌 판에서는 단추가 없고 공급자를 부르지 않는다
+        paired_pages = getattr(self.provider, "pages_provider", None)
+        self.pages_provider = pages if pages is not None else (paired_pages() if paired_pages else FakePagesProvider())
+        self.pages = PagesController(self.pages_provider, self.runner)
+        self.pages.posts_changed = self._posts_epoch_up
         # 사진 정리(사진 연동 2단계, D-499) — 사진 파일을 읽기만 하는 짝 공급자(`ui/photo_adapter.py`). 사진 목록은 초안 컨트롤러(`self.drafts.photos`)가 들고 있고 저장한 초안을 저장·열기·지우기할 때 초안 공급자가 함께 다룬다(3단계). 짝이 없으면(예시 화면·시험) 파일을 읽지 않는 가짜다
         paired_photos = getattr(self.provider, "photos_provider", None)
         self.drafts.photos.provider = photos if photos is not None else (paired_photos() if paired_photos else FakePhotoProvider())
         # 복원 중 저장 겹침 막기(F030, D-534) — 복원이 도는 동안은 저장 길을, 저장 길이 도는 동안은 복원을 시작하지 않는다(`save_gate.py`). 지금 백업(만들기)은 읽기만 해서 막지 않는다
-        for controller in (self.blogs, self.seeds, self.candidates, self.drafts, self.posts):
+        for controller in (self.blogs, self.seeds, self.candidates, self.drafts, self.posts, self.pages):
             controller.save_gate = self.save_blocked
         if self.backups is not None:
             self.backups.restore_gate = self.writers_busy
@@ -222,9 +230,13 @@ class AppState:
         """복원(또는 안전 사본으로 되돌리기)이 도는 중이라 다른 화면의 저장·복제·삭제·승인·등록·후보 만들기를 시작하면 안 되나(F030, D-534) — 복원이 파일을 통째로 바꾸는 사이에 같은 파일에 쓰면 서로 덮어쓴다. 각 컨트롤러의 `save_gate` 이다."""
         return self.backups is not None and self.backups.restoring
 
+    def _posts_epoch_up(self):
+        """Pages 쓰기가 끝났다 — 그 전에 시작한 글 목록·글 읽기는 쓰기 전 모습이라 받지 않는다(글 흐름 컨트롤러의 세대 번호를 올린다)."""
+        self.posts.epoch += 1
+
     def writers_busy(self):
         """복원이 바꾸는 파일(글 보관함·주제 보관함·채널 프로필·Seed)에 쓰는 일이 도는 중인가 — 그런 일이 도는 동안은 복원을 시작하지 않는다(`BackupController.restore_gate`). 저장한 초안은 목록·열기도 같은 작업 이름이라 함께 센다(잠깐이라 조심하는 쪽이다)."""
-        return bool(self.blogs.busy or self.seeds.busy or self.candidates.busy or self.drafts.store_busy or self.posts.busy)
+        return bool(self.blogs.busy or self.seeds.busy or self.candidates.busy or self.drafts.store_busy or self.posts.busy or self.pages.busy)
 
     def nav(self, key, force=False):
         """화면을 옮긴다. 초안 작성 화면을 떠날 때 고친 내용이 있으면 `force`(확인창에서 `그래도 이동` 을 눌렀다)가 아니면 옮기지 않는다 — 그리고 떠나면 초안은 메모리에서 지운다(저장하지 않는다)."""
@@ -497,6 +509,7 @@ class AppState:
             if controller is not None:                                                       # 백업은 짝 공급자가 없으면 없다
                 slots.append((getattr(controller, "failure", None), getattr(controller, "failed_at", None)))
         slots.append((self.posts.detail_failure, self.posts.detail_failed_at))                # 글 검토에서 글 하나를 읽지 못한 실패(목록의 실패와 따로 쥔다)
+        slots.append((self.pages.conn_failure, None))                                         # Pages 연결 정보를 읽지 못한 실패(글 상세 구역의 쓰기 실패는 알림 줄뿐이라 코드를 들고 있지 않다)
         slots.append((self.history.log_failure, self.history.log_failed_at))                   # 발행 기록의 작업 로그를 읽지 못한 실패(목록의 실패와 따로 쥔다)
         if getattr(self.drafts, "list_state", "") == "error":                                  # 저장한 초안 목록을 못 읽은 것 — 초안 작성이 따로 들고 있는 읽기 실패(목록 자리의 오류·`다시 시도`)이고 시각은 없다
             slots.append((getattr(self.drafts, "list_failure", None) or object(), None))        # 실패 값이 비었으면 코드를 모르는 실패(빈 값)로 센다

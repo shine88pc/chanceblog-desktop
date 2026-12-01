@@ -62,6 +62,10 @@ POST_T = {
     "post_confirm_title": "이 글을 승인할까요?",
     "post_confirm_body": "{name} · 판 {revision}\n\n승인은 '이대로 내보내도 좋다' 는 내 표시일 뿐이에요. 승인해도 이 앱은 글을 어디에도 올리지 않아요(이 버전에서는 외부로 올리는 기능이 꺼져 있어요). 승인은 언제든 취소할 수 있어요.",
     "post_confirm_ok": "승인", "post_confirm_cancel": "취소",
+    # 열린 판의 Pages 글에서만 쓰는 새 문장(UI1C-PAGES B1, 결정 D-928·F-26) — 닫힌 판과 네이버 글은 위의 옛 문장 그대로다('이 앱은 글을 어디에도 올리지 않아요' 는 켜진 판의 Pages 글에는 거짓이다)
+    "post_sub_open": "가져온 글을 안전하게 미리 보고, 검사 결과를 읽은 뒤 승인해요. 승인은 '이대로 내보내도 좋다' 는 내 표시일 뿐이에요. GitHub Pages 글은 승인해도 바로 올라가지 않고, 올리려면 따로 ‘GitHub 에 올리기’ 를 눌러 한 번 더 확인해요.",
+    "post_confirm_body_open": "{name} · 판 {revision}\n\n승인은 '이대로 내보내도 좋다' 는 내 표시일 뿐이에요. 승인해도 바로 올라가지 않아요 — 올리려면 따로 ‘GitHub 에 올리기’ 를 눌러 한 번 더 확인해요. 승인은 언제든 취소할 수 있어요.",
+    "post_done_approved_open": "승인했어요. 아직 아무 곳에도 올라가지 않았어요.",
     # 검토 결과
     "post_res_title": "검토 결과", "post_res_for": "{name} · 판 {revision} 에 대한 결과예요.",
     "post_res_none": "아직 이 글의 검토 결과가 없어요. '검토 시작' 을 누르면 검사하고 결과를 보여 드려요.",
