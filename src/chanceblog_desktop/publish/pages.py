@@ -33,7 +33,7 @@ from ..core import use_vendored_core
 from ..errors import UNEXPECTED, AppError
 from ..render.pages import KST, front_matter_problems, post_path
 from ..security import scan
-from ..security.mask import _INVISIBLE, _strip_invisible, has_key_shape_anywhere, mask       # 비밀을 눈에 안 보이는 글자로 쪼갠 것도 찾으려고 같은 패키지의 정리 함수를 쓴다
+from ..security.mask import _INVISIBLE, _strip_invisible, anchored_space_read, has_key_shape_anywhere, hidden_as_space, mask       # 비밀을 눈에 안 보이는 글자로 쪼갠 것도 찾으려고 같은 패키지의 정리 함수를 쓴다
 from . import gitrepo
 from .gitrepo import BRANCH_NAME, BRANCH_PREFIX, EXPECTED_ORIGIN, EXPECTED_OWNER, EXPECTED_REPO, MAIN, inspect_repo, run_git, sync_latest
 
@@ -93,9 +93,11 @@ def secret_labels(text):
     ③ 앱의 가리기 목록(`security/mask.has_key_shape` — `sk-proj-`·Anthropic·npm·JWT·Bearer·Slack 웹훅·개인 키 머리말과 최근에 생긴 접두사 모양)을 글 끝까지. 예전에는 ①만 봐서 복사 관문·저장 관문이 막는 모양을 이 관문이 놓쳤다.
     값은 돌려주지 않는다 — 이름뿐이다. 눈에 안 보이는 글자로 쪼갠 키도 같은 방식으로 찾는다.
     **숨은 글자가 든 글은 눈이 둘이다**(SECSEP2, 결정 D-820): 숨은 글자를 지운 글(쪼갠 키를 다시 잇는다)과 원문(숨은 글자가 앞뒤 경계가 되어 `낱말 + 숨은 글자 + 키` 로 붙은 키를 찾는다) — ①·②에 둘 다 건다.
-    ③ 앱의 가리기 목록은 원문에 건다: 엔진(`has_key_shape_anywhere`)이 안에서 지운 글 눈·원문 눈·이음 눈(낱말에 붙고 속도 쪼개진 키)을 모두 쓰고, 20만 자를 넘는 글은 숨은 글자 덩어리를 줄여 창으로 나눠 본다(창 경계에 걸친 패딩 속 키까지 — SP-6 F1). 이 함수 밖의 올리기 길(Blogger 초안 등)도 보내는 글 그대로를 이 함수에 건넨다(지운 글을 따로 만들어 넘기지 않는다)."""
+    ③ 앱의 가리기 목록은 원문에 건다: 엔진(`has_key_shape_anywhere`)이 안에서 지운 글 눈·원문 눈·이음 눈(낱말에 붙고 속도 쪼개진 키)을 모두 쓰고, 20만 자를 넘는 글은 숨은 글자 덩어리를 줄여 창으로 나눠 본다(창 경계에 걸친 패딩 속 키까지 — SP-6 F1). 이 함수 밖의 올리기 길(Blogger 초안 등)도 보내는 글 그대로를 이 함수에 건넨다(지운 글을 따로 만들어 넘기지 않는다).
+    **공백 자리 눈**(SECSEP3, 결정 D-822): 글자 그대로의 공백을 요구하는 정본 패턴·저장 검사 규칙(개인 키 머리말·`Bearer`)은 공백 자리를 숨은 글자가 대신한 글에도 건다 — 숨은 글자 덩어리와 공백 모양 글자(범주 Zs — U+1680 같은 것)를 공백 한 칸으로 읽은 글(`hidden_as_space`)이 세 번째 눈이고,
+    엔진(`has_key_shape_anywhere`)은 안에서 틈 눈으로 같은 일을 한다(이름은 찾은 눈이 붙인다 — 낱말 안쪽에도 숨은 글자가 섞인 모양은 엔진의 일반 이름이 붙는다)."""
     clean = _strip_invisible(text)
-    views = (clean,) if len(clean) == len(text) else (clean, text)               # 숨은 글자가 있다 — 지운 글과 원문 둘 다 본다(숨은 글자가 없으면 눈은 하나라 예전 그대로다)
+    views = tuple(dict.fromkeys((clean, hidden_as_space(text, clean), anchored_space_read(text, clean), text)))               # 지운 글·숨은 글자와 공백 모양 글자를 공백 한 칸으로 읽은 글(`hidden_as_space`, SECSEP3 결정 D-822)·원문을 본다(숨은 글자도 공백 모양 글자도 없으면 셋이 같은 글이라 눈은 하나뿐이고 예전 그대로다)
     found = set()
     for view in views:
         found.update(label for label, _preview in find_secrets(view))
