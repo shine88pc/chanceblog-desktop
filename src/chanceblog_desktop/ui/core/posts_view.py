@@ -19,6 +19,7 @@ from dataclasses import replace
 from ...content import status as st
 from . import post_rules as rules
 from .jobs import JobFailure
+from .open_state import read_open_state
 from .posts import (KINDS, NAVER_PLATFORMS, PAGES, PLATFORMS, ApproveRequest, CopiedRequest, ImportRequest, RecordRequest, ReviewRequest, RevokeRequest)
 from .save_gate import blocked_while_restoring
 from .text import T
@@ -44,6 +45,11 @@ RECORD_KEPT_KINDS = ("address", "secret", "input", "other", "locked", "disk", "i
 
 PAGES_FIELDS = ("category", "lang", "image_url", "tags", "description")      # Pages 값 칸의 이름들
 KEPT_OPEN_KINDS = ("input", "check", "secret", "other", "locked", "disk", "io")   # Pages 값 대화를 열어 둔 채 이유만 보이는 실패 종류(값은 칸에 그대로다)
+
+
+def _publish_open(platform):
+    """열린 판(가지 올리기가 열려 있다)의 Pages 글이면 참 — 그때만 '이 앱은 글을 어디에도 올리지 않아요' 대신 새 문장(`_open` 열쇠)을 쓴다(F-26, D-928). 닫힌 판과 네이버 글은 옛 문장 그대로다."""
+    return platform == PAGES and read_open_state().pages_push
 
 
 def _failure_text(failure):
@@ -424,7 +430,7 @@ class PostsController:
             return None
         detail = self.detail
         self.approve_asked = (detail.project_id, self.platform, detail.revision)
-        return {"title": T["post_confirm_title"], "body": T["post_confirm_body"].format(name=rules.platform_text(self.platform), revision=detail.revision), "ok": T["post_confirm_ok"], "cancel": T["post_confirm_cancel"]}
+        return {"title": T["post_confirm_title"], "body": T["post_confirm_body_open" if _publish_open(self.platform) else "post_confirm_body"].format(name=rules.platform_text(self.platform), revision=detail.revision), "ok": T["post_confirm_ok"], "cancel": T["post_confirm_cancel"]}
 
     def similarity_approval(self):
         """`그래도 승인하기`(두 블로그 글이 많이 비슷한 것을 알고도 승인 — 글 흐름 1b, D-646)를 켤 수 있나 → (가능한가, 이유 열쇠). 규칙은 `post_rules.approval_state(allow_similarity=True)` 한 곳이다:
@@ -576,7 +582,7 @@ class PostsController:
             self.review = outcome.review
             self.notice = ("ok", T["post_done_review"])
         elif outcome.kind == "approved":
-            self.notice = ("ok", T["post_done_approved_similarity"] if work.get("similarity") else T["post_done_approved"])
+            self.notice = ("ok", T["post_done_approved_similarity"] if work.get("similarity") else T["post_done_approved_open"] if _publish_open(work.get("platform")) else T["post_done_approved"])
         elif outcome.kind == "revoked":
             self.notice = ("ok", T["post_done_revoked"])
         elif outcome.kind == "copied":
@@ -829,7 +835,7 @@ class PostsController:
             elif state == "partial":
                 banner = ("alert", T["post_partial"].format(n=sum(1 for row in data.rows if row.error)))
         return {
-            "title": T["post_title"], "sub": T["post_sub"], "sample": sample, "sample_tag": T["sample_tag"], "sample_tip": T["post_sample_tip"], "state": state, "mode": "detail" if self.open_id is not None else "list", "busy": self.busy,
+            "title": T["post_title"], "sub": T["post_sub_open"] if _publish_open(self.platform) else T["post_sub"], "sample": sample, "sample_tag": T["sample_tag"], "sample_tip": T["post_sample_tip"], "state": state, "mode": "detail" if self.open_id is not None else "list", "busy": self.busy,
             "import": {"text": T["post_import"], "a11y": T["post_import_a11y"], "enabled": not self.busy and not self.import_open}, "reload": {"text": T["post_reload"], "a11y": T["post_reload_a11y"], "enabled": state != "loading" and not self.busy},
             "banner": banner, "notice": {"level": self.notice[0], "text": self.notice[1]} if self.notice else None,
             "loading": {"text": T["post_loading"], "a11y": T["post_loading_a11y"]},

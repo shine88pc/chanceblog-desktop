@@ -25,6 +25,7 @@ PATTERNS = ("core/open_state.py", "core/pages*.py", "core/blogger*.py", "pages_a
 # 갈래마다 자기 파일을 덧붙인다(UI1C-PAGES: 순수 층·어댑터·Qt, UI1C-BLOGGER: 같은 모양) — 글롭이 찾은 파일 = 이 목록의 합집합
 EXPECTED = {
     "UI1C-BASE": ("core/open_state.py",),
+    "UI1C-PAGES": ("core/pages.py", "core/pages_fake.py", "core/pages_rules.py", "core/pages_text.py", "core/pages_view.py", "pages_adapter.py", "qt/pages_actions.py", "qt/pages_area.py", "qt/pages_card.py"),
 }
 OPENER_WORDS = {"openUrl", "QDesktopServices", "webbrowser", "startfile", "open_new", "open_new_tab"}
 PAGES_OPENER_WORDS = OPENER_WORDS | {"url_opener", "_url_opener", "qt_open_url"}

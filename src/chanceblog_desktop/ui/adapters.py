@@ -193,6 +193,12 @@ class ServiceHomeProvider(HomeProvider):
         from .posts_adapter import ServicePostsProvider
         return ServicePostsProvider(self._data_dir, context_factory=self._factory)
 
+    def pages_provider(self):
+        """'GitHub 에 글 올리기'(Pages) 화면(UI1C-PAGES B1, 결정 D-924)의 짝 공급자 — 같은 데이터 폴더를 쓴다. 읽기(연결 정보·올릴 내용)는 하위 프로세스·접속이 없고, 연결·올리기·병합 확인·공개 확인 같은 쓰기는 사용자가 단추를 눌렀을 때만 불린다
+        (`ui/pages_adapter.py` — 이 파일의 `AppState` 짝 얻기가 이 메서드를 부른다. 짝이 없으면 가짜가 쓰이므로 진짜 앱에서 짝이 붙는지를 시험이 본다)."""
+        from .pages_adapter import ServicePagesProvider
+        return ServicePagesProvider(self._data_dir, context_factory=self._factory)
+
     def _projects(self, ctx):
         """(작성 완료 수, 발행 완료 수) — 집계할 수 없으면 (None, None). 글 저장소가 없으면 0 이다. 읽은 글 목록(`rows`)과 오류(`error`)도 들고 있다(`Counts`)."""
         try:

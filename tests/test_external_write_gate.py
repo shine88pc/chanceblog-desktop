@@ -60,6 +60,8 @@ PUBPR_ENTRY_POINTS = (
 )
 # 첫 문장이 `if 온라인:` 이고 그 안 첫 문장이 관문인 곳
 CONDITIONAL_ENTRY_POINTS = (("service/cli.py", "cmd_doctor"), ("service/doctor.py", "_check_push_access"))
+# UI1C-PAGES(B1, D-921)가 더한 진입점 — 설치한 앱 화면의 '올리기 권한 확인' 이 부르는 서비스 함수. 첫 문장은 외부 쓰기 관문, 둘째 문장은 좁은 관문(`require_net("pages_branch", …)`)이다.
+UI1C_ENTRY_POINTS = (("service/pages_connect.py", "check_access"),)
 
 
 def parse(rel):

@@ -25,6 +25,9 @@ DEFAULT_MODULES = (
     "chanceblog_desktop.ui.core.posts_view",
     "chanceblog_desktop.ui.posts_adapter",
     "chanceblog_desktop.ui.adapters",
+    "chanceblog_desktop.ui.pages_adapter",
+    "chanceblog_desktop.ui.core.pages_view",
+    "chanceblog_desktop.ui.core.pages_fake",
 )
 WATCHED = ("ssl", "_ssl", "http.client", "chanceblog_desktop.net.client", "chanceblog_desktop.net.site", "chanceblog_desktop.net.loopback", "chanceblog_desktop.service.blogger_flow")
 
