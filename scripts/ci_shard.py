@@ -29,6 +29,7 @@ WEIGHTS = {
     "test_pages_publish": 780,
     "test_service_recovery": 460,
     "test_service_repolock": 430,
+    "test_pages_repo_config": 280,
     "test_pages_repo": 265,
     "test_service_unpushed": 225,
     "test_service_candidates_process": 180,

@@ -21,6 +21,7 @@ from pathlib import Path
 from .. import capabilities
 from ..errors import UNEXPECTED, AppError
 from ..security.mask import mask
+from . import repo_config
 
 MAIN = "main"
 DEFAULT_TIMEOUT = 90   # 초. 넘으면 git 과 그 손자 프로세스까지 끄고 NETWORK_TIMEOUT
@@ -59,9 +60,10 @@ _COMMIT_ID = re.compile(r"[0-9a-f]{40}", re.ASCII)
 FETCH_MAIN_ARGS = ("fetch", "--quiet", "origin", f"+refs/heads/{MAIN}:{_REMOTE_MAIN}")
 # 시험 전용 접합부 — 진짜 git·로컬 bare 저장소 시험이 `file` 전송을 임시로 허용할 때만 시험이 바꾼다. 생산 코드는 이 값을 바꾸지 않는다(시험이 `src/` 에서 확인한다). 기본은 비어 있어 https·ssh 외에는 허용하지 않는다.
 _EXTRA_TRANSPORTS = ()
-# re.ASCII: 터키어 ı·긴 s(ſ) 같은 글자가 i·s 와 같게 읽혀 가짜 호스트가 통과하지 않게
+# re.ASCII: 터키어 ı·긴 s(ſ) 같은 글자가 i·s 와 같게 읽혀 가짜 호스트가 통과하지 않게.
+# 사용자 정보 칸은 RFC 3986 의 글자(`[A-Za-z0-9._~%!$&'()*+,;=:-]`)만 받는다 — `[^/\s]` 였을 때는 `#`·`?`·역슬래시가 들어가 '낯선 호스트 뒤에 `#@github.com/…` 를 붙인' 주소가 통과했고 git·curl 은 `#`·`?` 앞의 낯선 호스트로 연결했다(독립 검증 S G-3).
 EXPECTED_ORIGIN = re.compile(
-    r"^(?:https://(?:[^/\s]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)" + re.escape(EXPECTED_OWNER) + "/" + re.escape(EXPECTED_REPO) + r"(?:\.git)?/?$",
+    r"^(?:https://(?:[A-Za-z0-9._~%!$&'()*+,;=:-]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)" + re.escape(EXPECTED_OWNER) + "/" + re.escape(EXPECTED_REPO) + r"(?:\.git)?/?$",
     re.IGNORECASE | re.ASCII,
 )
 _DETAIL_CHARS = 400
@@ -122,7 +124,8 @@ def _git_env():
     env = {key: value for key, value in os.environ.items()
            if key not in _ENV_DROP and key not in _ENV_DROP_NAMES and not key.upper().startswith(_ENV_DROP_PREFIXES) and key.upper() not in _ENV_DROP_NAMES}
     env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="false", LC_ALL="C", LANGUAGE="C", GIT_OPTIONAL_LOCKS="0", GIT_LITERAL_PATHSPECS="1",
-               GIT_EDITOR="true", GIT_MERGE_AUTOEDIT="no")          # 편집기 창이 뜨지 않게(커밋·병합·rebase 가 메시지를 묻지 않는다)
+               GIT_EDITOR="true", GIT_MERGE_AUTOEDIT="no",          # 편집기 창이 뜨지 않게(커밋·병합·rebase 가 메시지를 묻지 않는다)
+               GIT_NO_REPLACE_OBJECTS="1")                          # `refs/replace/…` 가 읽는 쪽의 객체를 가짜로 바꿔치지 못하게(독립 검증 S G-8 — 덮어쓰기 `core.useReplaceRefs=false` 와 같은 일을 환경 쪽에서도)
     return env
 
 
@@ -280,7 +283,8 @@ def _config_overrides():
     pairs = ["http.lowSpeedLimit=1000", "http.lowSpeedTime=30", "gc.auto=0", "maintenance.auto=false", f"core.hooksPath={os.devnull}", "commit.gpgsign=false", "push.gpgSign=false", "user.useConfigOnly=true",
              "i18n.commitEncoding=UTF-8", "i18n.logOutputEncoding=UTF-8",       # 레거시 인코딩(cp949) 설정이 있어도 commit 기록과 git log 출력이 UTF-8 이다
              "http.sslVerify=true", "push.followTags=false", "push.recurseSubmodules=no", "push.autoSetupRemote=false", "push.default=nothing",
-             "protocol.allow=never", "protocol.https.allow=always", "protocol.ssh.allow=always", *(f"protocol.{name}.allow=always" for name in _EXTRA_TRANSPORTS)]
+             "protocol.allow=never", "protocol.https.allow=always", "protocol.ssh.allow=always", *(f"protocol.{name}.allow=always" for name in _EXTRA_TRANSPORTS),
+             *repo_config.override_pairs()]       # GITCFG(D-1030): 낯선 저장소 설정이 프로그램을 실행하지 못하게 값 하나로 막는 것들(core.fsmonitor·core.askPass·설정 훅 28개·서명 확인·하위 저장소 따라가기) — 이유는 `repo_config.NEUTRALIZED`
     command = []
     for pair in pairs:
         command += ["-c", pair]
@@ -302,6 +306,21 @@ def run_git(cwd, args, timeout=DEFAULT_TIMEOUT, input_bytes=None):
     if args and args[0] in _NETWORK_COMMANDS:
         env = _with_ssh_default(cwd, env)
     return run_command(command, env=env, timeout=timeout, label=f"git {args[0]}", input_bytes=input_bytes)
+
+
+def guarded(git):
+    """git 실행기를 감싸 **호출마다, git 을 띄우기 전에** 연결한 폴더의 `.git` 설정을 글자로 읽어 낯선 설정(명령을 실행하거나 올릴 곳을 바꿀 수 있는 줄)을 거절한다(GITCFG, D-1030 — `publish/repo_config.py`).
+    `.git` 이 없는 폴더가 다른 저장소 안에 있으면(git 이 위로 거슬러 올라가 그 저장소의 설정을 읽게 된다) 그것도 거절한다(`repo_config.outer_repository`).
+    값 하나로 덮을 수 있는 것은 `_config_overrides` 가 막고, 덮을 수 없는 것(`credential.helper`·`filter.*`·`include`·`http.*` …)은 여기서 `PAGES_LOCAL_REPO_INVALID`(사유 `config`)로 멈춘다 — 파일만 읽고 git 은 부르지 않는다.
+    어댑터(`service/backend.py::GitBranchBackend`)가 자기 실행기를 이것으로 감싸므로 서비스의 모든 git 호출이 지난다. `run_git` 자신은 감싸지 않는다 — 시험이 '이 폴더' 같은 아무 폴더로 부르고, 닫힌 판(1.0.0)은 git 을 아예 부르지 않는다.
+    인자·반환값은 그대로 넘긴다(`--version` 은 저장소를 읽지 않으므로 검사하지 않는다)."""
+    def run(cwd, args, *rest, **kwargs):
+        if not (isinstance(args, (list, tuple)) and args and args[0] == "--version"):
+            repo_config.require_safe_folder(cwd)
+        return git(cwd, args, *rest, **kwargs)
+
+    run.wrapped = git
+    return run
 
 
 def hide_credentials(text):
@@ -340,7 +359,7 @@ def _names_detail(label, names):
 
 def _changed_files(git, root):
     """저장하지 않은 변경이 있는 추적 파일의 이름(새 파일은 세지 않는다). 출력이 이름 목록으로 읽히지 않아도 비어 있지 않으면 '있다' 로 본다."""
-    result = git(root, ["status", "--porcelain", "-z", "--untracked-files=no"])
+    result = git(root, ["status", "--porcelain", "-z", "--untracked-files=no", "--ignore-submodules=all"])          # 명령줄 플래그: 설정 `submodule.<이름>.ignore`(`.gitmodules` 한 줄)가 덮어쓰기 기본값을 이겨 하위 저장소 안에서 git 이 한 번 더 돌고 그 설정의 필터가 실행된다(독립 검증 S G-1)
     if result.returncode != 0:
         raise _failure(result, "변경 확인", root)
     names, skip = [], False
@@ -457,7 +476,7 @@ def _parse_raw(text):
 
 def _incoming_changes(git, root):
     """원격 main 을 받으면 바뀌거나 생기거나 지워질 파일들(이름 바꾸기는 지움 + 새 파일로)."""
-    changed = git(root, ["diff", "--raw", "-z", "--no-abbrev", "--no-renames", "HEAD", _REMOTE_MAIN])
+    changed = git(root, ["diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--ignore-submodules=none", "HEAD", _REMOTE_MAIN])          # 트리와 트리의 비교(작업 폴더 없음)라 하위 저장소 안으로 들어가지 않는다 — 덮어쓰기 기본값(`diff.ignoreSubmodules=all`)이 포인터 변경까지 가리므로 이 호출만 보이게 한다
     if changed.returncode != 0:
         raise _failure(changed, "받을 파일 확인", root)
     return _parse_raw(changed.stdout)

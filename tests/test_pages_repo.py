@@ -1176,7 +1176,7 @@ class SyncFailureTest(unittest.TestCase):
         fake = FakeGit(self.replies(**{"diff --raw": ok(raw(("M", "a.md")))}))
         gitrepo.sync_latest(self.root, git=fake)
         self.assertIn(["ls-files", "-z", "--others"], fake.calls, "새 파일과 무시한 파일을 모두 보려면 --exclude-standard 를 주지 않는다")
-        self.assertIn(["diff", "--raw", "-z", "--no-abbrev", "--no-renames", "HEAD", "refs/remotes/origin/main"], fake.calls, "이름 바꾸기는 지움 + 새 파일로 본다")
+        self.assertIn(["diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--ignore-submodules=none", "HEAD", "refs/remotes/origin/main"], fake.calls, "이름 바꾸기는 지움 + 새 파일로 본다 — 하위 저장소 포인터 변경도 보이게(GITCFG 2차)")
 
     def test_a_merge_that_git_refused_is_never_undone_because_nothing_was_changed(self):
         """git 이 내 파일·변경을 지키려고 거절한 병합은 아무것도 바꾸지 않았다 — 되돌리기를 하면 오히려 내가 고친 것을 지운다(3차 검토 H1)."""
@@ -1223,7 +1223,7 @@ class SyncFailureTest(unittest.TestCase):
         self.assertEqual(error.code, "FILE_IN_USE")
         self.assertIn(str(self.root), error.slots["경로"])
         self.assertEqual(fake.inputs[[call[0] for call in fake.calls].index("hash-object")], b"a.md\nnew.md\nkept.md\nmine.md\n")
-        self.assertIn(["diff", "--raw", "-z", "--no-abbrev", "--no-renames", "HEAD", "refs/remotes/origin/main"], fake.calls, "받을 파일은 이름 바꾸기를 따로 보지 않고 전체 번호로 읽는다")
+        self.assertIn(["diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--ignore-submodules=none", "HEAD", "refs/remotes/origin/main"], fake.calls, "받을 파일은 이름 바꾸기를 따로 보지 않고 전체 번호로 읽는다 — 하위 저장소 포인터 변경도 보이게(GITCFG 2차)")
         self.assertIn(["diff", "--cached", "--raw", "-z", "--no-abbrev", "--no-renames", "HEAD"], fake.calls, "색인 차이도 같은 방식으로")
         self.assertIn(["restore", "--source=HEAD", "--staged", "--", "a.md", "gone.md"], fake.calls)
         self.assertIn(["restore", "--source=HEAD", "--staged", "--worktree", "--", "a.md", "gone.md"], fake.calls, "병합이 쓴 a.md 와 지워진 gone.md 만 되돌린다(색인 항목도 함께)")
