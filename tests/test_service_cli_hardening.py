@@ -494,6 +494,27 @@ class WaitAndProgressTest(Base):
         self.assertIn("https://example.invalid/a", note)
 
 
+class BloggerReviewCommandsNoSurpriseTest(Base):
+    """BLOGGERREVIEW(D-930): 위 표의 `blogger` 줄은 가장 위험한 `save-draft` 로 대표하므로 새 부명령 `review`·`approve`·`revoke` 는 따로 돌려 본다 — 셋은 확인 인자(`--yes`)가 없고(접속·바깥 쓰기가 없다)
+    commit·push·되돌리기·배포 확인을 한 번도 부르지 않으며 글 저장소에서 바뀌는 것은 그 글의 Blogger 슬롯뿐이다(Pages·네이버 슬롯은 그대로)."""
+
+    def test_the_three_commands_never_call_the_git_backend_and_leave_the_other_platforms_alone(self):
+        project_id = projects.new_project(self.ctx, "시험 글", ss.ko_text()).project_id
+        self.backend.calls.clear()
+        for argv in (["blogger", "review", project_id, "영문"], ["blogger", "approve", project_id, "영문"], ["blogger", "revoke", project_id, "영문"],
+                     ["blogger", "review", project_id, "한글", "--tags", "가,나"], ["blogger", "approve", project_id, "한글"]):
+            with self.subTest(argv=argv[1:3] + argv[4:]):
+                code, out, err = self.run_cli(*argv)
+                self.assertEqual((code, err), (0, ""), (argv, out))
+                for guarded in NoSurpriseWritesTest.GUARDED:
+                    self.assertEqual(self.backend.count(guarded), 0, f"{argv}: {guarded} 가 불렸다")
+        self.assertEqual(self.backend.calls, [], "git·배포 확인을 한 번도 부르지 않았다")
+        view = projects.show_project(self.ctx, project_id)
+        self.assertEqual({platform: view.variant(platform).status for platform in ("github_pages", "naver_a", "naver_b")},
+                         {"github_pages": st.NOT_STARTED, "naver_a": st.NOT_STARTED, "naver_b": st.NOT_STARTED})
+        self.assertEqual((view.variant("blogger_en").status, view.variant("blogger_ko").status), (st.REVIEW_REQUIRED, st.APPROVED))
+
+
 def setUpModule():
     ss.external_write_on()                                   # 이 시험은 게시 흐름을 쓴다 — 외부 Write 관문을 임시로만 연다(소스 상수는 False — PCSEC1 H3)
 
