@@ -189,6 +189,53 @@ def approval_lines(result, verb):
     return lines
 
 
+def blogger_word(slot):
+    """Blogger 슬롯 열쇠 → 명령줄에 치는 말('영문'·'한글') — `PLATFORM_KO` 의 끝말이다(시험이 `blogger_flow.SLOT_NAME` 과 같음을 지킨다)."""
+    return PLATFORM_KO[slot].split()[-1]
+
+
+def blogger_summary_lines(summary):
+    """보낼 글의 요약(제목·라벨·크기·알림) — 본문은 없다. 라벨은 보낼 때 같은 값을 주도록 그대로 보인다."""
+    labels = ", ".join(summary.labels) if summary.labels else "없음"
+    lines = [f"  제목: {summary.title}", f"  라벨: {labels}" + (f" ({len(summary.labels)}개)" if summary.labels else ""), f"  본문: HTML {summary.html_chars:,}자"]
+    return lines + [f"  참고: {note}" for note in summary.notes]
+
+
+BLOGGER_SAFE_PUNCTUATION = " .:+()/-_"        # 라벨을 큰따옴표로 감싼 명령에 적어도 셸(PowerShell·cmd)이 풀거나 끊지 않는 글자(글자·숫자는 모두 된다)
+
+
+def blogger_tags_option(summary):
+    """보낼 때 줄 `--tags` 인자(라벨이 없으면 빈 글) — 라벨에 띄어쓰기가 있을 수 있어 큰따옴표로 감싼다. 큰따옴표·역슬래시·`$`·역따옴표·`%`·`&` 처럼 셸이 풀거나 끊는 글자가 하나라도 있거나 하이픈(`-`)으로 시작하는 라벨이 하나라도 있으면
+    None 이다(명령에 적지 않는다). 하이픈으로 시작하는 값은 명령줄 파서가 옵션으로 읽어 '값이 필요합니다' 로 거절하므로 `--tags "-라벨"` 을 적으면 알려 준 명령이 거절당한다(독립 검증 Q-12·N-2). 라벨 가운데·끝의 하이픈은 괜찮다."""
+    joined = ",".join(summary.labels)
+    if not joined:
+        return ""
+    if any(label.startswith("-") for label in summary.labels):
+        return None
+    if not all(ch == "," or ch.isalnum() or ch in BLOGGER_SAFE_PUNCTUATION for ch in joined):
+        return None
+    return f' --tags "{joined}"'
+
+
+def blogger_review_lines(result):
+    lines = [f"{PLATFORM_KO[result.slot]}: 검토 중으로 보냈습니다. 상태 {status_text(result.status)}", *blogger_summary_lines(result.summary)]
+    lines += [f"다음: {CMD} blogger approve {short_id(result.project_id)} {blogger_word(result.slot)}   (읽어 보고 Blogger 로 보내도 좋으면 — 승인은 사람이 직접 합니다)"]
+    return lines
+
+
+def blogger_approval_lines(result, verb):
+    lines = [f"{PLATFORM_KO[result.slot]}: {verb} 상태 {status_text(result.status)}"]
+    if result.summary is not None:
+        lines += blogger_summary_lines(result.summary)
+        tags = blogger_tags_option(result.summary)
+        lines += [f"  다음: `{CMD} blogger save-draft {short_id(result.project_id)} {blogger_word(result.slot)}{tags or ''} --yes` 로 Blogger 에 초안으로 보냅니다(공개는 하지 않습니다).",
+                  "  보낼 때 라벨을 주려면 위 라벨 그대로 줍니다 — 보낼 때 따로 준 라벨은 승인 때 읽은 것이 아닙니다."]
+        if tags is None:
+            lines.append("  라벨에 셸이 풀거나 끊을 수 있는 글자(따옴표·역슬래시·달러·퍼센트 따위)가 있거나 하이픈(-)으로 시작하는 라벨이 있어 위 명령에는 `--tags` 를 적지 않았어요 — 보낼 때 위 라벨 그대로 직접 주세요"
+                         "(하이픈으로 시작하는 라벨이 있으면 `--tags=` 처럼 등호로 이어서 줍니다).")
+    return lines
+
+
 def naver_issue_lines(issue):
     lines = [f"{PLATFORM_KO[issue.platform]}: 복사용 글입니다. 상태 {status_text(issue.status)}", "아래를 네이버 글쓰기 화면에 직접 붙여 넣어 발행하세요(앱은 네이버에 로그인하거나 글을 대신 올리지 않습니다).", ""]
     lines += similarity_lines(issue.similarity)
