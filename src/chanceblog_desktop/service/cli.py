@@ -1127,6 +1127,11 @@ def _blogger_flow():
     return blogger_flow
 
 
+def _blogger_review():
+    from . import blogger_review                             # 늦게 가져온다 — 검토·승인 길도 시작할 때 아무것도 더 불러오지 않게(접속 부품은 그 모듈 안에서 함수가 불릴 때 늦게 가져온다)
+    return blogger_review
+
+
 def cmd_blogger_status(ctx, args):
     flow = _blogger_flow()
     slots = (flow.slot_key(args.slot),) if getattr(args, "slot", None) else flow.SLOTS
@@ -1185,11 +1190,27 @@ def cmd_blogger_disconnect(ctx, args):
     return Output([head, *[f"  참고: {note}" for note in result.notes], "  클라이언트 ID·시크릿은 남겨 두었어요 — 다시 쓰려면 blogger login 으로 새로 로그인해요."], result.to_dict())
 
 
+def cmd_blogger_review(ctx, args):
+    result = _blogger_review().request_review(ctx, args.id, args.slot, tags=split_list(getattr(args, "tags", "")))                 # 접속하지 않는다 — 스위치 관문(`require_*`)도 `_blogger_flow()` 도 부르지 않는다(D-930)
+    return Output(fmt.blogger_review_lines(result), result.to_dict())
+
+
+def cmd_blogger_approve(ctx, args):
+    result = _blogger_review().grant_approval(ctx, args.id, args.slot)
+    return Output(fmt.blogger_approval_lines(result, "승인했습니다."), result.to_dict())
+
+
+def cmd_blogger_revoke(ctx, args):
+    result = _blogger_review().revoke_approval(ctx, args.id, args.slot)
+    return Output(fmt.blogger_approval_lines(result, "승인을 거뒀습니다(검토 중으로 되돌렸습니다)."), result.to_dict())
+
+
 def _add_blogger_parser(add, common):
     """`blogger` 와 그 하위 명령들 — 초안 전용이다(공개·수정·삭제 명령은 없다). 로그인 값(갱신용 인증 값)은 앱이 받아 자격 증명 관리자에만 보관하고 화면·파일·기록에 쓰지 않는다."""
     group = add("blogger", None, "Blogger 초안 저장 — 로그인·상태·연결 확인·초안 저장·연결 해제(공개는 사람이 Blogger 에서 합니다)")
     group.epilog = ("처음이라면: keys add blogger --name 영문 --stdin → blogger login 영문 → blogger check 영문 → blogger check 영문 --yes → blogger save-draft 글번호 영문 --yes. "
-                    "이 빌드(시험 버전)는 Blogger 접속 스위치가 모두 꺼져 있어 login·check·save-draft·disconnect 는 아무것도 보내지 않고 거절합니다. status 는 읽기만 합니다.")
+                    "이 빌드(시험 버전)는 Blogger 접속 스위치가 모두 꺼져 있어 login·check·save-draft·disconnect 는 아무것도 보내지 않고 거절합니다. status 는 읽기만 합니다. "
+                    "글을 보내려면 먼저 blogger review 글번호 영문 → blogger approve 글번호 영문 으로 검토·승인해야 합니다(review·approve·revoke 는 접속하지 않아 스위치가 꺼져 있어도 됩니다).")
     inner = group.add_subparsers(dest="blogger_command", metavar="하위명령", parser_class=KoreanParser)
     inner.required = True
 
@@ -1215,6 +1236,16 @@ def _add_blogger_parser(add, common):
     found.add_argument("--yes", action="store_true", help="정말 연결을 해제합니다")
     found.add_argument("--this-pc-only", action="store_true", help="구글에 취소 요청을 하지 않고 이 PC 의 값만 지웁니다(구글 쪽 로그인 값은 남습니다 — 오프라인일 때)")
     found.add_argument("--understand-not-revoked", action="store_true", help="--this-pc-only 를 쓸 때 한 번 더: 구글에 로그인 값이 남는다는 것을 알고 있습니다")
+    found = leaf("review", cmd_blogger_review, "Blogger 에 보낼 글을 만들어 검토 중으로 보냅니다(제목·라벨·크기를 보여 줍니다 — 접속하지 않습니다)")
+    found.add_argument("id", metavar="글번호")
+    found.add_argument("slot", choices=BLOGGER_SLOT_CHOICES, metavar="영문|한글")
+    found.add_argument("--tags", metavar="a,b,c", help="Blogger 라벨(쉼표로 나눔 — 10개·40자까지). 보낼 때(save-draft --tags)도 같은 값을 줍니다")
+    found = leaf("approve", cmd_blogger_approve, "읽어 본 글을 승인합니다(지금 원고로 다시 만들어 검사하고 검토한 글과 같을 때만 승인합니다 — 접속하지 않습니다)")
+    found.add_argument("id", metavar="글번호")
+    found.add_argument("slot", choices=BLOGGER_SLOT_CHOICES, metavar="영문|한글")
+    found = leaf("revoke", cmd_blogger_revoke, "승인을 거둡니다(검토 중으로 되돌립니다 — 이미 초안으로 보낸 글은 되돌리지 않습니다 — 접속하지 않습니다)")
+    found.add_argument("id", metavar="글번호")
+    found.add_argument("slot", choices=BLOGGER_SLOT_CHOICES, metavar="영문|한글")
 
 
 def _common():
