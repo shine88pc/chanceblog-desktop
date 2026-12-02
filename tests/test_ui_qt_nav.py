@@ -31,9 +31,8 @@ if HAVE:
     ui_offscreen.prepare_environment()
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QAbstractButton, QApplication, QWidget
+    from PySide6.QtWidgets import QAbstractButton, QWidget
     from chanceblog_desktop.ui.qt import app as qapp
-    from chanceblog_desktop.ui.qt import components as UI
     from chanceblog_desktop.ui.qt import nav_parts
     from chanceblog_desktop.ui.qt import shell as shell_module
 
