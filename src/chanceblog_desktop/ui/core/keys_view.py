@@ -20,6 +20,7 @@ from .keys import KeyFailure, KeysWriter, SecretBox
 from .text import T, display_text
 
 WRITE_KEY = "keys-write"                                    # 키 쓰기 작업의 이름 — 한 번에 하나(중복 클릭은 아무 일도 하지 않는다)
+FIELD_NOTES = {("blogger", "client_id"): "keys_note_blogger_client_id"}      # 용도·칸마다 덧붙이는 한 줄 안내(INPUTS-1) — 없으면 모양 줄만 있다
 ACTIONS = ("test", "state", "up", "down", "rename", "delete")
 KST = timezone(timedelta(hours=9), "KST")
 OUTCOME_TEXT = {"added": "keys_ok_added", "removed": "keys_ok_removed", "state": "keys_ok_state", "renamed": "keys_ok_renamed", "moved": "keys_ok_moved", "unchanged": "keys_ok_unchanged"}
@@ -188,8 +189,16 @@ class RegisterDraft:
         provider = provider_of(info, self.provider)
         providers = [{"key": item.key, "label": _shown(item.label, 40), "selected": item.key == self.provider, "enabled": has_room(info, item),
                       "reason": "" if has_room(info, item) else T["keys_reg_provider_full"]} for item in info.providers] if len(info.providers) > 1 else []
-        fields = [{"name": item.name, "label": _shown(item.label, 30), "hint": T["keys_reg_field_hint"], "a11y": T["keys_reg_secret_a11y"].format(field=_shown(item.label, 30)),
-                   "error": problem_text(item.label, self.problems[item.name]) if item.name in self.problems else ""} for item in info.fields]
+        fields, hinted = [], False
+        for item in info.fields:
+            secret = bool(getattr(item, "secret", True))                                                    # 거짓인 칸(비밀이 아닌 값)은 점이 아니라 글자로 보인다(INPUTS-1) — 서비스 표의 값 그대로다
+            hint = T["keys_reg_open_hint"] if not secret else ("" if hinted else T["keys_reg_field_hint"])      # 가린 칸의 안내는 첫 가린 칸에만(칸마다 되풀이하지 않는다 — 대화상자가 낮아도 칸이 다 보이게)
+            hinted = hinted or secret
+            example = _shown(getattr(item, "example", ""), 120)
+            fields.append({"name": item.name, "label": _shown(item.label, 30), "secret": secret, "hint": hint,
+                           "shape": T["keys_reg_shape"].format(example=example) if example else "", "note": T[FIELD_NOTES[(info.key, item.name)]] if (info.key, item.name) in FIELD_NOTES else "",
+                           "a11y": T["keys_reg_secret_a11y" if secret else "keys_reg_open_a11y"].format(field=_shown(item.label, 30)),
+                           "error": problem_text(item.label, self.problems[item.name]) if item.name in self.problems else ""})
         alias_error = alias_text(self.problems["name"]) if "name" in self.problems else ""
         asks_terms = self.needs_terms()
         save_ok = self.can_save()
@@ -353,9 +362,11 @@ class KeysController:
         return {"title": T["keys_del_title"], "body": T["keys_del_body"].format(name=name), "ok": T["keys_del_ok"], "cancel": T["keys_del_cancel"]}
 
     def rename_dialog(self, info, entry):
+        """별칭 바꾸기 창의 글. 서비스가 받는 이름이 정해진 용도(Blogger: 영문·한글 — `fixed_names`)는 입력 줄 대신 고르는 칩이다(`fixed` — 같은 용도의 **다른** 항목이 쓰는 이름은 꺼진다, INPUTS-1). 그 밖의 용도는 입력 줄 그대로다."""
         name = _shown(entry.name, 40) or T["keys_del_unnamed"]
+        fixed = [{"name": item, "taken": any(other.name == item and other.ref != entry.ref for other in info.entries), "chosen": item == entry.name} for item in tuple(getattr(info, "fixed_names", ()))]
         return {"title": T["keys_ren_title"], "body": T["keys_ren_body"].format(name=name), "label": T["keys_ren_label"], "ok": T["keys_ren_ok"], "cancel": T["keys_ren_cancel"],
-                "value": entry.name, "a11y": T["keys_ren_a11y"], "max": rules.ALIAS_MAX}
+                "value": entry.name, "a11y": T["keys_ren_a11y"], "max": rules.ALIAS_MAX, "fixed": fixed, "fixed_hint": T["bg_alias_hint"] if fixed else "", "taken": T["bg_alias_taken"]}
 
     # ---- 등록 대화상자 ----
     def open_register(self, purpose):

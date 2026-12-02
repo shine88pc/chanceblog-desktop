@@ -427,11 +427,41 @@ def toggle_word(text, word):
     return ", ".join(words)
 
 
-def line_choice_state(spec, raw, custom_opened=False):
-    """보기가 있는 한 줄 칸의 모습 → `(직접 입력인가, 고른 보기 또는 빈 글)`. 직접 입력 = '직접 입력' 을 눌렀거나 입력한 글이 보기에 없다(손으로 쓴 값은 지우지 않고 입력 칸에 그대로 보인다)."""
+def choice_state(choices, raw, custom_opened=False, open_when_empty=False):
+    """보기가 있는 한 줄 칸의 모습 → `(직접 입력인가, 고른 보기 또는 빈 글)`. 직접 입력 = '직접 입력' 을 눌렀거나 입력한 글이 보기에 없다(손으로 쓴 값은 지우지 않고 입력 칸에 그대로 보인다).
+    `open_when_empty` — 고를 보기가 하나도 없으면 입력 칸을 바로 연다(Seed 관리의 대분류·중분류: 아직 등록한 분류가 없을 때 갈 곳 없는 칩 하나만 보이지 않게)."""
     typed = clean_line(raw)
-    custom = bool(custom_opened) or (bool(typed) and typed not in spec.choices)
+    custom = bool(custom_opened) or (bool(typed) and typed not in choices) or (open_when_empty and not choices)
     return custom, "" if custom else typed
+
+
+def line_choice_state(spec, raw, custom_opened=False):
+    """`choice_state` — 칸 표(`spec.choices`)의 보기로."""
+    return choice_state(spec.choices, raw, custom_opened)
+
+
+def word_chips(suggest, count, raw, other_raw=""):
+    """낱말 칸의 제안 칩들 → `(칩 목록, 칸 아래 한 줄)` — 한도(`count`)가 찼거나 다른 칸(`other_raw`: 우선·제외 키워드의 짝 칸)에서 이미 고른 낱말은 새로 켤 수 없어 칩이 꺼지고 이유가 붙는다(켠 낱말을 끄는 것은 늘 된다).
+    칸 아래 한 줄은 꺼진 칩이 있을 때만 이유를 알린다(검증 Q-12). 블로그 관리와 Seed 관리가 같은 규칙을 쓴다."""
+    words, on, other = split_words(raw), picked_words(raw), picked_words(other_raw)
+    full = len(words) >= count
+    options = []
+    for word in suggest:
+        folded = word.casefold()
+        reason = "" if folded in on else T["bf_chip_other"] if folded in other else T["bf_chip_full"] if full else ""
+        options.append({"value": word, "label": word, "checked": folded in on, "disabled": bool(reason), "reason": reason})
+    notes = [T["bf_note_full"].format(count=count)] if full else []
+    if any(option["reason"] == T["bf_chip_other"] for option in options):
+        notes.append(T["bf_note_other"])
+    return options, " ".join(notes)
+
+
+def next_words(text, word, count, other_raw=""):
+    """낱말 칸의 글에서 제안 낱말 하나를 켜고 끈 새 글 — 새로 켜는데 한도가 찼거나 짝 칸에서 이미 고른 낱말이면 `None`(칩이 꺼져 있는 경우와 같다). 끄는 것은 늘 된다."""
+    if word.casefold() not in picked_words(text):
+        if len(split_words(text)) >= count or word.casefold() in picked_words(other_raw):
+            return None
+    return toggle_word(text, word)
 
 
 def words_custom_state(spec, raw, custom_opened=False):

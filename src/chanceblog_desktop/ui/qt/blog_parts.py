@@ -274,6 +274,28 @@ class FormScroll(QScrollArea):
         return QSize(super().sizeHint().width(), K.LAYOUT["form_scroll_min_h"])
 
 
+def fold_box(part, *, opened, show, hide, a11y, focus_key, on_flip, spacing):
+    """접어 두는 칸들의 펼침·접기 단추와 칸이 들어갈 상자 — 단추 글은 지금 상태에 맞고, 누를 때마다 `on_flip(열림)` 이 불린다(펼침만 기억한다 — 파일에 닿지 않는다). 칸이 들어갈 레이아웃을 돌려준다(안 보여도 칸은 만들어져 있다)."""
+    state = {"open": bool(opened)}
+    button = UI.Button("secondary", hide if state["open"] else show, size="sm", accessible=a11y, focus_key=focus_key)
+    box = QWidget()
+    inner = QVBoxLayout(box)
+    inner.setContentsMargins(0, 0, 0, 0)
+    inner.setSpacing(spacing)
+    box.setVisible(state["open"])
+
+    def flip(_checked=False):
+        state["open"] = not state["open"]
+        box.setVisible(state["open"])
+        button.setText(hide if state["open"] else show)
+        on_flip(state["open"])
+
+    button.clicked.connect(flip)
+    part.addWidget(button, 0, Qt.AlignLeft)
+    part.addWidget(box)
+    return inner
+
+
 # ---- 폼 칸 ---------------------------------------------------------------------------------------------------------------------------
 class FieldView(QWidget):
     """폼 칸 하나 — 이름(+ 필수 표시)·입력 부품·안내·경고·오류. 종류(`line`·`ref`·`words`·`path`·`choice`·`multi`·`flag`)마다 입력 부품이 다르다. 고칠 때마다 `edited(칸 이름, 값)`·`picked(칸 이름)`·`toggled_choice(칸 이름, 값)` 신호가 나간다.
@@ -297,6 +319,7 @@ class FieldView(QWidget):
         self.chips = {}
         self.chip_group = None
         self._chip_signature = None
+        self._chip_row, self._option_values = None, ()
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(K.SPACE["1"])
@@ -386,26 +409,9 @@ class FieldView(QWidget):
         options = vm.get("options") or []
         if self.kind in ("line", "ref", "words"):
             chips = []
-            if self.kind == "words" and options:                                                  # 제안 칩(여러 개) — 낱말 칸의 기본이다
-                for option in options:
-                    chip = self._chip(label, option["label"], option["checked"], option["value"], lambda _=False, value=option["value"]: self.toggled_choice.emit(self.name, value))
-                    self.chips[option["value"]] = chip
-                    chips.append(chip)
-                self.custom_chip = self._chip(label, T["bf_custom_words"], bool(vm.get("custom")), "custom", lambda _=False: self.opened_custom.emit(self.name))      # 직접 추가 입력 칸은 접혀 있다(INPUTS-1)
-                self.custom_chip.setAccessibleName(T["bf_custom_words_a11y"].format(label=label))
-                chips.append(self.custom_chip)
-                column.addWidget(UI.chip_row(chips))
-                self.chip_group = ChipGroup(chips, self)
-            elif self.kind == "line" and options:                                                 # 보기 하나 + '직접 입력'
-                for option in options:
-                    chip = self._chip(label, option["label"], option["checked"], option["value"], lambda _=False, value=option["value"]: self.chose_option.emit(self.name, value))
-                    self.chips[option["value"]] = chip
-                    chips.append(chip)
-                self.custom_chip = self._chip(label, T["bf_custom"], bool(vm.get("custom")), "custom", lambda _=False: self.opened_custom.emit(self.name))
-                self.custom_chip.setAccessibleName(T["bf_custom_a11y"].format(label=label))
-                chips.append(self.custom_chip)
-                column.addWidget(UI.chip_row(chips))
-                self.chip_group = ChipGroup(chips, self)
+            if (self.kind == "words" and options) or (self.kind == "line" and (options or vm.get("pick"))):          # 제안 칩(여러 개 — 낱말 칸) · 보기 하나(한 줄 칸) + 직접 쓰기 칩. 입력 칸은 직접 쓰기를 눌렀을 때만 보인다
+                chips = self._make_chips(vm)
+                column.addWidget(self._chip_row)
             self.edit = self._text_input(label, vm["placeholder"])
             column.addWidget(self.edit)
             if vm.get("assist"):                                                                  # 제안 문장 줄 — 입력 칸 아래(보일지는 뷰모델이 정한다)
@@ -466,6 +472,36 @@ class FieldView(QWidget):
             holder.addStretch(1)
             column.addLayout(holder)
             self.controls = [self.toggle]
+
+    def _make_chips(self, vm):
+        """제안 칩·보기 칩 한 줄과 직접 쓰기 칩('직접 추가'·'직접 입력'·'새로 적기') — 처음, 그리고 보기 목록이 바뀔 때(Seed 관리의 중분류는 고른 대분류에 따라 달라진다) 만든다 → 칩 목록(마지막이 직접 쓰기 칩)."""
+        label, options, words = vm["label"], vm.get("options") or [], self.kind == "words"
+        signal = self.toggled_choice if words else self.chose_option
+        chips, self.chips = [], {}
+        for option in options:
+            chip = self._chip(label, option["label"], option["checked"], option["value"], lambda _=False, value=option["value"]: signal.emit(self.name, value))
+            self.chips[option["value"]] = chip
+            chips.append(chip)
+        self.custom_chip = self._chip(label, vm.get("custom_label") or T["bf_custom_words" if words else "bf_custom"], bool(vm.get("custom")), "custom", lambda _=False: self.opened_custom.emit(self.name))
+        self.custom_chip.setAccessibleName(vm.get("custom_a11y") or T["bf_custom_words_a11y" if words else "bf_custom_a11y"].format(label=label))
+        chips.append(self.custom_chip)
+        self._chip_row = UI.chip_row(chips)
+        self.chip_group = ChipGroup(chips, self)
+        self._option_values, self._chip_signature = tuple(option["value"] for option in options), None
+        return chips
+
+    def _rebuild_chips(self, vm):
+        """보기 목록이 바뀌었다 — 칩 한 줄만 새로 만든다(입력 칸·안내·오류와 다른 칸의 포커스는 그대로)."""
+        old, group = self._chip_row, self.chip_group
+        index = self._column.indexOf(old)
+        self._column.removeWidget(old)
+        old.hide()
+        old.setParent(None)
+        old.deleteLater()                                                                         # 칩들은 이 줄의 자식이라 함께 지워진다
+        group.deleteLater()
+        chips = self._make_chips(vm)
+        self._column.insertWidget(index, self._chip_row)
+        self.controls = [self.edit, *chips, *([self.suggest_button] if self.suggest_button is not None else [])]
 
     def _build_suggestion(self, column, vm):
         """제안 문장 줄 — `제안` 글자 + 문장 + `쓰기` 단추. 줄은 처음 짓고 보이고 숨기기만 한다."""
@@ -558,7 +594,9 @@ class FieldView(QWidget):
         self._show_lazy("warning", vm["warning"], bool(vm["warning"]) and not vm["error"])
         self._show_lazy("error", vm["error"], bool(vm["error"]))
         description = vm["error"] or vm["warning"] or vm["disabled_reason"] or vm["hint"]
-        grouped = self.kind in ("line", "words") and bool(self.chips)                            # 제안 칩·보기 칩 묶음은 아래에서 따로(한 번에) 맞춘다 — 다른 칸을 칠 때마다 백여 개 칩을 건드리지 않는다
+        if self.kind in ("line", "words") and self._chip_row is not None and tuple(option["value"] for option in options) != self._option_values:
+            self._rebuild_chips(vm)                                                              # 보기 목록이 달라졌다(Seed 의 중분류 — 고른 대분류의 것)
+        grouped = self.kind in ("line", "words") and self.custom_chip is not None                # 제안 칩·보기 칩 묶음은 아래에서 따로(한 번에) 맞춘다 — 다른 칸을 칠 때마다 백여 개 칩을 건드리지 않는다
         for control in self.controls:
             if grouped and (control is self.custom_chip or control in self.chips.values()):
                 continue

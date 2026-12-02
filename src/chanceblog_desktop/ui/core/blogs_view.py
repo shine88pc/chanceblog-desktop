@@ -389,15 +389,9 @@ class BlogsController:
         if spec.kind != "words" or value not in spec.suggest:
             return False
         values = self.values(self.selected)
-        text = values.get(name, "")
-        if value.casefold() not in bf.picked_words(text):                                      # 새로 켜는 경우만 막는다
-            if len(bf.split_words(text)) >= spec.count:
-                return False
-            if name in bf.KEYWORD_FIELDS:
-                other = next(field for field in bf.KEYWORD_FIELDS if field != name)
-                if value.casefold() in bf.picked_words(values.get(other, "")):
-                    return False
-        return self.edit(name, bf.toggle_word(text, value))
+        other = values.get(next(field for field in bf.KEYWORD_FIELDS if field != name), "") if name in bf.KEYWORD_FIELDS else ""
+        new = bf.next_words(values.get(name, ""), value, spec.count, other)                    # 새로 켜는 경우만 막는다(한도·짝 칸) — Seed 관리와 같은 규칙
+        return False if new is None else self.edit(name, new)
 
     def choose_option(self, name, value):
         """보기가 있는 한 줄 칸(채널 역할·대상 독자·문체)에서 보기 하나를 고른다 — 이미 고른 보기를 다시 누르면 비운다. '직접 입력' 이 열려 있었다면 닫고 그 보기를 고른다."""
@@ -614,19 +608,9 @@ class BlogsController:
             view["custom"] = custom
             view["placeholder"] = T["bf_input_custom"]
         if spec.kind == "words" and spec.suggest:                                              # 제안 칩(여러 개) + 직접 추가 — 한도·우선/제외 겹침은 칩이 만들지 못한다
-            words, on = bf.split_words(raw), bf.picked_words(raw)
-            other = bf.picked_words(values.get(next(field for field in bf.KEYWORD_FIELDS if field != spec.name), "")) if spec.name in bf.KEYWORD_FIELDS else frozenset()
-            full = len(words) >= spec.count
-            options = []
-            for word in spec.suggest:
-                folded = word.casefold()
-                reason = "" if folded in on else T["bf_chip_other"] if folded in other else T["bf_chip_full"] if full else ""
-                options.append({"value": word, "label": word, "checked": folded in on, "disabled": bool(reason), "reason": reason})
-            view["options"] = options
-            notes = [T["bf_note_full"].format(count=spec.count)] if full else []                 # 꺼진 칩의 이유는 툴팁·접근 설명에만 두지 않고 칸 아래 한 줄로도 보인다(꺼진 칩이 있을 때만 — 검증 Q-12)
-            if any(option["reason"] == T["bf_chip_other"] for option in options):
-                notes.append(T["bf_note_other"])
-            view["extra"] = " ".join(notes)
+            words = bf.split_words(raw)
+            other_raw = values.get(next(field for field in bf.KEYWORD_FIELDS if field != spec.name), "") if spec.name in bf.KEYWORD_FIELDS else ""
+            view["options"], view["extra"] = bf.word_chips(spec.suggest, spec.count, raw, other_raw)       # 꺼진 칩의 이유는 툴팁·접근 설명에만 두지 않고 칸 아래 한 줄로도 보인다(꺼진 칩이 있을 때만 — 검증 Q-12)
             view["custom"] = bf.words_custom_state(spec, raw, (key, spec.name) in self.custom_open) or bool(problem)        # 직접 추가 입력 칸은 접혀 있다 — 눌렀거나 제안에 없는 낱말이 적혀 있거나 오류가 있을 때 보인다
             if spec.name == "main_topics" and bf.KIND_KEY[key] == "naver":                                           # 네이버 글 검토의 태그가 이 낱말이다 — 1개 이상 필요하다는 것을 칸 옆에서 미리 알린다
                 view["required_text"] = T["bf_need_one"]

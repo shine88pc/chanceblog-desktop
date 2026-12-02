@@ -125,24 +125,8 @@ def _picker(shell, vm, ui):
 
 def _fold(shell, section, part):
     """접어 두는 구역의 펼침·접기 단추와 칸들이 들어갈 상자 — 단추 글은 지금 상태에 맞고, 누를 때마다 셸이 펼침만 기억한다(파일에 닿지 않는다). 칸이 들어갈 레이아웃을 돌려준다."""
-    state = {"open": bool(section["open"])}
-    button = UI.Button("secondary", section["fold_hide"] if state["open"] else section["fold_show"], size="sm", accessible=section["fold_a11y"], focus_key="blogs:fold:" + section["key"])
-    box = QWidget()
-    inner = QVBoxLayout(box)
-    inner.setContentsMargins(0, 0, 0, 0)
-    inner.setSpacing(K.SPACE["5"])
-    box.setVisible(state["open"])
-
-    def flip(_checked=False):
-        state["open"] = not state["open"]
-        box.setVisible(state["open"])
-        button.setText(section["fold_hide"] if state["open"] else section["fold_show"])
-        shell.blog_fold(section["key"], state["open"])
-
-    button.clicked.connect(flip)
-    part.addWidget(button, 0, Qt.AlignLeft)
-    part.addWidget(box)
-    return inner
+    return fold_box(part, opened=section["open"], show=section["fold_show"], hide=section["fold_hide"], a11y=section["fold_a11y"], focus_key="blogs:fold:" + section["key"],
+                    on_flip=lambda opened: shell.blog_fold(section["key"], opened), spacing=K.SPACE["5"])
 
 
 def _form(shell, vm, ui):

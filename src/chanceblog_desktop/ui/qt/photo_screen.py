@@ -20,6 +20,7 @@ from .key_parts import DialogScroll
 from .photo_parts import TONE, PhotoRowCard
 from .style_dialog import _empty_layout
 
+SHOW_LIST_EDITING = False                                                        # 종류·장소 분위기 '목록 고치기' 를 화면에 잇는가(INPUTS-1 T15·T16) — 거짓이면 단추도 입력 칸도 만들지 않는다(코드는 그대로, 되살릴 때 켠다)
 DIALOG_WIDTH = 820                                                               # 사진 줄이 들어갈 만큼 넓은 대화상자(창 논리 폭의 94% 를 넘지 않는다 — `Dialog.place`)
 PREVIEW_PIXELS = rules.THUMB_SIDE * 2                                            # 이미지 읽기 도구가 줄여 읽는 긴 변(화면에는 `THUMB_SIDE` 로 줄여 그린다)
 OCR_REFIT_DELAYS_MS = (0, 40, 160)                                              # 읽는 중 상태 글이 두 줄이 되면 창의 키를 맞추는 때(ms) — 첫 번째는 바로, 나머지는 겹친 배치가 자리를 잡은 뒤
@@ -124,7 +125,12 @@ class PhotoSheet(QWidget):
         column.addWidget(self.rejected_host)
 
     def _build_lists(self, column):
-        """종류·장소 분위기 목록 고치기 — 접혀 있다(앱을 닫으면 처음 목록으로 돌아간다)."""
+        """종류·장소 분위기 목록 고치기 — 접혀 있다(앱을 닫으면 처음 목록으로 돌아간다).
+        **지금은 화면에 잇지 않는다**(`SHOW_LIST_EDITING` 이 거짓 — INPUTS-1 T15·T16): 고친 목록은 앱을 닫으면 처음 목록으로 돌아가 쓸모가 짧고, 기본 종류 아홉·분위기 여섯과 '기타' 로 충분하다. 코드·뷰모델·규칙은 그대로 두고
+        화면 연결만 끊었다(되살리려면 스위치만 켠다 — 시험이 켠 모양도 계속 본다)."""
+        self.lists_toggle, self.lists_body, self.lists_message, self.lists_parts = None, None, None, {}
+        if not SHOW_LIST_EDITING:
+            return
         self.lists_toggle = UI.Button("ghost", T["pho_lists_open"], size="sm", accessible=T["pho_lists_a11y"], focus_key="pho:lists")
         self.lists_toggle.clicked.connect(lambda _=False: self._flip_lists())
         column.addWidget(self.lists_toggle, 0, Qt.AlignLeft)
@@ -223,6 +229,8 @@ class PhotoSheet(QWidget):
             self.scroll.ensureWidgetVisible(box, 0, K.SPACE["2"])                    # 칸 전체(이름표·입력 칸·글자 수)를 보이게 한다 — 입력 칸만 넘기면 Qt 는 글자 커서 줄만 맞춘다                  # 프로그램으로 옮긴 포커스는 스크롤이 따라가지 않는다(Tab 은 Qt 가 따라간다) — 다음 사진이 화면 밖이어도 보이게
 
     def _flip_lists(self):
+        if self.lists_body is None:
+            return
         opened = not self.lists_body.isVisible()
         self.lists_body.setVisible(opened)
         self.lists_toggle.setText(T["pho_lists_close"] if opened else T["pho_lists_open"])
@@ -365,6 +373,8 @@ class PhotoSheet(QWidget):
         self.rejected_clear.setAccessibleName(rejected["clear_a11y"])
 
     def _sync_lists(self, lists):
+        if self.lists_body is None:                                                  # 목록 고치기를 화면에 잇지 않았다(`SHOW_LIST_EDITING`)
+            return
         self.lists_message.set_text(lists["notice"]["text"] if lists["notice"] else "")
         self.lists_message.set_tone(TONE.get(lists["notice"]["level"], "slate") if lists["notice"] else "slate")
         self.lists_message.setVisible(bool(lists["notice"]))
@@ -458,7 +468,7 @@ class PhotoSheet(QWidget):
         chain = [self.scroll]
         for card in self.ordered_cards():
             chain += card.stops()
-        chain += [self.rejected_clear, self.lists_toggle]
+        chain += [self.rejected_clear] + ([self.lists_toggle] if self.lists_toggle is not None else [])
         for part in self.lists_parts.values():
             chain += [*part["buttons"], part["input"], part["add"]]
         chain += [*self.confirm_buttons, self.undo_button, self.add_button, self.all_button, self.close_button]

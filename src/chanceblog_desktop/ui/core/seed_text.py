@@ -7,7 +7,7 @@ from __future__ import annotations
 
 SEED_T = {
     # 화면 머리
-    "seeds_title": "Seed 관리", "seeds_sub": "후보 주제를 만드는 출발 낱말(Seed)을 승인하고 정리해요.",
+    "seeds_title": "Seed 관리", "seeds_sub": "후보 주제를 만드는 출발 낱말(Seed)을 승인하고 정리해요. 제안 파일(.json)이 있으면 불러오고, 없으면 ‘새 Seed 등록’ 으로 하나씩 만들어요.",
     "seeds_refresh": "Seed 다시 불러오기", "seeds_import": "제안 파일 불러오기", "seeds_new": "새 Seed 등록",
     # 개수 요약
     "seeds_sum_proposed": "승인 전 {n}개 — 승인하기 전에는 후보 생성에 쓰이지 않습니다", "seeds_sum_no_proposed": "승인을 기다리는 Seed 는 없어요.",
@@ -45,7 +45,7 @@ SEED_T = {
     # 상세 서랍
     "seeds_detail_title": "Seed 상세", "seeds_detail_a11y": "Seed 상세와 고치기", "seeds_info_scope": "소속", "seeds_info_importance": "중요도", "seeds_info_target": "대상 유형", "seeds_info_channels": "허용 채널",
     "seeds_info_tag": "협찬 가능 분야", "seeds_info_registered": "등록일", "seeds_info_since": "사용 시작일", "seeds_info_selected": "마지막 선택일", "seeds_info_none": "없음",
-    "seeds_info_channel_only": "{name} 한 곳", "seeds_info_region": "이 Seed 는 지역 값이 필요해요. 블로그 관리에서 지역을 정하기 전에는 후보를 만들지 않아요.",
+    "seeds_info_channel_only": "{name} 한 곳", "seeds_info_region": "이 Seed 는 낱말에 {region} 이 있어 지역 값이 필요해요. 지역을 정하는 곳이 아직 앱에 없어서, 지역 값이 없으면 이 Seed 로는 후보를 만들지 않아요.",
     "seeds_info_brand": "브랜드 이름이 든 예외 Seed 예요. 허용한 이유를 제안 이유에 적어 두었어요.", "seeds_info_unused": "아직 한 번도 고르지 않았어요",
     "seeds_sched_title": "계절 일정", "seeds_sched_prepare": "준비 시작일", "seeds_sched_publish": "발행 기간", "seeds_sched_peak": "피크 기간", "seeds_sched_repeat": "반복", "seeds_sched_state": "지금 상태",
     "seeds_sched_range": "{first} 부터 {last} 까지", "seeds_sched_note": "계절 일정은 여기서 고치지 않아요. 보여 주기만 해요. 계절형 Seed 는 비수기라고 해서 쉬게 하자고 제안하지 않아요.",
@@ -55,14 +55,17 @@ SEED_T = {
     "sf_label_priority": "우선 표시", "sf_label_excluded_keywords": "제외 키워드", "sf_label_priority_keywords": "우선 키워드", "sf_label_allowed_channels": "허용 채널", "sf_label_reason": "제안 이유",
     "sf_label_keyword": "Seed 낱말", "sf_label_major": "대분류", "sf_label_minor": "중분류", "sf_label_seed_type": "중요도", "sf_label_target_type": "대상 유형", "sf_label_scope": "소속",
     "sf_label_sponsor_tag": "협찬 가능 분야",
-    "sf_hint_priority": "켜면 같은 조건에서 앞쪽에 놓여요.", "sf_hint_excluded_keywords": "이 Seed 에서 만든 후보에 들어가면 안 되는 낱말이에요. 쉼표로 나눠 적어요({count}개까지, 낱말마다 {limit}자까지).",
-    "sf_hint_priority_keywords": "후보를 만들 때 먼저 붙이고 싶은 낱말이에요. 쉼표로 나눠 적어요({count}개까지, 낱말마다 {limit}자까지). 제외 키워드와 겹치면 안 돼요.",
+    "sf_hint_priority": "켜면 같은 조건에서 앞쪽에 놓여요.", "sf_hint_excluded_keywords": "이 Seed 에서 만든 후보에 들어가면 안 되는 낱말을 골라요({count}개까지). 없는 낱말은 ‘직접 추가’ 를 눌러 적어요(낱말마다 {limit}자까지).",
+    "sf_hint_priority_keywords": "후보를 만들 때 먼저 붙이고 싶은 낱말을 골라요({count}개까지). 없는 낱말은 ‘직접 추가’ 를 눌러 적어요(낱말마다 {limit}자까지).",
     "sf_hint_allowed_channels": "공통 Seed 는 하나 이상 골라야 해요. 사용 중인 Seed 의 채널을 바꾸면 그 채널의 후보 생성에 바로 반영돼요.",
-    "sf_hint_reason": "왜 이 Seed 가 필요한지 한 줄로 적어요({limit}자까지).", "sf_hint_keyword": "후보 주제의 출발이 되는 낱말이에요({limit}자까지). 등록한 뒤에는 고칠 수 없어요.",
-    "sf_hint_major": "큰 분류 이름이에요({limit}자까지).", "sf_hint_minor": "작은 분류 이름이에요({limit}자까지).", "sf_hint_seed_type": "후보를 만드는 방식이에요. 계절형은 일정이 있어서 여기서 만들 수 없어요.",
+    "sf_hint_reason": "왜 이 Seed 가 필요한지 한 줄로 적어요({limit}자까지). 안 적어도 돼요.",
+    "sf_hint_keyword": "후보 주제의 출발이 되는 낱말이에요({limit}자까지). 등록한 뒤에는 고칠 수 없어요. 지역 이름이 들어가야 하면 낱말에 {region} 을 적어요 — 지역을 정하는 곳이 아직 앱에 없어서, 지역 값이 없으면 그 Seed 로는 후보를 만들지 않아요.",
+    "sf_hint_major": "대분류를 골라요. 목록에 없으면 ‘새로 적기’ 를 눌러요({limit}자까지).", "sf_hint_minor": "중분류를 골라요. 목록에 없으면 ‘새로 적기’ 를 눌러요({limit}자까지).", "sf_hint_seed_type": "후보를 만드는 방식이에요. 계절형은 일정이 있어서 여기서 만들 수 없어요.",
     "sf_hint_target_type": "어떤 종류의 낱말인지 골라요. 종류에 따라 붙는 확장어가 달라져요.", "sf_hint_scope": "공통은 여러 채널에서 쓸 수 있고, 채널을 고르면 그 채널에서만 써요.",
-    "sf_hint_sponsor_tag": "협찬 가능 Seed 는 분야를 하나 골라야 해요.", "sf_placeholder_words": "쉼표로 나눠서 적어요", "sf_placeholder_keyword": "예) 출발 낱말 하나", "sf_placeholder_name": "예) 분류 이름",
+    "sf_hint_sponsor_tag": "협찬 가능 Seed 는 분야를 하나 골라야 해요.", "sf_placeholder_words": "쉼표로 나눠서 적어요", "sf_placeholder_keyword": "예) 겨울 난방비", "sf_placeholder_name": "예) 분류 이름",
     "sf_placeholder_reason": "예) 이런 글감이 필요해서",
+    "sf_custom_new": "새로 적기", "sf_custom_new_a11y": "{label} 새로 적기 — 목록에 없는 이름을 적는 칸을 열어요",
+    "sf_fold_show": "더 적기(선택)", "sf_fold_hide": "더 적기 닫기", "sf_fold_a11y": "더 적기(선택) 칸 펼치거나 접기",
     # 칸 옆의 오류·주의 문장(블로그 관리와 같은 문장은 `bf_err_*` 를 함께 쓴다)
     "sf_err_overlap": "제외 키워드에 있는 낱말은 우선 키워드로 쓸 수 없어요.", "sf_err_no_letters": "글자나 숫자가 하나는 있어야 해요.", "sf_err_claim": "결과를 약속하는 표현은 쓸 수 없어요.",
     "sf_err_same_word": "같은 소속에 같은 낱말이 이미 있어요.", "sf_err_channels_none": "허용 채널을 하나 이상 골라 주세요.", "sf_err_tag_needed": "협찬 가능 Seed 는 분야를 하나 골라야 해요.",

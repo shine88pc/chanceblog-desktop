@@ -267,8 +267,18 @@ class DraftsController:
         self.body = text if isinstance(text, str) else ""
         return True
 
+    def audience_prefill(self):
+        """'특정 독자층' 칸에 미리 보이는 글(INPUTS-1 T08) — 지금 초안이 겨냥한 독자(블로그 프로필의 대상 독자, 프로필에 없으면 후보의 독자)를 한 줄로 줄인 것. **보이기만 한다**: 사용자가 고치지 않으면 서비스에 보내지 않는다
+        (보내면 글 구성이 달라진다 — 사용자가 독자를 적으면 그 문장이 도입에 꼭 들어간다). 초안이 없거나 독자를 모르면 ''."""
+        body = self.draft_body()
+        text = " ".join(str(getattr(body, "audience", "") or "").split())
+        return text[:rules.option_limits()["audience"][1]]
+
     def set_option(self, name, text):
         if name in dict(rules.OPTION_FIELDS) and isinstance(text, str):
+            if name == "audience" and "audience" not in dict(getattr(self.result, "options", None) or {}) and text.strip() and " ".join(text.split()) == self.audience_prefill():
+                self.fields.pop(name, None)                         # 미리 넣은 글 그대로다 — 사용자가 적은 것이 아니라서 '적은 칸' 으로 치지 않는다(보내지 않는다)
+                return True
             self.fields[name] = text
             return True
         return False
@@ -1150,10 +1160,15 @@ class DraftsController:
                 "notice": {"level": self.list_notice[0], "text": self.list_notice[1]} if self.list_notice else None, "busy": self.store_busy}
 
     def _fields(self):
-        labels = rules.option_labels()
+        labels, limits = rules.option_labels(), rules.option_limits()
+        prefill = self.audience_prefill() if "audience" not in self.fields else ""            # 사용자가 적은 독자가 있으면 그 글이 보인다 — 미리 넣은 글은 적은 것이 없을 때만
         rows = []
         for name, single in rules.OPTION_FIELDS:
-            rows.append({"name": name, "label": labels[name], "hint": T["drf_hint_" + name], "value": self.fields.get(name, ""), "single": single, "a11y": T["drf_opt_a11y"].format(label=labels[name])})
+            count, limit = limits[name]
+            given = name == "audience" and bool(prefill)
+            hint = T["drf_hint_audience_given"] if given else T["drf_hint_" + name]
+            rows.append({"name": name, "label": labels[name], "hint": hint.format(limit=f"{limit:,}", count=count), "value": prefill if given else self.fields.get(name, ""), "single": single,
+                         "a11y": T["drf_opt_a11y"].format(label=labels[name]), "limit": limit, "lines": count})
         return rows
 
     def _options(self):

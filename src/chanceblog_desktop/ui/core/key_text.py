@@ -77,4 +77,10 @@ KEY_T = {
     "keys_del_title": "키를 지울까요?", "keys_del_ok": "지우기", "keys_del_cancel": "취소", "keys_del_unnamed": "이름 없는 키",
     "keys_del_body": "「{name}」 키를 지워요. 이 컴퓨터의 Windows 자격 증명 관리자에 저장된 키가 지워지고 되돌릴 수 없어요. 키가 다시 필요하면 서비스 사이트에서 새로 받아 등록해야 해요. 다른 키나 블로그 글에는 영향이 없어요.",
     "keys_ren_title": "별칭 바꾸기", "keys_ren_body": "「{name}」 키의 별칭을 바꿔요. 키 자체는 바뀌지 않아요.", "keys_ren_label": "새 별칭", "keys_ren_ok": "바꾸기", "keys_ren_cancel": "취소", "keys_ren_a11y": "새 별칭 입력",
+    # 입력 칸 정리(INPUTS-1) — 비밀이 아닌 칸은 글자로 보이고 모양 안내가 붙는다 · 별칭은 서비스가 받는 이름만 고른다(칩의 글은 Blogger 쪽 문구 `bg_alias_hint`·`bg_alias_taken` 을 그대로 쓴다)
+    "keys_reg_open_hint": "비밀이 아닌 값이라 글자로 보여요. 붙여 넣어도 돼요.", "keys_reg_open_a11y": "{field} 입력", "keys_reg_shape": "모양: {example}",
+    "keys_note_blogger_client_id": "구글 클라우드의 ‘사용자 인증 정보’ 에서 만든 값이에요. 보통 끝이 apps.googleusercontent.com 이에요.",
+    # 아직 앱이 쓰지 않는 연결(준비 중) — 키를 넣는 곳만 모은 접힌 구역(카드는 제자리에 있다)
+    "conn_group_prep": "아직 앱이 쓰지 않는 연결(준비 중)", "conn_prep_desc": "여기 있는 서비스는 아직 앱이 쓰지 않아요. 키를 지금 넣어도 쓰이지 않아요. 나중에 쓰게 되면 그때 넣어도 돼요.",
+    "conn_prep_summary": "등록된 키 {n}개", "conn_prep_item": "{name} — 키",
 }

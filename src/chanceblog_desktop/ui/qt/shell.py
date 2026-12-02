@@ -1097,6 +1097,34 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
     def seed_toggle_channel(self, code):
         self._after_seed_edit(self.state.seeds.toggle_channel(code))
 
+    def _after_seed_choice(self, result):
+        """칩을 눌렀다 — 칸 구성이 바뀌었으면 서랍을 다시 그리고, 아니면(못 켠 경우도) 칩 표시를 뷰모델에 다시 맞춘다(Qt 가 먼저 바꿔 놓은 표시를 되돌린다)."""
+        if result == "structural":
+            self.render()
+        else:
+            self._live_seed_drawer()
+
+    def seed_toggle_choice(self, name, value):
+        """칩 하나를 켜고 끈다(허용 채널·우선/제외 키워드 제안) — 고치는 것뿐이라 파일에 닿지 않는다. 못 켜는 경우(한도·겹침)에도 칩 표시를 뷰모델에 다시 맞춘다."""
+        self._after_seed_choice(self.state.seeds.toggle_choice(name, value))
+
+    def seed_pick_option(self, name, value):
+        """대분류·중분류 칩 하나를 고른다 — 이미 고른 칩을 다시 누르면 비운다. 중분류의 칩은 고른 대분류에 따라 달라진다."""
+        self._after_seed_choice(self.state.seeds.choose_option(name, value))
+
+    def seed_open_custom(self, name):
+        """'새로 적기'·'직접 추가' — 그 칸의 입력 칸을 열고 포커스를 준다."""
+        if self.state.seeds.open_custom(name):
+            self._live_seed_drawer()
+            ui = getattr(self, "seeds_drawer_ui", None)
+            view = ui.fields.get(name) if ui is not None else None
+            if view is not None and view.edit is not None:
+                view.edit.setFocus(Qt.OtherFocusReason)
+
+    def seed_fold(self, opened):
+        """'더 적기(선택)' 를 펼치거나 접었다 — 펼침만 기억한다(화면은 단추가 이미 바꿨고 파일에 닿지 않는다)."""
+        self.state.seeds.set_fold(bool(opened))
+
     def seed_action(self, key):
         {"save": self.seed_save, "revert": self.seed_revert, "create": self.seed_create, "cancel": self.close_drawer,
          "approve": lambda: self.seed_state("approve"), "rest": lambda: self.seed_state("rest"), "resume": lambda: self.seed_state("resume")}.get(key, lambda: None)()
@@ -2032,7 +2060,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
         self._dialog_return = QApplication.focusWidget()
         self.dialog.present()
         self._trap_focus(True, self.dialog)
-        form.edit.setFocus(Qt.OtherFocusReason)
+        form.focus_target().setFocus(Qt.OtherFocusReason)
         self.key_rename_form = form
         return form
 

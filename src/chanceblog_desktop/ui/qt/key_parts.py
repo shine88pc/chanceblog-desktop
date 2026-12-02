@@ -213,14 +213,15 @@ class KeyDialog(QWidget):
             column.addWidget(UI.chip_row(list(self.chips.values())))
             self.errors["provider"] = self._error_label()
             column.addWidget(self.errors["provider"])
-        for index, field in enumerate(vm["fields"]):
+        for field in vm["fields"]:
             column.addWidget(UI.label(field["label"], "small"))
-            edit = UI.SecretInput(field["a11y"])
+            edit = UI.SecretInput(field["a11y"]) if field["secret"] else UI.OpenInput(field["a11y"])      # 비밀이 아닌 칸(구글 클라이언트 ID)은 점이 아니라 글자로 보인다 — 값은 그래도 '다음'·'저장' 을 누를 때만 읽고 닫을 때 비운다(`secret_edits` 는 키 입력 칸 전체의 이름이다)
             edit.setProperty("focus_key", f"keydlg:secret:{field['name']}")
             self.secret_edits[field["name"]] = edit
             column.addWidget(edit)
-            if index == 0:
-                column.addWidget(UI.label(field["hint"], "caption", wrap=True))                  # 칸마다 되풀이하지 않는다 — 대화상자가 낮아도 칸이 다 보이게
+            for part in ("shape", "note", "hint"):                                                  # 모양 줄 · 덧붙인 안내 · 안내(가린 칸은 첫 칸에만) — 있을 때만, 칸마다 되풀이하지 않는다(대화상자가 낮아도 칸이 다 보이게)
+                if field[part]:
+                    column.addWidget(UI.label(field[part], "caption", wrap=True))
             self.errors[field["name"]] = self._error_label()
             column.addWidget(self.errors[field["name"]])
         column.addWidget(UI.label(vm["clipboard"], "caption", wrap=True))
@@ -444,6 +445,9 @@ class RenameForm(QWidget):
         self.edit.selectAll()
         self.edit.textEdited.connect(self._edited)
         column.addWidget(self.edit)
+        self.chips = {}
+        if vm.get("fixed"):                                                                          # 서비스가 받는 이름이 정해진 용도(Blogger: 영문·한글) — 입력 줄 대신 고르는 칩(INPUTS-1). 입력 줄은 숨겨 두고 칩이 같은 값을 넣는다
+            self._build_chips(column, vm)
         self.error = UI.label("", "small", wrap=True)
         self.error.set_tone("red")
         self.error.setVisible(False)
@@ -457,6 +461,29 @@ class RenameForm(QWidget):
         row.addWidget(self.cancel_button)
         row.addWidget(self.ok_button)
         column.addLayout(row)
+
+    def _build_chips(self, column, vm):
+        """별칭 고르기 — 이름마다 칩 하나(지금 이름이 처음 골라져 있고, 같은 용도의 다른 항목이 쓰는 이름은 꺼지며 이유 '이미 있어요'). 입력 줄은 숨긴다."""
+        self.edit.setVisible(False)
+        group = QButtonGroup(self)
+        group.setExclusive(True)
+        chips = []
+        for item in vm["fixed"]:
+            chip = UI.FilterChip(item["name"], None, item["chosen"], focus_key=f"keyren:alias:{item['name']}")
+            if item["taken"]:
+                chip.setEnabled(False)
+                UI.with_tooltip(chip, vm["taken"])
+                chip.setAccessibleName(f"{item['name']}, {vm['taken']}")
+            chip.clicked.connect(lambda _=False, value=item["name"]: self._chosen(value))
+            group.addButton(chip)
+            self.chips[item["name"]] = chip
+            chips.append(chip)
+        column.addWidget(UI.chip_row(chips))
+        column.addWidget(UI.label(vm["fixed_hint"], "caption", wrap=True))
+
+    def _chosen(self, name):
+        self.edit.setText(name)
+        self.error.setVisible(False)
 
     def _edited(self, text):
         if rules.alias_problem(text) == "keyish":
@@ -477,5 +504,11 @@ class RenameForm(QWidget):
             self.edit.setFocus(Qt.OtherFocusReason)
         return status
 
+    def focus_target(self):
+        """처음 포커스를 받을 곳 — 입력 줄, 칩으로 고르는 용도는 첫 켜진 칩(입력 줄은 숨겨져 있다)."""
+        if self.chips:
+            return next((chip for chip in self.chips.values() if chip.isEnabled()), self.cancel_button)
+        return self.edit
+
     def focus_start(self):
-        QTimer.singleShot(0, lambda: self.edit.setFocus(Qt.OtherFocusReason) if self.edit.isVisible() else None)
+        QTimer.singleShot(0, lambda: self.focus_target().setFocus(Qt.OtherFocusReason) if self.focus_target().isVisible() else None)

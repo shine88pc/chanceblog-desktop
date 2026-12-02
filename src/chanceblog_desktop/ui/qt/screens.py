@@ -236,9 +236,10 @@ def badge_line(caption, badge):
     return row
 
 
-def purpose_card(card, shell=None, blogger=None):
+def purpose_card(card, shell=None, blogger=None, keys_apart=False):
     """용도 카드 — 이름·한 줄 설명·배지 두 줄·안내·한도에 닿았을 때 계속하는 방법·키 항목·사용량(기간마다 막대 한 줄 + 작은 글). 준비 중인 용도는 회색 톤이다.
-    **쓰는 공급자일 때만**(`card["keys"]` 가 있을 때 — P4f) 키 구역이 단추(등록·삭제·시험·사용/예비·별칭·우선순위)를 가진다. 읽기만 하는 공급자에서는 누르는 것이 하나도 없다(이전과 같다)."""
+    **쓰는 공급자일 때만**(`card["keys"]` 가 있을 때 — P4f) 키 구역이 단추(등록·삭제·시험·사용/예비·별칭·우선순위)를 가진다. 읽기만 하는 공급자에서는 누르는 것이 하나도 없다(이전과 같다).
+    `keys_apart` 가 참이면(아직 앱이 쓰지 않는 용도 — INPUTS-1) 키 구역은 이 카드에 없고 '아직 앱이 쓰지 않는 연결(준비 중)' 구역에 있다. 이미 등록한 항목이 있으면 이 카드에는 이름·상태 줄만 읽기 전용으로 남는다."""
     frame, inner = UI.Card((18, 16, 18, 16), kind="quiet" if card["gray"] else "true")
     inner.setSpacing(6)
     inner.addWidget(UI.label(card["name"], "h3", wrap=True))                 # 용도 카드 이름 = 카드 제목 역할(h3)
@@ -258,7 +259,7 @@ def purpose_card(card, shell=None, blogger=None):
         inner.addWidget(UI.label(f"{card['choices']['label']}: {' · '.join(card['choices']['items'])}", "caption", wrap=True))
     if card["key"] == "github_repo" and shell is not None:                                   # 'GitHub 저장소' 카드의 연결 구역(UI1C-PAGES B1) — 올리기 스위치가 닫힌 판은 아무것도 더하지 않는다
         add_pages_connection(inner, shell)
-    if card.get("keys") is not None and shell is not None:
+    if card.get("keys") is not None and shell is not None and not keys_apart:
         inner.addSpacing(4)
         inner.addWidget(key_section(card["keys"], shell, card["key"]))
     elif card["entries"]:
@@ -288,6 +289,22 @@ def purpose_card(card, shell=None, blogger=None):
             inner.addLayout(row)
     inner.addStretch(1)
     frame.setAccessibleName(card["a11y"])
+    return frame
+
+
+def prep_body(prep, shell):
+    """'아직 앱이 쓰지 않는 연결(준비 중)' 구역의 몸 — 설명 한 줄과, 용도마다 이름 한 줄 + 그 용도의 키 구역(카드에 있던 것과 같은 부품·같은 단추 길이다)."""
+    frame, inner = UI.Card((18, 16, 18, 16), kind="quiet")
+    inner.setSpacing(10)
+    inner.addWidget(UI.label(prep["desc"], "small", wrap=True))
+    frame.sections = []
+    for item in prep["items"]:
+        inner.addWidget(UI.label(item["title"], "h3", wrap=True))
+        section = key_section(item["keys"], shell, item["key"])
+        frame.sections.append(section)
+        inner.addWidget(section)
+    inner.addStretch(1)
+    frame.setAccessibleName(prep["a11y"])
     return frame
 
 
@@ -364,10 +381,16 @@ def settings_screen(shell, vm):
         info = vm["info"]                                                           # 연결 설정을 못 읽어도 버전·`진단 정보 복사` 는 보인다(L3 F022·F040, D-540) — 접힌 묶음이 아니라 오류 카드 바로 아래의 카드 하나, 진단 정보(코드·시각)는 위 오류 카드의 것 하나뿐
         inner.addWidget(info_card(info, shell, with_diag=False))
     else:
+        prep = vm.get("prep")
+        apart = {item["key"] for item in prep["items"]} if prep else set()          # 키 구역이 '준비 중' 구역으로 간 용도(INPUTS-1)
         for group in vm["groups"]:
-            grid = FlowGrid([purpose_card(card, shell, vm.get("blogger") if card["key"] == "blogger" else None) for card in group["cards"]], (2, 1), 440)
+            grid = FlowGrid([purpose_card(card, shell, vm.get("blogger") if card["key"] == "blogger" else None, card["key"] in apart) for card in group["cards"]], (2, 1), 440)
             accordion = UI.Accordion(group["key"], group["title"], group["chips"], grid, group["open"], T["conn_group_open"], T["conn_group_closed"], group["summary"])
             accordion.toggled.connect(shell.set_group_open)                         # 펴고 접은 것은 기억만 한다(다시 그리지 않는다)
+            inner.addWidget(accordion)
+        if prep:                                                                    # 쓰임이 없는 키 칸을 모은 접힌 구역 — 용도 묶음 아래, '정보' 위(기본은 접힘)
+            accordion = UI.Accordion(prep["key"], prep["title"], prep["chips"], prep_body(prep, shell), prep["open"], T["conn_group_open"], T["conn_group_closed"], prep["summary"])
+            accordion.toggled.connect(shell.set_group_open)
             inner.addWidget(accordion)
         info = vm["info"]                                                           # 마지막 줄 '정보' — 버전 + 접어 둔 진단 정보
         accordion = UI.Accordion(info["key"], info["title"], info["chips"], FlowGrid([info_card(info, shell)], (2, 1), 440), info["open"], T["conn_group_open"], T["conn_group_closed"], info["summary"])

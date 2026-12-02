@@ -21,6 +21,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -216,8 +217,13 @@ class PhotoBase(qd.Base):
         self.settle()
         return window
 
-    def sheet(self, window=None, **kwargs):
-        """초안이 보이는 창에서 오른쪽 '사진' 카드의 단추로 사진 정리 창을 연다(진짜 길) → (창, 사진 정리 창 안쪽)."""
+    def sheet(self, window=None, lists=False, **kwargs):
+        """초안이 보이는 창에서 오른쪽 '사진' 카드의 단추로 사진 정리 창을 연다(진짜 길) → (창, 사진 정리 창 안쪽).
+        `lists` 가 참이면 '목록 고치기' 를 화면에 이은 모양으로 연다 — 의도적 갱신(INPUTS-1 T15·T16): 그 부분은 화면에 잇지 않는 것이 기본이라(`photo_screen.SHOW_LIST_EDITING` 거짓) 코드를 보는 시험만 스위치를 켠 모양으로 본다."""
+        if lists:
+            patcher = mock.patch.object(photo_screen, "SHOW_LIST_EDITING", True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         window = window or self.drafted(**kwargs)
         self.button(window, "drf-photos").click()
         self.settle(8)
@@ -709,7 +715,7 @@ class FlowTest(PhotoBase):
         self.assertFalse(form.full.isVisibleTo(form))
 
     def test_the_type_and_setting_lists_can_be_edited_here_and_a_used_name_cannot_be_removed(self):
-        window, form = self.sheet()
+        window, form = self.sheet(lists=True)                       # 의도적 갱신(INPUTS-1 T15·T16): 목록 고치기를 이은 모양(`SHOW_LIST_EDITING` 켬)으로 본다 — 기본 모양에는 이 단추가 없다
         board = window.state.drafts.photos
         self.add_photos(form, fake_path(1))
         self.assertFalse(form.lists_body.isVisibleTo(form))
@@ -896,7 +902,7 @@ class KeyboardTest(PhotoBase):
         return seen
 
     def test_every_button_and_field_has_a_name_a_hit_size_and_a_focus_policy(self):
-        window, form = self.sheet()
+        window, form = self.sheet(lists=True)                       # 의도적 갱신(INPUTS-1 T15·T16): 목록 고치기의 단추·칸까지 이름·크기를 보려고 이은 모양으로 본다(이은 모양에서만 단추 서른 개가 넘는다)
         self.add_photos(form, fake_path(1), fake_path(2, "png", stem="x" * 80))
         form.rows["p001"].place_toggle.click()
         form.lists_toggle.click()
@@ -925,7 +931,8 @@ class KeyboardTest(PhotoBase):
         expected = []
         for card in form.ordered_cards():
             expected += [widget for widget in card.stops() if widget.isVisibleTo(form) and widget.isEnabled() and bool(widget.focusPolicy() & Qt.TabFocus)]      # 칩 묶음은 정거장 하나뿐(나머지는 클릭·방향키로만 포커스 — 검증 Q N-6)
-        expected += [form.lists_toggle, form.add_button, form.all_button, form.close_button]
+        self.assertIsNone(form.lists_toggle, "의도적 갱신(INPUTS-1 T15·T16): 기본 모양에는 '목록 고치기' 단추가 없다")
+        expected += [form.add_button, form.all_button, form.close_button]
         form.scroll.setFocus(Qt.TabFocusReason)
         self.settle(2)
         self.assertIs(QApplication.focusWidget(), form.scroll)
@@ -1047,7 +1054,7 @@ class FitTest(PhotoBase):
     def test_every_state_fits_every_size_without_clipping_scrolling_sideways_or_hiding_the_buttons(self):
         for size in SIZES:
             with self.subTest(size=size):
-                window, form = self.sheet(size=size)
+                window, form = self.sheet(size=size, lists=True)                      # 의도적 갱신(INPUTS-1 T15·T16): 마지막 '목록 고치기' 모양까지 크기에 맞는지 보려고 이은 모양으로 본다
                 self.check_fit(window, form, (size, "빈 창"))
                 self.add_photos(form, fake_path(1), fake_path(2, "png", stem="가" * 70), fake_path(3), fake_path(4, "gif"))
                 self.check_fit(window, form, (size, "사진 세 장과 못 넣은 파일"))

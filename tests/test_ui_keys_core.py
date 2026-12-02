@@ -934,7 +934,8 @@ class TextTest(unittest.TestCase):
         self.assertEqual(set(KEY_T) - set(T), set(), "모든 키 문구가 T 에 합쳐진다")
 
     def test_the_sentences_with_blanks_can_be_filled_with_the_names_the_code_gives(self):
-        fills = {"service": "서비스", "n": 3, "name": "별칭", "when": "2026-11-07 14:20", "field": "칸", "action": "행동", "state": "사용", "step": "1단계", "provider": "제공자"}
+        fills = {"service": "서비스", "n": 3, "name": "별칭", "when": "2026-11-07 14:20", "field": "칸", "action": "행동", "state": "사용", "step": "1단계", "provider": "제공자",
+                 "example": "영문·숫자 40자 안팎"}                # 의도적 갱신(INPUTS-1): 새 빈칸 이름 `example`(서비스 표의 모양 안내 — 실제 값이 아니다) — `keys_reg_shape` 한 문장이 쓴다
         for key, text in T.items():
             if key.startswith("keys_") and "{" in text:
                 with self.subTest(key=key):
