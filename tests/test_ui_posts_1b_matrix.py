@@ -114,7 +114,7 @@ class DocumentFacts1bTest(unittest.TestCase):
         constants = (".SUBJECT", ".MAX_TEXT_CHARS", ".LENGTH_MIN")
         uses = {item for item in core.PostsSourceRulesTest.SERVICE_USES if not item.endswith(constants)}
         self.assertEqual(len(uses), 17)
-        self.assertIn("열일곱", self.doc)
+        self.assertIn("부르는 서비스 함수는 **열일곱**이다(읽기 아홉·쓰기 여덟", self.doc)          # 글 고치기 10-8절의 문장 — 숫자만이 아니라 문장째 견준다
         self.assertIn("열일곱", (ROOT / "src" / "chanceblog_desktop" / "ui" / "posts_adapter.py").read_text(encoding="utf-8"))
 
     def test_the_new_service_code_is_six_small_functions_as_the_document_says(self):
