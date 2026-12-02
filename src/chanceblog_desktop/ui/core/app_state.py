@@ -222,7 +222,12 @@ class AppState:
 
     # ---- 메뉴 ----
     def leave_guard(self, key):
-        """초안 작성 화면에서 다른 메뉴로 가려 할 때 고친 내용이 사라지면 확인창의 글(없으면 None) — 화면 틀이 `nav` 보다 먼저 부른다."""
+        """초안 작성 화면에서 다른 메뉴로 가려 할 때 고친 내용이 사라지면 확인창의 글(없으면 None) — 화면 틀이 `nav` 보다 먼저 부른다.
+        글 검토에서 글을 고치던 중이고 고친 곳이 저장되지 않았으면 그 세 갈래 확인창이다(POSTEDIT, D-1060)."""
+        if self.page == "posts" and key != "posts" and key in {item[0] for item in NAV}:
+            dialog = self.posts.edit_leave_dialog("leave")
+            if dialog is not None:
+                return dialog
         if self.page == "drafts" and key != "drafts" and key in {item[0] for item in NAV}:
             return self.drafts.leave_dialog("leave")
         return None
