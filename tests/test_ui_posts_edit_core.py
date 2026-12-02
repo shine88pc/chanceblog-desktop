@@ -1,0 +1,881 @@
+"""글 고치기(POSTEDIT, 결정 D-1060 이후)의 순수 부분 시험(PySide6 없이 돈다 — CI 와 같은 조건) — 어느 글을 고칠 수 있나·분량 줄·같은 제목 안내·'어떻게 고치나' 문장·편집 모드의 상태 기계(읽기 → 고치기 → 저장·취소·세 갈래 확인).
+
+지키는 것:
+  1) **서비스 규칙 그대로**: 고치면 되돌아가는 플랫폼(`resets`)은 모델(`ContentProject.edit`)이 실제로 되돌리는 것과 같고, 밖으로 나간 상태(`OUTBOUND`)가 하나라도 있는 글은 고치지 않는다 — 서비스에 새 상태가 생기면 이 시험이 빨개져 정하게 한다.
+  2) 분량 줄의 숫자는 모두 공급자(`measure_body` — 서비스의 `readable_chars`·`LENGTH_MIN`)에서 오고, 화면 층의 규칙에는 숫자가 없다(공급자의 기준표를 바꾸면 줄이 따라 바뀐다).
+  3) 편집 모드: 원고를 읽는 중 → 고치는 중(고친 곳이 있나)·저장(되돌아가는 플랫폼이 있으면 확인창이 먼저)·취소·세 갈래 확인창. 저장이 끝나면 **승인 쪽 상태(검토 결과·승인 확인 표시)를 버려** 옛 결과로 승인할 수 없다. 저장하지 못해도 고친 글은 그대로다.
+  4) 올라간 글은 `글 고치기` 가 숨고 `복제해서 새 글로 가져오기` 가 대신 있다. 걸린 글의 안내는 고칠 수 있는 글에서 '이 글 고치기', 올라간 글에서 '복제해서 새 글로 가져오기' 를 가리킨다.
+가짜 비밀은 조립한 문자열이고 실제 글·블로그 이름은 어디에도 없다.
+"""
+import dataclasses
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import service_support as ss  # noqa: E402
+
+from chanceblog_desktop.content import status as st  # noqa: E402
+from chanceblog_desktop.content.model import ContentProject  # noqa: E402
+from chanceblog_desktop.ui.core import app_state, jobs, post_fake, post_rules as rules, post_text, posts, posts_view, text  # noqa: E402
+
+T = text.T
+SAFE = lambda *a: None  # noqa: E731
+NEVER = lambda: False  # noqa: E731
+RAW = {"category": "생활", "lang": "ko", "image_url": "https://img.example.invalid/a.jpg", "tags": "에너지, 습관", "description": ""}
+LONG = post_fake.sample_text()
+SHORT = "## 짧은 글\n\n아주 짧은 예시 글이에요."
+KEY = ss.KEY
+ALL_STATUSES = (st.NOT_STARTED, st.DRAFT_GENERATED, st.REVIEW_REQUIRED, st.APPROVED, st.COMMITTED, st.PUSHED, st.MERGE_PENDING, st.PUBLISHED, st.DRAFT_SAVED, st.READY_TO_COPY, st.COPY_COMPLETED, st.PUBLISHED_MANUAL, st.PUBLISH_FAILED)
+
+
+def make(body=SHORT, title="고칠 글", **kwargs):
+    """가짜 공급자에 글 하나만 있는 컨트롤러(목록을 읽어 두었다) → (컨트롤러, 글 번호)."""
+    provider = post_fake.FakePostsProvider("empty", **kwargs)
+    project_id = provider.add_post(title, body)
+    controller = posts_view.PostsController(provider, jobs.JobRunner())
+    controller.apply_loaded(provider.load_posts(SAFE, NEVER))
+    return controller, project_id
+
+
+def open_post(controller, project_id):
+    results = {}
+    status, job = controller.start_open(project_id, on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
+    assert status == "started", status
+    job.join(10)
+    controller.apply_detail(results["ok"])
+
+
+def reload_detail(controller):
+    results = {}
+    job = controller.reload_detail(on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
+    job.join(10)
+    assert controller.apply_detail(results["ok"])
+
+
+def begin_edit(controller, focus="body_start", copy=False):
+    """`글 고치기`(또는 복제)를 눌러 원고를 읽고 결과를 받는다 → (받은 결과 종류, 원고)."""
+    results = {}
+    status, job = controller.start_edit(focus, copy, on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
+    if status != "started":
+        return status, None
+    job.join(10)
+    if "ok" in results:
+        return controller.apply_source(results["ok"])
+    return controller.apply_source_failed(results["failed"]), None
+
+
+def drive(controller, starter):
+    """쓰기를 시작하고 끝까지 기다려 결과를 받는다 → (시작 상태, 끝난 일, 셸이 할 일)."""
+    results = {}
+    status, job = starter(on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
+    if status != "started":
+        return status, job, None
+    job.join(10)
+    if "ok" in results:
+        return status, "ok", controller.apply_write_ok(results["ok"])
+    return status, "failed", controller.apply_write_failed(results["failed"])
+
+
+def save(controller, title=None, body=None, confirm=True):
+    """저장을 누른다 — 되돌아가는 플랫폼이 있으면 확인창을 먼저 본 것으로 친다(`confirm`)."""
+    title = controller.edit_title if title is None else title
+    body = controller.edit_body if body is None else body
+    controller.edit_text_changed(title, body)
+    if confirm:
+        controller.edit_save_dialog()
+    return drive(controller, lambda **cb: controller.start_edit_save(title, body, **cb))
+
+
+def review_pages(controller, raw=None):
+    return drive(controller, lambda **cb: controller.start_review(posts.PAGES, dict(raw or RAW), **cb))
+
+
+def set_status(provider, project_id, platform, status):
+    """상태를 직접 놓는다(가짜 저장소 — 모델의 전이 규칙을 건너뛴다. '이런 상태의 글이 있을 때' 를 만들려는 시험 장치다)."""
+    provider.projects[project_id].variants[platform].status = status
+
+
+class PostEditRulesTest(unittest.TestCase):
+    def detail_with(self, **statuses):
+        """플랫폼 상태를 주면 그 상태의 글 모습(없는 플랫폼은 시작 전) — 칩 셋 밖의 Blogger 는 `blogger_en`·`blogger_ko` 로 준다."""
+        platforms = tuple(posts.PlatformStatus(key, statuses.get(key, st.NOT_STARTED)) for key in posts.PLATFORMS)
+        others = tuple((key, statuses.get(key, st.NOT_STARTED)) for key in ("blogger_en", "blogger_ko"))
+        return posts.PostDetail("p1", "제목", 1, "", "", platforms, None, False, None, (), others)
+
+    def test_the_platforms_that_reset_are_exactly_what_the_service_model_resets(self):
+        """서비스 규칙 그대로 — 상태마다 모델(`ContentProject.edit`)이 실제로 되돌리는지와 `rules.edit_state` 의 `resets` 가 같다(화면이 규칙을 따로 만들지 않았다는 증거)."""
+        for platform in st.PLATFORMS:
+            for status in st.statuses(platform):
+                with self.subTest(platform=platform, status=status):
+                    project = ContentProject.new("제목", "본문이에요", now="2026-11-02T01:30:12Z")
+                    project.variants[platform].status = status
+                    changed = project.edit(title="다른 제목", now="2026-11-02T01:30:13Z")
+                    self.assertTrue(changed)
+                    reset_by_model = project.variants[platform].status != status
+                    predicted = (platform, status) in rules.edit_state(self.detail_with(**{platform: status}))["resets"]
+                    self.assertEqual(predicted, reset_by_model)
+
+    def test_a_state_the_service_does_not_reset_is_either_harmless_or_blocked_by_the_screen(self):
+        """새 상태가 서비스에 생겨도 조용히 지나가지 않는다 — 서비스가 되돌리지 않는 상태(올라간 내용이 있는 '과거의 사실')는 시작 전·글 만듦이 아니면 모두 화면이 막는 쪽(`OUTBOUND`)에 있어야 한다."""
+        not_reset = set(ALL_STATUSES) - st.RESET_ON_EDIT
+        self.assertEqual(not_reset - {st.NOT_STARTED, st.DRAFT_GENERATED} - rules.OUTBOUND, set(), "고치면 올린 내용과 달라지는 상태가 화면의 막는 목록에 빠졌다")
+        self.assertEqual(rules.OUTBOUND - st.RESET_ON_EDIT, {st.COMMITTED, st.PUSHED, st.MERGE_PENDING, st.PUBLISHED, st.PUBLISHED_MANUAL}, "서비스가 '과거의 사실' 로 두는 상태 다섯은 모두 막는다")
+        self.assertEqual(rules.OUTBOUND & st.RESET_ON_EDIT, {st.DRAFT_SAVED}, "서비스가 되돌리지만 화면이 따로 막는 것은 Blogger 초안 저장함 하나뿐이다(D-1061)")
+        self.assertEqual(rules.APPROVAL_STATES, {st.APPROVED, st.READY_TO_COPY, st.COPY_COMPLETED}, "'승인이 풀려요' 라고 말하는 상태")
+        self.assertLessEqual(rules.APPROVAL_STATES, st.RESET_ON_EDIT)
+
+    def test_every_status_of_every_platform_is_allowed_unless_it_has_gone_outside(self):
+        for platform in st.PLATFORMS:
+            for status in st.statuses(platform):
+                with self.subTest(platform=platform, status=status):
+                    state = rules.edit_state(self.detail_with(**{platform: status}))
+                    self.assertEqual(state["allowed"], status not in rules.OUTBOUND)
+                    self.assertEqual(bool(state["locked"]), status in rules.OUTBOUND)
+
+    def test_one_platform_gone_outside_locks_the_whole_post_because_the_manuscript_is_shared(self):
+        detail = self.detail_with(github_pages=st.REVIEW_REQUIRED, naver_a=st.PUBLISHED_MANUAL)
+        state = rules.edit_state(detail)
+        self.assertFalse(state["allowed"])
+        self.assertEqual(state["locked"], (("naver_a", st.PUBLISHED_MANUAL),))
+        self.assertEqual(state["resets"], (("github_pages", st.REVIEW_REQUIRED),), "다른 플랫폼의 검토 중은 그대로 되돌아갈 것으로 읽힌다(고칠 수는 없다)")
+
+    def test_a_blogger_variant_outside_the_three_chips_is_looked_at_too(self):
+        for key, status, allowed in (("blogger_en", st.DRAFT_SAVED, False), ("blogger_ko", st.PUBLISHED_MANUAL, False), ("blogger_en", st.REVIEW_REQUIRED, True), ("blogger_ko", st.PUBLISH_FAILED, True)):
+            with self.subTest(key=key, status=status):
+                self.assertEqual(rules.edit_state(self.detail_with(**{key: status}))["allowed"], allowed)
+        self.assertEqual(rules.platform_name("blogger_en"), "Blogger 영문")
+        self.assertEqual(rules.platform_name("blogger_ko"), "Blogger 한글")
+        self.assertEqual(rules.platform_name("nope"), "")
+
+    def test_nothing_resets_when_every_platform_is_not_started_or_just_made(self):
+        for status in (st.NOT_STARTED, st.DRAFT_GENERATED):
+            state = rules.edit_state(self.detail_with(github_pages=status, naver_a=status))
+            self.assertEqual((state["allowed"], state["resets"], state["locked"]), (True, (), ()))
+
+    def test_the_status_lines_and_names_use_the_services_korean_names(self):
+        pairs = (("github_pages", st.APPROVED), ("naver_a", st.COPY_COMPLETED), ("blogger_en", st.DRAFT_SAVED))
+        self.assertEqual(rules.status_lines(pairs), ["GitHub Pages · 승인됨", "네이버 A · 복사함", "Blogger 영문 · 초안 저장됨"])
+        self.assertEqual(rules.status_names(pairs[:2]), "GitHub Pages(승인됨)·네이버 A(복사함)")
+        self.assertEqual(rules.status_lines((("nope", st.APPROVED),)), [])
+
+
+class PostEditAmountTest(unittest.TestCase):
+    def measure(self, chars, limit=100_000, minimums=(("ko", 1000), ("en", 1500))):
+        return posts.BodyMeasure(chars, minimums, limit)
+
+    def test_pages_in_korean_says_how_many_characters_are_left(self):
+        line = rules.amount_line(self.measure(204), posts.PAGES, "ko")
+        self.assertEqual(line["text"], "한글 204자 · 1,000자까지 796자 남았어요")
+        self.assertEqual((line["tone"], line["enough"]), ("orange", False))
+
+    def test_pages_in_english_uses_the_english_minimum(self):
+        line = rules.amount_line(self.measure(204), posts.PAGES, "en")
+        self.assertEqual(line["text"], "영어 204자 · 1,500자까지 1,296자 남았어요")
+        self.assertEqual(line["enough"], False)
+
+    def test_exactly_the_minimum_is_enough_and_one_less_is_not(self):
+        self.assertEqual(rules.amount_line(self.measure(1000), posts.PAGES, "ko")["enough"], True)
+        self.assertEqual(rules.amount_line(self.measure(1000), posts.PAGES, "ko")["text"], "한글 1,000자 · 1,000자 기준을 채웠어요")
+        self.assertEqual(rules.amount_line(self.measure(999), posts.PAGES, "ko")["text"], "한글 999자 · 1,000자까지 1자 남았어요")
+        self.assertEqual(rules.amount_line(self.measure(1499), posts.PAGES, "en")["enough"], False)
+        self.assertEqual(rules.amount_line(self.measure(1500), posts.PAGES, "en")["enough"], True)
+
+    def test_naver_has_no_minimum_and_says_so(self):
+        for platform in (posts.NAVER_A, posts.NAVER_B):
+            line = rules.amount_line(self.measure(204), platform, "ko")
+            self.assertEqual(line["text"], "글자 수 204자 · 이 플랫폼은 글자 수 때문에 막지 않아요")
+            self.assertEqual((line["tone"], line["enough"]), ("slate", None))
+
+    def test_an_unknown_language_falls_back_to_korean_and_a_missing_minimum_to_the_plain_line(self):
+        self.assertEqual(rules.amount_line(self.measure(10), posts.PAGES, "fr")["text"], rules.amount_line(self.measure(10), posts.PAGES, "ko")["text"])
+        plain = rules.amount_line(self.measure(10, minimums=()), posts.PAGES, "ko")
+        self.assertEqual(plain["text"], T["post_edit_amount_free"].format(chars="10"))
+
+    def test_a_text_too_long_to_count_says_the_limit_and_is_not_enough(self):
+        line = rules.amount_line(self.measure(None, limit=100_000), posts.PAGES, "ko")
+        self.assertEqual(line["text"], T["post_edit_amount_long"].format(limit="100,000"))
+        self.assertEqual((line["tone"], line["enough"]), ("red", False))
+
+    def test_the_numbers_come_from_the_measure_not_from_the_screen_rules(self):
+        """화면 규칙(`post_rules`·`posts_view`·`post_text`)에는 분량 기준 숫자(1000·1500·100000)가 없다 — 기준은 공급자가 서비스에서 가져온 값이다."""
+        for name in ("post_rules.py", "posts_view.py"):
+            source = (ROOT / "src" / "chanceblog_desktop" / "ui" / "core" / name).read_text(encoding="utf-8")
+            code = "\n".join(line.split("#", 1)[0] for line in source.splitlines())
+            self.assertNotRegex(code, r"(?<![\d.])(?:1000|1500|100_?000)(?![\d])", f"{name}: 분량 기준 숫자를 화면 층에 복제하지 않는다")
+        changed = rules.amount_line(posts.BodyMeasure(300, (("ko", 400), ("en", 600)), 5), posts.PAGES, "ko")
+        self.assertEqual(changed["text"], "한글 300자 · 400자까지 100자 남았어요", "공급자의 기준표를 바꾸면 줄이 따라 바뀐다")
+
+
+class PostEditSameTitleTest(unittest.TestCase):
+    def rows(self):
+        return (posts.PostRow("a1", "같은 제목", 2, "2026-11-03T00:00:00Z", ((posts.PAGES, st.MERGE_PENDING), (posts.NAVER_A, st.NOT_STARTED), (posts.NAVER_B, st.NOT_STARTED))),
+                posts.PostRow("a2", "  같은   제목 ", 1, "2026-11-02T00:00:00Z", ((posts.PAGES, st.NOT_STARTED), (posts.NAVER_A, st.NOT_STARTED), (posts.NAVER_B, st.NOT_STARTED))),
+                posts.PostRow("a3", "다른 제목", 1, "2026-11-01T00:00:00Z", ()),
+                posts.PostRow("a4", "", 1, "2026-10-01T00:00:00Z", (), "STORE_CORRUPT"))
+
+    def test_the_newest_posts_status_is_shown_and_the_count_when_there_are_several(self):
+        note = rules.same_title_note("같은 제목", self.rows())
+        self.assertEqual(note, T["post_im_same_title_many"].format(n=2, status="GitHub Pages: 병합 기다리는 중"))
+
+    def test_a_single_match_uses_the_short_sentence(self):
+        note = rules.same_title_note("다른 제목", self.rows())
+        self.assertEqual(note, T["post_im_same_title_one"].format(status=T["post_row_none"]))
+
+    def test_whitespace_and_case_do_not_hide_a_match_and_an_empty_or_new_title_has_no_note(self):
+        self.assertTrue(rules.same_title_note("  같은\t제목  ", self.rows()))
+        self.assertTrue(rules.same_title_note("ABC", (posts.PostRow("x", "abc", 1, "", ()),)))
+        for title in ("", "   ", "아직 없는 제목", None, 5):
+            self.assertEqual(rules.same_title_note(title, self.rows()), "", repr(title))
+
+    def test_an_unreadable_row_never_matches_and_the_note_never_repeats_the_title(self):
+        self.assertEqual(rules.same_title_note("", self.rows()), "")
+        rows = (posts.PostRow("u1", "고유한제목XYZ", 1, "", ((posts.PAGES, st.REVIEW_REQUIRED),)), posts.PostRow("u2", "고유한제목XYZ", 1, "", (), "STORE_CORRUPT"))
+        note = rules.same_title_note("고유한제목XYZ", rows)
+        self.assertTrue(note)
+        self.assertNotIn("고유한제목XYZ", note, "제목은 되풀이하지 않는다(상태뿐)")
+        self.assertNotIn("2편", note, "읽을 수 없는 줄은 세지도 않는다")
+
+    def test_the_import_dialog_view_carries_the_note_without_keeping_the_title(self):
+        controller, _project_id = make()
+        controller.provider.add_post("겹치는 제목", LONG)
+        controller.apply_loaded(controller.provider.load_posts(SAFE, NEVER))
+        controller.open_import()
+        self.assertEqual(controller.import_view(3, 3, "겹치는 제목")["same_title"], T["post_im_same_title_one"].format(status=T["post_row_none"]))
+        self.assertEqual(controller.import_view(3, 3, "새 제목")["same_title"], "")
+        self.assertEqual(controller.import_view(3, 3)["same_title"], "", "제목을 주지 않으면 안내도 없다")
+        self.assertNotIn("겹치는 제목", repr(vars(controller)), "컨트롤러가 제목 글을 쥐지 않는다")
+        self.assertTrue(controller.import_open, "안내는 막지 않는다 — 가져오기 대화는 그대로 열려 있다")
+
+
+class PostEditFixSentenceTest(unittest.TestCase):
+    def test_the_gate_sentences_no_longer_say_import_again(self):
+        for key, value in post_text.POST_T.items():
+            if key.startswith(("post_gate_", "post_health_", "post_secret_", "post_naver_similarity_")):
+                self.assertNotIn("다시 가져와", value, key)
+                self.assertNotIn("새 글을 가져와", value, key)
+
+    def test_the_fix_goes_only_after_the_codes_that_need_the_text_to_change(self):
+        for code in sorted(rules.BODY_CODES):
+            with self.subTest(code=code):
+                self.assertEqual(rules.gate_sentence_fixed(code, "post_fix_edit"), rules.gate_sentence(code) + " " + T["post_fix_edit"])
+                self.assertEqual(rules.gate_sentence_fixed(code, "post_fix_copy"), rules.gate_sentence(code) + " " + T["post_fix_copy"])
+        for code in ("LABELS", "HEADER_VALUE", "HEADER", "LANG", "UNKNOWN_CODE"):
+            with self.subTest(code=code):
+                self.assertEqual(rules.gate_sentence_fixed(code, "post_fix_edit"), rules.gate_sentence(code), "검토 값을 고쳐야 풀리는 막힘에는 '이 글 고치기' 를 붙이지 않는다")
+        self.assertEqual(rules.gate_sentence_fixed("LEN_BODY", ""), rules.gate_sentence("LEN_BODY"))
+
+    def test_the_body_codes_are_known_gate_codes_with_their_own_sentence(self):
+        for code in rules.BODY_CODES:
+            self.assertNotEqual(rules.gate_sentence(code), T["post_gate_other"], code)
+        self.assertEqual(rules.LENGTH_CODES, {"LEN_BODY", "LEN_SHORT", "LEN_LONG"})
+        self.assertLessEqual(rules.LENGTH_CODES, rules.BODY_CODES)
+
+    def test_the_fix_sentences_name_the_buttons_that_exist(self):
+        self.assertEqual(T["post_edit_fix"], "이 글 고치기")
+        self.assertEqual(T["post_edit_open"], "글 고치기")
+        self.assertEqual(T["post_copy_new"], "복제해서 새 글로 가져오기")
+        self.assertIn(f"'{T['post_edit_fix']}'", T["post_fix_edit"])
+        self.assertIn(f"'{T['post_copy_new']}'", T["post_fix_copy"])
+        self.assertIn(f"'{T['post_copy_new']}'", T["post_edit_locked"])
+        self.assertIn(f"'{T['post_copy_new']}'", T["post_fail_edit_locked"])
+
+    def test_the_fix_key_follows_whether_the_post_can_be_edited(self):
+        provider = post_fake.FakePostsProvider("empty")
+        project_id = provider.add_post("글", LONG)
+        self.assertEqual(rules.fix_key(provider.load_post(project_id, SAFE, NEVER)), "post_fix_edit")
+        set_status(provider, project_id, posts.PAGES, st.PUSHED)
+        self.assertEqual(rules.fix_key(provider.load_post(project_id, SAFE, NEVER)), "post_fix_copy")
+
+    def test_which_blocks_need_the_text_to_change(self):
+        none = posts.ReviewReport("p", posts.PAGES, 1, st.REVIEW_REQUIRED, True, (), (), (), (), None, rules.health_of("a", "b"), ())
+        self.assertEqual(rules.needs_text_fix(none), {"gates": False, "length": False, "health": False, "secret": False})
+        self.assertEqual(rules.needs_text_fix(None), {"gates": False, "length": False, "health": False, "secret": False})
+        short = dataclasses.replace(none, gate_ok=False, gate_codes=("LEN_BODY",))
+        self.assertEqual(rules.needs_text_fix(short), {"gates": True, "length": True, "health": False, "secret": False})
+        values = dataclasses.replace(none, gate_ok=False, gate_codes=("HEADER_VALUE", "LABELS"))
+        self.assertEqual(rules.needs_text_fix(values)["gates"], False, "검토 값을 고쳐야 풀리는 막힘만 있으면 글을 고치라고 하지 않는다")
+        html = dataclasses.replace(none, gate_ok=False, gate_codes=("HEADER_VALUE", "RAW_HTML"))
+        self.assertEqual(rules.needs_text_fix(html), {"gates": True, "length": False, "health": False, "secret": False})
+        secret = dataclasses.replace(none, spots=(("본문", 3, "Google API 키"),))
+        self.assertEqual(rules.needs_text_fix(secret)["secret"], True)
+        health = dataclasses.replace(none, health=rules.health_of("건강 글", "이 영양제를 먹으면 통증이 완전히 사라집니다."))
+        self.assertEqual(rules.needs_text_fix(health)["health"], True)
+
+
+class PostEditStateMachineTest(unittest.TestCase):
+    def test_the_button_row_has_edit_for_an_editable_post_and_copy_for_one_that_went_outside(self):
+        controller, project_id = make(LONG)
+        open_post(controller, project_id)
+        row = controller.view()["detail"]["edit_row"]
+        self.assertEqual((row["edit"]["visible"], row["copy"]["visible"], row["note"]), (True, False, ""))
+        self.assertEqual((row["edit"]["text"], row["edit"]["enabled"]), (T["post_edit_open"], True))
+        set_status(controller.provider, project_id, posts.PAGES, st.MERGE_PENDING)
+        reload_detail(controller)
+        row = controller.view()["detail"]["edit_row"]
+        self.assertEqual((row["edit"]["visible"], row["copy"]["visible"]), (False, True))
+        self.assertEqual(row["copy"]["text"], T["post_copy_new"])
+        self.assertEqual(row["note"], T["post_edit_locked"].format(names="GitHub Pages(병합 기다리는 중)"))
+        self.assertEqual(controller.start_edit(), ("locked", None), "이미 밖으로 나간 글은 고치기를 시작하지 않는다")
+
+    def test_every_outbound_state_hides_edit_and_every_other_state_shows_it(self):
+        for status in ALL_STATUSES:
+            with self.subTest(status=status):
+                controller, project_id = make(LONG)
+                set_status(controller.provider, project_id, posts.PAGES, status) if status in st.statuses(posts.PAGES) else set_status(controller.provider, project_id, posts.NAVER_A, status)
+                controller.apply_loaded(controller.provider.load_posts(SAFE, NEVER))
+                open_post(controller, project_id)
+                row = controller.view()["detail"]["edit_row"]
+                self.assertEqual(row["edit"]["visible"], status not in rules.OUTBOUND)
+                self.assertEqual(row["copy"]["visible"], status in rules.OUTBOUND)
+                self.assertEqual(controller.start_edit()[0], "locked" if status in rules.OUTBOUND else "started")
+                if status not in rules.OUTBOUND:
+                    controller.runner.job("posts-source").join(10)
+
+    def test_reading_the_source_then_editing_with_no_change_yet(self):
+        controller, project_id = make(SHORT, title="원래 제목")
+        open_post(controller, project_id)
+        kind, source = begin_edit(controller, "body_end")
+        self.assertEqual(kind, "edit")
+        self.assertEqual((source.title, source.body, source.revision), ("원래 제목", SHORT, 1))
+        self.assertEqual((controller.edit_mode, controller.edit_dirty, controller.has_unsaved(), controller.edit_focus), ("editing", False, False, "body_end"))
+        vm = controller.view()["detail"]["editor"]
+        self.assertEqual((vm["title_value"], vm["body_value"], vm["dirty"], vm["state_text"]), ("원래 제목", SHORT, False, T["post_edit_state_clean"]))
+        self.assertEqual(vm["save"]["enabled"], False)
+        self.assertEqual(controller.view()["detail"]["edit_row"]["edit"]["visible"], False, "고치는 동안 제목 줄의 글 고치기는 숨는다")
+        self.assertEqual(controller.view()["detail"]["review"]["editing"], {"note": T["post_edit_review_wait"]})
+
+    def test_the_text_is_shown_exactly_as_stored_not_masked_or_shortened(self):
+        body = LONG + "\n\n" + "가" * 5000
+        controller, project_id = make(body)
+        open_post(controller, project_id)
+        _kind, source = begin_edit(controller)
+        self.assertEqual(source.body, body, "칸에 채우는 글은 가린 글이 아니라 글 그대로다 — 가린 글을 고치면 글이 망가진다")
+        self.assertNotIn(body[:20], repr(source), "그래도 repr 에는 글이 나오지 않는다")
+        self.assertNotIn(body[:20], repr(controller.provider.load_source(project_id, SAFE, NEVER)))
+
+    def test_typing_marks_dirty_updates_the_amount_and_can_be_undone_by_the_original_text(self):
+        controller, project_id = make(SHORT, title="원래 제목")
+        open_post(controller, project_id)
+        begin_edit(controller)
+        controller.edit_text_changed("원래 제목", SHORT + " 한 줄 더")
+        vm = controller.view()["detail"]["editor"]
+        self.assertEqual((controller.edit_dirty, vm["dirty"], vm["state_text"], vm["save"]["enabled"]), (True, True, T["post_edit_state_dirty"], True))
+        self.assertTrue(vm["amount"]["text"].startswith("한글 "), vm["amount"]["text"])
+        controller.edit_text_changed("원래 제목", SHORT)
+        self.assertEqual((controller.edit_dirty, controller.view()["detail"]["editor"]["save"]["enabled"]), (False, False), "원래 글로 돌아오면 고친 곳이 없다")
+
+    def test_the_save_button_says_why_it_is_off(self):
+        controller, project_id = make(SHORT, title="원래 제목")
+        open_post(controller, project_id)
+        begin_edit(controller)
+        self.assertEqual(controller.view()["detail"]["editor"]["save"]["why"], "", "고친 곳이 없는 이유는 상태 줄이 말한다")
+        controller.edit_text_changed("   ", SHORT)
+        self.assertEqual(controller.view()["detail"]["editor"]["save"], {"text": T["post_edit_save"], "a11y": T["post_edit_save_a11y"], "enabled": False, "why": T["post_edit_why_empty"], "primary": True})
+        controller.edit_text_changed("제목", " \n ")
+        self.assertEqual(controller.view()["detail"]["editor"]["save"]["why"], T["post_edit_why_empty"])
+        controller.edit_text_changed("제목", "가" * 100_001)
+        editor = controller.view()["detail"]["editor"]
+        self.assertEqual((editor["save"]["enabled"], editor["save"]["why"]), (False, T["post_edit_why_long"]))
+        self.assertEqual(editor["amount"]["text"], T["post_edit_amount_long"].format(limit="100,000"))
+
+    def test_reset_returns_the_original_and_nothing_when_not_editing(self):
+        controller, project_id = make(SHORT, title="원래 제목")
+        self.assertIsNone(controller.edit_reset_text())
+        open_post(controller, project_id)
+        begin_edit(controller)
+        controller.edit_text_changed("바뀐 제목", "바뀐 본문")
+        self.assertEqual(controller.edit_reset_text(), ("원래 제목", SHORT))
+        self.assertEqual((controller.edit_title, controller.edit_body, controller.edit_dirty), ("원래 제목", SHORT, False))
+
+    def test_the_amount_follows_the_chip_and_the_language_remembered_for_pages(self):
+        controller, project_id = make(SHORT)
+        open_post(controller, project_id)
+        begin_edit(controller)
+        self.assertEqual(controller.platform, posts.PAGES)
+        pages_line = controller.view()["detail"]["editor"]["amount"]
+        self.assertRegex(pages_line["text"], r"^한글 \d+자 · 1,000자까지 [\d,]+자 남았어요$")
+        controller.select_platform(posts.NAVER_A)
+        self.assertEqual(controller.view()["detail"]["editor"]["amount"]["text"], T["post_edit_amount_free"].format(chars=pages_line["text"].split()[1][:-1]))
+        controller.select_platform(posts.PAGES)
+        controller.pages_raw[project_id] = dict(RAW, lang="en")
+        self.assertRegex(controller.view()["detail"]["editor"]["amount"]["text"], r"^영어 \d+자 · 1,500자까지 [\d,]+자 남았어요$")
+        self.assertEqual(controller.view()["detail"]["editor"]["amount"]["note"], T["post_edit_amount_for"].format(name="GitHub Pages"))
+
+    def test_edit_does_not_start_twice_nor_while_a_write_runs_nor_without_an_open_post(self):
+        controller, project_id = make(SHORT)
+        self.assertEqual(controller.start_edit()[0], "state", "열린 글이 없다")
+        open_post(controller, project_id)
+        begin_edit(controller)
+        self.assertEqual(controller.start_edit()[0], "editing")
+        controller.edit_reset()
+        provider = post_fake.FakePostsProvider("empty", delay=0.4)
+        busy_id = provider.add_post("느린 글", SHORT)
+        slow = posts_view.PostsController(provider, jobs.JobRunner())
+        slow.apply_loaded(provider.load_posts(SAFE, NEVER))
+        open_post(slow, busy_id)
+        started, review_job = slow.start_review(posts.NAVER_A, None)
+        self.assertEqual(started, "started")
+        self.assertEqual(slow.start_edit()[0], "busy", "쓰기가 도는 동안 원고를 읽으러 가지 않는다")
+        review_job.join(10)
+
+    def test_while_editing_no_other_write_can_start(self):
+        controller, project_id = make(LONG)
+        open_post(controller, project_id)
+        begin_edit(controller)
+        self.assertEqual(controller.start_review(posts.NAVER_A, None), ("editing", None))
+        self.assertEqual(controller.start_review(posts.PAGES, dict(RAW)), ("editing", None))
+        self.assertEqual(controller.start_revoke(), ("state", None), "승인된 상태가 아니라 거절 — 상태가 먼저")
+        self.assertEqual(controller.start_approve()[0], "refused")
+        self.assertEqual(controller.pending, None)
+
+    def test_a_late_source_is_dropped_when_the_edit_was_given_up_or_the_post_changed(self):
+        controller, project_id = make(SHORT)
+        open_post(controller, project_id)
+        results = {}
+        status, job = controller.start_edit(on_done=lambda result, _payload: results.setdefault("ok", result))
+        self.assertEqual(status, "started")
+        self.assertEqual(controller.edit_mode, "reading")
+        self.assertEqual(controller.request_cancel_edit(), "closed", "읽는 동안 그만두면 바로 닫힌다")
+        job.join(10)
+        self.assertEqual(controller.apply_source(results.get("ok")), ("ignored", None))
+        self.assertEqual(controller.edit_mode, "")
+        other = controller.provider.add_post("다른 글", SHORT)
+        controller.apply_loaded(controller.provider.load_posts(SAFE, NEVER))
+        controller.start_edit(on_done=lambda result, _payload: results.__setitem__("late", result))[1].join(10)
+        open_post(controller, other)
+        self.assertEqual(controller.apply_source(results["late"]), ("ignored", None), "다른 글을 열었으면 늦게 온 원고는 받지 않는다")
+
+    def test_a_failed_read_leaves_the_detail_as_it_was_with_an_easy_sentence(self):
+        controller, project_id = make(SHORT, fail={"load_source": posts.PostFailure(T["post_fail_io_read"], code="X", kind="io")})
+        open_post(controller, project_id)
+        self.assertEqual(begin_edit(controller)[0], "error")
+        self.assertEqual((controller.edit_mode, controller.open_id), ("", project_id))
+        self.assertEqual(controller.view()["notice"], {"level": "error", "text": T["post_fail_io_read"]})
+
+    def test_a_missing_post_closes_the_detail_and_says_so(self):
+        controller, project_id = make(SHORT, fail={"load_source": posts.PostFailure(T["post_fail_notfound"], code="CONTENT_NOT_FOUND", kind="notfound")})
+        open_post(controller, project_id)
+        self.assertEqual(begin_edit(controller)[0], "gone")
+        self.assertEqual((controller.open_id, controller.view()["mode"], controller.view()["notice"]), (None, "list", {"level": "warning", "text": T["post_detail_gone"]}))
+
+
+class PostEditSaveTest(unittest.TestCase):
+    def opened(self, body=LONG, title="고칠 글", **kwargs):
+        controller, project_id = make(body, title, **kwargs)
+        open_post(controller, project_id)
+        begin_edit(controller)
+        return controller, project_id
+
+    def reviewed(self, body=LONG):
+        controller, project_id = make(body)
+        open_post(controller, project_id)
+        review_pages(controller)
+        return controller, project_id
+
+    def test_saving_a_changed_post_with_nothing_to_reset_needs_no_confirmation(self):
+        controller, project_id = self.opened()
+        self.assertIsNone(controller.edit_save_dialog(), "되돌아가는 플랫폼이 없으면 물을 것이 없다")
+        status, end, todo = save(controller, "새 제목", LONG + "\n\n더 쓴 글", confirm=False)
+        self.assertEqual((status, end, todo), ("started", "ok", {"reload_list": True}))
+        self.assertEqual(controller.edit_mode, "")
+        detail = controller.detail
+        self.assertEqual((detail.title, detail.revision), ("새 제목", 2))
+        self.assertEqual(controller.view()["notice"], {"level": "ok", "text": T["post_edit_done"].format(before=1, after=2)})
+
+    def test_unchanged_text_is_not_saved_and_calls_nothing(self):
+        controller, project_id = self.opened()
+        calls = list(controller.provider.calls)
+        self.assertEqual(controller.start_edit_save(controller.edit_title, controller.edit_body), ("unchanged", None))
+        self.assertEqual(controller.provider.calls, calls)
+
+    def test_empty_title_or_body_is_refused_before_the_service_with_a_sentence(self):
+        controller, project_id = self.opened()
+        calls = list(controller.provider.calls)
+        for title, body in (("", LONG + "x"), ("제목", "  \n"), ("   ", "   ")):
+            self.assertEqual(controller.start_edit_save(title, body), ("invalid", None))
+            self.assertEqual(controller.view()["detail"]["editor"]["message"], T["post_edit_why_empty"])
+        self.assertEqual(controller.provider.calls, calls)
+        self.assertEqual((controller.edit_title, controller.edit_body), ("   ", "   "), "칸의 글은 그대로다")
+
+    def test_a_reviewed_post_asks_first_and_the_save_does_not_start_without_the_dialog(self):
+        controller, project_id = self.reviewed()
+        self.assertEqual(controller.detail.platform(posts.PAGES).status, st.REVIEW_REQUIRED)
+        begin_edit(controller)
+        controller.edit_text_changed("제목", LONG + "!")
+        calls = list(controller.provider.calls)
+        self.assertEqual(controller.start_edit_save("제목", LONG + "!"), ("unconfirmed", None), "확인창을 보이지 않고 저장을 시작하는 길은 없다")
+        self.assertEqual(controller.provider.calls, calls)
+        dialog = controller.edit_save_dialog()
+        self.assertEqual(dialog["title"], T["post_edit_save_title_review"], "검토 중은 승인이 아니라 '검토가 처음으로 돌아가요'")
+        self.assertIn("GitHub Pages · 검토 중", dialog["body"])
+        self.assertIn("판이 1 에서 2 로", dialog["body"])
+        self.assertEqual((dialog["ok"], dialog["cancel"]), (T["post_edit_save_ok"], T["post_edit_save_cancel"]))
+        self.assertEqual(controller.start_edit_save("제목", LONG + "!")[0], "started")
+        controller.runner.job(posts_view.WRITE_KEY).join(10)
+
+    def test_the_confirmation_is_for_this_post_and_this_revision_only_and_cancelling_it_takes_it_back(self):
+        controller, project_id = self.reviewed()
+        begin_edit(controller)
+        controller.edit_text_changed("제목", LONG + "!")
+        controller.edit_save_dialog()
+        controller.discard_edit_confirm()
+        self.assertEqual(controller.start_edit_save("제목", LONG + "!"), ("unconfirmed", None), "취소·Esc 로 닫은 확인창은 더 믿지 않는다")
+        controller.edit_save_dialog()
+        controller.edit_text_changed("제목", LONG + "!!")
+        self.assertEqual(controller.start_edit_save("제목", LONG + "!!"), ("unconfirmed", None), "글을 더 고치면 확인은 다시 받는다")
+
+    def test_the_approval_side_state_is_thrown_away_on_save_so_an_old_result_cannot_approve(self):
+        """승인을 우회할 수 없다 — 검토 결과를 받고 승인 확인창까지 본 글을 고쳐 저장하면 검토 결과도 확인 표시도 사라지고, 다시 검토하기 전에는 승인할 수 없다."""
+        controller, project_id = self.reviewed()
+        self.assertTrue(controller.approval()[0])
+        controller.approve_dialog()
+        self.assertIsNotNone(controller.approve_asked)
+        begin_edit(controller)
+        status, end, todo = save(controller, "제목", LONG + "\n\n더 쓴 글")
+        self.assertEqual((status, end), ("started", "ok"))
+        self.assertEqual((controller.review, controller.approve_asked), (None, None))
+        self.assertEqual(controller.detail.platform(posts.PAGES).status, st.DRAFT_GENERATED)
+        self.assertEqual(controller.approval(), (False, "post_approve_why_none"))
+        self.assertIsNone(controller.approve_dialog())
+        self.assertEqual(controller.start_approve()[0], "refused")
+        review_pages(controller)
+        self.assertTrue(controller.approval()[0], "다시 검토하면 승인할 수 있다")
+
+    def test_an_approved_post_says_the_approval_is_released_in_the_confirmation_and_after_saving(self):
+        controller, project_id = self.reviewed()
+        controller.approve_dialog()
+        drive(controller, lambda **cb: controller.start_approve(**cb))
+        self.assertEqual(controller.detail.platform(posts.PAGES).status, st.APPROVED)
+        begin_edit(controller)
+        controller.edit_text_changed("제목", LONG + "!")
+        self.assertEqual(controller.edit_save_dialog()["title"], T["post_edit_save_title_approved"])
+        status, end, _todo = drive(controller, lambda **cb: controller.start_edit_save("제목", LONG + "!", **cb))
+        self.assertEqual((status, end), ("started", "ok"))
+        self.assertEqual(controller.view()["notice"], {"level": "ok", "text": T["post_edit_done"].format(before=1, after=2) + T["post_edit_done_approved"]})
+        self.assertEqual(controller.detail.platform(posts.PAGES).status, st.DRAFT_GENERATED)
+
+    def test_a_failed_save_keeps_the_text_and_shows_the_reason_inside_the_card(self):
+        controller, project_id = self.opened(fail={"edit_post": posts.PostFailure(T["post_fail_locked"], code="STORE_LOCKED", kind="locked")})
+        status, end, todo = save(controller, "제목", LONG + "!")
+        self.assertEqual((status, end, todo), ("started", "failed", {}))
+        self.assertEqual((controller.edit_mode, controller.edit_title, controller.edit_body), ("editing", "제목", LONG + "!"))
+        editor = controller.view()["detail"]["editor"]
+        self.assertEqual((editor["message"], editor["dirty"], editor["body_value"]), (T["post_fail_locked"], True, LONG + "!"))
+        self.assertIsNone(controller.view()["notice"], "실패는 알림 줄이 아니라 편집 카드 안에 보인다")
+        controller.edit_text_changed("제목", LONG + "!!")
+        self.assertEqual(controller.edit_message, "", "다시 고치기 시작하면 이전 실패 문장은 거둔다")
+
+    def test_a_stale_or_locked_failure_keeps_the_text_and_asks_to_read_again(self):
+        for kind, code in (("stale", "STALE"), ("state", "STATUS_TRANSITION_INVALID")):
+            with self.subTest(kind=kind):
+                controller, project_id = self.opened(fail={"edit_post": posts.PostFailure(T["post_fail_edit_stale"], code=code, kind=kind)})
+                status, end, todo = save(controller, "제목", LONG + "!")
+                self.assertEqual((end, todo), ("failed", {"reload": True}))
+                self.assertEqual((controller.edit_mode, controller.edit_body), ("editing", LONG + "!"))
+
+    def test_a_save_of_a_post_that_vanished_closes_it_and_reads_the_list_again(self):
+        controller, project_id = self.opened(fail={"edit_post": posts.PostFailure(T["post_fail_notfound"], code="CONTENT_NOT_FOUND", kind="notfound")})
+        status, end, todo = save(controller, "제목", LONG + "!")
+        self.assertEqual((end, todo), ("failed", {"reload_list": True}))
+        self.assertEqual((controller.open_id, controller.edit_mode), (None, ""))
+
+    def test_an_unexpected_error_while_saving_keeps_the_text(self):
+        controller, project_id = self.opened()
+        controller.pending = {"kind": "edit"}
+        controller.apply_write_unexpected(RuntimeError("x"))
+        self.assertEqual((controller.edit_mode, controller.edit_message), ("editing", T["post_fail_other"]))
+
+    def test_the_title_and_the_body_are_what_the_service_got(self):
+        controller, project_id = self.opened(title="원래 제목")
+        save(controller, "  바뀐 제목  ", LONG + "\n\n끝")
+        stored = controller.provider.projects[project_id]
+        self.assertEqual((stored.title, stored.source_content, stored.revision), ("바뀐 제목", LONG + "\n\n끝", 2), "제목의 앞뒤 공백만 뗀다 — 본문은 그대로")
+
+    def test_a_key_shape_is_refused_with_where_and_kind_only_and_the_text_stays(self):
+        controller, project_id = self.opened()
+        status, end, _todo = save(controller, "제목", LONG + "\n\n" + KEY)
+        self.assertEqual(end, "failed")
+        message = controller.view()["detail"]["editor"]["message"]
+        self.assertIn("저장하지 않았어요", message)
+        self.assertNotIn(KEY, message)
+        self.assertNotIn(KEY[:10], message)
+        self.assertEqual(controller.edit_body, LONG + "\n\n" + KEY, "고친 글은 칸에 그대로 남는다 — 지우고 다시 저장하면 된다")
+        self.assertEqual(controller.provider.projects[project_id].revision, 1, "아무것도 저장하지 않았다")
+
+    def test_while_saving_the_inputs_are_read_only_and_cancel_is_not_possible(self):
+        provider = post_fake.FakePostsProvider("empty", delay=0.4)
+        project_id = provider.add_post("글", LONG)
+        controller = posts_view.PostsController(provider, jobs.JobRunner())
+        controller.apply_loaded(provider.load_posts(SAFE, NEVER))
+        open_post(controller, project_id)
+        begin_edit(controller)
+        controller.edit_text_changed("제목", LONG + "!")
+        status, job = controller.start_edit_save("제목", LONG + "!")
+        self.assertEqual(status, "started")
+        editor = controller.view()["detail"]["editor"]
+        self.assertEqual((editor["readonly"], editor["saving"], editor["cancel"]["enabled"], editor["reset"]["enabled"], editor["save"]["enabled"]), (True, T["post_edit_saving"], False, False, False))
+        self.assertEqual(controller.request_cancel_edit(), "busy")
+        self.assertEqual(controller.start_edit_save("제목", LONG + "!"), ("busy", None), "한 번에 하나 — 두 번 눌러도 한 번만 저장된다")
+        job.join(10)
+
+    def test_a_restore_in_progress_blocks_the_save_and_says_why(self):
+        controller, project_id = self.opened()
+        controller.save_gate = lambda: True
+        controller.edit_text_changed("제목", LONG + "!")
+        self.assertEqual(controller.start_edit_save("제목", LONG + "!"), ("restoring", None))
+        self.assertEqual(controller.view()["detail"]["editor"]["save"]["why"], T["post_edit_why_restoring"])
+
+
+class PostEditLeaveTest(unittest.TestCase):
+    def opened(self, dirty=True, body=LONG):
+        controller, project_id = make(body)
+        open_post(controller, project_id)
+        begin_edit(controller)
+        if dirty:
+            controller.edit_text_changed("바뀐 제목", body)
+        return controller, project_id
+
+    def test_cancel_without_changes_closes_at_once_and_with_changes_asks(self):
+        controller, _ = self.opened(dirty=False)
+        self.assertEqual(controller.request_cancel_edit(), "closed")
+        self.assertEqual(controller.edit_mode, "")
+        controller, _ = self.opened()
+        self.assertEqual(controller.request_cancel_edit(), "ask")
+        self.assertEqual((controller.edit_mode, controller.edit_ask), ("editing", True))
+        self.assertEqual(make()[0].request_cancel_edit(), "none")
+
+    def test_the_three_way_dialog_has_save_discard_stay_with_save_first_and_stay_on_escape(self):
+        controller, _ = self.opened()
+        dialog = controller.edit_leave_dialog("cancel")
+        self.assertEqual([item["key"] for item in dialog["choices"]], ["save", "discard", "stay"])
+        self.assertEqual([item["text"] for item in dialog["choices"]], [T["post_edit_choice_save"], T["post_edit_choice_leave"], T["post_edit_choice_stay"]])
+        self.assertEqual([item["kind"] for item in dialog["choices"]], ["primary", "danger", "secondary"])
+        self.assertEqual((dialog["first"], dialog["after"], dialog["posts_edit"], dialog["title"]), ("save", "cancel", True, T["post_edit_leave_title"]))
+        self.assertTrue(dialog["body"].startswith(T["post_edit_leave_body"]))
+        self.assertEqual(controller.edit_leave_dialog("close")["choices"][1]["text"], T["post_edit_choice_close"])
+
+    def test_the_dialog_names_what_saving_would_reset(self):
+        controller, project_id = make(LONG)
+        open_post(controller, project_id)
+        review_pages(controller)
+        begin_edit(controller)
+        controller.edit_text_changed("바뀐 제목", LONG)
+        body = controller.edit_leave_dialog("leave")["body"]
+        self.assertIn("GitHub Pages · 검토 중", body)
+        self.assertIn("다시 검토해야 해요", body)
+
+    def test_there_is_no_dialog_when_nothing_changed(self):
+        controller, _ = self.opened(dirty=False)
+        self.assertIsNone(controller.edit_leave_dialog("leave"))
+        self.assertIsNone(controller.close_dialog())
+
+    def test_stay_takes_the_asked_mark_back_and_discard_forgets_the_text(self):
+        controller, _ = self.opened()
+        controller.edit_leave_dialog("cancel")
+        controller.discard_edit_leave()
+        self.assertEqual((controller.edit_ask, controller.edit_dirty), (False, True))
+        controller.edit_discard()
+        self.assertEqual((controller.edit_mode, controller.edit_title, controller.edit_body, controller.edit_original), ("", "", "", None))
+
+    def test_closing_the_post_never_throws_away_edits_silently(self):
+        """어느 길로 `close_post` 를 불러도 고친 글은 사라지지 않는다 — 고친 곳이 있으면 닫지 않고 안내만 남긴다(`force` 만 닫는다: 글이 사라졌거나 예상 못 한 오류)."""
+        controller, project_id = self.opened()
+        self.assertIsNone(controller.close_post())
+        self.assertEqual((controller.open_id, controller.edit_mode, controller.edit_ask), (project_id, "editing", True))
+        self.assertEqual(controller.view()["notice"], {"level": "warning", "text": T["post_edit_unsaved_notice"]})
+        self.assertEqual(controller.close_post(force=True), project_id)
+        self.assertEqual((controller.open_id, controller.edit_mode), (None, ""))
+
+    def test_closing_a_post_with_no_changes_just_works_and_forgets_the_edit_mode(self):
+        controller, project_id = self.opened(dirty=False)
+        self.assertEqual(controller.close_post(), project_id)
+        self.assertEqual(controller.edit_mode, "")
+
+    def test_has_unsaved_and_the_quit_check_include_the_edit(self):
+        controller, _ = self.opened(dirty=False)
+        self.assertFalse(controller.has_unsaved())
+        self.assertEqual(controller.request_quit(), "none")
+        controller.edit_text_changed("바뀐 제목", LONG)
+        self.assertTrue(controller.has_unsaved())
+        self.assertEqual(controller.request_quit(), "edit")
+        self.assertTrue(controller.close_dialog()["posts_edit"])
+        self.assertFalse(controller.import_ask, "고친 글의 닫기 확인은 가져오기 확인 줄이 아니다")
+
+    def test_the_import_dialog_unsaved_check_still_works_as_before(self):
+        controller, _ = make()
+        controller.open_import()
+        controller.import_edited(True)
+        self.assertTrue(controller.has_unsaved())
+        self.assertEqual(controller.request_quit(), "ask")
+        self.assertEqual(controller.close_dialog()["posts"], True)
+
+    def test_a_dirty_edit_asks_before_leaving_the_screen_and_a_clean_one_does_not(self):
+        state = app_state.AppState(posts=post_fake.FakePostsProvider("empty"))
+        project_id = state.posts_provider.add_post("글", LONG)
+        state.posts.apply_loaded(state.posts_provider.load_posts(SAFE, NEVER))
+        state.page = "posts"
+        open_post(state.posts, project_id)
+        begin_edit(state.posts)
+        self.assertIsNone(state.leave_guard("home"), "고친 곳이 없으면 묻지 않는다")
+        state.posts.edit_text_changed("바뀐 제목", LONG)
+        dialog = state.leave_guard("home")
+        self.assertTrue(dialog["posts_edit"])
+        self.assertEqual([item["key"] for item in dialog["choices"]], ["save", "discard", "stay"])
+        self.assertIsNone(state.leave_guard("posts"), "같은 메뉴는 이 갈래가 묻지 않는다(NAV 갈래의 몫)")
+        self.assertIsNone(state.leave_guard("없는메뉴"))
+
+
+class PostEditSectionsTest(unittest.TestCase):
+    def sections(self, controller):
+        return {section["key"]: section for section in controller.view()["detail"]["review"]["panel"]["result"]["sections"]}
+
+    def test_a_short_post_blocked_by_length_gets_the_fix_button_that_goes_to_the_end_of_the_text(self):
+        controller, project_id = make(SHORT)
+        open_post(controller, project_id)
+        review_pages(controller)
+        gates = self.sections(controller)["gates"]
+        self.assertEqual(gates["fix"], {"text": T["post_edit_fix"], "a11y": T["post_edit_fix_a11y"], "focus": "body_end", "enabled": True})
+        self.assertTrue(gates["lines"][1].endswith(T["post_fix_edit"]))
+        self.assertIsNone(self.sections(controller)["secret"]["fix"], "통과한 구역에는 단추가 없다")
+        self.assertIsNone(self.sections(controller)["health"]["fix"])
+
+    def test_a_block_that_is_not_about_length_opens_the_editor_at_the_start(self):
+        controller, project_id = make(LONG + "\n\n<div>태그</div>")
+        open_post(controller, project_id)
+        review_pages(controller)
+        gates = self.sections(controller)["gates"]
+        self.assertEqual(gates["fix"]["focus"], "body_start")
+        self.assertTrue(gates["lines"][1].endswith(T["post_fix_edit"]))
+
+    def test_a_health_block_and_a_secret_block_each_have_their_own_fix_button(self):
+        controller, project_id = make(post_fake.sample_text() + "\n\n이 영양제를 먹으면 통증이 완전히 사라집니다.")
+        open_post(controller, project_id)
+        review_pages(controller)
+        health = self.sections(controller)["health"]
+        self.assertEqual(health["badge"]["text"], T["post_badge_block"])
+        self.assertEqual(health["fix"]["text"], T["post_edit_fix"])
+        self.assertTrue(health["lines"][0].endswith(T["post_fix_edit"]))
+        provider = post_fake.FakePostsProvider("empty")
+        secret_id = provider.add_post("키 글", LONG + "\n\n" + KEY)
+        secret = posts_view.PostsController(provider, jobs.JobRunner())
+        secret.apply_loaded(provider.load_posts(SAFE, NEVER))
+        open_post(secret, secret_id)
+        review_pages(secret)
+        block = self.sections(secret)["secret"]
+        self.assertEqual(block["fix"]["text"], T["post_edit_fix"])
+        self.assertTrue(block["lines"][0].endswith(T["post_fix_edit"]))
+        self.assertNotIn(KEY, " ".join(block["lines"]))
+
+    def test_a_post_that_went_outside_has_no_fix_button_and_the_sentence_points_to_the_copy(self):
+        controller, project_id = make(SHORT)
+        open_post(controller, project_id)
+        review_pages(controller)
+        set_status(controller.provider, project_id, posts.NAVER_B, st.PUBLISHED_MANUAL)
+        reload_detail(controller)
+        gates = self.sections(controller)["gates"]
+        self.assertIsNone(gates["fix"])
+        self.assertTrue(gates["lines"][1].endswith(T["post_fix_copy"]))
+        self.assertEqual(controller.view()["detail"]["edit_row"]["copy"]["visible"], True)
+
+    def test_no_fix_button_while_editing(self):
+        controller, project_id = make(SHORT)
+        open_post(controller, project_id)
+        review_pages(controller)
+        begin_edit(controller)
+        self.assertIsNone(self.sections(controller)["gates"]["fix"])
+
+    def test_the_fix_button_is_off_while_a_write_runs(self):
+        provider = post_fake.FakePostsProvider("empty")
+        project_id = provider.add_post("글", SHORT)
+        controller = posts_view.PostsController(provider, jobs.JobRunner())
+        controller.apply_loaded(provider.load_posts(SAFE, NEVER))
+        open_post(controller, project_id)
+        review_pages(controller)
+        self.assertEqual(self.sections(controller)["gates"]["fix"]["enabled"], True)
+        provider.delay = 0.4                                                                    # 느린 쓰기(가져오기)가 도는 동안 검토 결과는 그대로 보이고 단추만 꺼진다
+        controller.open_import()
+        started, job = controller.start_import("다른 글", LONG)
+        self.assertEqual(started, "started")
+        self.assertEqual(self.sections(controller)["gates"]["fix"]["enabled"], False)
+        job.join(10)
+
+
+class PostEditCopyTest(unittest.TestCase):
+    def test_a_copy_reads_the_source_and_asks_the_shell_to_fill_the_import_dialog(self):
+        controller, project_id = make(LONG, title="올라간 글")
+        open_post(controller, project_id)
+        set_status(controller.provider, project_id, posts.PAGES, st.PUSHED)
+        reload_detail(controller)
+        controller.apply_loaded(controller.provider.load_posts(SAFE, NEVER))                   # 목록도 다시 읽었다(쓰기가 끝나면 셸이 하는 일)
+        kind, source = begin_edit(controller, copy=True)
+        self.assertEqual((kind, source.title, source.body), ("copy", "올라간 글", LONG))
+        self.assertEqual(controller.edit_mode, "", "복제는 편집 모드로 들어가지 않는다")
+        self.assertTrue(controller.open_copy())
+        self.assertEqual((controller.import_open, controller.import_note), (True, T["post_copy_new_note"]))
+        self.assertEqual(controller.import_view(1, 1, "올라간 글")["same_title"], T["post_im_same_title_one"].format(status="GitHub Pages: 올림(공개 확인 전)"))
+
+    def test_a_copy_is_possible_for_an_editable_post_too_and_never_changes_the_original(self):
+        controller, project_id = make(LONG)
+        open_post(controller, project_id)
+        before = (controller.provider.projects[project_id].title, controller.provider.projects[project_id].revision)
+        self.assertEqual(begin_edit(controller, copy=True)[0], "copy")
+        self.assertEqual((controller.provider.projects[project_id].title, controller.provider.projects[project_id].revision), before)
+        self.assertEqual(set(controller.provider.calls) & {"edit_post", "import_post"}, set())
+
+    def test_importing_the_copy_makes_a_second_post_and_leaves_the_first(self):
+        controller, project_id = make(LONG, title="올라간 글")
+        open_post(controller, project_id)
+        set_status(controller.provider, project_id, posts.PAGES, st.MERGE_PENDING)
+        reload_detail(controller)
+        kind, source = begin_edit(controller, copy=True)
+        controller.open_copy()
+        status, end, todo = drive(controller, lambda **cb: controller.start_import(source.title, source.body + "\n\n고친 부분", **cb))
+        self.assertEqual((status, end), ("started", "ok"))
+        self.assertEqual(len(controller.provider.projects), 2)
+        self.assertEqual(controller.provider.projects[project_id].variants[posts.PAGES].status, st.MERGE_PENDING, "원래 글은 그대로다")
+        self.assertNotEqual(controller.open_id, project_id)
+
+
+class PostEditTextTest(unittest.TestCase):
+    NEW = sorted(key for key in post_text.POST_T if key.startswith(("post_edit_", "post_fix_", "post_copy_new", "post_im_same_title", "post_fail_edit_", "post_platform_blogger")))
+
+    def test_the_new_texts_are_merged_and_follow_the_wording_rules(self):
+        self.assertGreaterEqual(len(self.NEW), 60)
+        for key in self.NEW:
+            value = post_text.POST_T[key]
+            with self.subTest(key=key):
+                self.assertIs(text.T[key], value)
+                for word in text.FORBIDDEN:
+                    self.assertNotIn(word, value)
+                self.assertNotRegex(value, r"\b[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+\b")
+                self.assertNotRegex(value, r"Traceback|Exception|Error\b|테마|다크|Dark|어두운")
+                for banned in (chr(0x7E), "://", "{{"):
+                    self.assertNotIn(banned, value)
+
+    def test_every_new_text_is_used_in_the_sources(self):
+        ui = ROOT / "src" / "chanceblog_desktop" / "ui"
+        used = "\n".join(path.read_text(encoding="utf-8") for path in ui.rglob("*.py") if path.name != "post_text.py")
+        for key in self.NEW:
+            if key.startswith(("post_platform_",)):
+                continue
+            with self.subTest(key=key):
+                self.assertRegex(used, rf'["\']{key}["\']', f"죽은 글: {key}")
+
+    def test_the_sentences_use_the_polite_endings_of_the_screen_and_not_the_plain_ones(self):
+        for key in self.NEW:
+            value = post_text.POST_T[key].strip()
+            with self.subTest(key=key):
+                for line in value.splitlines():
+                    self.assertNotRegex(line.strip(), r"(한다|된다|이다|있다|없다|한다고)[.)]?$", f"{key}: 해요체가 아니라 '~다' 로 끝난다: {line}")
+
+    def test_the_numbers_in_the_sentences_that_are_not_the_amount_line_are_not_rules(self):
+        for key in ("post_edit_why_long", "post_edit_amount_long"):
+            self.assertNotRegex(post_text.POST_T[key], r"\d{3,}", f"{key}: 한도 숫자는 문장에 적지 않고 공급자의 값을 끼워 넣는다")
+
+
+if __name__ == "__main__":
+    unittest.main()

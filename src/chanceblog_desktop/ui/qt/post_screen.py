@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from ..core import tokens as K
 from ..core.text import T
@@ -15,6 +15,7 @@ from . import components as UI
 from .blog_parts import NoticeBar
 from .pages_area import add_pages_area, add_pages_band
 from .blogger_post_card import blogger_post_card
+from .post_edit_parts import edit_card
 from .post_parts import post_list_card, preview_card, review_card
 from .screens import page_head
 
@@ -27,6 +28,7 @@ class PostsUi:
     def __init__(self):
         self.import_button = self.reload_button = self.back_button = None
         self.list_card = self.preview = self.review = None
+        self.editor = self.edit_button = self.copy_button = None                                       # 글 고치기(POSTEDIT, D-1060) — 편집 카드(`edit_card`)와 제목 줄의 `글 고치기`·`복제해서 새 글로 가져오기`
 
 
 def _diagnostics(text):
@@ -78,15 +80,35 @@ def _detail_mode(shell, vm, outer, ui):
     if detail["state"] == "error":
         outer.addWidget(UI.StateCard("alert", "red", detail["error"]["title"], detail["error"]["desc"], detail["error"]["button"], shell.post_reload_detail, _diagnostics(detail["error"]["diag"])))
         return
-    title = UI.label(detail["title"], "h1", wrap=True)
-    outer.addWidget(title)
+    head = QHBoxLayout()                                                                         # 제목 줄 — 제목과 `글 고치기`(고칠 수 있는 글) 또는 `복제해서 새 글로 가져오기`(이미 밖으로 나간 글). 고치는 동안은 둘 다 없다
+    head.setSpacing(K.SPACE["3"])
+    head.addWidget(UI.label(detail["title"], "h1", wrap=True), 1)
+    row = detail["edit_row"]
+    if row["edit"]["visible"]:
+        ui.edit_button = UI.Button("secondary", row["edit"]["text"], accessible=row["edit"]["a11y"], focus_key="post:edit-open")
+        ui.edit_button.setEnabled(bool(row["edit"]["enabled"]))
+        ui.edit_button.clicked.connect(lambda _=False: shell.post_edit_open())
+        head.addWidget(ui.edit_button, 0, Qt.AlignTop)
+    if row["copy"]["visible"]:
+        ui.copy_button = UI.Button("secondary", row["copy"]["text"], accessible=row["copy"]["a11y"], focus_key="post:copy-new")
+        ui.copy_button.setEnabled(bool(row["copy"]["enabled"]))
+        ui.copy_button.clicked.connect(lambda _=False: shell.post_copy_new())
+        head.addWidget(ui.copy_button, 0, Qt.AlignTop)
+    outer.addLayout(head)
     outer.addWidget(UI.label(detail["meta"], "caption", wrap=True))
-    ui.preview = preview_card(detail["preview"])
-    outer.addWidget(ui.preview)
+    if row["note"]:
+        outer.addWidget(UI.label(row["note"], "small", wrap=True))
+    if detail["editor"] is not None:                                                             # 고치는 동안은 미리보기 카드 자리에 편집 카드가 들어가고, 검토 카드는 칩과 안내만 남으며, Pages 구역·Blogger 카드는 그리지 않는다
+        ui.editor = edit_card(shell, detail["editor"])
+        outer.addWidget(ui.editor)
+    else:
+        ui.preview = preview_card(detail["preview"])
+        outer.addWidget(ui.preview)
     ui.review = review_card(shell, detail["review"])
     outer.addWidget(ui.review)
-    add_pages_area(shell, outer)                                                                 # Pages 구역(그리는 코드는 `pages_area.py` — Pages 칩을 골랐고 구역이 있는 상태일 때만 더한다)
-    blogger_post_card(shell, outer)                                                      # 'Blogger 초안' 카드(UI1C-BLOGGER) — 로그인 스위치가 닫힌 판에서는 그려지지 않는다. 그리는 코드는 `blogger_post_card.py` 에 있다
+    if detail["editor"] is None:
+        add_pages_area(shell, outer)                                                             # Pages 구역(그리는 코드는 `pages_area.py` — Pages 칩을 골랐고 구역이 있는 상태일 때만 더한다)
+        blogger_post_card(shell, outer)                                                  # 'Blogger 초안' 카드(UI1C-BLOGGER) — 로그인 스위치가 닫힌 판에서는 그려지지 않는다. 그리는 코드는 `blogger_post_card.py` 에 있다
 
 
 def posts_screen(shell, vm):

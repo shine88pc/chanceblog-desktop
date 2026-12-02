@@ -18,7 +18,7 @@ from ...content import status as st
 from ...render.pages import MAX_CATEGORY, MAX_DESCRIPTION, MAX_TAG, MAX_TAGS
 from .draft_rules import HEALTH_STOP, HealthReview, health_units
 from .drafts import review_health
-from .posts import PLATFORMS, PagesValues, PostFailure, PostPreview, PreviewBlock
+from .posts import LANGS, PAGES, PLATFORMS, PagesValues, PostFailure, PostPreview, PreviewBlock
 from .text import T, display_text
 
 PREVIEW_BLOCKS = 80                                          # 미리보기에 그리는 최대 블록(문단) 수
@@ -64,6 +64,11 @@ def _without_invisible(value):
     if text.replace("\n", "").replace("\r", "").replace("\t", "").isprintable():
         return text
     return "".join(char for char in text if char in "\n\r\t" or unicodedata.category(char) not in _HIDDEN_CATEGORIES)
+
+
+def without_invisible(value):
+    """`_without_invisible` 의 공개 이름 — 가짜 공급자의 분량 셈(`post_fake.fake_readable_chars`)이 서비스 관문과 같은 눈(눈에 안 보이는 글자를 빼고 세기)으로 세게 한다."""
+    return _without_invisible(value)
 
 
 def _invisible_as_spaces(value):
@@ -540,6 +545,107 @@ def title_of(name):
     return stem.strip()[:200]
 
 
-__all__ = ["APPROVED_NOW", "COPYABLE", "MAX_URL", "NAVER_HOSTS", "text_blocks", "BLOCK_LIMIT", "HealthReview", "PAGE", "PREVIEW_BLOCKS", "PREVIEW_CHARS", "REVIEWABLE", "address_failure", "approval_state", "build_preview", "code_of", "copy_blocked",
+# ---- 글 고치기(POSTEDIT, D-1060) — 어느 글을 고칠 수 있나·고치면 무엇이 풀리나·분량 줄·같은 제목 안내·'어떻게 고치나' 문장. 화면(`post_screen`·`post_edit_parts`)은 이 결과만 그린다 --------------------------------------------------------
+# 이미 밖으로 나갔거나 나가는 중인 내용이 있는 상태 — 이 상태의 플랫폼이 하나라도 있는 글은 화면에서 고치지 않는다(고치면 올린 내용과 달라지고, 서비스도 이 상태들은 '과거의 사실' 이라 되돌리지 않는다 — `content/status.py` 의 `RESET_ON_EDIT` 밖).
+# `DRAFT_SAVED`(Blogger 초안 저장함)는 서비스가 고치기를 받지만(되돌린다) 이미 Blogger 에 초안이 있어 고치면 같은 글이 둘이 되므로 화면은 같이 막는다(D-1061).
+OUTBOUND = frozenset({st.COMMITTED, st.MERGE_PENDING, st.PUSHED, st.PUBLISHED, st.DRAFT_SAVED, st.PUBLISHED_MANUAL})
+APPROVAL_STATES = frozenset({st.APPROVED, st.READY_TO_COPY, st.COPY_COMPLETED})       # 고치면 '승인이 풀려요' 라고 말하는 상태(검토 중·실패는 '검토가 처음으로 돌아가요')
+AMOUNT_TEXT = {"ko": ("post_edit_amount_short_ko", "post_edit_amount_ok_ko"), "en": ("post_edit_amount_short_en", "post_edit_amount_ok_en")}      # 언어 → (모자랄 때 문장, 채웠을 때 문장) 열쇠
+LENGTH_CODES = frozenset({"LEN_BODY", "LEN_SHORT", "LEN_LONG"})                      # 분량 때문에 막힌 검사 코드 — 이 글 고치기가 편집기의 끝으로 바로 간다
+BODY_CODES = LENGTH_CODES | frozenset({"LEAK", "RAW_HTML", "LIQUID", "KRAMDOWN", "UNSAFE_URL", "AD_SCRIPT", "INVISIBLE", "BODY", "LOCAL_PATH", "NAMED_SECRET", "SECRET_SHAPE_FOUND"})   # 글(제목·본문)을 고쳐야 풀리는 검사 코드(검토 값을 고쳐야 풀리는 `LABELS`·`HEADER*` 와 언어 `LANG` 은 뺀다)
+EDIT_STATUS_KEYS = ("github_pages", "naver_a", "naver_b", "blogger_en", "blogger_ko")
+
+
+def platform_name(key):
+    """플랫폼 열쇠 → 이름(칩 셋과 Blogger 둘) — 모르는 열쇠는 빈 글."""
+    return T.get(f"post_platform_{key}", "") if key in EDIT_STATUS_KEYS else ""
+
+
+def edit_state(detail):
+    """이 글을 화면에서 고칠 수 있나 → `{"allowed": 참·거짓, "locked": ((플랫폼, 상태), …), "resets": ((플랫폼, 상태), …)}`.
+    글 하나에는 원고가 하나뿐이라 **어느 플랫폼이든** 밖으로 나간 상태(`OUTBOUND`)면 고치지 않는다. `resets` 는 고치면 '글 만듦' 으로 돌아가는 플랫폼들(서비스의 `RESET_ON_EDIT` 그대로)이다. 칩 셋 밖의 Blogger 도 함께 본다."""
+    pairs = tuple((item.platform, item.status) for item in detail.platforms) + tuple(detail.other_statuses)
+    locked = tuple(pair for pair in pairs if pair[1] in OUTBOUND)
+    resets = tuple(pair for pair in pairs if pair[1] in st.RESET_ON_EDIT)
+    return {"allowed": not locked, "locked": locked, "resets": resets}
+
+
+def status_lines(pairs):
+    """((플랫폼, 상태), …) → '플랫폼 · 상태' 줄들(이름이 없는 열쇠는 건너뛴다)."""
+    return [f"{platform_name(key)} · {status_text(status)}" for key, status in pairs if platform_name(key)]
+
+
+def status_names(pairs):
+    """((플랫폼, 상태), …) → `GitHub Pages(병합 기다리는 중)·네이버 A(직접 발행함)` — 이 글을 왜 고칠 수 없는지 말할 때 쓴다."""
+    return "·".join(f"{platform_name(key)}({status_text(status)})" for key, status in pairs if platform_name(key))
+
+
+def with_fix(sentence, fix):
+    """안내 문장 끝에 '어떻게 고치나' 를 붙인다 — `fix` 는 문구 열쇠(`post_fix_edit`·`post_fix_copy`)이고 비어 있으면 문장 그대로다."""
+    return f"{sentence} {T[fix]}" if fix else sentence
+
+
+def gate_sentence_fixed(code, fix=""):
+    """검사 코드 → 쉬운 한 문장. **글을 고쳐야 풀리는 코드**(`BODY_CODES`)에는 `fix`(어떻게 고치나)가 이어 붙는다 — 검토 값을 고쳐야 풀리는 코드는 그대로다."""
+    sentence = gate_sentence(code)
+    return with_fix(sentence, fix) if code in BODY_CODES else sentence
+
+
+def fix_key(detail):
+    """걸린 글의 안내 끝에 붙일 '어떻게 고치나' 열쇠 — 고칠 수 있는 글은 `post_fix_edit`, 올라간 글은 `post_fix_copy`."""
+    return "post_fix_edit" if edit_state(detail)["allowed"] else "post_fix_copy"
+
+
+def needs_text_fix(review):
+    """검토 결과의 막힘 가운데 **글(제목·본문)을 고쳐야 풀리는 것**이 있나 → {"gates": 참·거짓, "length": 참·거짓, "health": 참·거짓, "secret": 참·거짓}. 단추 `이 글 고치기` 를 어느 막힘 아래에 둘지 가른다."""
+    if review is None:
+        return {"gates": False, "length": False, "health": False, "secret": False}
+    codes = tuple(review.gate_codes) if not review.gate_ok else ()
+    return {"gates": any(code in BODY_CODES for code in codes), "length": any(code in LENGTH_CODES for code in codes),
+            "health": review.health is not None and review.health.stage == HEALTH_STOP, "secret": bool(review.spots)}
+
+
+def title_key(value):
+    """같은 제목인지 견주는 열쇠 — 앞뒤·사이 공백을 하나로 모으고 대소문자를 가리지 않는다. 글이 아니면 빈 글."""
+    return " ".join(value.split()).casefold() if isinstance(value, str) else ""
+
+
+def row_status_text(row):
+    """목록 줄 하나의 상태 한 줄 — `GitHub Pages: 병합 기다리는 중 · 네이버 A: 복사 준비됨`(시작 전이 아닌 플랫폼만, 모두 시작 전이면 '아직 어디에도 내보내지 않았어요')."""
+    parts = [T["post_platform_line"].format(name=platform_text(key), status=status_text(status)) for key, status in row.statuses if status != st.NOT_STARTED]
+    return " · ".join(parts) if parts else T["post_row_none"]
+
+
+def same_title_note(title, rows):
+    """가져오기 칸의 제목과 **같은 제목의 글이 이미 있으면** 알리는 한 줄(막지는 않는다), 없으면 빈 글. `rows` 는 목록의 글 줄들(가장 최근이 먼저)이고 읽을 수 없는 줄은 건너뛴다. 제목 글은 어디에도 되풀이하지 않는다(상태만)."""
+    wanted = title_key(title)
+    if not wanted:
+        return ""
+    found = [row for row in rows if not row.error and title_key(row.title) == wanted]
+    if not found:
+        return ""
+    status = shown(row_status_text(found[0]))
+    return T["post_im_same_title_one"].format(status=status) if len(found) == 1 else T["post_im_same_title_many"].format(n=len(found), status=status)
+
+
+def amount_line(measure, platform, lang):
+    """분량 줄 → `{"text", "tone", "enough"}`. Pages 는 고른 언어의 최소 글자 수(`measure.minimum`)까지 몇 자 남았는지, 네이버는 글자 수만 말한다(최소 글자 수로 막지 않는다). 숫자는 모두 `measure`(서비스에서 온 값)에서 나온다.
+    `enough` 는 기준을 채웠으면 True, 모자라면 False, 기준이 없으면 None."""
+    chars = measure.chars
+    if chars is None:
+        return {"text": T["post_edit_amount_long"].format(limit=f"{measure.limit:,}"), "tone": "red", "enough": False}
+    if platform != PAGES:
+        return {"text": T["post_edit_amount_free"].format(chars=f"{chars:,}"), "tone": "slate", "enough": None}
+    lang = lang if lang in LANGS else "ko"
+    limit = measure.minimum(lang)
+    if limit is None:
+        return {"text": T["post_edit_amount_free"].format(chars=f"{chars:,}"), "tone": "slate", "enough": None}
+    if chars < limit:
+        return {"text": T[AMOUNT_TEXT[lang][0]].format(chars=f"{chars:,}", limit=f"{limit:,}", left=f"{limit - chars:,}"), "tone": "orange", "enough": False}
+    return {"text": T[AMOUNT_TEXT[lang][1]].format(chars=f"{chars:,}", limit=f"{limit:,}"), "tone": "green", "enough": True}
+
+
+__all__ = ["AMOUNT_TEXT", "APPROVAL_STATES", "APPROVED_NOW", "BODY_CODES", "COPYABLE", "LENGTH_CODES", "MAX_URL", "NAVER_HOSTS", "OUTBOUND", "amount_line", "edit_state", "fix_key", "gate_sentence_fixed", "needs_text_fix", "platform_name", "row_status_text", "same_title_note",
+           "status_lines", "status_names", "title_key", "with_fix", "text_blocks", "BLOCK_LIMIT", "HealthReview", "PAGE", "PREVIEW_BLOCKS", "PREVIEW_CHARS", "REVIEWABLE", "address_failure", "approval_state", "build_preview", "code_of", "copy_blocked",
            "gate_sentence", "health_of", "naver_url_problem", "pages_health_extra", "pages_problems", "pages_raw_of", "pages_values_of", "platform_text", "review_blocks", "secret_spots", "shown", "split_tags", "status_text",
-           "title_of", "unique_codes", "when_text", "would_be_masked"]
+           "title_of", "unique_codes", "when_text", "without_invisible", "would_be_masked"]
