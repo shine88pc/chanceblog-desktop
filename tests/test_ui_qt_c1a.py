@@ -465,8 +465,16 @@ class NoRouteToUnfinishedScreensTest(QtBase):
                         found.setdefault(path.name, []).append(ast.unparse(node))
         # 의도적 갱신(P4e, D-282): 화면 이동을 요청하는 곳은 여전히 사이드바와 셸뿐이다 — 초안 작성 화면(`draft_screen.py`)의 `← 주제 후보`·`주제 후보로 가기` 단추는 화면 부품이라 `go` 를 직접 부르지 않고
         # 셸의 `drf_to_topics`(이미 있는 주제 후보 화면으로 가는 함수 하나)를 부른다(아래에서 자리를 확인한다).
-        self.assertEqual(sorted(found), ["shell.py", "sidebar.py"], found)
+        # 의도적 갱신(UI1C-PAGES B1, D-920 · 이 시험을 되살린 D-1040): 'GitHub 에 글 올리기'(Pages) 화면의 `설정으로 가기` 단추가 **이미 있는 설정 화면으로** 가는 길 하나가 생겼다 —
+        # 화면 동작 파일 `pages_actions.py` 의 `pages_go_settings` 가 `self.go('settings')` 를 부르는 한 곳뿐이다(아래에서 이름·대상·자리를 확인한다). 사이드바·셸의 호출은 그대로다.
+        self.assertEqual(sorted(found), ["pages_actions.py", "shell.py", "sidebar.py"], found)
         self.assertEqual(found["sidebar.py"], ["navigate(k)"], "사이드바는 실제 메뉴의 열쇠로만 화면을 요청한다")
+        self.assertEqual(found["pages_actions.py"], ["self.go('settings')"], "Pages 화면 쪽 호출은 설정 화면으로 가는 `go('settings')` 하나뿐이다")
+        actions_tree = ast.parse((QT_DIR / "pages_actions.py").read_text(encoding="utf-8"))
+        settings_owners = sorted(node.name for node in ast.walk(actions_tree) if isinstance(node, ast.FunctionDef)
+                                 for call in ast.walk(node) if isinstance(call, ast.Call) and ast.unparse(call) == "self.go('settings')")
+        self.assertEqual(settings_owners, ["pages_go_settings"], "그 호출은 `설정으로 가기` 처리(`pages_go_settings`) 안에 한 번만 있다")
+        self.assertIn("settings", REAL, "Pages 화면이 가는 설정 화면은 완성된 실제 메뉴다")
         # 의도적 갱신(P4d, D-270): 주제 후보 화면의 '준비 안내' 카드(Seed 관리·블로그 관리 단추)가 **이미 있는 화면으로** 가는 길이 하나 생겼다 — 셸의 `cand_prep_action` 이 `self.go(key)` 를 부르는 한 곳뿐이고,
         # 그 호출은 `key in ("seed", "blogs")`(완성된 두 화면) 가지 안에만 있다(소스로 확인). 사이드바와 셸의 `go`→`nav` 는 그대로, 화면·부품(`candidate_screen.py` 포함)에는 여전히 하나도 없다.
         # 의도적 갱신(P4e, D-282): 셸에는 `go` 의 `nav` 호출(고친 내용이 있으면 `force` 로만 옮긴다 — 인자가 하나 늘었다)·확인창의 `그래도 이동` 이 부르는 `go(key, force=True)`·후보 상세의 `이 주제로 만들기` 가 초안 화면을 여는
