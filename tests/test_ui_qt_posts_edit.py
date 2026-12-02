@@ -653,7 +653,18 @@ class PostEditOperatorPathQtTest(Base):
         self.provider = posts_adapter.ServicePostsProvider(context_factory=lambda data_dir=None: self.ctx)
 
     def test_import_review_blocked_fix_longer_amount_save_review_again_without_importing_twice(self):
+        self.run_path(False)
+
+    def test_the_same_road_in_the_open_world_where_pages_publishing_is_allowed(self):
+        """켠 세계(Pages 올리기가 열린 판)에서도 같은 길이 같게 돈다 — 고치기 길은 올리기 스위치와 상관없다(시험 도우미가 소스 상수를 임시로만 연다)."""
+        self.run_path(True)
+
+    def run_path(self, opened):
+        import capability_support as cs
         from chanceblog_desktop.service import projects
+        if opened:
+            cs.external_write_on()
+            self.addCleanup(cs.external_write_off)
         window = self.make(self.provider)
         # ① 글 가져오기 — 본문 264자
         window.post_import()
