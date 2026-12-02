@@ -103,7 +103,7 @@ def qt_folder_picker(parent, title):
     return QFileDialog.getExistingDirectory(parent, title, "")
 
 
-class AppShell(NavFlowMixin, PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlowMixin, QMainWindow):
+class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlowMixin, NavFlowMixin, QMainWindow):
     def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None, folder_picker=None, pages=None, blogger=None):
         super().__init__()
         self.version_info = version_info or read_version()                                # 사이드바 아래에 보일 버전(`v0.0.0` 또는 `개발 버전`)
