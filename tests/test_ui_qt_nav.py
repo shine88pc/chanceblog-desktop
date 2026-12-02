@@ -8,12 +8,16 @@
   3) Esc: 글 상세는 목록으로, 블로그 종류 고르기는 닫기. 대화·서랍·확인창이 열려 있으면 그것이 먼저다. Backspace·Alt+←는 더하지 않았다(입력 칸과 부딪친다).
   4) 글 검토는 돌아오면 목록부터 보이고 방금 보던 글이 있으면 목록 위 `이어서 보기` 한 줄만 있다(누르면 그 상세 — 검토 결과·고른 플랫폼 그대로).
   5) 모든 하위 화면에는 눈에 보이는 돌아갈 길이 있고 입력 칸이 없는 곳은 Esc 로도 간다(점검표).
+  6) (검증 S F1·F2·F3) 이어서 보기가 옛 검토 결과로 막힌 글의 승인을 열지 않는다 — 진짜 흐름으로(검토를 시작하고·떠나고·끝나고·돌아와 누른다): 떠난 사이 끝난 검사(R3)·글 상세를 일부러 열고 닫은 뒤(`목록으로` 단추·Esc 키, R9) 모두
+     '다시 검토해야 승인' 이고 왜 그런지 한 줄이 보이며, 쓰기가 없었던 평범한 이어서 보기(R1)는 그대로 승인까지 이어진다.
+  7) (검증 S F4) 초안을 만드는 중에 같은 메뉴를 다시 눌러도 만들기가 끊기지 않는다.  8) (검증 S F5) 그리다 예외가 나도 사이드바 선택 표시는 지금 화면과 같다.
 """
 import functools
 import importlib.util
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -21,8 +25,9 @@ sys.path.insert(0, str(ROOT / "tests"))
 from test_ui_drafts_core import CATALOG, GENERIC, target_of  # noqa: E402
 from test_ui_nav_core import MENUS, OPEN_WORLD, world  # noqa: E402
 
+from chanceblog_desktop.content import status as st  # noqa: E402
 from chanceblog_desktop.ui.core import app_state, blogs, clock as clock_rules, drafts, post_fake, seeds, services, text  # noqa: E402
-from chanceblog_desktop.ui.core.posts import ReviewReport  # noqa: E402
+from chanceblog_desktop.ui.core.posts import PAGES, ReviewReport  # noqa: E402
 
 HAVE = importlib.util.find_spec("PySide6") is not None
 if HAVE:
@@ -33,7 +38,7 @@ if HAVE:
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QAbstractButton, QWidget
     from chanceblog_desktop.ui.qt import app as qapp
-    from chanceblog_desktop.ui.qt import nav_parts
+    from chanceblog_desktop.ui.qt import blog_parts, nav_parts
     from chanceblog_desktop.ui.qt import shell as shell_module
 
 import datetime  # noqa: E402
@@ -649,6 +654,173 @@ class ResumeTest(Base):
             self.assertFalse([item for item in names if piece in item])
 
 
+# ---- 5b) 이어서 보기가 옛 검토 결과로 막힌 글의 승인을 열지 않는다(검증 S F1·F2·F3) ------------------------------------------------------------------------
+FIELDS_A = {"category": "생활", "image_url": "https://img.example.invalid/a.jpg", "tags": "절약, 습관", "description": "에너지 절약 팁을 모았어요"}
+FIELDS_B = {**FIELDS_A, "description": "이 방법으로 당뇨가 완치됩니다"}                           # 건강 효과 단정 — 검토는 끝나지만 승인은 막힌다
+
+
+class ResumeStaleTest(Base):
+    """검증 S 가 찾은 두 길(R3·R9)과 평범한 이어서 보기(R1)를 **진짜 흐름대로** 만든다 — 검토 결과를 직접 대입하지 않고, 검토를 시작하고(Pages 값 대화) · 떠나고 · 끝나고 · 돌아와 줄을 누른다."""
+
+    def opened_post(self):
+        provider = post_fake.FakePostsProvider("empty")
+        project_id = provider.add_post("검토할 글", post_fake.sample_text())
+        window = self.make(posts=provider, start="posts")
+        self.open_post(window, project_id)
+        return window, provider, project_id
+
+    def wait_written(self, window, seconds=15):
+        self.assertTrue(self.wait_for(lambda: not window.state.posts.busy and window.state.posts.pending is None, seconds), "쓰기가 끝나지 않았다")
+        self.settle(8)
+
+    def pages_review(self, window, **fields):
+        """`검토 시작`·`다시 검토` 단추 → Pages 값 대화의 칸 → `검토 시작` — 화면의 진짜 길이다."""
+        buttons = self.screen_buttons(window)
+        start = buttons.get(T["post_review_again"])
+        (start if start is not None else buttons[T["post_review_start"]]).click()
+        self.settle()
+        form = window.post_pages_form
+        self.assertIsNotNone(form)
+        for name, value in {**FIELDS_A, **fields}.items():
+            form.inputs[name].setText(value)
+        form.start_button.click()
+        self.wait_written(window)
+
+    def approve_enabled(self, window):
+        button = self.screen_buttons(window).get(T["post_approve"])
+        return button is not None and button.isEnabled()
+
+    def notices(self, window):
+        return [bar.text.plain_text() for bar in window.screen_widget.findChildren(blog_parts.NoticeBar)]
+
+    def leave_and_return(self, window):
+        self.go(window, "home")
+        self.go(window, "posts")
+
+    def press_resume(self, window):
+        line = window.screen_widget.posts_ui.resume
+        self.assertIsNotNone(line, "이어서 보기 한 줄이 있어야 누른다")
+        line.activated.emit()
+        self.assertTrue(self.wait_for(lambda: window.state.posts.detail_state == "normal", 10))
+        self.settle(8)
+
+    def test_a_review_that_ends_while_you_are_away_never_lets_the_old_result_open_the_approval(self):
+        """R3 — 다시 검토(B, 건강 효과 단정)가 도는 중에 떠났다 오면 옛 결과(A)가 B 를 덮어 막힌 글을 승인할 수 있었다."""
+        window, provider, project_id = self.opened_post()
+        self.pages_review(window, **FIELDS_A)
+        self.assertTrue(self.approve_enabled(window), "처음 검토(A)는 승인할 수 있다")
+        provider.delay = 2.0                                                                               # 검사가 도는 시간 — 느린 PC 에서도 '도는 중에 떠난다' 가 깨지지 않게 넉넉히
+        status, _job = window.state.posts.start_review(PAGES, FIELDS_B | {"lang": "ko"}, **window.posts_write_bridge.callbacks())   # 다시 검토(B) — 화면의 쓰기 다리로 시작해 검사가 도는 중에(Pages 값 대화는 마우스를 가려 떠날 수 없으니 대화 없이 시작하는 길과 같다)
+        self.assertEqual(status, "started")
+        window.render()
+        self.settle(2)
+        self.assertTrue(window.state.posts.busy)
+        window.nav_buttons["home"].click()                                                                 # 검사가 도는 중에 떠난다
+        self.settle(3)
+        self.assertEqual((window.state.page, window.state.posts.open_id, window.state.resume.project_id), ("home", None, project_id))
+        self.wait_written(window)                                                                          # 떠난 사이 B 가 끝난다
+        provider.delay = 0.0
+        self.idle(window)
+        posts = window.state.posts
+        self.assertEqual((posts.review, posts.notice), (None, ("info", T["navroot_review_away"])), "열린 글이 없을 때 도착한 결과는 받아 두지 않는다")
+        self.go(window, "posts")
+        self.assertIn(T["navroot_review_away"], self.notices(window), "목록에서 왜 결과가 없는지 한 줄로 알린다")
+        self.press_resume(window)
+        self.assertEqual((posts.open_id, posts.review), (project_id, None), "옛 결과(A)로 막힌 검토(B)를 덮지 않는다")
+        self.assertFalse(self.approve_enabled(window), "다시 검토해야 승인할 수 있다")
+        self.assertIn(T["navroot_resume_changed"], self.notices(window), "왜 결과를 가져오지 않았는지 한 줄로 말한다")
+        self.assertIsNone(window.post_approve(), "승인 확인창도 뜨지 않는다")
+        self.assertFalse(window.dialog.is_open)
+        self.assertEqual(posts.start_approve()[0], "refused")
+        self.assertNotEqual(provider.projects[project_id].variants[PAGES].status, st.APPROVED)
+        self.assertEqual(self.marks(window), ["posts"])
+
+    def test_a_line_that_is_old_never_comes_back_after_you_open_and_close_the_post_yourself(self):
+        """R9 — 줄을 누르지 않고 목록 줄로 그 글을 그냥 열어 새로 검토(B, 막힘)한 뒤 `목록으로`(또는 Esc)로 오면 낡은 한 줄이 다시 보이고 누르면 A 가 되살아났다."""
+        for how in ("목록으로 단추", "Esc 키"):
+            with self.subTest(close=how):
+                window, _provider, project_id = self.opened_post()
+                self.pages_review(window, **FIELDS_A)
+                self.leave_and_return(window)
+                self.assertIsNotNone(window.screen_widget.posts_ui.resume, "떠났다 오면 한 줄이 있다")
+                self.open_post(window, project_id)                                                          # 줄을 누르지 않고 목록 줄로 그 글을 그냥 연다
+                self.pages_review(window, **FIELDS_B)                                                       # 새 검토 — 막힘
+                self.assertFalse(self.approve_enabled(window))
+                if how == "Esc 키":
+                    self.activate(window)
+                    QTest.keyClick(window, Qt.Key_Escape)
+                else:
+                    window.screen_widget.posts_ui.back_button.click()
+                self.settle(8)
+                posts = window.state.posts
+                self.assertEqual((posts.open_id, window.state.resume), (None, None), "일부러 열고 닫았다 — 따로 둔 글이 없다")
+                self.assertIsNone(getattr(window.screen_widget.posts_ui, "resume", None), "낡은 한 줄이 다시 보이지 않는다")
+                self.assertEqual(window.state.resume_open(), ("none", None), "보조 기술이 직접 불러도 되살릴 것이 없다")
+                self.open_post(window, project_id)
+                self.assertEqual(posts.review, None)
+                self.assertFalse(self.approve_enabled(window), "다시 검토해야 승인할 수 있다")
+
+    def test_the_normal_comeback_after_a_real_review_still_brings_the_result_back_and_the_approval_works(self):
+        """R1 — 의도한 이어서 보기는 그대로다: 그 사이 쓰기가 없으면 받아 둔 결과가 돌아오고 승인까지 이어진다(검토 결과를 직접 대입하지 않고 진짜 검토로 만든다)."""
+        window, provider, project_id = self.opened_post()
+        self.pages_review(window, **FIELDS_A)
+        review = window.state.posts.review
+        self.assertTrue(self.approve_enabled(window))
+        self.leave_and_return(window)
+        self.press_resume(window)
+        posts = window.state.posts
+        self.assertIs(posts.review, review)
+        self.assertTrue(self.approve_enabled(window), "그 사이 쓰기가 없었으니 승인을 그대로 열어 둔다")
+        self.assertNotIn(T["navroot_resume_changed"], self.notices(window))
+        self.assertIsNotNone(window.post_approve())
+        self.assertTrue(window.dialog.is_open)
+        self.dialog_buttons(window)[T["post_confirm_ok"]].click()
+        self.wait_written(window)
+        self.assertEqual(provider.projects[project_id].variants[PAGES].status, st.APPROVED)
+
+
+# ---- 5c) 초안을 만드는 중에 같은 메뉴를 다시 눌러도 끊기지 않는다(검증 S F4) · 그리다 예외가 나도 선택 표시는 지금 화면과 같다(F5) --------------------------------
+class DraftMakingTest(Base):
+    def test_pressing_the_drafts_menu_again_while_the_draft_is_being_made_does_not_cut_it_off(self):
+        provider = drafts.FakeDraftsProvider(lambda: CATALOG)
+        window = self.make(size=(1600, 960), drafts_provider=provider)
+        window.state.drafts.open_target(target_of(GENERIC))
+        window.go("drafts")
+        provider.delay = 2.0                                                                            # 만드는 시간 — 느린 PC 에서도 '만드는 중에 다시 누른다' 가 깨지지 않게 넉넉히
+        window._start_draft()
+        self.settle(2)
+        controller = window.state.drafts
+        self.assertEqual((controller.busy, controller.state), (True, "loading"))
+        QTest.mouseClick(window.nav_buttons["drafts"], Qt.LeftButton)                                   # 만드는 중에 같은 메뉴를 다시 누른다
+        self.settle(3)
+        self.assertEqual((controller.busy, controller.target is not None, self.marks(window), window.dialog.is_open), (True, True, ["drafts"], False), "만들기가 이어진다")
+        self.assertTrue(self.wait_for(lambda: controller.state == "normal" and not controller.busy, 15), "끊기지 않고 끝나야 한다")
+        self.settle()
+        self.assertIsNotNone(controller.result)
+        self.assertEqual(self.marks(window), ["drafts"])
+
+
+class SelectionMarkTest(Base):
+    def test_the_mark_follows_the_screen_even_when_drawing_raises(self):
+        window = self.make()
+        self.assertEqual(self.marks(window), ["home"])
+        with self.subTest(branch="다른 메뉴로 옮기다 그리기가 터진다"):
+            with mock.patch.object(shell_module.AppShell, "render", side_effect=RuntimeError("그리다 예외")):
+                with self.assertRaises(RuntimeError):
+                    window.go("topics")
+            self.assertEqual((window.state.page, self.marks(window)), ("topics", ["topics"]), "상태는 옮겼는데 표시가 옛 메뉴에 남지 않는다")
+        with self.subTest(branch="같은 메뉴를 다시 누르다 그리기가 터진다"):
+            window.nav_buttons["topics"].setChecked(False)                                              # 표시가 어긋난 채로 시작해, 끝에서 맞춰지는지 본다
+            window.nav_buttons["home"].setChecked(True)
+            with mock.patch.object(shell_module.AppShell, "render", side_effect=RuntimeError("그리다 예외")):
+                with self.assertRaises(RuntimeError):
+                    window.go("topics")
+            self.assertEqual((window.state.page, self.marks(window)), ("topics", ["topics"]))
+        window.render()
+        self.settle(4)
+        self.assertEqual((window.state.page, self.marks(window)), ("topics", ["topics"]), "예외 뒤에도 화면은 다시 그려진다")
+
+
 # ---- 6) 모든 하위 화면에는 돌아갈 길이 있다(점검표) ----------------------------------------------------------------------------------------------------------
 class WayBackTest(Base):
     """점검 보고 §1 의 하위 화면마다: 눈에 보이는 돌아갈 길(단추)이 있고, 입력 칸이 없는 곳은 Esc 로도 간다. 초안 편집·새 블로그 폼처럼 입력이 있는 곳은 Esc 가 버리지 않는다(단추로만)."""
@@ -711,7 +883,7 @@ class WayBackTest(Base):
         self.assertIn("저장한 초안", names)
 
 
-in_both_worlds(ReclickEveryMenuTest, FirstScreenTest, ProtectionTest, EscapeTest, ResumeTest, WayBackTest)
+in_both_worlds(ReclickEveryMenuTest, FirstScreenTest, ProtectionTest, EscapeTest, ResumeTest, ResumeStaleTest, DraftMakingTest, SelectionMarkTest, WayBackTest)
 
 
 if __name__ == "__main__":

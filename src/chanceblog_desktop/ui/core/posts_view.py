@@ -65,6 +65,7 @@ def _stamped(item, epoch):
 
 class PostsController:
     save_gate = None                                         # 복원이 도는 중이면 참을 돌려주는 함수 — `AppState` 가 이어 준다(F030: 복원 중에는 쓰기를 시작하지 않는다)
+    detail_closed = None                                     # 열려 있던 글 상세를 닫았을 때 부르는 함수 — `AppState` 가 이어 준다(NAV, 검증 S F1: 일부러 닫으면 목록 위 '이어서 보기' 한 줄을 거둔다)
 
     def __init__(self, provider, runner):
         self.provider, self.runner = provider, runner
@@ -257,6 +258,8 @@ class PostsController:
         self.open_id, self.detail, self.detail_state, self.detail_failure = None, None, "none", None
         self.review, self.approve_asked = None, None
         self.close_record()                                  # 열린 발행 주소 대화는 그 글과 함께 닫힌다(대화 부품은 셸이 컨트롤러를 보고 닫는다)
+        if closed is not None and self.detail_closed is not None:
+            self.detail_closed()                             # `목록으로`·Esc·같은 메뉴 다시 누르기 어느 길이든 일부러 닫았다 — 낡은 '이어서 보기' 한 줄이 다시 보이지 않게(NAV, 검증 S F1)
         return closed
 
     def select_platform(self, key):
@@ -579,8 +582,11 @@ class PostsController:
             self.detail, self.detail_state = detail, "normal"
         if outcome.kind == "reviewed":
             self.close_pages()
-            self.review = outcome.review
-            self.notice = ("ok", T["post_done_review"])
+            if self.open_id is not None and getattr(outcome.review, "project_id", None) == self.open_id:
+                self.review = outcome.review
+                self.notice = ("ok", T["post_done_review"])
+            else:                                            # 보던 글을 떠난 사이 검사가 끝났다(메뉴를 떠남·목록으로 옴·다른 글을 엶) — 결과를 보일 글 상세가 없다: 받아 두지 않고(어느 화면에도 안 붙은 결과가 남지 않게) 그대로 알린다(NAV, 검증 S F1·F2)
+                self.notice = ("info", T["navroot_review_away"])
         elif outcome.kind == "approved":
             self.notice = ("ok", T["post_done_approved_similarity"] if work.get("similarity") else T["post_done_approved_open"] if _publish_open(work.get("platform")) else T["post_done_approved"])
         elif outcome.kind == "revoked":

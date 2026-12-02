@@ -8,6 +8,10 @@
      `force`(저장 안 하고 나가기)로 가면 눈앞의 입력만 버린다. 다른 메뉴로 가는 질문(`leave_guard`)은 예전 그대로다(Seed·블로그 입력은 묻지 않는다).
   4) 글 검토를 다른 메뉴로 떠나면 열린 글은 따로 두고(`resume` — 검토 결과·플랫폼 포함) 돌아오면 목록부터 보이며, 목록 위 한 줄(`resume_view`)로 이어서 본다.
   5) (소스) 새 파일은 화면 이동 호출·쓰기 호출이 없고, 셸의 `go`·`escape`·사이드바 단추·글 검토 빌더가 이 규칙을 거친다 — CI 에는 Qt 가 없어 이 읽기가 유일한 방어선이다.
+     `go` 에는 그리다 예외가 나도 선택 표시를 지금 화면에 맞추는 덮개가 씌워져 있다(검증 S F5).
+  6) (검증 S F1·F2·F3) 이어서 보기가 옛 검토 결과로 막힌 글의 승인을 열지 않는다 — 받아 둔 결과는 그 사이 끝난 쓰기가 하나도 없을 때만(`posts.epoch` 가 같을 때만) 되돌리고, 열린 글이 없을 때 도착한 결과는 받아 두지 않고,
+     글 상세를 일부러 닫으면 낡은 한 줄을 거둔다. 시험은 진짜 흐름대로 만든다(검토를 시작하고·떠나고·끝나고·돌아와 누른다 — 검토 결과를 직접 대입하지 않는다).
+  7) (검증 S F4) 초안을 만드는 중에 같은 메뉴를 다시 눌러도 만들기를 끊지 않는다(`저장 안 하고 나가기`·다른 메뉴로 가는 길은 예전 그대로).
 """
 import ast
 import contextlib
@@ -23,8 +27,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_ui_drafts_core import CATALOG, GENERIC, target_of  # noqa: E402
 
 from chanceblog_desktop import capabilities  # noqa: E402
+from chanceblog_desktop.content import status as st  # noqa: E402
 from chanceblog_desktop.ui.core import app_state, drafts, nav_root, nav_text, post_fake, services, text  # noqa: E402
-from chanceblog_desktop.ui.core.posts import ReviewReport  # noqa: E402
+from chanceblog_desktop.ui.core.posts import PAGES, ReviewReport  # noqa: E402
 
 UI_DIR = ROOT / "src" / "chanceblog_desktop" / "ui"
 QT_DIR = UI_DIR / "qt"
@@ -86,6 +91,39 @@ def at(state, key, **kwargs):
 
 def first_post_id(state):
     return state.posts.data.rows[0].project_id
+
+
+RAW_A = {"category": "생활", "lang": "ko", "image_url": "https://example.com/a.png", "tags": "절약, 습관", "description": "에너지 절약 팁을 모았어요"}
+RAW_B = {**RAW_A, "description": "이 방법으로 당뇨가 완치됩니다"}                                # 건강 효과 단정 — 검토는 끝나지만 승인은 막힌다
+
+
+def start_review(state, raw):
+    """Pages 검토를 시작한다(쓰기 — 가짜 공급자의 메모리) → (작업, 결과 칸). 결과를 컨트롤러에 넘기는 일(화면이 하던 일)은 `finish` 가 한다 — 떠난 사이에 끝나게 하려고 둘로 가른다."""
+    results = {}
+    status, job = state.posts.start_review(PAGES, raw, on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
+    assert status == "started", status
+    return job, results
+
+
+def finish(state, job, results):
+    """돌던 쓰기가 끝나기를 기다려 결과를 컨트롤러에 넘긴다(화면이 `_show_posts_written` 에서 하는 일)."""
+    job.join(10)
+    assert "ok" in results, results
+    return state.posts.apply_write_ok(results["ok"])
+
+
+def review_now(state, raw):
+    return finish(state, *start_review(state, raw))
+
+
+def press_resume(state):
+    """목록 위 `이어서 보기` 를 눌러 글을 읽는 데까지(읽기) 마친다 → 상태."""
+    results = {}
+    status, job = state.resume_open(on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
+    if job is not None:
+        job.join(10)
+        state.posts.apply_detail(results["ok"])
+    return status
 
 
 class RootRuleTableTest(unittest.TestCase):
@@ -419,7 +457,7 @@ class ProtectionTest(unittest.TestCase):
             for bad in text.FORBIDDEN + ("~", "http", "{{", "}}"):
                 self.assertNotIn(bad, value, (key, bad))
             self.assertNotRegex(value, r"[A-Za-z_]{4,}\(|\['|\bNone\b", key)
-        source = "".join(path.read_text(encoding="utf-8") for path in (UI_DIR / "core" / "nav_root.py", QT_DIR / "nav_flow.py", QT_DIR / "nav_parts.py"))
+        source = "".join(path.read_text(encoding="utf-8") for path in (UI_DIR / "core" / "nav_root.py", UI_DIR / "core" / "posts_view.py", QT_DIR / "nav_flow.py", QT_DIR / "nav_parts.py"))      # `navroot_review_away` 는 글 검토 컨트롤러가 쓴다(검증 S F2)
         used = set(re.findall(r"""["'](navroot_[a-z0-9_]+)["']""", source)) | {f"navroot_{key}_{part}" for key in nav_root.ROOT_DIALOG_KEYS for part in ("title", "body")}
         self.assertEqual(sorted(set(nav_text.NAV_T) - used), [], "쓰이지 않는 문구가 있다")
 
@@ -439,7 +477,7 @@ class ResumeTest(unittest.TestCase):
         state.posts.review = review
         self.assertTrue(state.nav("home"))
         self.assertEqual((state.posts.open_id, state.posts.detail_state, state.posts.review), (None, "none", None))
-        self.assertEqual(state.resume, nav_root.ResumePost(project_id, "naver_a", review))
+        self.assertEqual(state.resume, nav_root.ResumePost(project_id, "naver_a", review, state.posts.epoch))
 
     def test_coming_back_shows_the_list_first_and_a_single_resume_line_for_the_post(self):
         state = self.posts_state()
@@ -542,6 +580,204 @@ class ResumeTest(unittest.TestCase):
         self.assertIsNone(state.resume)
 
 
+class ResumeStaleTest(unittest.TestCase):
+    """검증 S F1(필수) — `이어서 보기` 가 옛 검토 결과를 되살려 막힌 글을 승인하게 두지 않는다. 받아 둔 결과는 **그 사이 끝난 쓰기가 하나도 없을 때만**(세대 번호 `posts.epoch` 가 같을 때만) 되돌리고,
+    열린 글이 없을 때 도착한 결과는 받아 두지 않으며(F2), 글 상세를 일부러 닫으면 낡은 한 줄을 거둔다. 시험은 진짜 흐름대로 만든다 — 검토를 시작하고, 떠나고, 끝나고, 돌아와 누른다(검토 결과를 직접 대입하지 않는다: F3)."""
+
+    def setUp(self):
+        self.provider = post_fake.FakePostsProvider()
+        self.fresh()
+
+    def fresh(self):
+        self.state = loaded_state(posts=self.provider)
+        at(self.state, "posts")
+        self.pid = first_post_id(self.state)
+        self.assertEqual(open_post(self.state.posts, self.pid), "ok")
+
+    def approvable(self):
+        return self.state.posts.approval()[0]
+
+    def away_and_back(self):
+        self.assertTrue(self.state.nav("home"))
+        at(self.state, "posts")
+
+    def test_a_review_that_ends_while_you_are_away_never_lets_the_old_result_come_back(self):
+        """R3 — 다시 검토(B, 건강 효과 단정)가 도는 중에 떠났다 오면 옛 결과(A)가 B 를 덮어 막힌 글을 승인할 수 있었다."""
+        review_now(self.state, RAW_A)
+        self.assertTrue(self.approvable(), "처음 검토(A)는 승인할 수 있다")
+        self.provider.delay = 0.4
+        job, results = start_review(self.state, RAW_B)                      # 다시 검토(B)가 도는 중에
+        self.assertTrue(self.state.nav("home"))                             # 떠난다 — 열린 글(과 그때의 결과 A)은 따로 두고 상세는 닫힌다
+        self.assertEqual((self.state.posts.open_id, self.state.resume.project_id), (None, self.pid))
+        finish(self.state, job, results)                                    # 떠난 사이 B 가 끝난다
+        self.provider.delay = 0.0
+        posts = self.state.posts
+        self.assertIsNone(posts.review, "열린 글이 없을 때 도착한 결과는 받아 두지 않는다")
+        self.assertEqual(posts.notice, ("info", T["navroot_review_away"]), "결과를 볼 수 없는데 '결과를 읽은 뒤 승인할 수 있어요' 라고 하지 않는다")
+        at(self.state, "posts")
+        self.assertIsNotNone(self.state.resume_view())
+        self.assertEqual(press_resume(self.state), "started")
+        self.assertEqual((posts.open_id, posts.review), (self.pid, None), "옛 결과(A)로 막힌 검토(B)를 덮지 않는다")
+        self.assertFalse(self.approvable(), "다시 검토해야 승인할 수 있다")
+        self.assertIsNone(posts.approve_dialog(), "승인 확인창도 뜨지 않는다")
+        self.assertEqual(posts.start_approve()[0], "refused")
+        self.assertEqual(posts.notice, ("info", T["navroot_resume_changed"]), "왜 결과를 가져오지 않았는지 한 줄로 말한다")
+        self.assertNotEqual(self.provider.projects[self.pid].variants[PAGES].status, st.APPROVED)
+
+    def test_a_result_that_arrives_when_its_post_is_not_open_is_dropped_and_the_note_does_not_lie(self):
+        """F2 — 보던 글을 떠난 사이(메뉴를 떠남·목록으로 옴·다른 글을 엶) 검사가 끝나면 결과를 받아 두지 않고, '검사를 마쳤어요. 결과를 읽은 뒤 승인할 수 있어요' 라고 하지 않는다."""
+        for how in ("menu", "list", "other"):
+            with self.subTest(how=how):
+                self.fresh()
+                other = self.state.posts.data.rows[1].project_id
+                job, results = start_review(self.state, RAW_A)
+                if how == "menu":
+                    self.assertTrue(self.state.nav("home"))
+                else:
+                    self.state.posts.close_post()
+                    if how == "other":
+                        self.assertEqual(open_post(self.state.posts, other), "ok")
+                posts, before = self.state.posts, self.state.posts.epoch
+                finish(self.state, job, results)
+                self.assertEqual(posts.epoch, before + 1, "쓰기가 끝났으니 세대 번호는 오른다")
+                self.assertIsNone(posts.review)
+                self.assertEqual(posts.notice, ("info", T["navroot_review_away"]))
+                self.assertNotEqual(posts.notice[1], T["post_done_review"])
+                if how == "other":
+                    self.assertEqual(posts.open_id, other)
+                    self.assertNotEqual(posts.view()["detail"]["review"]["panel"]["result"]["state"], "ready", "다른 글의 화면에 이 글의 결과가 보이지 않는다")
+
+    def test_a_result_for_the_post_that_is_still_open_is_received_and_announced_as_before(self):
+        job, results = start_review(self.state, RAW_A)
+        finish(self.state, job, results)
+        posts = self.state.posts
+        self.assertEqual((posts.review.project_id, posts.notice), (self.pid, ("ok", T["post_done_review"])))
+        self.assertTrue(self.approvable())
+
+    def test_the_line_is_gone_once_you_open_and_close_the_post_yourself(self):
+        """R9 — 줄을 누르지 않고 목록 줄로 그 글을 그냥 열어 새로 검토(B, 막힘)한 뒤 `목록으로`(또는 Esc — 같은 길)로 오면 낡은 한 줄이 다시 보이고 누르면 A 가 되살아났다."""
+        review_now(self.state, RAW_A)
+        self.away_and_back()
+        old_note = self.state.resume
+        self.assertIsNotNone(self.state.resume_view(), "떠났다 오면 한 줄이 있다")
+        self.assertEqual(open_post(self.state.posts, self.pid), "ok")        # 줄을 누르지 않고 목록 줄로 그 글을 그냥 연다
+        review_now(self.state, RAW_B)                                        # 새 검토 — 막힘
+        self.assertFalse(self.approvable())
+        self.state.posts.close_post()                                        # `목록으로` 단추와 Esc 가 부르는 같은 길
+        self.assertIsNone(self.state.resume, "일부러 열고 닫았다 — 낡은 한 줄이 다시 보이지 않는다")
+        self.assertIsNone(self.state.resume_view())
+        self.state.resume = old_note                                         # 줄이 어떻게든 남아 있어도 옛 결과는 되살아나지 않는다(세대 번호가 막는다)
+        self.assertIsNotNone(self.state.resume_view())
+        self.assertEqual(press_resume(self.state), "started")
+        self.assertIsNone(self.state.posts.review)
+        self.assertFalse(self.approvable())
+
+    def test_a_pages_write_that_ends_while_you_are_away_also_keeps_the_old_result_from_coming_back(self):
+        review_now(self.state, RAW_A)
+        self.away_and_back()
+        before = self.state.posts.epoch
+        self.state.pages.posts_changed()                                     # 'GitHub 에 글 올리기' 쓰기가 끝났을 때 `AppState` 가 이어 둔 길
+        self.assertEqual(self.state.posts.epoch, before + 1)
+        self.assertEqual(press_resume(self.state), "started")
+        self.assertIsNone(self.state.posts.review)
+        self.assertFalse(self.approvable())
+        self.assertEqual(self.state.posts.notice, ("info", T["navroot_resume_changed"]))
+
+    def test_the_write_counter_rises_with_every_finished_write_and_never_with_a_read(self):
+        """이 세대 번호의 뜻 — 모든 쓰기 끝남(성공·실패·예상 못한 오류)과 Pages 쓰기 끝남에 오르고 읽기(목록·글 읽기)에는 오르지 않는다. 새로 더하는 쓰기(글 고치기 저장 포함)도 끝날 때 같은 번호를 올려야 한다 — 이 시험이 그 약속을 못박는다."""
+        posts = self.state.posts
+        start = posts.epoch
+        listed = {}
+        posts.start_load(on_done=lambda result, _payload: listed.setdefault("ok", result)).join(10)
+        self.assertTrue(posts.apply_loaded(listed["ok"]))
+        detail = {}
+        posts.reload_detail(on_done=lambda result, _payload: detail.setdefault("ok", result)).join(10)
+        self.assertTrue(posts.apply_detail(detail["ok"]))
+        self.assertEqual(posts.epoch, start, "읽기에는 오르지 않는다")
+        review_now(self.state, RAW_A)
+        self.assertEqual(posts.epoch, start + 1, "쓰기 성공")
+        posts.apply_write_failed(None)
+        self.assertEqual(posts.epoch, start + 2, "쓰기 실패")
+        posts.apply_write_unexpected(RuntimeError("예상 못한 오류"))
+        self.assertEqual(posts.epoch, start + 3, "화면 슬롯의 예상 못한 오류")
+        self.state.pages.posts_changed()
+        self.assertEqual(posts.epoch, start + 4, "Pages 쓰기 끝남")
+
+    def test_the_comeback_with_no_write_in_between_still_brings_the_result_back_even_after_reads(self):
+        """R1 — 의도한 이어 보기는 그대로다: 그 사이 쓰기가 없으면(읽기뿐) 받아 둔 결과가 그대로 돌아와 승인할 수 있다."""
+        review_now(self.state, RAW_A)
+        review = self.state.posts.review
+        self.away_and_back()
+        listed = {}
+        self.state.posts.start_load(on_done=lambda result, _payload: listed.setdefault("ok", result)).join(10)      # 글 검토 화면을 열 때 화면이 하는 읽기
+        self.assertTrue(self.state.posts.apply_loaded(listed["ok"]))
+        self.assertEqual(press_resume(self.state), "started")
+        posts = self.state.posts
+        self.assertIs(posts.review, review)
+        self.assertTrue(self.approvable())
+        self.assertIsNone(posts.notice, "되돌렸으니 덧붙일 안내가 없다")
+
+    def test_the_one_line_note_is_only_for_a_result_that_could_not_be_brought_back(self):
+        self.away_and_back()                                                 # 검토 전에 떠났다 — 되돌릴 결과가 없었다
+        self.state.pages.posts_changed()
+        self.assertEqual(press_resume(self.state), "started")
+        self.assertIsNone(self.state.posts.notice, "되돌릴 결과가 없었으면 쓰기가 끝났어도 덧붙일 말이 없다")
+
+    def test_parking_remembers_the_write_counter_it_happened_at(self):
+        review_now(self.state, RAW_A)
+        epoch = self.state.posts.epoch
+        self.assertGreater(epoch, 0)
+        self.assertTrue(self.state.nav("home"))
+        self.assertEqual(self.state.resume.epoch, epoch)
+
+
+class DraftMakingTest(unittest.TestCase):
+    """검증 S F4 — 초안을 **만드는 중**에 같은 메뉴를 다시 눌러도 만들기를 끊지 않는다(기준 나무는 재클릭이 무반응이라 만들기가 이어졌다). 다른 메뉴로 가는 길과 `저장 안 하고 나가기` 는 예전 그대로다."""
+
+    def making(self, delay=0.5, again=False):
+        provider = drafts.FakeDraftsProvider(lambda: CATALOG, delay=0.0)
+        state = loaded_state(drafts=provider)
+        at(state, "drafts")
+        state.drafts.open_target(target_of(GENERIC))
+        if again:
+            self.assertEqual(drive_draft(state.drafts), "started")           # 처음 초안은 이미 있다 — 다시 만드는 중을 만든다
+        provider.delay = delay
+        results = {}
+        status, job = state.drafts.start_make(on_done=lambda result, _payload: results.setdefault("ok", result))
+        self.assertEqual(status, "started")
+        return state, job, results
+
+    def test_pressing_the_drafts_menu_again_while_the_draft_is_being_made_changes_nothing(self):
+        state, job, results = self.making()
+        self.assertEqual((state.drafts.state, state.drafts.busy), ("loading", True))
+        self.assertIsNone(state.root_guard("drafts"))
+        self.assertFalse(state.to_root("drafts"), "만드는 중에는 첫 화면으로 가지 않는다")
+        self.assertEqual((state.drafts.state, state.drafts.busy, state.drafts.target is not None), ("loading", True, True), "만들기가 이어진다")
+        job.join(10)                                                         # 일은 끝났지만 화면이 결과를 아직 받기 전 — 이때 눌러도 결과가 버려지지 않는다
+        self.assertFalse(state.drafts.busy)
+        self.assertFalse(state.to_root("drafts"), "결과를 받기 전에도 끊지 않는다")
+        self.assertTrue(state.drafts.apply_made(results["ok"]))
+        self.assertEqual(state.drafts.state, "normal", "끊기지 않고 끝났다")
+        self.assertTrue(state.to_root("drafts"), "다 만든 뒤에는 첫 화면으로 간다")
+
+    def test_the_same_goes_for_making_it_again(self):
+        state, job, results = self.making(again=True)
+        self.assertTrue(state.drafts.busy and state.drafts.result is not None)
+        self.assertFalse(state.to_root("drafts"))
+        job.join(10)
+        self.assertTrue(state.drafts.apply_made(results["ok"]))
+
+    def test_only_the_press_of_the_same_menu_is_ignored_the_other_ways_out_stay_as_they_were(self):
+        state, job, _results = self.making()
+        self.assertTrue(state.to_root("drafts", force=True), "`저장 안 하고 나가기` 를 고른 사람의 뜻은 그대로 따른다")
+        self.assertEqual(state.drafts.state, "empty")
+        job.join(10)
+        state, job, _results = self.making()
+        self.assertTrue(state.nav("topics"), "다른 메뉴로 가는 길은 예전 그대로다 — 만들기를 끊고 간다")
+        job.join(10)
+        self.assertEqual(state.drafts.state, "empty")
+
+
 class WorldsTest(unittest.TestCase):
     """스위치를 켠 세계와 꺼진 세계 — 이동 규칙은 어느 세계에서도 같다(Pages·Blogger 구역의 유무는 화면이 정하고 이 순수 층의 규칙에는 닿지 않는다)."""
 
@@ -602,7 +838,14 @@ class SourceRulesTest(unittest.TestCase):
             self.assertFalse(imported & {"subprocess", "socket", "urllib", "http", "sqlite3", "shutil", "os", "pathlib", "requests"}, f"{path.name}: {imported}")
 
     def test_the_shell_goes_through_the_guards_then_the_first_screen_and_syncs_the_selection_at_the_end(self):
-        go = self.method(self.tree(QT_DIR / "shell.py"), "AppShell", "go")
+        shell_tree = self.tree(QT_DIR / "shell.py")
+        go = self.method(shell_tree, "AppShell", "go")
+        self.assertEqual([ast.unparse(item) for item in go.decorator_list], ["_marks_follow_screen"], "그리다 예외가 나도 선택 표시를 지금 화면에 맞추는 덮개가 `go` 에 씌워져 있다(검증 S F5)")
+        cover = [node for node in shell_tree.body if isinstance(node, ast.FunctionDef) and node.name == "_marks_follow_screen"]
+        self.assertEqual(len(cover), 1)
+        tries = [node for node in ast.walk(cover[0]) if isinstance(node, ast.Try)]
+        self.assertEqual(len(tries), 1)
+        self.assertEqual(([ast.unparse(node) for node in tries[0].finalbody], tries[0].handlers), (["self._sync_nav_checks()"], []), "끝에서 늘 선택 표시를 맞추고 예외는 삼키지 않는다")
         text_of_go = self.code_of(go)
         order = [text_of_go.index(part) for part in ("leave_guard", "root_guard", "nav_kind", "_go_root", ".nav(")]
         self.assertEqual(order, sorted(order), "다른 메뉴 질문 → 같은 메뉴 질문 → 같은 메뉴인가 → 첫 화면 → 옮기기 순서다")

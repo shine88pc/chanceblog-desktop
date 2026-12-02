@@ -192,6 +192,7 @@ class AppState:
         paired_posts = getattr(self.provider, "posts_provider", None)
         self.posts_provider = posts if posts is not None else (paired_posts() if paired_posts else FakePostsProvider())
         self.posts = PostsController(self.posts_provider, self.runner)
+        self.posts.detail_closed = self._drop_resume                 # 글 상세를 일부러 닫으면 '이어서 보기' 한 줄을 거둔다(NAV, 검증 S F1)
         # Blogger 연결 구역·'Blogger 초안' 카드(UI1C-BLOGGER, D-935에서 D-940) — 공급자는 주입값 → 홈 공급자의 짝(`blogger_provider`) → 가짜 순서로 정한다(진짜 앱에는 짝이 있어 가짜가 붙지 않는다 — 시험이 지킨다, D-940).
         # 짝을 만드는 것만으로는 아무것도 읽지 않고(파일·접속 0) 읽기·쓰기는 스위치가 열려 있고 사용자가 눌렀을 때만 시작한다
         paired_blogger = getattr(self.provider, "blogger_provider", None)
@@ -243,6 +244,11 @@ class AppState:
         """Pages 쓰기가 끝났다 — 그 전에 시작한 글 목록·글 읽기는 쓰기 전 모습이라 받지 않는다(글 흐름 컨트롤러의 세대 번호를 올린다)."""
         self.posts.epoch += 1
 
+    def _drop_resume(self):
+        """글 상세를 닫았다(`목록으로`·Esc·같은 메뉴 다시 누르기·글이 없어졌다·예상 못 한 오류) — 일부러 열고 닫은 뒤에는 따로 둔 글이 있어도 낡은 `이어서 보기` 한 줄을 거둔다(NAV, 검증 S F1).
+        메뉴를 떠나며 따로 두는 길(`nav_root.park_post`)은 상세를 닫은 **뒤에** 새 한 줄을 둔다 — 그 한 줄은 이 신호가 지우지 않는다."""
+        self.resume = None
+
     def writers_busy(self):
         """복원이 바꾸는 파일(글 보관함·주제 보관함·채널 프로필·Seed)에 쓰는 일이 도는 중인가 — 그런 일이 도는 동안은 복원을 시작하지 않는다(`BackupController.restore_gate`). 저장한 초안은 목록·열기도 같은 작업 이름이라 함께 센다(잠깐이라 조심하는 쪽이다)."""
         return bool(self.blogs.busy or self.seeds.busy or self.candidates.busy or self.drafts.store_busy or self.posts.busy or self.pages.busy or self.blogger.busy)
@@ -280,11 +286,14 @@ class AppState:
 
     def to_root(self, key=None, force=False):
         """지금 보는 메뉴의 첫 화면으로 간다 → 갔으면 True. 가면 사라지는 입력이 있는데 `force`(확인창에서 `저장 안 하고 나가기` 를 눌렀거나 방금 저장했다)가 아니면 가지 않는다(False) — 그리고 `force` 로 가면 눈앞의 서랍·폼·초안의 입력은 버려진다.
+        초안을 만드는 중(`nav_root.surface_busy`)에도 `force` 가 아니면 가지 않는다 — 같은 메뉴를 다시 눌렀다고 만들기를 끊지 않는다.
         지금 화면이 아닌 메뉴·모르는 메뉴는 False. 메뉴마다 첫 화면은 `nav_root.RESETS` 가 정한다."""
         key = key or self.page
         if self.nav_kind(key) != "same":
             return False
         if not force and nav_root.surface_unsaved(self, key):         # 확인창의 글을 만들지 않고 입력만 본다(글을 만들면 '확인창을 보였다' 표시가 남는다)
+            return False
+        if not force and nav_root.surface_busy(self, key):            # 초안을 만드는 중에 같은 메뉴를 다시 눌렀다 — 만들기를 끊지 않고 그대로 둔다(검증 S F4)
             return False
         return nav_root.reset_to_root(self, key)
 

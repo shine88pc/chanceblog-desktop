@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import functools
 
 from PySide6.QtCore import QTimer, QUrl, Qt
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QKeySequence, QShortcut
@@ -101,6 +102,17 @@ def qt_files_picker(parent, title, filter_text):
 def qt_folder_picker(parent, title):
     """저장소 폴더 하나를 고르는 윈도 대화상자 — 고른 폴더의 **위치**(고르지 않으면 빈 글). 폴더 안을 읽거나 바꾸지 않는다(시험은 이 대화상자 대신 가짜 선택기를 넣는다)."""
     return QFileDialog.getExistingDirectory(parent, title, "")
+
+
+def _marks_follow_screen(method):
+    """메뉴를 옮기는 함수가 어느 길로 끝나든(그리다 예외가 나도) 사이드바의 선택 표시를 지금 화면에 맞춘다(NAV, 검증 S F5) — 예외는 삼키지 않고 그대로 올라간다."""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            self._sync_nav_checks()
+    return wrapper
 
 
 class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlowMixin, NavFlowMixin, QMainWindow):
@@ -555,10 +567,11 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
         for nav_key, button in self.nav_buttons.items():
             button.setChecked(nav_key == self.state.page)
 
+    @_marks_follow_screen
     def go(self, key, force=False):
         """화면을 옮긴다. 초안 작성 화면에서 고친 내용이 사라지는 이동이면 확인창이 먼저다(처음 포커스는 취소 — `그래도 이동` 을 눌러야 `force` 로 옮긴다). 고친 곳이 없으면 바로 옮기고 초안은 메모리에서 지운다.
         **지금 보는 메뉴를 다시 누르면 그 메뉴의 첫 화면으로 간다**(NAV, D-1050 — `_go_root`). 그때도 가면 사라지는 입력(고친 초안·열린 Seed 서랍·열린 블로그 폼)이 있으면 확인창이 먼저고(`root_guard`),
-        사이드바의 선택 표시는 어느 길로 끝나든 늘 지금 화면과 같다(맨 끝의 `_sync_nav_checks`)."""
+        사이드바의 선택 표시는 어느 길로 끝나든 늘 지금 화면과 같다(맨 끝의 `_sync_nav_checks` 와, 그리다 예외가 나도 부르는 `_marks_follow_screen`)."""
         if not force:
             self._photos_flush()                                                  # 떠나기 질문이 사진 정리 창을 치우기 전에 치는 중인 글을 넘긴다(취소해도 글이 남게 — 검증 S U-10)
         dialog = None if force else self.state.leave_guard(key)
