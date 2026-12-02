@@ -24,6 +24,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "src"))
 
+import capability_support as cs  # noqa: E402
 import outgoing_support as og  # noqa: E402
 import update_flow_support as fs  # noqa: E402
 
@@ -66,6 +67,7 @@ def snapshot(folder):
 
 class FolderCase(unittest.TestCase):
     def setUp(self):
+        cs.use_world(self)                                                  # 합성 닫힌 판 — 앱 검사는 시험 파일 수백 개를 한 프로세스로 돌고, 켜진 출하 판에서는 앞선 시험의 `make_context()` 가 전역 등록부에 `blogger`·`pages_git` 을 남긴다(20개가 이 줄 없이 빨갰다). 이 시험은 '등록부가 비어 있다' 를 전제한다
         holder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(holder.cleanup)
         self.tmp = Path(holder.name)

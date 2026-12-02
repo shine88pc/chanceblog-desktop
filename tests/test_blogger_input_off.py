@@ -1,7 +1,7 @@
 """Blogger OAuth 입력 칸 숨김·거절과 시험용 보관소 안내(PCSEC1 — 운영자 결정 2026-11-11 6항, 보안 조사 M2).
 
 지키는 것:
-  1) **소스 상수** `capabilities.BLOGGER_OAUTH_INPUT` 는 **출하 표의 값과 같다**(NET NT-01 의 일반화, D-722) — 이 빌드의 출하 표는 비어 있어 False 다(Blogger 로그인 정보를 받지 않는다 — 켜는 길이 없고 시험만 임시로 켠다).
+  1) **소스 상수** `capabilities.BLOGGER_OAUTH_INPUT` 는 **출하 표의 값과 같다**(NET NT-01 의 일반화, D-722) — 출하 표에 이름이 있으면 True(Blogger 로그인 정보 입력 칸 둘을 받는다), 없으면 False 다(켜는 길이 없고 시험만 임시로 바꾼다 — 켜기 묶음 D-950 의 O2 가 표에 더한다).
      아래 닫힌 모양 시험(서비스·명령줄·화면 데이터)은 **상수를 시험이 직접 False 로 고정**한다(`Base.setUp`) — 출하 값이 True 가 된 뒤에도 닫힌 모양이 계속 시험된다(D-775, BT-60 — `test_blogger_input_open` 이 상수를 True 로 둔 채 이 시험들을 돌려 확인한다).
   2) **서비스**: `connections.add_entry` 가 blogger 용도를 **보관소에 쓰기 전에** 거절한다(KEY_INVALID_SHAPE + 쉬운 이유). 다른 용도는 그대로다. 저장 구조는 세 칸 그대로이고(입력 칸은 둘 — 갱신용 값은 로그인이 더한다, D-775)
      이미 저장된 항목은 꺼져 있어도 목록·지우기가 된다.
@@ -71,11 +71,12 @@ class Base(unittest.TestCase):
 
 class ConstantTest(unittest.TestCase):
     def test_the_blogger_input_constant_is_off_in_the_shipped_source(self):                  # 이름은 그대로(사라진 id 0) — 본문은 '출하 표의 값과 같고 이 빌드는 False' 로 일반화(NET NT-01, D-722)
+        import capability_support as cs
         import pkgcommon
         self.assertEqual(capabilities.BLOGGER_OAUTH_INPUT is True, "BLOGGER_OAUTH_INPUT" in pkgcommon.SHIPPED_OPEN_SWITCHES)
         self.assertEqual(capabilities.blogger_oauth_input_enabled(), capabilities.BLOGGER_OAUTH_INPUT is True)
-        self.assertEqual(pkgcommon.SHIPPED_OPEN_SWITCHES, (), "이 빌드의 출하 표는 비어 있다 — 켜는 것은 별도 번호의 승인(D-722)")
-        self.assertIs(capabilities.BLOGGER_OAUTH_INPUT, False)
+        self.assertEqual("BLOGGER_OAUTH_INPUT" in pkgcommon.SHIPPED_OPEN_SWITCHES, "BLOGGER_OAUTH_INPUT" in cs.SHIPPED_ON, "출하 표의 이 이름은 시험의 출하 모양 표(`capability_support.SHIPPED_ON`)와 같다 — 켜는 것은 별도 번호의 승인(D-722·D-950)")
+        self.assertIs(capabilities.BLOGGER_OAUTH_INPUT, "BLOGGER_OAUTH_INPUT" in cs.SHIPPED_ON)
         for value in (1, "yes", object()):
             with mock.patch.object(capabilities, "BLOGGER_OAUTH_INPUT", value):
                 self.assertFalse(capabilities.blogger_oauth_input_enabled(), "글자 그대로 True 일 때만 열린다")

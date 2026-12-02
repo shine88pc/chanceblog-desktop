@@ -22,6 +22,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "packaging"))
+import capability_support as cs  # noqa: E402
 import outgoing_support as og  # noqa: E402
 import pkgcommon  # noqa: E402
 import secret_support as sec  # noqa: E402
@@ -94,10 +95,11 @@ def src_files():
 
 class ConstantTest(unittest.TestCase):
     def test_the_shipped_constants_are_off(self):
-        self.assertIs(capabilities.EXTERNAL_WRITE, False)
-        self.assertIs(capabilities.BLOGGER_OAUTH_INPUT, False)
-        self.assertFalse(capabilities.external_write_enabled())
-        self.assertFalse(capabilities.blogger_oauth_input_enabled())
+        """(이름은 옛 것 — 사라진 id 0) 켜기 묶음(D-950)부터 출하 값은 출하 표(`capability_support.SHIPPED_ON`)가 말한다 — 켜진 것은 그 이름뿐이고 나머지는 글자 그대로 False 다."""
+        self.assertIs(capabilities.EXTERNAL_WRITE, "EXTERNAL_WRITE" in cs.SHIPPED_ON)
+        self.assertIs(capabilities.BLOGGER_OAUTH_INPUT, "BLOGGER_OAUTH_INPUT" in cs.SHIPPED_ON)
+        self.assertIs(capabilities.external_write_enabled(), "EXTERNAL_WRITE" in cs.SHIPPED_ON)
+        self.assertIs(capabilities.blogger_oauth_input_enabled(), "BLOGGER_OAUTH_INPUT" in cs.SHIPPED_ON)
         # NET 설계서 E5(D-720) — 대상이 `SWITCH_NAMES` 전체(여덟)로 늘었고 '모두 꺼짐' 이 '출하 표와 같음' 으로 일반화됐다(켜진 채 내보내도 되는 것은 출하 표의 이름뿐 — 지금은 빈 표)
         bool_constants = [name for name in dir(capabilities) if name.isupper() and isinstance(getattr(capabilities, name), bool)]
         self.assertEqual(sorted(capabilities.SWITCH_NAMES), sorted(bool_constants), "표가 소스의 참·거짓 대문자 상수와 정확히 같다(개수를 못박지 않고 이름으로 견준다 — 스위치가 늘어도 같은 규칙, UPDATE 갈래가 UPDATE_APPLY 를 더하며 8 → 계산으로 강화)")
@@ -105,9 +107,10 @@ class ConstantTest(unittest.TestCase):
         for name in capabilities.SWITCH_NAMES:
             self.assertIsInstance(getattr(capabilities, name), bool, name)
         self.assertEqual({name for name in capabilities.SWITCH_NAMES if getattr(capabilities, name) is True}, set(pkgcommon.SHIPPED_OPEN_SWITCHES))
-        self.assertEqual(pkgcommon.SHIPPED_OPEN_SWITCHES, (), "지금 켜진 채 내보내도 되는 스위치는 없다")
+        self.assertEqual(pkgcommon.SHIPPED_OPEN_SWITCHES, cs.SHIPPED_ON, "켜진 채 내보내도 되는 스위치는 시험의 출하 모양 표와 같은 이름뿐이다")
 
     def test_the_gate_refuses_with_the_catalog_code_and_names_the_operation(self):
+        cs.use_world(self)                                                       # 합성 닫힌 판 — 출하 값이 열려 있어도 같은 거절을 본다
         with self.assertRaises(AppError) as caught:
             capabilities.require_external_write("시험 작업")
         error = caught.exception
@@ -127,7 +130,7 @@ class ConstantTest(unittest.TestCase):
         with mock.patch.object(capabilities, "EXTERNAL_WRITE", True):
             self.assertTrue(capabilities.external_write_enabled())
             capabilities.require_external_write("x")                             # 예외 없음
-        self.assertIs(capabilities.EXTERNAL_WRITE, False, "시험의 임시 켜기는 끝나면 원래대로다")
+        self.assertIs(capabilities.EXTERNAL_WRITE, "EXTERNAL_WRITE" in cs.SHIPPED_ON, "시험의 임시 바꾸기는 끝나면 원래대로다")
 
     def test_the_catalog_row_exists_with_every_column(self):
         info = CATALOG["EXTERNAL_WRITE_DISABLED"]
@@ -153,8 +156,8 @@ class NoWayToTurnItOnTest(unittest.TestCase):
                         for item in ast.walk(target):
                             if (isinstance(item, ast.Name) and item.id == switch) or (isinstance(item, ast.Attribute) and item.attr == switch):
                                 stores.append((path.relative_to(SRC).as_posix(), node.lineno, ast.unparse(node.value) if getattr(node, "value", None) is not None else ""))
-            self.assertEqual(len(stores), 1, f"소스 상수에 값을 넣는 곳은 capabilities.py 의 `{switch} = False` 하나뿐이다")
-            self.assertEqual((stores[0][0], stores[0][2]), ("capabilities.py", "False"), switch)
+            self.assertEqual(len(stores), 1, f"소스 상수에 값을 넣는 곳은 capabilities.py 의 `{switch} = {cs.shipped_literal(switch)}`(출하 표가 말하는 값) 하나뿐이다")
+            self.assertEqual((stores[0][0], stores[0][2]), ("capabilities.py", cs.shipped_literal(switch)), switch)
 
     def test_no_other_module_even_names_the_constant_and_no_code_sets_it_by_string(self):
         found = []
@@ -174,9 +177,9 @@ class NoWayToTurnItOnTest(unittest.TestCase):
         body = "\n".join(ast.unparse(node) for node in tree.body if not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)))
         for word in ("environ", "getenv", "argv", "settings", "json", "open(", "read_text", "import os", "import sys", "argparse"):
             self.assertNotIn(word, body, f"capabilities.py 는 바깥에서 값을 읽지 않는다: {word}")
-        self.assertIn("EXTERNAL_WRITE = False", code)
-        for switch in capabilities.SWITCH_NAMES:                         # NET 설계서 E6 — 스위치 여덟 전부
-            self.assertIn(f"{switch} = False", code, switch)
+        self.assertIn(f"EXTERNAL_WRITE = {cs.shipped_literal('EXTERNAL_WRITE')}", code)
+        for switch in capabilities.SWITCH_NAMES:                         # NET 설계서 E6 — 스위치 전부(출하 표가 말하는 글자 그대로의 값)
+            self.assertIn(f"{switch} = {cs.shipped_literal(switch)}", code, switch)
 
     def test_the_settings_file_has_no_field_for_it_and_still_refuses_unknown_fields(self):
         text = (SRC / "service" / "context.py").read_text(encoding="utf-8")
@@ -213,6 +216,7 @@ class NoWayToTurnItOnTest(unittest.TestCase):
     def test_no_code_in_src_registers_an_adapter(self):
         """NET 설계서 E4(D-733) — 옛 단언 '`register` 호출 0' 은 '호출은 새 파일 `service/wiring.py` 한 곳뿐이고 모두 스위치를 읽는 함수의 `if` 안에 있으며 `registered_kinds()` 는 켜진 스위치에 해당하는 종류와 정확히 같다' 로 바뀌었다.
         기본 빌드(스위치 모두 꺼짐)에서는 지금과 똑같이 아무것도 꽂히지 않는다. 양쪽 방향(켜졌는데 등록 안 됨·켜지지 않았는데 등록됨)은 `test_net_zero.RegistrationFollowsSwitchesTest` 가 확인한다."""
+        cs.use_world(self)                                                       # 합성 닫힌 판 + 빈 등록부 — 끝의 '아무것도 꽂히지 않는다' 는 닫힌 판의 약속이다(출하 판은 `make_context` 가 켜진 스위치의 어댑터를 꽂는다 — `test_net_zero` 가 양쪽 방향을 지킨다)
         calls = []
         for path in src_files():
             tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -231,6 +235,7 @@ class NoWayToTurnItOnTest(unittest.TestCase):
         self.assertEqual(external.registered_kinds(), (), "이 빌드(스위치 모두 꺼짐)는 어떤 어댑터도 꽂지 않는다")
 
     def test_the_registry_only_knows_three_kinds_and_a_test_can_plug_one_temporarily(self):
+        cs.use_world(self)                                                       # 빈 등록부에서 시작한다(켜진 판에서 앞선 시험의 `make_context` 가 꽂은 어댑터가 새어 들지 않게)
         # 이름의 '셋' 은 옛 이름이다 — 시험 id 를 없애지 않으려고 그대로 두었다. UPDATE 갈래가 `update` 종류를 더해 지금은 넷이다(아래 단언이 계산이 아닌 손으로 적은 목록으로 견준다).
         self.assertEqual(external.KINDS, ("pages_git", "blogger", "naver_publish", "update"))
         with self.assertRaises(ValueError):
@@ -366,6 +371,7 @@ class RefusalWithoutOutgoingCallsTest(unittest.TestCase):
     """꺼진 채 불러 보면 하위 프로세스·소켓·HTTP 를 한 번도 부르기 전에 거절한다 — 가짜 backend·가짜 git 도 한 번도 불리지 않는다."""
 
     def setUp(self):
+        cs.use_world(self)                                                       # 합성 닫힌 판 — 출하 값이 열려 있어도 '꺼진 채 불러 보면' 장면을 그대로 본다
         self.assertIs(capabilities.EXTERNAL_WRITE, False, "이 시험은 관문을 켜지 않은 그대로 돈다")
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -461,6 +467,9 @@ class RefusalWithoutOutgoingCallsTest(unittest.TestCase):
 
 
 class DefaultsTest(unittest.TestCase):
+    def setUp(self):
+        cs.use_world(self)                                                       # 합성 닫힌 판 + 빈 등록부 — 닫힌 판의 기본 부품은 파일만 읽는 backend 와 거절하는 git 이다(출하 판의 기본 부품은 `test_net_zero` 의 등록 시험이 지킨다)
+
     def test_context_defaults_refuse_git_and_make_a_local_only_backend(self):
         self.assertIs(Context.__dataclass_fields__["git"].default, external.refusing_git)
         with tempfile.TemporaryDirectory() as tmp:
@@ -585,6 +594,7 @@ class InspectFolderTest(unittest.TestCase):
 
 class DoctorAndConnectTest(unittest.TestCase):
     def setUp(self):
+        cs.use_world(self)                                                       # 합성 닫힌 판 — 출하 값이 열려 있어도 '꺼져 있다' 는 점검·안내 장면을 그대로 본다
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)

@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "src"))
+import capability_support as cs  # noqa: E402
 import outgoing_support as og  # noqa: E402
 import service_support as ss  # noqa: E402
 from test_service_pages_git import GitBase  # noqa: E402
@@ -55,6 +56,9 @@ def closed_provider(tmp):
 
 
 class PagesBloggerZeroTest(unittest.TestCase):
+    def setUp(self):
+        cs.use_world(self)                                                          # 합성 닫힌 판(1.0.0 처럼) — 켜기 묶음(D-950)이 출하 판의 Pages 를 열어도 '닫힌 판은 호출 0' 약속을 그대로 시험한다
+
     def test_every_public_method_with_good_and_bad_input_makes_no_outgoing_call_and_leaks_no_exception_while_closed(self):
         self.assertFalse(capabilities.external_write_enabled(), "이 시험은 1.0.0 처럼 꺼진 채여야 한다")
         with tempfile.TemporaryDirectory() as tmp:

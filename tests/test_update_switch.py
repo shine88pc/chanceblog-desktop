@@ -53,12 +53,12 @@ class SwitchTest(unittest.TestCase):
         for value in (1, "yes", "True", [1], object(), 2, "1"):
             with switches(UPDATE_APPLY=value):
                 self.assertIs(capabilities.update_apply_enabled(), False, repr(value))
-                self.assertEqual(capabilities.open_switch_names(), ())
+                self.assertEqual(capabilities.open_switch_names(), tuple(name for name in capabilities.SWITCH_NAMES if name in cap.SHIPPED_ON), "참 비슷한 값은 업데이트 설치를 못 열고 켜기 묶음이 켠 출하 값만 남는다")
                 with self.assertRaises(AppError):
                     capabilities.require_update_apply("업데이트 설치")
         with switches(UPDATE_APPLY=True):
             self.assertIs(capabilities.update_apply_enabled(), True)
-            self.assertEqual(capabilities.open_switch_names(), ("UPDATE_APPLY",))
+            self.assertEqual(capabilities.open_switch_names(), tuple(name for name in capabilities.SWITCH_NAMES if name in cap.SHIPPED_ON or name == "UPDATE_APPLY"))
             capabilities.require_update_apply("업데이트 설치")
 
     def test_the_gate_refuses_with_the_catalog_code_and_names_the_operation(self):
@@ -115,7 +115,7 @@ class IndependenceTest(unittest.TestCase):
         return None
 
     def test_the_apply_switch_alone_opens_no_net_use_and_no_net_switch_opens_apply(self):
-        with switches(UPDATE_APPLY=True):
+        with cap.only_open("UPDATE_APPLY"):                                    # 합성 판 — 설치 스위치 '하나만' 켜진 모양(출하 판은 Pages 등이 이미 열려 있다)
             for use in capabilities.NET_USES:
                 self.assertIsNotNone(self.verdict_net(use), use)
         with switches(**{name: True for name in self.NET_ALL}):

@@ -263,7 +263,7 @@ class KeysController:
             elif not ready:
                 reason = T["keys_store_missing"]
             elif not info.can_test:
-                reason = T["keys_why_terms"] if info.test_blocked == "terms" else T["keys_why_prep"]
+                reason = T["keys_why_terms"] if info.test_blocked == "terms" else (T["keys_why_blogger"] if info.key == "blogger" and info.implemented else T["keys_why_prep"])
             elif entry.key_found is False:
                 reason = T["keys_why_nokey"]
         elif key == "state":

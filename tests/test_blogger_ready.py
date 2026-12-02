@@ -1,7 +1,7 @@
 """Blogger 켜기 준비(B5) 시험 — 스위치 세 개의 출하 표(켜지 않는다)·점검(`doctor`) 줄·진입점 관문·등록 (BLOGGER 설계서 3.3·7장 B5, 결정 D-777).
 
 지키는 것:
-  1) **지금 출하 표는 비어 있고 어느 Blogger 스위치도 켜져 있지 않다.** 켜는 변경은 상수 한 줄 + 출하 표 한 줄이고 단계마다 따로 번호를 받는다: 1단계(`BLOGGER_OAUTH_INPUT`·`NET_BLOGGER_OAUTH`)·2단계(`EXTERNAL_WRITE`·`NET_BLOGGER_DRAFT`).
+  1) **출하 표와 소스 상수는 같은 이름만 켜져 있다**(`capability_support.SHIPPED_ON` — 켜기 묶음 D-950 이 단계마다 더한다). 켜는 변경은 상수 한 줄 + 출하 표 한 줄이고 단계마다 따로 번호를 받는다: 1단계(`BLOGGER_OAUTH_INPUT`·`NET_BLOGGER_OAUTH`)·2단계(`EXTERNAL_WRITE`·`NET_BLOGGER_DRAFT`).
      묶음 점검(`gui_entry.check_capabilities`)은 켜진 상수의 집합이 출하 표와 **정확히 같을 때만** 통과한다 — 그 표를 시험 안에서 임시로 바꿔 두 단계의 모양을 미리 확인한다(실제 상수는 건드리지 않는다).
   2) Blogger 의 접속 용도 셋은 자리표시자가 아니다(`PLACEHOLDER_USES` 밖) — 켤 수 있다.
   3) `doctor` 의 Blogger 줄은 읽기만 한다(접속·파일 만들기 없음) · 스위치가 하나라도 열려 있으면 경고로 보인다.
@@ -19,6 +19,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "packaging"))
+import capability_support as cs  # noqa: E402
 import outgoing_support as og  # noqa: E402
 import packaging_support as ps  # noqa: E402
 import service_support as ss  # noqa: E402
@@ -46,12 +47,13 @@ class ShippedTableTest(unittest.TestCase):
         return lambda name: module
 
     def test_nothing_is_open_and_the_table_is_empty_in_this_build(self):
-        self.assertEqual(pc.SHIPPED_OPEN_SWITCHES, ())
+        """(이름은 옛 것 — 사라진 id 0) 출하 모양: Blogger 스위치 셋과 `EXTERNAL_WRITE` 는 출하 표(= `capability_support.SHIPPED_ON`)에 있는 것만 켜져 있고, 소스와 출하 표가 같은 이름이다."""
+        self.assertEqual(pc.SHIPPED_OPEN_SWITCHES, cs.SHIPPED_ON)
         for name in BLOGGER_SWITCHES + ("EXTERNAL_WRITE",):
-            self.assertIs(getattr(capabilities, name), False, name)
+            self.assertIs(getattr(capabilities, name), name in cs.SHIPPED_ON, name)
             self.assertIn(name, capabilities.SWITCH_NAMES)
             self.assertIn(name, pc.GATE_CONSTANTS)
-        self.assertEqual(capabilities.open_switch_names(), ())
+        self.assertEqual(capabilities.open_switch_names(), tuple(name for name in capabilities.SWITCH_NAMES if name in cs.SHIPPED_ON))
 
     def test_the_two_stages_pass_the_package_check_only_with_exactly_their_switches_open(self):
         """켜는 변경은 상수 한 줄 + 출하 표 한 줄 — 둘이 어긋나면 묶음이 만들어지지 않는다. 1단계와 2단계의 모양을 표를 임시로 바꿔 확인한다."""
@@ -67,7 +69,9 @@ class ShippedTableTest(unittest.TestCase):
                     over = ge.check_capabilities(import_module=self.module(**{item: True for item in (*stage, extra)}))
                     self.assertEqual(over.status, "fail", f"{name}: 표 밖이 켜짐 {extra}")
                     self.assertIn(extra, over.text)
-        self.assertEqual(ge.check_capabilities(import_module=self.module(NET_BLOGGER_OAUTH=True)).status, "fail", "지금의 빈 표에서는 하나만 켜져도 실패")
+        with mock.patch.object(pc, "SHIPPED_OPEN_SWITCHES", ()):
+            self.assertEqual(ge.check_capabilities(import_module=self.module(NET_BLOGGER_OAUTH=True)).status, "fail", "빈 표(닫힌 판의 출하 표)에서는 하나만 켜져도 실패")
+        self.assertEqual(ge.check_capabilities(import_module=self.module(NET_BLOGGER_OAUTH=True)).status, "fail", "지금의 출하 표와 다른 하나만 켜진 모듈은 실패(표의 이름이 꺼져 있거나 표 밖이 켜져 있다)")
 
     def test_the_three_blogger_uses_are_not_placeholders_so_their_switches_can_be_shipped_later(self):
         self.assertTrue(set(endpoints.PLACEHOLDER_USES).isdisjoint({"blogger_oauth", "blogger_read", "blogger_draft"}))
@@ -86,6 +90,7 @@ class ShippedTableTest(unittest.TestCase):
 
 class DoctorLineTest(unittest.TestCase):
     def setUp(self):
+        cs.use_world(self)                                                        # 합성 닫힌 판 — 출하 값이 열려 있어도 '모두 닫힘' 장면과 '하나만 열림' 장면을 그대로 본다
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         self.ctx = ss.make_ctx(Path(tmp.name), repo=None)
@@ -109,7 +114,9 @@ class DoctorLineTest(unittest.TestCase):
                 line = doctor._check_blogger(self.ctx)
             self.assertEqual(line.status, "warn", patches)
             self.assertIn(word, line.message)
-            self.assertIn("개발·시험용 빌드", line.message)
+            self.assertNotIn("개발·시험용 빌드", line.message, "켜기 묶음(D-950)이 켠 빌드를 '개발·시험용' 이라고 거짓으로 말하지 않는다")
+            self.assertIn("소스 상수로 켠 빌드", line.message)
+            self.assertIn("누를 때만", line.message)
 
     def test_the_line_counts_saved_entries_without_reading_any_key(self):
         with mock.patch.object(capabilities, "BLOGGER_OAUTH_INPUT", True):
@@ -150,6 +157,7 @@ class EntryPointsAndRegistrationTest(unittest.TestCase):
         self.assertFalse(any("require_net" in line or "require_external_write" in line for line in flow_body))
 
     def test_the_blogger_adapter_is_registered_only_when_the_login_switch_is_open_and_the_factory_is_the_real_one(self):
+        cs.use_world(self)                                                        # 합성 닫힌 판 + 빈 어댑터 등록부(출하 판의 `make_context` 가 꽂은 것이 새어 들지 않게)
         self.assertEqual(external.registered_kinds(), ())
         with mock.patch.object(capabilities, "NET_BLOGGER_DRAFT", True), mock.patch.object(capabilities, "EXTERNAL_WRITE", True):
             self.assertEqual(wiring.register_enabled(), (), "쓰기 스위치만으로는 아무것도 꽂히지 않는다")
