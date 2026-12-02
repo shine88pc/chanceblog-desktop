@@ -159,6 +159,31 @@ class BlogsController:
             return None
         return {"title": T["blogs_close_title"], "body": T["blogs_close_body"], "ok": T["blogs_close_ok"], "cancel": T["blogs_close_cancel"], "blogs": True}      # `blogs` 표시 — 셸이 초안 확인(뒤에 이 확인이 이어질 수 있다)과 이 확인을 가른다
 
+    # ---- 같은 메뉴를 다시 눌러 첫 화면으로 갈 때(NAV, D-1050) — 눈앞의 폼 하나만 본다 ----
+    def surface_unsaved(self):
+        """지금 폼에 열려 있는 슬롯에 저장하지 않은 입력이 있나 — 첫 화면으로 가며 폼을 닫을 때의 질문이다. 종류 고르기가 열려 있으면(폼이 눈에 안 보인다) 없고, 미리 넣은 제안 별명만 있는 새 블로그 폼도 없다(사용자가 친 것이 아니다).
+        쓰는 중이면 없다(저장이 끝나기를 기다린다). 앱 닫기 질문(`has_unsaved`)은 카드 모두를 세지만 이 질문은 눈앞의 폼 하나만 센다."""
+        key = self.selected
+        if self.data is None or self.state != "normal" or self.busy or key is None or key not in self.listed_keys() or self.picker_shown():
+            return False
+        names = set(self.dirty_names(key))
+        if key in self.seeded and bf.clean_line(self.values(key).get("alias")) == self.seeded[key]:
+            names.discard("alias")
+        return bool(names)
+
+    def to_root(self):
+        """블로그 관리의 첫 화면으로 — 눈앞의 폼 입력을 버리고(새로 연결하던 블로그면 연결을 그만둔다) 종류 고르기를 닫고 첫 카드의 폼을 연다 → 갔으면 True. 입력이 있으면 부른 쪽이 먼저 물었어야 한다.
+        읽은 내용이 없거나 쓰는 중이면 아무것도 하지 않는다(False). 종류 고르기 뒤에 숨은 폼의 입력은 눈앞에 없으므로 그대로 둔다. 알림(저장했어요 …)은 지우지 않는다."""
+        if self.data is None or self.state != "normal" or self.busy:
+            return False
+        if self.selected is not None and not self.picker_shown():
+            dirty, notice = self.surface_unsaved(), self.notice
+            self.revert()                                                                                     # 눈앞 폼의 입력을 버린다 — 새로 연결하던 슬롯이면 연결을 그만두고 카드도 사라진다
+            if not dirty:
+                self.notice = notice                                                                          # 버릴 입력이 없었다(방금 저장했다) — `저장했어요` 같은 알림은 그대로 둔다
+        self.picking, self.selected = False, None
+        self._normalize_selection()                                                                           # 카드로 보이는 첫 슬롯(없으면 None — 종류 고르기가 열린다)
+        return True
     def _pop_input(self, key):
         """그 슬롯에 대한 입력 상태(초안·고친 칸·저장 시도·직접 입력 칸·서비스가 알린 문제)를 꺼내 지운다 → 꺼낸 것(옮길 때 쓴다)."""
         taken = {"touched": self.touched.pop(key, None), "problems": self.service_problems.pop(key, None), "submitted": key in self.submitted, "seeded": self.seeded.pop(key, None),

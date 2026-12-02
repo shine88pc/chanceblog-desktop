@@ -27,6 +27,7 @@ from .seeds import FakeSeedsProvider
 from .seeds_view import SeedsController
 from .jobs import JobFailure, JobRunner
 from .keys_view import KeysController
+from . import nav_root
 from .notify import ToastPolicy
 from .photo_ocr_panel import OcrPanel
 from .photo_ocr_view import OcrBoard
@@ -147,6 +148,7 @@ class AppState:
         self.version = version                                       # 앱이 이미 읽어 둔 버전(`VersionInfo`) — 설정 화면의 '정보' 묶음이 보인다. 이 순수 상태는 파일을 읽지 않는다(못 받으면 '개발 버전')
         self.toasts = ToastPolicy()
         self.page = "home"
+        self.resume = None                                           # 글 검토를 떠날 때 열려 있던 글(`nav_root.ResumePost`) — 돌아오면 목록부터 보이고 목록 위 한 줄로 이어서 본다(NAV, D-1050)
         self.list_state = "loading"
         self.data = None
         self.failure = None
@@ -253,11 +255,45 @@ class AppState:
             if self.drafts.has_unsaved() and not force:
                 return False
             self.drafts.leave()
+        if self.page == "posts":
+            nav_root.park_post(self)                                 # 글 검토를 떠난다 — 열려 있던 글은 따로 두고 상세는 닫는다(돌아오면 목록부터 보이고 목록 위 한 줄로 이어서 본다, NAV D-1050)
         self.page = key
         self.drawer_id = None
         self.seeds.close_drawer()                                    # Seed 서랍은 다른 화면으로 가면 닫는다(고친 값·새로 쓰던 값은 지우지 않는다)
         self.candidates.hide_detail()                                # 주제 후보의 서랍도 닫는다(고른 후보는 그대로 — 돌아오면 같은 카드가 골라져 있다)
         return True
+
+    # ---- 같은 메뉴를 다시 누르기(NAV, D-1050) — `nav` 의 약속(옮겼나)은 그대로 두고 같은 화면 신호·첫 화면 규칙은 아래가 맡는다 ----
+    def nav_kind(self, key):
+        """사이드바 메뉴를 눌렀을 때 무슨 일이 되나 — `move`(다른 화면으로) · `same`(지금 보는 메뉴를 다시 눌렀다: 그 메뉴의 첫 화면으로) · `unknown`(없는 메뉴). 이 함수는 아무것도 바꾸지 않는다."""
+        if key not in nav_root.RESETS:
+            return "unknown"
+        return "same" if key == self.page else "move"
+
+    def root_guard(self, key):
+        """지금 보는 메뉴를 다시 눌러 첫 화면으로 가려 할 때, 가면 사라지는 입력(고친 초안·열린 Seed 서랍·열린 블로그 폼)이 있으면 확인창의 글(없으면 None) — 화면 틀이 `to_root` 보다 먼저 부른다.
+        다른 메뉴로 가는 질문(`leave_guard`)과 따로다: Seed·블로그 입력은 다른 메뉴로 가면 컨트롤러에 남지만 첫 화면으로 가며 서랍·폼을 닫을 때는 버릴 수 있어 묻는다."""
+        if self.nav_kind(key) != "same":
+            return None
+        return nav_root.root_dialog(self, key)
+
+    def to_root(self, key=None, force=False):
+        """지금 보는 메뉴의 첫 화면으로 간다 → 갔으면 True. 가면 사라지는 입력이 있는데 `force`(확인창에서 `저장 안 하고 나가기` 를 눌렀거나 방금 저장했다)가 아니면 가지 않는다(False) — 그리고 `force` 로 가면 눈앞의 서랍·폼·초안의 입력은 버려진다.
+        지금 화면이 아닌 메뉴·모르는 메뉴는 False. 메뉴마다 첫 화면은 `nav_root.RESETS` 가 정한다."""
+        key = key or self.page
+        if self.nav_kind(key) != "same":
+            return False
+        if not force and nav_root.surface_unsaved(self, key):         # 확인창의 글을 만들지 않고 입력만 본다(글을 만들면 '확인창을 보였다' 표시가 남는다)
+            return False
+        return nav_root.reset_to_root(self, key)
+
+    def resume_view(self):
+        """글 검토 목록 위 `이어서 보기` 한 줄의 뷰모델(없으면 None) — 다른 메뉴에 갔다 돌아왔고 방금 보던 글이 목록에 아직 있을 때만(`nav_root.resume_view`)."""
+        return nav_root.resume_view(self)
+
+    def resume_open(self, **callbacks):
+        """글 검토 목록 위 `이어서 보기` 를 눌렀다 — 방금 보던 글을 열고 받아 둔 검토 결과·고른 플랫폼을 되돌린다 → `(상태, 작업)`(`nav_root.resume_open`)."""
+        return nav_root.resume_open(self, **callbacks)
 
     # ---- 불러오기(작업 스레드) ----
     @property

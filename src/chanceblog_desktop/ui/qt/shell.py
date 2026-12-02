@@ -41,6 +41,7 @@ from .ocr_runner import OcrRunner
 from .photo_screen import DIALOG_WIDTH as PHOTO_DIALOG_WIDTH
 from .photo_screen import PhotoSheet
 from .pages_actions import PagesActionsMixin
+from .nav_flow import NavFlowMixin
 from .post_flow import PostFlowMixin
 from .blogger_actions import BloggerActionsMixin
 from .post_history_flow import HistoryFlowMixin
@@ -102,7 +103,7 @@ def qt_folder_picker(parent, title):
     return QFileDialog.getExistingDirectory(parent, title, "")
 
 
-class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlowMixin, QMainWindow):
+class AppShell(NavFlowMixin, PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlowMixin, QMainWindow):
     def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None, folder_picker=None, pages=None, blogger=None):
         super().__init__()
         self.version_info = version_info or read_version()                                # 사이드바 아래에 보일 버전(`v0.0.0` 또는 `개발 버전`)
@@ -231,6 +232,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
         self._init_pages()                                                                # 'GitHub 에 글 올리기'(Pages) 화면(UI1C-PAGES B1, 결정 D-920)의 작업 다리 — 동작은 `pages_actions.py` 의 `PagesActionsMixin` 이 한다. 쓰기는 사용자가 단추를 눌렀을 때만이다
         self._init_blogger()                                                             # 설정의 Blogger 연결 구역·글 상세의 'Blogger 초안' 카드(UI1C-BLOGGER, 결정 D-935)의 작업 다리 셋과 브라우저 열기 이음 — 동작은 `blogger_actions.py` 의 `BloggerActionsMixin` 이 한다
         self._init_history()                                                             # 발행 기록 화면(글 흐름 1b, 결정 D-649)의 작업 다리 둘(목록·작업 로그) — 동작은 `post_history_flow.py` 의 `HistoryFlowMixin` 이 한다. 읽기뿐이다
+        self._init_nav()                                                                 # 같은 메뉴를 다시 눌렀을 때의 첫 화면 규칙(NAV, 결정 D-1050) — 동작은 `nav_flow.py` 의 `NavFlowMixin` 이 한다(Seed·블로그 쓰기 다리가 위에서 만들어진 뒤라야 한다)
         self.setMinimumSize(*K.LAYOUT["window_min"])
         self.resize(*self.default_size())
         self.render()
@@ -519,7 +521,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
                 self.photos_escape()
                 return
             self.close_dialog()
-        else:
+        elif self.drawer.is_open or not self._escape_page():                          # 서랍이 열려 있으면 서랍이 먼저고, 아니면 그 화면의 한 단계 위(글 상세 → 목록·블로그 종류 고르기 → 닫기)다(NAV, D-1050)
             self.close_drawer()
 
     def resizeEvent(self, event):
@@ -554,17 +556,27 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
             button.setChecked(nav_key == self.state.page)
 
     def go(self, key, force=False):
-        """화면을 옮긴다. 초안 작성 화면에서 고친 내용이 사라지는 이동이면 확인창이 먼저다(처음 포커스는 취소 — `그래도 이동` 을 눌러야 `force` 로 옮긴다). 고친 곳이 없으면 바로 옮기고 초안은 메모리에서 지운다."""
+        """화면을 옮긴다. 초안 작성 화면에서 고친 내용이 사라지는 이동이면 확인창이 먼저다(처음 포커스는 취소 — `그래도 이동` 을 눌러야 `force` 로 옮긴다). 고친 곳이 없으면 바로 옮기고 초안은 메모리에서 지운다.
+        **지금 보는 메뉴를 다시 누르면 그 메뉴의 첫 화면으로 간다**(NAV, D-1050 — `_go_root`). 그때도 가면 사라지는 입력(고친 초안·열린 Seed 서랍·열린 블로그 폼)이 있으면 확인창이 먼저고(`root_guard`),
+        사이드바의 선택 표시는 어느 길로 끝나든 늘 지금 화면과 같다(맨 끝의 `_sync_nav_checks`)."""
         if not force:
             self._photos_flush()                                                  # 떠나기 질문이 사진 정리 창을 치우기 전에 치는 중인 글을 넘긴다(취소해도 글이 남게 — 검증 S U-10)
         dialog = None if force else self.state.leave_guard(key)
+        if dialog is None and not force:
+            dialog = self.state.root_guard(key)                                   # 같은 메뉴를 다시 눌렀을 때만 있다 — 첫 화면으로 가면 사라지는 입력이 있으면 확인창이 먼저다
         if dialog is not None:
             self._sync_nav_checks()
             leave_now = lambda: self.go(key, force=True)                              # 두 갈래의 `그래도 이동` 과 세 갈래의 `저장 안 하고 나가기`·`저장` 뒤의 이동이 함께 쓰는 한 곳
-            if "choices" in dialog:                                                    # 저장 기능이 있으면 세 갈래(저장 / 저장 안 하고 나가기 / 계속 고치기)
+            if "root" in dialog:                                                       # Seed 서랍·블로그 폼의 세 갈래(저장 / 저장 안 하고 나가기 / 계속 쓰기) — 초안 작성의 확인창은 아래 그대로다
+                self._show_root_choices(dialog, leave_now)
+            elif "choices" in dialog:                                                  # 저장 기능이 있으면 세 갈래(저장 / 저장 안 하고 나가기 / 계속 고치기)
                 self._show_leave_choices(dialog, ("leave", leave_now))
             else:
                 self.show_dialog(dialog["title"], dialog["body"], ok=dialog["ok"], cancel=dialog["cancel"], on_ok=leave_now, safe_focus=True, on_cancel=self.state.drafts.discard_leave)
+            return
+        if self.state.nav_kind(key) == "same":                                      # 지금 보는 메뉴를 다시 눌렀다 — 반응 없이 두지 않고 그 메뉴의 첫 화면으로 간다
+            self._go_root(key, force=force)
+            self._sync_nav_checks()
             return
         if self.state.nav(key, force=force):
             self.close_drawer_silently()
@@ -587,6 +599,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
             elif key == "drafts" and self.state.drafts.state == "empty":              # 초안 작성 화면을 후보 없이 열면 저장한 초안 목록을 읽는다(읽기만 — 저장 기능이 있는 공급자만)
                 self._start_saved_list(render=False)
             self.render()
+        self._sync_nav_checks()                                                       # 어느 길로 끝나든(옮겼다·막혔다·모르는 메뉴) 선택 표시는 지금 화면과 같다
 
     def close_drawer_silently(self):
         self.state.close_drawer(silent=True)
@@ -864,6 +877,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
             self._notify_restoring()
         else:
             self.notify(T["load_busy"])
+        return status                                                                # 세 갈래 확인창의 `저장` 이 시작됐는지 알아야 한다(NAV, D-1050)
 
     def blog_revert(self):
         """되돌리기(새 블로그 폼이면 `취소`) — 키보드로 눌러도 포커스가 맨 위 메뉴로 튀지 않게 선택 카드로(카드가 없으면 `블로그 추가` 카드로) 돌려 준다."""
@@ -1104,6 +1118,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
             self._notify_restoring()
         else:
             self.notify(T["load_busy"])
+        return status                                                                # 세 갈래 확인창의 `저장` 이 시작됐는지 알아야 한다(NAV, D-1050)
 
     def seed_revert(self):
         if self.state.seeds.revert():
@@ -1132,6 +1147,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
             self._notify_restoring()
         elif status == "busy":
             self.notify(T["load_busy"])
+        return status                                                                # 세 갈래 확인창의 `저장` 이 시작됐는지 알아야 한다(NAV, D-1050)
 
     def seed_bulk(self, kind):
         """여러 개를 한꺼번에 바꾸기 — 확인창이 먼저다(개수·처음 몇 개 이름·되돌릴 수 있다는 것·바꾼 뒤 채널별 수). '바꾸기' 를 눌러야 쓰기가 시작된다(처음 포커스는 취소)."""
