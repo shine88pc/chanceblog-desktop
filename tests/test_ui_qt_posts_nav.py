@@ -262,7 +262,7 @@ class PostEditNavLeaveQtTest(Base):
         self.assertEqual((window.state.page, window.dialog.is_open, window.state.posts.edit_mode, asked), ("history", False, "", ["show_choice_dialog"]), "저장 뒤에 한 번 더 묻지 않는다(되돌아갈 플랫폼은 확인창 글에 적혀 있었다)")
         stored = provider.projects[project_id]
         self.assertEqual((stored.revision, stored.variants[posts.PAGES].status), (2, st.DRAFT_GENERATED))
-        self.assertTrue(stored.source_content.endswith("한 줄 더. "))
+        self.assertTrue(stored.source_content.startswith("한 줄 더. "), "칸에 친 글이 저장됐다(커서는 본문 맨 앞에 있었다)")
         self.assertEqual((window.state.resume.project_id, window.state.resume.review), (project_id, None), "옛 검토 결과는 따로 두지 않는다")
         self.visit(window, "posts")
         self.press_resume_line(window)
