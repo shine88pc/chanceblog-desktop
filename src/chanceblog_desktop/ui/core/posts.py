@@ -314,7 +314,8 @@ class PostsProvider:
 
     def measure_body(self, markdown):
         """글 고치기의 분량 줄(POSTEDIT, D-1060) — 본문의 읽는 글자 수와 Pages 의 언어별 최소 글자 수(`BodyMeasure`). **작업 스레드가 아니라 화면 스레드에서 글을 칠 때마다 불리는 순수 계산**이다
-        (파일·접속·저장소가 없다). 규칙은 서비스의 것이고 화면 층에는 복제하지 않는다."""
+        (파일·접속·저장소가 없다). 규칙은 서비스의 것이고 화면 층에는 복제하지 않는다.
+        화면 스레드 규칙(`tests/test_ui_thread_rules.py`)의 유일한 예외다 — 표 `PURE_PROVIDER_CALLS` 에 이 이름 하나만 있고, 구현의 몸통이 세는 함수와 기준표만 부름을 시험이 못박는다."""
         raise NotImplementedError
 
 

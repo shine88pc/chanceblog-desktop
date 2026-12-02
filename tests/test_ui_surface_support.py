@@ -19,7 +19,7 @@ import ui_adapter_surface_support as support  # noqa: E402
 
 UI_DIR = ROOT / "src" / "chanceblog_desktop" / "ui"
 OLD = core.PostsSourceRulesTest("test_the_files_exist")                                   # 기존 시험의 검사를 그대로 부르려고 만든 본보기(시험은 돌지 않는다)
-POSTS_MODULES = ("own_posts", "project_service", "review_service", "history_service", "profile_service", "worklog_service")
+POSTS_MODULES = ("own_posts", "project_service", "review_service", "history_service", "profile_service", "worklog_service", "gate_service")          # 의도적 갱신(POSTEDIT, D-1060): 글 흐름 어댑터가 관문 모듈 별칭(`gate_service` — 분량 줄의 순수 계산 `readable_chars`·기준표 `LENGTH_MIN` 뿐)을 하나 더 가져왔다. 기존 검사(`PostsSourceRulesTest.service_problems`)의 module_names 와 같은 모양으로 맞춘다 — 차분 시험의 뜻(도우미 = 기존 검사)은 그대로다
 POSTS = dict(service_imports=core.PostsSourceRulesTest.SERVICE_IMPORTS, service_uses=core.PostsSourceRulesTest.SERVICE_USES, ctx_uses=core.PostsSourceRulesTest.CTX_USES, module_names=POSTS_MODULES)
 POSTS_SOURCE = (UI_DIR / "posts_adapter.py").read_text(encoding="utf-8")
 
