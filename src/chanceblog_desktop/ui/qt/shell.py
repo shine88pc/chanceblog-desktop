@@ -833,6 +833,10 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
             if view is not None and view.edit is not None:
                 view.edit.setFocus(Qt.OtherFocusReason)
 
+    def blog_fold(self, section, opened):
+        """'고급' 처럼 접어 둔 구역을 펼치거나 접었다 — 펼침만 기억한다(화면은 단추가 이미 바꿨고 파일에 닿지 않는다)."""
+        self.state.blogs.set_fold(section, bool(opened))
+
     def blog_use_suggestion(self, name):
         """제안 문장을 입력 칸에 넣는다(저장은 따로 — 사용자가 고쳐서 저장한다)."""
         if self.state.blogs.apply_suggestion(name):

@@ -123,6 +123,28 @@ def _picker(shell, vm, ui):
     return frame
 
 
+def _fold(shell, section, part):
+    """접어 두는 구역의 펼침·접기 단추와 칸들이 들어갈 상자 — 단추 글은 지금 상태에 맞고, 누를 때마다 셸이 펼침만 기억한다(파일에 닿지 않는다). 칸이 들어갈 레이아웃을 돌려준다."""
+    state = {"open": bool(section["open"])}
+    button = UI.Button("secondary", section["fold_hide"] if state["open"] else section["fold_show"], size="sm", accessible=section["fold_a11y"], focus_key="blogs:fold:" + section["key"])
+    box = QWidget()
+    inner = QVBoxLayout(box)
+    inner.setContentsMargins(0, 0, 0, 0)
+    inner.setSpacing(K.SPACE["5"])
+    box.setVisible(state["open"])
+
+    def flip(_checked=False):
+        state["open"] = not state["open"]
+        box.setVisible(state["open"])
+        button.setText(section["fold_hide"] if state["open"] else section["fold_show"])
+        shell.blog_fold(section["key"], state["open"])
+
+    button.clicked.connect(flip)
+    part.addWidget(button, 0, Qt.AlignLeft)
+    part.addWidget(box)
+    return inner
+
+
 def _form(shell, vm, ui):
     form = vm["form"]
     frame, outer = UI.Card((0, 0, 0, 0))
@@ -157,6 +179,9 @@ def _form(shell, vm, ui):
         part.setSpacing(K.SPACE["3"])
         part.addWidget(UI.label(section["title"], "h3"))
         part.addWidget(UI.label(section["desc"], "caption", wrap=True))
+        holder = part
+        if section.get("fold"):                                                               # 접어 두는 구역(고급) — 펼침 단추 아래에 칸들이 있다(안 보여도 칸은 만들어져 있다)
+            holder = _fold(shell, section, part)
         for field in section["fields"]:
             view = FieldView(field)
             view.edited.connect(shell.blog_edit)
@@ -166,7 +191,7 @@ def _form(shell, vm, ui):
             view.opened_custom.connect(shell.blog_open_custom)
             view.used_suggestion.connect(shell.blog_use_suggestion)
             ui.fields[field["name"]] = view
-            part.addWidget(view)
+            holder.addWidget(view)
         body.addLayout(part)
     if form["saving"]:
         body.addWidget(UI.label(form["saving_text"], "sub"))

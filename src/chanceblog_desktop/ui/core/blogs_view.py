@@ -9,6 +9,8 @@
   · **등록한 블로그만 카드로 보이고 맨 끝에 '블로그 추가' 카드가 있다**(저장 형식의 다섯 슬롯은 그대로 — 사용자 눈에서만 숨는다): 카드는 `blog_form.is_listed`(등록됐거나 내용이 있거나 새로 연결하는 중)인 슬롯뿐이고,
     '블로그 추가' 는 종류(네이버·Blogger·GitHub Pages)를 고르게 한 뒤 **같은 종류의 빈 슬롯**을 속에서 쓴다(`start_adding` — 사용자에게 슬롯 이름은 보이지 않는다). 새로 연결하는 슬롯의 이름 칸은 빈 글이고
     별명은 종류 + 번호로 제안해 미리 넣어 둔다(고칠 수 있다). 빈 슬롯은 이 흐름에서만 열리고, 이미 내용이 있는 슬롯은 덮어쓰지 않는다.
+  · **이름은 한 칸이다**(INPUTS-1): '블로그 이름'(`display_name`) 한 칸이 별명(`alias`)도 같은 값으로 정한다 — 별명 칸은 화면에 없고 저장 형식은 그대로다. 새 블로그에는 종류 + 번호 이름을 미리 넣고(고칠 수 있다),
+    **블로그 ID 또는 주소**는 종류마다 다르게 묻는다(네이버 아이디 — 주소를 붙여 넣으면 아이디만 뽑는다 · Blogger 번호(숫자) · GitHub Pages 사이트 주소). 새 블로그의 소개글은 고른 값으로 만든 한 문장을 미리 넣는다.
   · **직접 입력은 보기로 고른다**: 낱말 칸(주요 주제·카테고리·우선·제외 키워드)은 제안 칩을 켜고 끄며(`toggle_choice` — 한도와 우선·제외 겹침 금지는 그대로), 한 줄 칸 셋(채널 역할·대상 독자·문체)은 보기 하나를 고르거나
     '직접 입력' 을 눌러 적고(`choose_option`·`open_custom`), 별명·소개글은 제안 문장을 눌러 쓴다(`apply_suggestion`). 저장하는 값은 기존과 같은 글이다.
 실제 블로그 이름·아이디는 이 코드에 없다(저장된 값을 보이기만 하고, 보일 때는 비밀 모양을 가린 뒤 줄인다).
@@ -43,7 +45,10 @@ class BlogsController:
         self.picking = False                                 # '블로그 추가' 의 종류 고르기가 열려 있나
         self.return_to = None                                # 새 블로그 폼을 열기 전에 폼에 열려 있던 카드 — 새 블로그 '취소' 뒤에 돌아가는 자리(없거나 사라졌으면 첫 카드)
         self.seeded = {}                                     # 슬롯 → 앱이 미리 넣은 제안 별명(새 블로그 폼·복제한 블로그) — 사용자가 친 것이 아니라서 앱 닫기 확인이 세지 않는다
-        self.custom_open = set()                             # (슬롯, 칸 이름) — '직접 입력' 을 눌러 입력 칸을 연 보기 칸들
+        self.custom_open = set()                             # (슬롯, 칸 이름) — '직접 입력'·'직접 추가' 를 눌러 입력 칸을 연 칸들
+        self.auto_intro = set()                              # 앱이 소개글을 고른 값으로 만들어 미리 넣어 둔 새 블로그 슬롯 — 사용자가 소개글을 고치면 빠진다(앱 닫기 확인이 세지 않는다)
+        self.ref_notes = {}                                  # 슬롯 → 블로그 ID 또는 주소 칸 아래 알림(붙여 넣은 주소에서 아이디·번호만 뽑았어요)
+        self.folds_open = set()                              # (슬롯, 구역) — 사용자가 펼쳐 둔 접힌 구역
         self.drafts = {}                                     # 슬롯 → {고친 칸 이름: 입력값}(고친 칸만 — 안 고친 칸은 늘 저장된 최신 값을 따른다)
         self.touched = {}                                    # 슬롯 → 사용자가 고친 칸 이름들
         self.submitted = set()                               # 저장을 시도한 슬롯(그 슬롯은 모든 칸의 오류를 보인다)
@@ -118,7 +123,10 @@ class BlogsController:
     def values(self, key):
         """그 슬롯의 지금 입력값 — 저장된(가장 최근에 읽은) 값 위에 고친 칸만 덮어쓴다. 안 고친 칸은 다시 읽어 온 최신 값을 따른다."""
         draft = self.drafts.get(key)
-        return {**self.form_base(key), **draft} if draft else self.form_base(key)
+        values = {**self.form_base(key), **draft} if draft else self.form_base(key)
+        if draft and "display_name" in draft:
+            values["alias"] = values["display_name"]                                                          # '블로그 이름' 한 칸이 별명도 같은 값으로 정한다(별명 칸은 화면에 없다)
+        return values
 
     def dirty_names(self, key):
         return bf.dirty_names(key, self.form_base(key), self.values(key)) if self.data is not None and key in self.slot_map() else ()
@@ -146,12 +154,18 @@ class BlogsController:
         if self.data is None or self.state != "normal" or self.busy:
             return False
         for key in self.listed_keys():
-            names = set(self.dirty_names(key))
-            if key in self.seeded and bf.clean_line(self.values(key).get("alias")) == self.seeded[key]:
-                names.discard("alias")
-            if names:
+            if self._typed_names(key):
                 return True
         return False
+
+    def _typed_names(self, key):
+        """사용자가 고친 칸들 — 앱이 미리 넣은 것(제안 이름·고른 값으로 만든 소개글)을 그대로 두었다면 뺀다. 앱 닫기·첫 화면 확인이 사용자가 치지 않은 것을 세지 않게."""
+        names = set(self.dirty_names(key))
+        if key in self.seeded and bf.clean_line(self.values(key).get("display_name")) == self.seeded[key]:
+            names -= {"display_name", "alias"}
+        if key in self.auto_intro and "intro" not in self.touched.get(key, set()):
+            names.discard("intro")
+        return names
 
     def close_dialog(self):
         """앱 닫기 확인창의 글(없으면 None) — 저장하지 않은 입력이 있을 때만이다. 처음 포커스는 취소(삭제 확인창과 같은 원칙)."""
@@ -166,10 +180,7 @@ class BlogsController:
         key = self.selected
         if self.data is None or self.state != "normal" or self.busy or key is None or key not in self.listed_keys() or self.picker_shown():
             return False
-        names = set(self.dirty_names(key))
-        if key in self.seeded and bf.clean_line(self.values(key).get("alias")) == self.seeded[key]:
-            names.discard("alias")
-        return bool(names)
+        return bool(self._typed_names(key))
 
     def to_root(self):
         """블로그 관리의 첫 화면으로 — 눈앞의 폼 입력을 버리고(새로 연결하던 블로그면 연결을 그만둔다) 종류 고르기를 닫고 첫 카드의 폼을 연다 → 갔으면 True. 입력이 있으면 부른 쪽이 먼저 물었어야 한다.
@@ -187,7 +198,10 @@ class BlogsController:
     def _pop_input(self, key):
         """그 슬롯에 대한 입력 상태(초안·고친 칸·저장 시도·직접 입력 칸·서비스가 알린 문제)를 꺼내 지운다 → 꺼낸 것(옮길 때 쓴다)."""
         taken = {"touched": self.touched.pop(key, None), "problems": self.service_problems.pop(key, None), "submitted": key in self.submitted, "seeded": self.seeded.pop(key, None),
-                 "custom": {name for slot, name in self.custom_open if slot == key}}
+                 "custom": {name for slot, name in self.custom_open if slot == key}, "auto_intro": key in self.auto_intro}
+        self.auto_intro.discard(key)
+        self.ref_notes.pop(key, None)
+        self.folds_open = {item for item in self.folds_open if item[0] != key}
         self.drafts.pop(key, None)
         self.submitted.discard(key)
         self.custom_open = {item for item in self.custom_open if item[0] != key}
@@ -196,10 +210,13 @@ class BlogsController:
     def _carry_input(self, old, target, effective, taken):
         """새 블로그 폼의 입력을 `old` 슬롯에서 같은 종류의 `target` 슬롯으로 옮긴다 — 사용자가 본 값 그대로(`effective`)이고, 그 슬롯의 바탕값과 같은 칸은 초안에서 뺀다. 제안 별명을 그대로 두었다면 새 슬롯의 번호로 다시 제안한다."""
         effective = dict(effective)
-        if bf.clean_line(effective.get("alias")) == bf.suggest_alias(old):
-            effective["alias"] = bf.suggest_alias(target)
+        if bf.clean_line(effective.get("display_name")) == bf.suggest_alias(old):
+            effective["display_name"] = bf.suggest_alias(target)
             if taken["seeded"] is not None:
                 self.seeded[target] = bf.suggest_alias(target)
+        effective["alias"] = effective.get("display_name", "")
+        if taken["auto_intro"]:
+            self.auto_intro.add(target)
         base = self.form_base(target)
         self.adding.add(target)
         self.drafts[target] = {name: effective[name] for name in bf.dirty_names(target, base, {**base, **effective})}
@@ -281,7 +298,7 @@ class BlogsController:
         self.return_to = self.selected if self.selected in self.listed_keys() else None                       # 새 블로그 '취소' 뒤에 돌아갈 카드
         self._pop_input(key)                                                                                  # 이 자리에 낡은 입력이 남아 있어도 되살리지 않는다
         self.adding.add(key)
-        self.drafts[key] = {"alias": bf.suggest_alias(key)}
+        self.drafts[key] = {"display_name": bf.suggest_alias(key)}                                           # 이름은 종류 + 번호를 미리 넣는다 — 아직 못 정했어도 저장할 수 있고 고쳐도 된다
         self.seeded[key] = bf.suggest_alias(key)
         self.selected, self.picking, self.notice = key, False, None
         return key
@@ -309,8 +326,12 @@ class BlogsController:
         """선택한 슬롯의 칸 하나를 고친다. 초안에는 고친 칸만 남기고, 저장된 값과 같아진 칸(다듬은 뜻이 같은 것)은 뺀다 — 모두 빠지면 그 슬롯의 초안을 비운다."""
         key = self.selected
         if self.data is None or self.busy or key is None or name not in {spec.name for spec in bf.fields_for(key)}:
-            return False
+            return False                                                                                      # (화면에 칸이 없는 별명도 저장 형식의 칸이라 여기서는 고칠 수 있다 — 화면은 이름 한 칸만 내보내고, 이름을 고치면 별명이 같은 값으로 따라간다)
         base = self.form_base(key)
+        if name == "blog_ref":                                                                                # 주소를 붙여 넣으면 그 종류의 아이디·번호만 뽑는다(네이버·Blogger) — 뽑았으면 칸 아래에 알린다
+            kind = bf.KIND_KEY[key]
+            value, extracted = bf.extract_ref(kind, value)
+            self.ref_notes[key] = T[bf.NOTE_EXTRACTED[kind]] if extracted else ""
         draft = dict(self.drafts.get(key, {}))                # 고친 칸만 들고 있는다 — 안 고친 칸은 늘 저장된(최신) 값을 따른다(독립 검증 F1)
         draft[name] = value
         draft = {field: item for field, item in draft.items() if bf.dirty_names(key, base, {**base, field: item})}      # 저장된 값과 같아진 칸은 뺀다
@@ -321,6 +342,36 @@ class BlogsController:
             self.drafts[key] = draft
         else:
             self.drafts.pop(key, None)
+        self._follow_intro(key, name)
+        return True
+
+    INTRO_SOURCES = ("channel_role", "main_topics", "audience", "tone", "categories")
+
+    def _follow_intro(self, key, name):
+        """새 블로그의 소개글 — 역할·독자·문체·주제를 고를 때마다 그 값으로 만든 한 문장을 미리 넣는다(사용자가 소개글을 직접 고치기 전까지만). 이미 저장한 블로그는 건드리지 않는다(제안 줄이 그대로 있다)."""
+        if name not in self.INTRO_SOURCES or key not in self.adding or not self._is_fresh(key) or "intro" in self.touched.get(key, set()):
+            return
+        text = bf.suggest_intro(self.values(key))
+        if text and bf.shown(text, bf.SPEC["intro"].limit) != text:
+            text = ""                                                                                         # 키·토큰 모양이 섞인 글은 다른 칸에 옮겨 적지 않는다 — 제안 줄에 가려서 보이고 사용자가 눌러야 들어간다
+        draft = dict(self.drafts.get(key, {}))
+        if text:
+            draft["intro"] = text
+            self.auto_intro.add(key)
+        else:
+            draft.pop("intro", None)
+            self.auto_intro.discard(key)
+        if draft:
+            self.drafts[key] = draft
+        else:
+            self.drafts.pop(key, None)
+
+    def set_fold(self, section, opened):
+        """접힌 구역을 펼치거나 접었다는 것만 기억한다(화면이 다시 그려져도 그대로 — 파일에 닿지 않는다)."""
+        key = self.selected
+        if key is None or section not in bf.FOLDED_SECTIONS:
+            return False
+        (self.folds_open.add if opened else self.folds_open.discard)((key, section))
         return True
 
     def toggle_choice(self, name, value):
@@ -362,18 +413,18 @@ class BlogsController:
     def open_custom(self, name):
         """'직접 입력' 을 눌렀다 — 그 보기 칸의 입력 칸을 연다(쓴 글은 그대로 두고 입력 칸만 보인다)."""
         spec = bf.SPEC.get(name)
-        if spec is None or not spec.choices or self.data is None or self.busy or self.selected is None:
+        if spec is None or not (spec.choices or (spec.kind == "words" and spec.suggest)) or self.data is None or self.busy or self.selected is None:
             return False
         self.custom_open.add((self.selected, name))
         return True
 
     def suggestion_text(self, name, key=None):
-        """그 칸의 제안 문장(없으면 빈 글) — 별명은 종류 + 번호, 소개글은 지금 고른 값으로 만든 문장. 입력 칸에 넣는 글 그대로다(보이는 글은 따로 가려서 보인다)."""
+        """그 칸의 제안 문장(없으면 빈 글) — 소개글은 지금 고른 값으로 만든 문장이다(별명 제안은 이름 칸에 미리 넣는 것으로 바뀌었다). 입력 칸에 넣는 글 그대로다(보이는 글은 따로 가려서 보인다)."""
         key = key or self.selected
         spec = bf.SPEC.get(name)
         if spec is None or not spec.assist or key is None or self.data is None or key not in self.slot_map():
             return ""
-        return bf.suggest_alias(key) if spec.assist == "alias" else bf.suggest_intro(self.values(key))
+        return bf.suggest_intro(self.values(key))
 
     def apply_suggestion(self, name):
         """제안 문장을 입력 칸에 넣는다 — 사용자가 고쳐서 저장한다(넣는 것만으로는 저장되지 않는다)."""
@@ -401,9 +452,21 @@ class BlogsController:
     # ---- 쓰기(사용자가 눌렀을 때만) ----
     def problems(self, key):
         """그 슬롯의 칸 문제들 `{칸 이름: 문제 이름}` — 입력값을 다듬은 값의 검사 + 서비스가 거절하며 알려 준 칸."""
-        found = bf.check_all(key, self.values(key), self.extra_tags(key))
+        found = self._local_problems(key)
         for name, problem in self.service_problems.get(key, {}).items():
             found.setdefault(name, problem)
+        return found
+
+    def _local_problems(self, key):
+        """서비스를 부르기 전에 화면이 보는 문제들 — 서비스 생성자와 같은 판정(`check_all`) + 종류에 맞는 블로그 ID 또는 주소 규칙(서비스보다 엄격하지만 **사용자가 고친 값에만** 건다: 옛 파일의 값을 거절해 다른 칸 저장을 막지 않는다)."""
+        values = self.values(key)
+        found = bf.check_all(key, values, self.extra_tags(key))
+        if "display_name" in found:
+            found.pop("alias", None)                                                                          # 별명은 이름과 같은 값이라 같은 문제가 한 번 더 나오지 않게 한다(화면 칸은 이름 하나다)
+        if "blog_ref" in self.dirty_names(key) and found.get("blog_ref") in (None, "bad_ref"):
+            problem = bf.ref_kind_problem(bf.KIND_KEY[key], bf.normalize(bf.SPEC["blog_ref"], values.get("blog_ref")))
+            if problem:
+                found["blog_ref"] = problem
         return found
 
     @blocked_while_restoring
@@ -415,7 +478,7 @@ class BlogsController:
         names = self.dirty_names(key)
         if not names:
             return "nothing", None
-        problems = bf.check_all(key, self.values(key), self.extra_tags(key))
+        problems = self._local_problems(key)
         if problems:
             self.submitted.add(key)
             self.notice = ("error", T["blogs_save_invalid"])
@@ -488,7 +551,7 @@ class BlogsController:
             self.notice = ("ok", T["blogs_cloned"])
             if self._same_alias_as_source(work["key"], work["target"]):                                    # 복제하면 별명도 복사돼 두 카드의 제목이 같아진다 — 구분되는 제안 별명을 저장 전 초안으로 채워 둔다(고쳐서 저장할 수 있다)
                 suggestion = bf.suggest_alias(work["target"])
-                self.drafts[work["target"]] = {"alias": suggestion}
+                self.drafts[work["target"]] = {"display_name": suggestion}
                 self.seeded[work["target"]] = suggestion
                 self.notice = ("ok", f"{T['blogs_cloned']} {T['blogs_cloned_alias'].format(alias=bf.shown(suggestion, 30))}")
         else:
@@ -510,7 +573,10 @@ class BlogsController:
         kind = failure.kind if isinstance(failure, BlogFailure) else "other"
         problems = failure.problems if isinstance(failure, BlogFailure) else {}
         if problems:
-            self.service_problems[work["key"]] = dict(problems)
+            mapped = {}
+            for name, problem in problems.items():
+                mapped.setdefault("display_name" if name == "alias" else name, problem)                       # 별명 칸은 화면에 없다 — '블로그 이름' 한 칸이 같은 값을 정하므로 그 칸에 오류를 보인다
+            self.service_problems[work["key"]] = mapped
             self.submitted.add(work["key"])
         self.notice = ("error", T[FAILURE_TEXT.get(kind, "blogs_fail_other")])
         if kind == "conflict":
@@ -561,15 +627,27 @@ class BlogsController:
             if any(option["reason"] == T["bf_chip_other"] for option in options):
                 notes.append(T["bf_note_other"])
             view["extra"] = " ".join(notes)
+            view["custom"] = bf.words_custom_state(spec, raw, (key, spec.name) in self.custom_open) or bool(problem)        # 직접 추가 입력 칸은 접혀 있다 — 눌렀거나 제안에 없는 낱말이 적혀 있거나 오류가 있을 때 보인다
+            if spec.name == "main_topics" and bf.KIND_KEY[key] == "naver":                                           # 네이버 글 검토의 태그가 이 낱말이다 — 1개 이상 필요하다는 것을 칸 옆에서 미리 알린다
+                view["required_text"] = T["bf_need_one"]
+                view["hint"] = T["bf_hint_main_topics_naver"].format(limit=spec.limit, count=spec.count)
+                if not words and not problem:
+                    view["warning"] = T["bf_warn_topics_naver"]
         if spec.assist:                                                                        # 제안 문장(별명 — 종류 + 번호 / 소개글 — 고른 값으로 만든 문장): 이미 그 글을 쓰고 있으면 보이지 않는다
             suggestion = self.suggestion_text(spec.name, key)
             if suggestion and bf.clean_line(raw) != suggestion:
                 view["suggestion"] = {"label": T["bf_suggest_label"], "text": bf.shown(suggestion, 300), "button": T["bf_suggest_use"], "a11y": T["bf_suggest_a11y"].format(label=spec.label)}
         if spec.name == "blog_ref":
-            view["hint"] = T["bf_ref_help_naver" if bf.KIND_KEY[key] == "naver" else "bf_ref_help_web"]      # 주소는 사용자만 안다 — 종류마다 모양 도움말(예시는 가짜 아이디)
+            kind = bf.KIND_KEY[key]
+            texts = bf.REF_TEXT[kind]
+            view["label"], view["placeholder"], view["hint"] = T[texts["label"]], T[texts["placeholder"]], T[texts["help"]]      # 주소는 사용자만 안다 — 종류마다 이름표·예시·모양 도움말(예시는 가짜 아이디)
+            view["extra"] = self.ref_notes.get(key, "")
             if not problem:
-                same = bf.normalize(spec, raw).casefold()
-                if same and any(other != key and slot.blog_ref.casefold() == same for other, slot in self.slot_map().items()):
+                typed = bf.normalize(spec, raw)
+                same = typed.casefold()
+                if typed and "blog_ref" not in dirty_names and texts["warn"] and bf.ref_kind_problem(kind, typed):                  # 옛 파일의 값은 거절하지 않고 알리기만 한다
+                    view["warning"] = T[texts["warn"]]
+                elif same and any(other != key and slot.blog_ref.casefold() == same for other, slot in self.slot_map().items()):
                     view["warning"] = T["bf_warn_same_ref"]
         return view
 
@@ -585,12 +663,16 @@ class BlogsController:
         fresh = self._is_fresh(key)
         sections = []
         for section in bf.SECTIONS:
-            fields = [self._field(key, spec, values, dirty_names, shown) for spec in bf.fields_for(key) if spec.section == section]
+            fields = [self._field(key, spec, values, dirty_names, shown) for spec in bf.fields_for(key) if spec.section == section and spec.shown]
             if section == "basic" and key not in bf.GENERATION_SLOTS:                           # 후보 만들기는 네이버 블로그만 — 나머지는 꺼진 스위치와 이유(죽은 스위치가 아니라 이유가 있는 꺼짐)
                 fields.append({"name": "generation_enabled", "kind": "flag", "label": T["bf_label_generation_enabled"], "required": False, "required_text": "", "value": bool(slot.generation_enabled),
                                "hint": T["bf_hint_generation_off"], "error": "", "warning": "", "options": [], "extra": "", "disabled": True, "disabled_reason": T["bf_hint_generation_off"],
                                "placeholder": "", "changed": False, "custom": False, "suggestion": None, "assist": "", "readonly": False})
-            sections.append({"key": section, "title": T["blogs_sec_" + section], "desc": T["blogs_sec_" + section + "_desc"], "fields": fields})
+            fold = section in bf.FOLDED_SECTIONS                                                  # 접어 두는 구역(고급) — 처음엔 닫혀 있고 사용자가 펼쳤거나 안의 칸에 오류가 보이면 열려 있다
+            title = T["blogs_sec_" + section]
+            sections.append({"key": section, "title": title, "desc": T["blogs_sec_" + section + "_desc"], "fields": fields, "fold": fold,
+                             "open": (not fold) or (key, section) in self.folds_open or any(field["error"] for field in fields),
+                             "fold_show": T["bf_fold_show"], "fold_hide": T["bf_fold_hide"], "fold_a11y": T["bf_fold_a11y"].format(title=title)})
         clone_ok, clone_reason, clone_target = self.clone_info(key)
         can_clear = self.can_clear(key)
         busy = self.busy

@@ -391,6 +391,9 @@ class FieldView(QWidget):
                     chip = self._chip(label, option["label"], option["checked"], option["value"], lambda _=False, value=option["value"]: self.toggled_choice.emit(self.name, value))
                     self.chips[option["value"]] = chip
                     chips.append(chip)
+                self.custom_chip = self._chip(label, T["bf_custom_words"], bool(vm.get("custom")), "custom", lambda _=False: self.opened_custom.emit(self.name))      # 직접 추가 입력 칸은 접혀 있다(INPUTS-1)
+                self.custom_chip.setAccessibleName(T["bf_custom_words_a11y"].format(label=label))
+                chips.append(self.custom_chip)
                 column.addWidget(UI.chip_row(chips))
                 self.chip_group = ChipGroup(chips, self)
             elif self.kind == "line" and options:                                                 # 보기 하나 + '직접 입력'
@@ -547,8 +550,8 @@ class FieldView(QWidget):
             self.toggle.setChecked(bool(value))
             self.toggle.setText(T["bf_on" if value else "bf_off"])
             self.toggle.blockSignals(blocked)
-        if self.kind == "line" and self.custom_chip is not None:
-            self.edit.setVisible(bool(vm.get("custom")))                                          # 입력 칸은 '직접 입력' 일 때만
+        if self.kind in ("line", "words") and self.custom_chip is not None:
+            self.edit.setVisible(bool(vm.get("custom")))                                          # 입력 칸은 '직접 입력'·'직접 추가' 일 때만
         self.hint.set_text(vm["disabled_reason"] or vm["hint"])
         self.hint.setVisible(bool(vm["disabled_reason"] or vm["hint"]))
         self._show_lazy("extra", vm["extra"], bool(vm["extra"]))

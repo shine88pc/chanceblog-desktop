@@ -1,0 +1,398 @@
+"""입력 칸 정리 1차(INPUTS-1)의 블로그 관리 부분 시험(PySide6 없이 돈다 — CI 와 같은 조건).
+
+운영자 원칙: "이 칸에는 무엇을 키인하라고 놔둔 거지? 어떤 형식으로 적어야 하는 게 맞을까? 라는 고민이 있어서는 안 된다." — 사용자가 고민하지 않고 적을 수 있는 칸만 입력으로 남기고, 앱이 아는 값은 미리 채우거나 고르게 하고, 쓰이지 않는 칸은 접는다.
+
+지키는 것:
+  1) 이름과 별명은 화면에서 '블로그 이름' 한 칸이다. 저장 형식의 별명은 같은 값으로 따라가고, 화면에서 합쳐진 두 값이 다르게 저장돼 있던 파일은 건드리지 않는다.
+  2) 블로그 ID 또는 주소는 종류마다 다르게 묻는다 — 네이버는 아이디(주소를 붙여 넣으면 아이디만 뽑는다), Blogger 는 숫자, GitHub Pages 는 사이트 주소. 사용자가 새로 쓴 값에만 엄격하고 옛 파일의 값은 알리기만 한다.
+  3) 네이버의 주요 주제는 글 검토의 태그가 되므로 1개 이상 필요하다는 것을 저장 전에 알린다. 낱말 칸의 직접 추가 입력은 접혀 있다.
+  4) 새 블로그의 소개글은 고른 값으로 만든 한 문장이 미리 들어가고, 사용자가 고친 뒤에는 따라 바뀌지 않는다. 키·토큰 모양이 섞인 글은 옮겨 적지 않는다.
+  5) 아직 앱이 쓰지 않는 세 칸(우선·제외 키워드·선호 글 유형)은 '고급' 으로 접는다 — 접어도 저장된 값은 그대로이고, 안의 칸에 오류가 보이면 저절로 열린다.
+  6) 화면에서 숨겨지거나 합쳐진 칸의 저장된 값은 다른 칸을 저장해도 바뀌지 않는다(저장 형식·엔진 칸 그대로).
+실제 블로그 이름·아이디·주소는 이 시험에 없다(예시 값뿐).
+"""
+import dataclasses
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import service_support as ss  # noqa: E402
+
+from chanceblog_desktop.service import blog_profiles as bp  # noqa: E402
+from chanceblog_desktop.service import topic_files as tf  # noqa: E402
+from chanceblog_desktop.ui import blogs_adapter  # noqa: E402
+from chanceblog_desktop.ui.core import blog_form as bf  # noqa: E402
+from chanceblog_desktop.ui.core import blogs, blogs_view, jobs, text  # noqa: E402
+from test_ui_blogs_add import fields_of, fill_elsewhere  # noqa: E402,I001
+from test_ui_blogs_core import drive, load, new_controller, start_new  # noqa: E402,I001
+
+T = text.T
+SECRET = "AK" + "IA" + "ABCDEFGHIJKLMNOP"
+
+
+class RealBase(unittest.TestCase):
+    """진짜 서비스 + 임시 폴더 — 화면이 저장하는 파일 그대로를 본다."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.ctx = ss.make_ctx(tmp.name)
+        self.paths = tf.topic_paths(self.ctx.workspace)
+        self.provider = blogs_adapter.ServiceBlogsProvider(context_factory=lambda data_dir=None: self.ctx)
+
+    def controller(self):
+        controller = blogs_view.BlogsController(self.provider, jobs.JobRunner())
+        load(controller)
+        return controller
+
+    def stored(self):
+        return {profile.key: profile for profile in bp.read_snapshot(self.ctx).profiles}
+
+    def put(self, key, **values):
+        bp.save_slot(self.ctx, key, values, expected_version=bp.read_snapshot(self.ctx).version)
+
+
+# ---- 1) 이름과 별명은 한 칸 ----------------------------------------------------------------------------------------------------------------
+class NameMergeTest(RealBase):
+    def test_the_form_has_one_name_field_and_no_alias_field_while_the_stored_format_keeps_both(self):
+        controller = new_controller()
+        fields = fields_of(controller)
+        self.assertIn("display_name", fields)
+        self.assertNotIn("alias", fields)
+        self.assertEqual(fields["display_name"]["label"], "블로그 이름")
+        self.assertEqual([spec.name for spec in bf.FIELDS if not spec.shown], ["alias"], "화면 칸이 없는 것은 별명뿐이다")
+        for key in bp.SLOTS:
+            self.assertIn("alias", bp.form_fields(key), "저장 형식의 별명 칸은 그대로다")
+
+    def test_a_new_blog_gets_the_kind_and_number_name_and_saving_with_only_the_address_stores_it_as_both(self):
+        controller = self.controller()
+        key = start_new(controller, "naver")
+        self.assertEqual(fields_of(controller)["display_name"]["value"], "네이버 블로그 1")
+        controller.edit("blog_ref", "example-blog-a")
+        self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
+        slot = self.stored()[key]
+        self.assertEqual((slot.display_name, slot.alias, slot.blog_ref), ("네이버 블로그 1", "네이버 블로그 1", "example-blog-a"))
+
+    def test_typing_a_name_stores_the_same_text_as_the_display_name_and_the_alias(self):
+        controller = self.controller()
+        key = start_new(controller, "blogger")
+        controller.edit("display_name", "내 영문 블로그")
+        controller.edit("blog_ref", "2468013579")
+        self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
+        slot = self.stored()[key]
+        self.assertEqual((slot.display_name, slot.alias), ("내 영문 블로그", "내 영문 블로그"))
+        card = next(card for card in controller.view()["list"]["cards"] if card["key"] == key)
+        self.assertEqual((card["title"], card["headline"]), ("내 영문 블로그", "내 영문 블로그"), "카드의 제목도 이름도 같은 글이다")
+
+    def test_a_stored_pair_of_different_names_shows_the_alias_and_saving_another_field_keeps_both_values(self):
+        self.put("naver_a", display_name="표시 이름 하나", alias="별명 하나", blog_ref="example-blog-a")
+        controller = self.controller()
+        controller.select("naver_a")
+        self.assertEqual(fields_of(controller)["display_name"]["value"], "별명 하나", "앱 어디서나 보이는 이름은 별명이다")
+        self.assertFalse(controller.is_dirty("naver_a"))
+        controller.edit("intro", "한 줄 소개")
+        self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
+        slot = self.stored()["naver_a"]
+        self.assertEqual((slot.display_name, slot.alias, slot.intro), ("표시 이름 하나", "별명 하나", "한 줄 소개"), "이름 칸을 안 건드렸으면 두 저장 값은 그대로다")
+        controller.edit("display_name", "새 이름")
+        self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
+        slot = self.stored()["naver_a"]
+        self.assertEqual((slot.display_name, slot.alias), ("새 이름", "새 이름"), "이름 칸을 고치면 둘이 같은 값이 된다")
+
+    def test_a_too_long_name_is_one_error_on_the_name_field(self):
+        controller = new_controller()
+        controller.edit("display_name", "가" * 40)
+        status, problems = controller.start_save()
+        self.assertEqual((status, problems), ("invalid", {"display_name": "too_long"}), "별명이 같은 글이라 같은 문제가 한 번 더 나오지 않는다")
+        errors = {name: field["error"] for name, field in fields_of(controller).items() if field["error"]}
+        self.assertEqual(list(errors), ["display_name"])
+        self.assertIn("30", errors["display_name"])
+
+    def test_a_service_refusal_that_names_the_alias_shows_on_the_name_field(self):
+        controller = new_controller()
+        controller.edit("display_name", "고친 이름")
+        controller.provider.save_blog = lambda *a: (_ for _ in ()).throw(blogs.BlogFailure("x", code="CONTENT_INVALID", kind="invalid", problems={"alias": "key_shape"}))
+        self.assertEqual(drive(controller, controller.start_save), ("started", "failed", False))
+        self.assertEqual(fields_of(controller)["display_name"]["error"], T["bf_err_key_shape"])
+        controller.edit("display_name", "다시 고친 이름")
+        self.assertEqual(fields_of(controller)["display_name"]["error"], "", "그 칸을 다시 고치면 서비스가 알려 준 문제는 사라진다")
+
+    def test_an_unchanged_form_is_not_a_change(self):
+        controller = new_controller()
+        for key in controller.listed_keys():
+            controller.select(key)
+            self.assertEqual((controller.dirty_names(key), controller.is_dirty(key)), ((), False), key)
+        self.assertFalse(controller.has_unsaved())
+
+
+# ---- 2) 블로그 ID 또는 주소는 종류마다 다르게 ------------------------------------------------------------------------------------------------
+class RefKindTest(RealBase):
+    def test_pasted_addresses_give_only_the_id_or_the_number(self):
+        naver = (("https://blog.naver.com/example-blog", "example-blog"), ("http://blog.naver.com/example-blog/223456789", "example-blog"), ("blog.naver.com/example-blog", "example-blog"),
+                 ("https://m.blog.naver.com/example-blog?tab=1", "example-blog"), ("https://blog.naver.com/PostList.naver?blogId=example-blog&categoryNo=3", "example-blog"),
+                 ("https://blog.naver.com/BlogHome.naver?blogId=example_blog-1", "example_blog-1"))
+        for pasted, want in naver:
+            self.assertEqual(bf.extract_ref("naver", pasted), (want, True), pasted)
+        blogger = (("https://www.blogger.com/blog/posts/1234567890123456789", "1234567890123456789"), ("https://www.blogger.com/blog/settings/1234567890?hl=ko", "1234567890"),
+                   ("https://www.blogger.com/blog/posts/1234567890/edit/1", "1234567890"), ("https://www.blogger.com/blogger.g?blogID=987654321#allposts", "987654321"))
+        for pasted, want in blogger:
+            self.assertEqual(bf.extract_ref("blogger", pasted), (want, True), pasted)
+        for kind, pasted in (("naver", "example-blog"), ("naver", "https://example.com/example-blog"), ("naver", "https://blog.naver.com/"), ("naver", "내 블로그"), ("naver", "a b"),
+                             ("blogger", "1234567890"), ("blogger", "example-blog"), ("blogger", "https://www.blogger.com/"), ("blogger", "https://www.blogger.com/blog/posts/abc"), ("github", "https://example.github.io/")):
+            self.assertEqual(bf.extract_ref(kind, pasted), (pasted, False), (kind, pasted))
+        self.assertEqual(bf.extract_ref("naver", None), ("", False))
+
+    def test_the_label_the_example_and_the_help_follow_the_kind_and_say_what_to_type(self):
+        controller = new_controller()
+        want = {"naver_a": ("블로그 아이디", "예) example-blog", T["bf_ref_help_naver"]), "blogger_ko": ("블로그 번호", "숫자만 적어요", T["bf_ref_help_blogger"]),
+                "github_pages": ("사이트 주소", "https 로 시작하는 사이트 주소", T["bf_ref_help_github"])}
+        for key, (label, placeholder, hint) in want.items():
+            controller.select(key)
+            field = fields_of(controller)["blog_ref"]
+            self.assertEqual((field["label"], field["placeholder"], field["hint"]), (label, placeholder, hint), key)
+        self.assertIn("숫자", T["bf_ref_help_blogger"])
+        self.assertIn("주소가 아니에요", T["bf_ref_help_blogger"], "Blogger 의 번호는 주소가 아니라는 것을 칸 곁에서 먼저 알린다")
+
+    def test_pasting_a_naver_address_fills_only_the_id_and_says_so(self):
+        controller = new_controller("empty")
+        start_new(controller, "naver")
+        controller.edit("blog_ref", "https://blog.naver.com/example-blog/223456789")
+        field = fields_of(controller)["blog_ref"]
+        self.assertEqual((field["value"], field["extra"], field["error"]), ("example-blog", T["bf_note_extracted_naver"], ""))
+        controller.edit("blog_ref", "example-blog-b")
+        self.assertEqual(fields_of(controller)["blog_ref"]["extra"], "", "그냥 아이디를 치면 알림이 사라진다")
+
+    def test_pasting_a_blogger_address_fills_only_the_number_and_a_wrong_text_says_so_at_once(self):
+        controller = new_controller("empty")
+        start_new(controller, "blogger")
+        controller.edit("blog_ref", "https://www.blogger.com/blog/posts/1234567890123456789")
+        field = fields_of(controller)["blog_ref"]
+        self.assertEqual((field["value"], field["extra"], field["error"]), ("1234567890123456789", T["bf_note_extracted_blogger"], ""))
+        controller.edit("blog_ref", "example-blog")
+        field = fields_of(controller)["blog_ref"]
+        self.assertEqual(field["error"], T["bf_err_ref_blogger"], "치자마자 숫자가 아니라고 알린다")
+        self.assertEqual(T["bf_err_ref_blogger"], "주소가 아니라 숫자예요. 숫자만 적어 주세요.")
+
+    def test_a_wrong_shape_for_the_kind_stops_the_save_before_the_service(self):
+        for kind, wrong, easy in (("naver", "내 블로그", "bf_err_ref_naver"), ("blogger", "example-blog", "bf_err_ref_blogger"), ("github", "example.github.io", "bf_err_ref_github")):
+            controller = new_controller("empty")
+            key = start_new(controller, kind)
+            controller.edit("blog_ref", wrong)
+            calls = list(controller.provider.calls)
+            status, problems = controller.start_save()
+            self.assertEqual(status, "invalid", kind)
+            self.assertEqual(problems, {"blog_ref": {"naver": "bad_ref_naver", "blogger": "bad_ref_blogger", "github": "bad_ref_github"}[kind]}, kind)
+            self.assertEqual(controller.provider.calls, calls, "칸에 문제가 있으면 서비스를 부르지 않는다")
+            self.assertEqual(fields_of(controller)["blog_ref"]["error"], T[easy], key)
+
+    def test_a_right_shape_for_each_kind_is_saved(self):
+        for kind, good in (("naver", "example-blog"), ("blogger", "2468013579"), ("github", "https://example.github.io/")):
+            controller = self.controller()
+            key = start_new(controller, kind)
+            controller.edit("blog_ref", good)
+            self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False), kind)
+            self.assertEqual(self.stored()[key].blog_ref, good)
+
+    def test_an_old_value_with_another_shape_only_warns_and_never_blocks_saving_another_field(self):
+        self.put("blogger_ko", display_name="예시 블로그 다", blog_ref="example-blog-c")
+        controller = self.controller()
+        controller.select("blogger_ko")
+        field = fields_of(controller)["blog_ref"]
+        self.assertEqual((field["error"], field["warning"]), ("", T["bf_warn_ref_blogger"]), "옛 값은 오류가 아니라 알림이다")
+        controller.edit("intro", "한 줄 소개")
+        self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
+        slot = self.stored()["blogger_ko"]
+        self.assertEqual((slot.blog_ref, slot.intro), ("example-blog-c", "한 줄 소개"), "옛 값은 그대로 남는다")
+        controller.edit("blog_ref", "example-blog-d")
+        self.assertEqual(controller.start_save()[0], "invalid", "사용자가 새로 쓴 값에는 종류의 규칙을 건다")
+
+    def test_the_per_kind_rules_are_the_screens_and_the_service_still_accepts_what_it_accepted(self):
+        """화면 규칙은 서비스보다 엄격하지만(저장 전 안내), 서비스가 받는 값의 범위는 바뀌지 않았다 — 같은 값을 서비스에 직접 보내면 그대로 받는다."""
+        for key, value in (("naver_a", "example-blog"), ("blogger_ko", "example-blog-c"), ("github_pages", "https://example.github.io/")):
+            self.put(key, display_name="예시 이름", blog_ref=value)
+            self.assertEqual(self.stored()[key].blog_ref, value)
+
+
+# ---- 3) 주요 주제·직접 추가 ----------------------------------------------------------------------------------------------------------------
+class WordsTest(unittest.TestCase):
+    def test_a_naver_blog_needs_one_main_topic_and_says_so_before_saving(self):
+        controller = new_controller("empty")
+        start_new(controller, "naver")
+        field = fields_of(controller)["main_topics"]
+        self.assertEqual((field["required_text"], field["warning"]), (T["bf_need_one"], T["bf_warn_topics_naver"]))
+        self.assertEqual(T["bf_need_one"], "1개 이상 필요해요")
+        self.assertIn("태그", field["hint"])
+        controller.toggle_choice("main_topics", "소형가전")
+        field = fields_of(controller)["main_topics"]
+        self.assertEqual((field["required_text"], field["warning"]), (T["bf_need_one"], ""), "하나라도 고르면 주의가 사라진다")
+        controller.toggle_choice("main_topics", "소형가전")
+        self.assertEqual(fields_of(controller)["main_topics"]["warning"], T["bf_warn_topics_naver"], "다시 비우면 주의가 돌아온다")
+
+    def test_the_other_kinds_do_not_need_a_main_topic(self):
+        controller = new_controller("empty")
+        for kind in ("blogger", "github"):
+            start_new(controller, kind)
+            field = fields_of(controller)["main_topics"]
+            self.assertEqual((field["required_text"], field["warning"]), ("", ""), kind)
+            controller.revert()
+
+    def test_saving_a_naver_blog_without_a_topic_is_not_blocked_by_the_screen_because_the_stored_format_allows_it(self):
+        controller = new_controller("empty")
+        start_new(controller, "naver")
+        controller.edit("blog_ref", "example-blog")
+        self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False), "저장은 막지 않는다 — 글 검토 때 태그가 없다고 알려 주는 것을 저장 전에 미리 알릴 뿐이다")
+
+    def test_the_direct_add_box_is_folded_until_the_user_opens_it_or_a_word_is_not_in_the_suggestions(self):
+        controller = new_controller("empty")
+        start_new(controller, "naver")
+        for name in ("main_topics", "categories", "priority_keywords", "exclude_keywords"):
+            self.assertFalse(fields_of(controller)[name]["custom"], name)
+            self.assertTrue(controller.open_custom(name), name)
+            self.assertTrue(fields_of(controller)[name]["custom"], name)
+        other = new_controller("empty")
+        start_new(other, "naver")
+        other.edit("main_topics", "내가 만든 주제, 소형가전")
+        field = fields_of(other)["main_topics"]
+        self.assertTrue(field["custom"], "제안에 없는 낱말이 적혀 있으면 입력 칸이 열려 보인다(손으로 쓴 값을 숨기지 않는다)")
+        self.assertEqual(field["value"], "내가 만든 주제, 소형가전")
+
+    def test_the_hint_names_the_fold_button_the_user_will_see(self):
+        for name in ("bf_hint_main_topics", "bf_hint_categories", "bf_hint_priority_keywords", "bf_hint_exclude_keywords", "bf_hint_main_topics_naver"):
+            self.assertIn("‘직접 추가’", T[name], name)
+        self.assertEqual(T["bf_custom_words"], "직접 추가")
+
+
+# ---- 4) 새 블로그의 소개글 ----------------------------------------------------------------------------------------------------------------
+class IntroFollowTest(RealBase):
+    def test_the_intro_of_a_new_blog_follows_the_choices_until_the_user_edits_it(self):
+        controller = new_controller("empty")
+        start_new(controller, "naver")
+        self.assertEqual(fields_of(controller)["intro"]["value"], "")
+        controller.choose_option("channel_role", "정보 공유")
+        self.assertEqual(fields_of(controller)["intro"]["value"], "정보 공유 블로그예요.")
+        controller.choose_option("channel_role", "정보 공유")
+        self.assertEqual(fields_of(controller)["intro"]["value"], "", "고른 것을 도로 비우면 소개글도 비워진다(앱이 넣은 글이라)")
+        controller.choose_option("audience", "대학생")
+        first = fields_of(controller)["intro"]["value"]
+        self.assertTrue(first)
+        controller.edit("intro", "내가 쓴 소개")
+        controller.choose_option("tone", "친근한 말투")
+        self.assertEqual(fields_of(controller)["intro"]["value"], "내가 쓴 소개", "사용자가 고친 뒤에는 따라 바뀌지 않는다")
+
+    def test_a_choice_made_and_undone_leaves_no_unsaved_input_behind(self):
+        controller = new_controller("empty")
+        start_new(controller, "naver")
+        self.assertFalse(controller.has_unsaved(), "미리 넣은 이름뿐이면 사용자가 친 것이 아니다")
+        controller.choose_option("channel_role", "정보 공유")
+        self.assertTrue(controller.has_unsaved())
+        controller.choose_option("channel_role", "정보 공유")
+        self.assertFalse(controller.has_unsaved(), "앱이 넣은 소개글은 사용자가 친 것이 아니다")
+
+    def test_the_intro_of_a_saved_blog_is_never_filled_by_the_app(self):
+        controller = new_controller()
+        controller.select("naver_a")
+        before = controller.values("naver_a")["intro"]
+        controller.choose_option("audience", "여행자")
+        self.assertEqual(controller.values("naver_a")["intro"], before)
+
+    def test_a_key_shaped_text_is_not_copied_into_the_intro_and_stays_a_masked_suggestion(self):
+        controller = new_controller("empty")
+        start_new(controller, "naver")
+        controller.open_custom("audience")
+        controller.edit("audience", "독자 " + SECRET)
+        field = fields_of(controller)["intro"]
+        self.assertEqual(field["value"], "", "비밀 모양 글을 다른 칸에 옮겨 적지 않는다")
+        self.assertNotIn(SECRET, field["suggestion"]["text"])
+
+    def test_the_followed_intro_is_saved_with_the_blog(self):
+        controller = self.controller()
+        key = start_new(controller, "naver")
+        controller.edit("blog_ref", "example-blog")
+        controller.choose_option("channel_role", "정보 공유")
+        self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
+        self.assertEqual(self.stored()[key].intro, "정보 공유 블로그예요.")
+
+
+# ---- 5) 고급(접기) ----------------------------------------------------------------------------------------------------------------------
+class AdvancedFoldTest(RealBase):
+    def sections(self, controller):
+        return {section["key"]: section for section in controller.view()["form"]["sections"]}
+
+    def test_the_advanced_section_is_last_and_closed_and_the_others_are_never_folded(self):
+        controller = new_controller()
+        sections = self.sections(controller)
+        self.assertEqual(list(sections), ["basic", "more", "look", "topic"])
+        self.assertEqual([sections[key]["fold"] for key in sections], [False, False, False, True])
+        self.assertEqual((sections["topic"]["title"], sections["topic"]["open"]), ("고급(선택)", False))
+        self.assertEqual([field["name"] for field in sections["topic"]["fields"]], ["priority_keywords", "exclude_keywords", "preferred_post_types"])
+        self.assertTrue(sections["topic"]["desc"].startswith("아직 앱이 쓰지 않아요."), "안 쓰는 칸이라는 것을 접힌 곳의 설명이 먼저 말한다")
+        self.assertTrue(all(sections[key]["open"] for key in ("basic", "more", "look")))
+
+    def test_opening_and_closing_only_remembers_the_fold_and_never_touches_the_data(self):
+        controller = new_controller()
+        calls = list(controller.provider.calls)
+        self.assertTrue(controller.set_fold("topic", True))
+        self.assertTrue(self.sections(controller)["topic"]["open"])
+        self.assertFalse(controller.is_dirty("naver_a"))
+        self.assertTrue(controller.set_fold("topic", False))
+        self.assertFalse(self.sections(controller)["topic"]["open"])
+        self.assertFalse(controller.set_fold("basic", True), "접는 구역이 아니면 받지 않는다")
+        self.assertEqual((controller.provider.calls, controller.has_unsaved()), (calls, False))
+
+    def test_the_fold_stays_open_for_that_blog_only(self):
+        controller = new_controller()
+        controller.set_fold("topic", True)
+        controller.select("naver_b")
+        self.assertFalse(self.sections(controller)["topic"]["open"])
+        controller.select("naver_a")
+        self.assertTrue(self.sections(controller)["topic"]["open"])
+
+    def test_an_error_inside_the_fold_opens_it_by_itself(self):
+        controller = new_controller()
+        controller.edit("priority_keywords", "숙박, 지역")
+        controller.edit("exclude_keywords", "지역")
+        status, problems = controller.start_save()
+        self.assertEqual(status, "invalid")
+        self.assertIn("priority_keywords", problems)
+        self.assertTrue(self.sections(controller)["topic"]["open"], "접힌 곳 안의 오류를 숨겨 두지 않는다")
+
+    def test_saved_advanced_values_stay_when_other_fields_are_saved(self):
+        self.put("naver_a", display_name="예시 블로그 가", blog_ref="example-blog-a", priority_keywords=("숙박",), exclude_keywords=("지역",), preferred_post_types=("정보형",))
+        controller = self.controller()
+        controller.select("naver_a")
+        controller.edit("display_name", "고친 이름")
+        controller.edit("intro", "한 줄 소개")
+        self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
+        slot = self.stored()["naver_a"]
+        self.assertEqual((slot.priority_keywords, slot.exclude_keywords, slot.preferred_post_types), (("숙박",), ("지역",), ("정보형",)), "접어 둔 칸의 저장된 값은 그대로다")
+        values = controller.values("naver_a")
+        self.assertEqual((values["priority_keywords"], values["exclude_keywords"]), ("숙박", "지역"), "접힌 칸에도 저장된 값이 그대로 담겨 있다")
+
+    def test_the_text_still_says_the_three_fields_are_only_saved(self):
+        for claim in ("점수", "가산", "거르", "걸러", "반영돼요", "추천해"):
+            self.assertNotIn(claim, T["blogs_sec_topic_desc"], claim)
+        self.assertIn("지금 저장만 해요", T["blogs_sec_topic_desc"])
+        self.assertIn("아직 연결되어 있지 않아요", T["blogs_sec_topic_desc"])
+
+
+# ---- 6) 결정표와 화면 ---------------------------------------------------------------------------------------------------------------------
+class DecisionTableTest(unittest.TestCase):
+    def test_the_blog_screen_text_fields_match_the_decision_table_for_every_kind(self):
+        """`docs/UI_INPUTS.md` 의 블로그 관리 행: 글 칸(한 줄·낱말·주소) 이름들 — 합쳐지거나 빠진 칸이 화면에 몰래 돌아오지 않는다."""
+        controller = new_controller("empty")
+        for kind in ("naver", "blogger", "github"):
+            start_new(controller, kind)
+            kinds = {name: field["kind"] for name, field in fields_of(controller).items()}
+            typed = sorted(name for name, field_kind in kinds.items() if field_kind in ("line", "ref", "words"))
+            self.assertEqual(typed, sorted(["display_name", "blog_ref", "channel_role", "main_topics", "audience", "tone", "categories", "intro", "priority_keywords", "exclude_keywords"]), kind)
+            self.assertEqual(sorted(name for name, field_kind in kinds.items() if field_kind == "path"), ["cover_image", "profile_image"], "이미지는 위치를 고르는 읽기 전용 칸이다")
+            controller.revert()
+
+
+if __name__ == "__main__":
+    unittest.main()
