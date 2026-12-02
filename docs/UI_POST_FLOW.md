@@ -539,7 +539,7 @@ D-18 은 14항목이고 아래는 이를 하위 기능까지 풀어 25줄로 적
 | E05 | 나가기 보호 — 세 갈래·Esc·목록으로·메뉴·창 닫기·close_post | 컨트롤러 · 셸 · 화면 | 글 고치기 | `PostEditLeaveTest` `PostEditLeaveQtTest` |
 | E06 | 막힘 줄 아래 `이 글 고치기`·걸린 글 안내의 꼬리 | 컨트롤러 · 화면 | 글 고치기 | `PostEditSectionsTest` `PostEditFixSentenceTest` `PostEditFixAndCopyQtTest` |
 | E07 | 복제해서 새 글로 가져오기·같은 제목 안내 | 컨트롤러 · 가져오기 대화 | 글 고치기 | `PostEditCopyTest` `PostEditSameTitleTest` `PostEditFixAndCopyQtTest` |
-| E08 | 운영자 경로 끝까지(실제 서비스) | 어댑터 · 화면 | 글 고치기 | `PostEditOperatorPathTest` `PostEditOperatorPathQtTest` |
+| E08 | 운영자 경로 끝까지(실제 서비스 — 화면은 꺼진 세계와 켠 세계 둘 다) | 어댑터 · 화면 | 글 고치기 | `PostEditOperatorPathTest` `PostEditOperatorPathQtTest` |
 | E09 | 가짜 공급자와 실제 서비스가 같은 일을 한다 | 가짜 공급자 | 글 고치기 | `PostEditFakeMatchesRealTest` |
 | E10 | 어댑터가 서비스를 부르는 길 열일곱 · 소스 모양 | 어댑터 · 소스 | 글 고치기 | `PostEditAdapterShapeTest` `PostEditTextTest` |
 | E11 | 꺼진 세계·켠 세계 — 올리기 구역·복제 | 화면 | 글 고치기 | `PostEditWorldsTest` |
