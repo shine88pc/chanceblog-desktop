@@ -640,6 +640,7 @@ L8b 의 독립 검증(S·Q 모두 pass, 필수 0)이 남긴 권고 넷을 같은
 | `NET_BLOGGER_OAUTH` | False | `net_blogger_oauth_enabled()` | `blogger_oauth`·`blogger_read` | 없음 |
 | `NET_BLOGGER_DRAFT` | False | `net_blogger_draft_enabled()` | `blogger_draft` | `EXTERNAL_WRITE`·`NET_BLOGGER_OAUTH` |
 | `UPDATE_APPLY` | False | `update_apply_enabled()` | (설치 도구 넘기기·시작 때 점검 표식 — 용도 없음, `require_update_apply`) | — |
+| `NET_AI_ASSIST` | False | `net_ai_assist_enabled()` | `ai_assist` | 없음(바깥 상태를 바꾸지 않는 접속이라 `EXTERNAL_WRITE` 는 요구하지 않는다) |
 
 ### 용도 표
 
@@ -653,6 +654,7 @@ L8b 의 독립 검증(S·Q 모두 pass, 필수 0)이 남긴 권고 넷을 같은
 | `blogger_oauth` | `NET_BLOGGER_OAUTH` | 아니오(내용을 쓰지 않는 로그인) | BLOGGER |
 | `blogger_read` | `NET_BLOGGER_OAUTH` | 아니오(Blogger 읽기 요청) | BLOGGER |
 | `blogger_draft` | `NET_BLOGGER_OAUTH` + `NET_BLOGGER_DRAFT` | 예(초안 저장 POST) | BLOGGER |
+| `ai_assist` | `NET_AI_ASSIST` | 아니오(바깥 상태를 바꾸지 않는 접속 — 글 일부를 보내고 보완 글을 돌려받는다) | AI-2 |
 
 ### 출하 표와 자가 점검
 
@@ -692,6 +694,7 @@ L8b 의 독립 검증(S·Q 모두 pass, 필수 0)이 남긴 권고 넷을 같은
 | `blogger_oauth` | `oauth2.googleapis.com` | POST `/token`·`/revoke` 둘뿐(양식 인코딩, 본문 4 KiB 이하) | 없음 | BLOGGER |
 | `blogger_read` | `googleapis.com` 의 `www` 호스트 | GET `/blogger/v3/blogs/<번호>`·`…/posts`·`…/posts/<번호>`(번호는 숫자 25자 이하) | 길마다 고정(`status=DRAFT&orderBy=UPDATED&maxResults=5&fetchBodies=false&view=ADMIN`·`view=ADMIN`) | BLOGGER |
 | `blogger_draft` | `googleapis.com` 의 `www` 호스트 | POST `/blogger/v3/blogs/<번호>/posts`(JSON 본문 1 MiB 이하) | `isDraft=true` | BLOGGER |
+| `ai_assist` | `generativelanguage.googleapis.com` | POST `/v1beta/models/<모델>:generateContent` 하나뿐(모델 이름은 소스의 고정 표 다섯 가운데 하나여야 하고 표 밖은 접속 전에 거절 — JSON 본문 64 KiB 이하, 응답 256 KiB 이하, 총 90초, 이동 0번). 키는 `Authorization` 이 아니라 머리글 `x-goog-api-key` 로만 보낸다(표의 `key_header` 칸 — 허용 이름은 이것 하나) | 없음 | AI-2 |
 
 브라우저로만 여는 주소(로그인 안내)와 git 이 접속하는 곳은 이 표에 없다(앱이 접속하지 않는다).
 
@@ -699,12 +702,12 @@ L8b 의 독립 검증(S·Q 모두 pass, 필수 0)이 남긴 권고 넷을 같은
 
 | 항목 | 값 |
 |---|---|
-| 시간 | 연결 10초 · 소켓 작업 한 번 15초 · **요청 하나의 총 30초**(마감 감시) · 내려받기는 용도 표가 정한다 |
-| 크기 | 받는 본문 기본 1 MiB(`blogger_*` 2 MiB·`pages_site` 20 MiB) · 보내는 본문은 길마다 한도 · 받은 머리글 64 KiB·100개 · 읽은 바이트 **전체**는 본문 상한 x 2 + 128 KiB 를 넘으면 끊는다(트레일러·`100 Continue`·1바이트 덩어리 홍수도, D-738) |
+| 시간 | 연결 10초 · 소켓 작업 한 번 15초 · **요청 하나의 총 30초**(마감 감시 — `ai_assist` 만 90초) · 내려받기는 용도 표가 정한다 |
+| 크기 | 받는 본문 기본 1 MiB(`blogger_*` 2 MiB·`pages_site` 20 MiB·`ai_assist` 256 KiB) · 보내는 본문은 길마다 한도 · 받은 머리글 64 KiB·100개 · 읽은 바이트 **전체**는 본문 상한 x 2 + 128 KiB 를 넘으면 끊는다(트레일러·`100 Continue`·1바이트 덩어리 홍수도, D-738) |
 | 이동(3xx) | **기본 거절**. `pages_site` 만 같은 호스트 최대 2번, 다른 호스트는 용도 표의 `redirect_hosts` 에 있을 때만 · 매 단계 표와 견준다 · 다른 호스트에는 토큰을 보내지 않는다 · 주소로 읽을 수 없는 `Location`(`//[x` 처럼 대괄호가 안 맞는 글)은 서버 글 없이 고정 문구의 `NET_RESPONSE_INVALID`(이유: 이동)로 끝난다(D-739) |
 | 재시도 | 클라이언트 자체 **0**(호출하는 쪽 규칙: 일시 오류 최대 1번). 쓰기 요청의 '보낸 뒤 실패' 는 `outcome_unknown=True` 로 알리고 자동으로 다시 보내지 않는다 |
 | 쿨다운 | 같은 용도가 연속 3번 실패하면 5분 쉼(10분·20분·상한 30분) — 400·422·429 는 세지 않는다(공개 사이트 확인은 글이 열릴 때까지 이어지는 정상 답 404 도 세지 않는다 — 용도 표의 `uncounted_statuses`) · 쉬는 중·진행 중인 같은 용도의 두 번째 요청은 접속 없이 `NET_COOLDOWN` |
-| 요청에 싣는 것 | 표의 머리글뿐: `Host`·`User-Agent`(`ChanceBlogDesktop/<버전>` — 버전 번호가 앱에서 나가는 유일한 값. 다만 `update_check` 만은 버전도 싣지 않고 제품 이름 `ChanceBlogDesktop` 뿐이다, D-790)·`Accept`·`Accept-Encoding: identity`·`Connection: close`·본문 길의 `Content-Type`·`Content-Length`·Blogger 읽기·쓰기만 `Authorization: Bearer`·`pages_site` 만 `Cache-Control: no-cache`. `Cookie`·`Referer`·사용자 이름·컴퓨터 이름·경로는 **싣지 않는다** |
+| 요청에 싣는 것 | 표의 머리글뿐: `Host`·`User-Agent`(`ChanceBlogDesktop/<버전>` — 버전 번호가 앱에서 나가는 유일한 값. 다만 `update_check` 만은 버전도 싣지 않고 제품 이름 `ChanceBlogDesktop` 뿐이다, D-790)·`Accept`·`Accept-Encoding: identity`·`Connection: close`·본문 길의 `Content-Type`·`Content-Length`·Blogger 읽기·쓰기만 `Authorization: Bearer`·`ai_assist` 만 키를 `x-goog-api-key` 머리글로(`Authorization` 은 싣지 않는다 — 허용 이름은 이 하나뿐이다)·`pages_site` 만 `Cache-Control: no-cache`. `Cookie`·`Referer`·사용자 이름·컴퓨터 이름·경로는 **싣지 않는다** |
 | 응답 | 데이터로만 읽는다: 크기를 먼저 보고 바이트로 받음 → UTF-8 엄격 → 엄격한 JSON(중복 키·`NaN`·깊이 20 초과·정수 20자리 초과·문자열 100만 글자 초과 거절) → 용도별 모양 검사(모르는 필드는 읽지도 않는다). 응답 속 주소·글은 요청·경로·명령·문구에 쓰지 않는다 |
 | 접속 기록 | 메모리 고리 50건(시각·용도·호스트·방법·길 이름(숫자 번호는 `<번호>`)·상태 또는 오류 코드·바이트·시간). **파일에 쓰지 않는다**. 보는 곳: `doctor` 의 '인터넷 접속' 줄 |
 

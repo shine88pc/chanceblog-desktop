@@ -3,7 +3,7 @@
 지키는 것:
   1) 관련 상수 여섯(외부 쓰기·가지 올리기·사이트 확인·Blogger 로그인·Blogger 초안·Blogger 입력)의 **64가지 조합마다** `read_open_state()` 의 값이 (가) 이 시험이 따로 적은 진리표와
      (나) 실제 관문(`require_net`·`require_external_write`·`connections.accepts_input`)의 통과·거절과 모두 같다 — 화면의 판정과 서비스 관문이 어긋나면 단추가 켜졌는데 서비스가 거절하거나 그 반대가 된다.
-  2) 상수 아홉의 512가지 조합 전부에서 열린 스위치 이름(`names`)이 `capabilities.open_switch_names()` 와 같고 용도 이름(`kinds`)이 이름과 개수가 같다(정보 카드가 거짓이 되지 않게).
+  2) 상수 열의 1,024가지 조합 전부에서 열린 스위치 이름(`names`)이 `capabilities.open_switch_names()` 와 같고 용도 이름(`kinds`)이 이름과 개수가 같다(정보 카드가 거짓이 되지 않게).
   3) 참 비슷한 값(1·'yes' …)은 열림이 아니다 · 부를 때마다 읽는다(캐시 없음) · 값은 읽기 전용이다 · 이 모듈은 관문 함수를 부르지 않는다.
   4) 소스: 읽는 함수 이름만 쓰고 스위치 상수 이름·`= True`·동적 접근·관문 호출이 없고, 가져오는 것은 읽는 함수 모듈 하나뿐이다.
 스위치는 `mock.patch.object` 로 임시로만 연다(끝나면 원래대로).
@@ -30,20 +30,20 @@ from chanceblog_desktop.ui.core.text import T  # noqa: E402
 
 SOURCE = ROOT / "src" / "chanceblog_desktop" / "ui" / "core" / "open_state.py"
 SIX = ("EXTERNAL_WRITE", "PAGES_BRANCH_PUSH", "NET_PAGES_SITE", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "BLOGGER_OAUTH_INPUT")
-NINE = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY")
+TEN = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY", "NET_AI_ASSIST")        # AI-2a 의도적 갱신: 열째 스위치 `NET_AI_ASSIST` 를 더하고 변수 이름을 NINE 에서 TEN 으로 맞췄다
 # 스위치 → 그 용도 이름(이 시험이 코드와 따로 적은 표)
 KIND_OF = {"PAGES_BRANCH_PUSH": "pages_branch", "NET_PAGES_SITE": "pages_site", "BLOGGER_OAUTH_INPUT": "blogger_input", "NET_BLOGGER_OAUTH": "blogger_oauth", "NET_BLOGGER_DRAFT": "blogger_draft",
-           "NET_UPDATE_CHECK": "update_check", "UPDATE_APPLY": "update_apply", "LOCAL_OCR": "local_ocr", "EXTERNAL_WRITE": "external_write"}
+           "NET_UPDATE_CHECK": "update_check", "UPDATE_APPLY": "update_apply", "LOCAL_OCR": "local_ocr", "EXTERNAL_WRITE": "external_write", "NET_AI_ASSIST": "ai_assist"}
 LOOK_ALIKES = (1, "yes", "True", [1], object(), 2, "1")
 READERS = ("external_write_enabled", "pages_branch_push_enabled", "net_pages_site_enabled", "net_blogger_oauth_enabled", "net_blogger_draft_enabled", "blogger_oauth_input_enabled",
-           "net_update_check_enabled", "update_apply_enabled", "local_ocr_enabled")
+           "net_update_check_enabled", "update_apply_enabled", "local_ocr_enabled", "net_ai_assist_enabled")
 FIELDS = ["pages_push", "pages_site", "blogger_input", "blogger_login", "blogger_draft", "names", "kinds"]
 
 
 def opened(names, **extra):
     """켜진 상수 이름들을 한꺼번에 임시로 연다(`with` 로 쓴다) — 나머지는 글자 그대로 False."""
     stack = contextlib.ExitStack()
-    for name in NINE:
+    for name in TEN:
         stack.enter_context(mock.patch.object(capabilities, name, name in names))
     for name, value in extra.items():
         stack.enter_context(mock.patch.object(capabilities, name, value))
@@ -135,10 +135,11 @@ class OpenStateTruthTableTest(unittest.TestCase):
                     self.assertIs(type(getattr(state, name)), bool, name)
 
     def test_names_and_kinds_follow_every_one_of_the_512_combinations_of_all_nine_switches(self):
-        """정보 카드가 거짓이 되지 않게 — 열린 스위치 이름은 `open_switch_names()` 와 같고, 용도 이름은 열린 스위치마다 하나씩 `KINDS` 의 순서로 나온다."""
+        """정보 카드가 거짓이 되지 않게 — 열린 스위치 이름은 `open_switch_names()` 와 같고, 용도 이름은 열린 스위치마다 하나씩 `KINDS` 의 순서로 나온다.
+        (AI-2a 의도적 갱신: 스위치가 열이 되어 조합이 512가지에서 1,024가지로 늘었다 — 시험 이름은 id 를 지키려고 옛 글 그대로다.)"""
         ran = 0
-        for bits in itertools.product((False, True), repeat=len(NINE)):
-            on = {name for name, bit in zip(NINE, bits) if bit}
+        for bits in itertools.product((False, True), repeat=len(TEN)):
+            on = {name for name, bit in zip(TEN, bits) if bit}
             with self.subTest(on=sorted(on)), opened(on):
                 state = open_state.read_open_state()
                 self.assertEqual(state.names, capabilities.open_switch_names())
@@ -148,26 +149,26 @@ class OpenStateTruthTableTest(unittest.TestCase):
                 self.assertEqual(len(state.kinds), len(state.names), "열린 스위치 하나에 용도 이름 하나")
                 self.assertEqual(shown(state), table(on))
                 ran += 1
-        self.assertEqual(ran, 512)
+        self.assertEqual(ran, 1024)
 
     def test_the_kind_table_covers_every_switch_exactly_once(self):
-        self.assertEqual(sorted(NINE), sorted(capabilities.SWITCH_NAMES), "스위치가 늘었다 — 용도 이름 표와 이 시험의 표를 함께 늘린다")
+        self.assertEqual(sorted(TEN), sorted(capabilities.SWITCH_NAMES), "스위치가 늘었다 — 용도 이름 표와 이 시험의 표를 함께 늘린다")
         self.assertEqual(sorted(KIND_OF), sorted(capabilities.SWITCH_NAMES))
         self.assertEqual(sorted(KIND_OF.values()), sorted(open_state.KINDS))
         self.assertEqual(len(set(open_state.KINDS)), len(open_state.KINDS))
-        self.assertEqual(open_state.KINDS, ("pages_branch", "pages_site", "blogger_input", "blogger_oauth", "blogger_draft", "update_check", "update_apply", "local_ocr", "external_write"),
+        self.assertEqual(open_state.KINDS, ("pages_branch", "pages_site", "blogger_input", "blogger_oauth", "blogger_draft", "update_check", "update_apply", "local_ocr", "external_write", "ai_assist"),
                          "카드에 보이는 순서가 바뀌었다 — 일부러 바꿨다면 이 시험의 글도 고친다")
         for kind in open_state.KINDS:
             self.assertNotIn(kind, capabilities.SWITCH_NAMES, "용도 이름은 스위치 이름과 겹치지 않는다")
 
     def test_look_alike_values_never_read_as_open_even_when_everything_else_is_open(self):
-        everything = {name: True for name in NINE}
-        with opened(set(NINE)):
+        everything = {name: True for name in TEN}
+        with opened(set(TEN)):
             state = open_state.read_open_state()
-            self.assertEqual((shown(state), state.names), (table(set(NINE)), capabilities.SWITCH_NAMES))
-        for name in NINE:
+            self.assertEqual((shown(state), state.names), (table(set(TEN)), capabilities.SWITCH_NAMES))
+        for name in TEN:
             for value in LOOK_ALIKES:
-                with self.subTest(name=name, value=repr(value)[:20]), opened(set(NINE), **{name: value}):
+                with self.subTest(name=name, value=repr(value)[:20]), opened(set(TEN), **{name: value}):
                     on = set(everything) - {name}
                     state = open_state.read_open_state()
                     self.assertEqual(shown(state), table(on), f"{name}={value!r}")
@@ -198,12 +199,12 @@ class OpenStateTruthTableTest(unittest.TestCase):
     def test_reading_never_calls_a_gate_or_changes_a_switch(self):
         """화면은 관문을 부르지 않는다(관문을 부르는 함수는 진입점 표에 올라야 한다) — 읽기에는 관문 함수가 한 번도 불리지 않고 상수는 그대로다."""
         boom = mock.Mock(side_effect=AssertionError("관문을 불렀다"))
-        before = {name: getattr(capabilities, name) for name in NINE}
+        before = {name: getattr(capabilities, name) for name in TEN}
         with mock.patch.object(capabilities, "require_external_write", boom), mock.patch.object(capabilities, "require_net", boom), mock.patch.object(capabilities, "require_local_ocr", boom), \
-                mock.patch.object(capabilities, "require_update_apply", boom), opened(set(NINE)):
+                mock.patch.object(capabilities, "require_update_apply", boom), opened(set(TEN)):
             state = open_state.read_open_state()
         self.assertEqual(boom.call_count, 0)
-        self.assertEqual({name: getattr(capabilities, name) for name in NINE}, before)
+        self.assertEqual({name: getattr(capabilities, name) for name in TEN}, before)
         self.assertTrue(state.pages_push and state.blogger_draft)
 
 
@@ -233,10 +234,10 @@ class OpenStateSourceTest(unittest.TestCase):
     def test_no_switch_name_no_true_assignment_no_gate_call_no_dynamic_access(self):
         for node in ast.walk(self.tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                self.assertNotIn(node.value, NINE, "스위치 이름을 글자로 쓰지 않는다")
+                self.assertNotIn(node.value, TEN, "스위치 이름을 글자로 쓰지 않는다")
             if isinstance(node, (ast.Name, ast.Attribute)):
                 name = node.id if isinstance(node, ast.Name) else node.attr
-                self.assertNotIn(name, NINE, "스위치 이름을 이름으로 쓰지 않는다")
+                self.assertNotIn(name, TEN, "스위치 이름을 이름으로 쓰지 않는다")
                 self.assertFalse(name.startswith("require_"), "관문 함수를 부르지 않는다")
                 self.assertNotIn(name, {"SWITCH_NAMES", "NET_USES", "getattr", "setattr", "vars", "globals", "locals", "eval", "exec", "__import__", "open", "environ", "getenv"}, name)
             if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Constant):
@@ -259,7 +260,7 @@ class OpenStateSourceTest(unittest.TestCase):
                 self.assertEqual(node.decorator_list, [], "캐시 장식자가 없다")
         names = {node.targets[0].id for node in self.tree.body if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)}
         self.assertEqual(names, {"KIND_PAGES_BRANCH", "KIND_PAGES_SITE", "KIND_BLOGGER_INPUT", "KIND_BLOGGER_OAUTH", "KIND_BLOGGER_DRAFT", "KIND_UPDATE_CHECK", "KIND_UPDATE_APPLY", "KIND_LOCAL_OCR",
-                                 "KIND_EXTERNAL_WRITE", "KINDS", "__all__"}, "모듈 맨 위에 읽은 값을 담아 두는 변수가 없다(용도 이름 표뿐)")
+                                 "KIND_EXTERNAL_WRITE", "KIND_AI_ASSIST", "KINDS", "__all__"}, "모듈 맨 위에 읽은 값을 담아 두는 변수가 없다(용도 이름 표뿐)")
 
     def code_only(self):
         """설명 글(머리글)을 뺀 코드 — 설명이 금지 낱말을 '쓰지 않는다' 고 말해도 걸리지 않게 이름·글자열만 본다."""

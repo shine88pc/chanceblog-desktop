@@ -41,6 +41,8 @@ SITE_URL = f"https://{SITE}/blog/posts.json?cb=app"
 BLOG = "https://www.googleapis.com/blogger/v3/blogs/123456"
 JSON = [("Content-Type", "application/json")]
 OK_JSON = ns.http_response(200, headers=JSON, body=b'{"id": "1"}')
+AI_HOST = "generativelanguage.googleapis.com"                                       # AI-2a — 새 용도 `ai_assist` 의 호스트(손으로 적은 값 — 코드의 상수와 따로)
+AI_URL = f"https://{AI_HOST}/v1beta/models/gemini-3.6-flash:generateContent"
 ALL_SWITCHES = ns.ALL_NET_SWITCHES
 
 
@@ -79,14 +81,16 @@ class GateTest(unittest.TestCase):
 
     def test_client_refuses_before_any_transport_when_the_switch_is_off(self):
         """NT-17 — 용도마다 스위치가 꺼져 있으면 전송기 호출 0·알맞은 오류 코드, 쿨다운·기록도 건드리지 않는다."""
-        wanted = {"update_check": "NETWORK_DISABLED", "pages_site": "EXTERNAL_WRITE_DISABLED", "blogger_oauth": "NETWORK_DISABLED", "blogger_read": "NETWORK_DISABLED", "blogger_draft": "EXTERNAL_WRITE_DISABLED"}
-        urls = {"update_check": UPDATE_URL, "pages_site": SITE_URL, "blogger_oauth": "https://oauth2.googleapis.com/token", "blogger_read": BLOG, "blogger_draft": BLOG + "/posts?isDraft=true"}
+        # AI-2a 의도적 갱신: 새 용도 `ai_assist` 도 스위치가 꺼져 있으면 전송기 0·`NETWORK_DISABLED`(윗 스위치를 요구하지 않는 용도라 `EXTERNAL_WRITE_DISABLED` 가 아니다) — 줄마다 한 칸씩만 더했고 기존 단언은 그대로다
+        wanted = {"update_check": "NETWORK_DISABLED", "pages_site": "EXTERNAL_WRITE_DISABLED", "blogger_oauth": "NETWORK_DISABLED", "blogger_read": "NETWORK_DISABLED", "blogger_draft": "EXTERNAL_WRITE_DISABLED",
+                  "ai_assist": "NETWORK_DISABLED"}
+        urls = {"update_check": UPDATE_URL, "pages_site": SITE_URL, "blogger_oauth": "https://oauth2.googleapis.com/token", "blogger_read": BLOG, "blogger_draft": BLOG + "/posts?isDraft=true", "ai_assist": AI_URL}
         for use, code in wanted.items():
             with self.subTest(use=use):
                 env = ns.Harness(self, OK_JSON, switches=())
                 with env, og.Tripwire() as wire:
                     with self.assertRaises(AppError) as caught:
-                        env.client.request(use, "POST" if use in ("blogger_oauth", "blogger_draft") else "GET", urls[use], body=b"x" if use in ("blogger_oauth", "blogger_draft") else None)
+                        env.client.request(use, "POST" if use in ("blogger_oauth", "blogger_draft", "ai_assist") else "GET", urls[use], body=b"x" if use in ("blogger_oauth", "blogger_draft", "ai_assist") else None)
                 self.assertEqual(caught.exception.code, code)
                 self.assertEqual((env.dials, wire.calls, env.usage.records()), ([], [], ()))
                 self.assertFalse(env.usage.resting(use))
@@ -120,6 +124,7 @@ class HostTableTest(unittest.TestCase):
         "blogger_oauth": ("oauth2.googleapis.com", ("POST", "POST"), ()),
         "blogger_read": ("www.googleapis.com", ("GET", "GET", "GET"), None),
         "blogger_draft": ("www.googleapis.com", ("POST",), (("isDraft", "true"),)),
+        "ai_assist": (AI_HOST, ("POST",), ()),                                           # AI-2a 의도적 갱신: 새 용도 한 줄(호스트 한 곳·POST 한 길·질의 없음)
     }
 
     def test_host_table_is_exactly_the_documented_hosts_and_paths(self):
@@ -134,11 +139,11 @@ class HostTableTest(unittest.TestCase):
                     self.assertEqual({route.query for route in endpoint.routes}, {query})
         self.assertEqual(endpoints.table_problems(), [])
         hosts = {endpoint.host for endpoint in endpoints.ENDPOINTS.values()} | {host for endpoint in endpoints.ENDPOINTS.values() for host in endpoint.redirect_hosts}
-        self.assertEqual(sorted(hosts), sorted({"github.com", SITE, "oauth2.googleapis.com", "www.googleapis.com", "release-assets.githubusercontent.com"}), "표에 있는 호스트가 정확히 이 다섯이다")
+        self.assertEqual(sorted(hosts), sorted({"github.com", SITE, "oauth2.googleapis.com", "www.googleapis.com", "release-assets.githubusercontent.com", AI_HOST}), "표에 있는 호스트가 정확히 이 여섯이다(AI-2a 가 AI 보조 호스트 하나를 더했다)")
         self.assertEqual(endpoints.ENDPOINTS["update_check"].redirect_hosts, ("release-assets.githubusercontent.com",), "업데이트 확인의 이동 호스트는 릴리스 자산 호스트 하나뿐이다(D-790)")
         redirects = {use: (endpoint.max_redirects, endpoint.redirect_hosts) for use, endpoint in endpoints.ENDPOINTS.items()}
-        self.assertEqual(redirects, {"update_check": (3, ("release-assets.githubusercontent.com",)), "pages_site": (2, ()), "blogger_oauth": (0, ()), "blogger_read": (0, ()), "blogger_draft": (0, ())},
-                         "이동은 기본 0(거절)이고 열린 곳은 공개 사이트의 같은 호스트 최대 두 번과 업데이트 확인의 최대 세 번(릴리스 자산 호스트 하나까지)뿐이다(M-NET-10)")
+        self.assertEqual(redirects, {"update_check": (3, ("release-assets.githubusercontent.com",)), "pages_site": (2, ()), "blogger_oauth": (0, ()), "blogger_read": (0, ()), "blogger_draft": (0, ()), "ai_assist": (0, ())},
+                         "이동은 기본 0(거절)이고 열린 곳은 공개 사이트의 같은 호스트 최대 두 번과 업데이트 확인의 최대 세 번(릴리스 자산 호스트 하나까지)뿐이다(M-NET-10) — AI 보조(AI-2a)도 0 이다")
         self.assertLessEqual(len({endpoints.ENDPOINTS["update_check"].host} | set(endpoints.ENDPOINTS["update_check"].redirect_hosts)), 2, "업데이트 확인의 호스트는 최대 둘이다(설계서 3.6)")
 
     def test_the_blogger_routes_are_the_six_documented_shapes(self):
@@ -163,10 +168,10 @@ class HostTableTest(unittest.TestCase):
         self.assertEqual((endpoints.MAX_HEADER_BYTES, endpoints.MAX_URL_CHARS, endpoints.MAX_BEARER_CHARS), (64 * 1024, 500, 4096))
         mib = 1024 * 1024
         self.assertEqual({use: endpoint.max_response for use, endpoint in endpoints.ENDPOINTS.items()},
-                         {"update_check": mib, "pages_site": 20 * mib, "blogger_oauth": mib, "blogger_read": 2 * mib, "blogger_draft": 2 * mib})
+                         {"update_check": mib, "pages_site": 20 * mib, "blogger_oauth": mib, "blogger_read": 2 * mib, "blogger_draft": 2 * mib, "ai_assist": 256 * 1024})        # AI-2a: 새 용도의 받는 본문 상한 256 KiB
         for use, endpoint in endpoints.ENDPOINTS.items():
             with self.subTest(use=use):
-                self.assertEqual(endpoint.total_timeout, 30.0)
+                self.assertEqual(endpoint.total_timeout, 90.0 if use == "ai_assist" else 30.0)      # AI-2a: 글을 만드는 데 걸리는 시간을 감안해 새 용도만 90초 — 나머지는 그대로 30초
                 if use == "update_check":                                                      # 내려받기는 업데이트 확인 하나뿐이다(D-790): 10분·200 MiB 이고 내려받기 길은 릴리스 자산 길 하나
                     self.assertEqual((endpoint.download_timeout, endpoint.max_download), (600.0, 200 * mib))
                     self.assertEqual([route.shown for route in endpoint.routes if route.download], ["/(릴리스 자산)"])
@@ -194,7 +199,11 @@ class HostTableTest(unittest.TestCase):
                          ("GET", POSTS, "/blogger/v3/blogs/<번호>/posts", (("status", "DRAFT"), ("orderBy", "UPDATED"), ("maxResults", "5"), ("fetchBodies", "false"), ("view", "ADMIN")), True, "", 0, False),
                          ("GET", f"{POSTS}/{NUMBER}", "/blogger/v3/blogs/<번호>/posts/<번호>", (("view", "ADMIN"),), True, "", 0, False)],
         "blogger_draft": [("POST", POSTS, "/blogger/v3/blogs/<번호>/posts", (("isDraft", "true"),), True, "application/json; charset=UTF-8", 1024 * 1024, False)],
+        # AI-2a 의도적 갱신: 새 용도의 길 하나 — 모델 이름 표(무료 단계 안정 모델 다섯, 읽은 날 2026-12-03)의 `generateContent` 뿐·토큰(키) 허용·본문 64 KiB·내려받기 아님
+        "ai_assist": [("POST", "/v1beta/models/(?:gemini\\-3\\.8\\-flash|gemini\\-3\\.6\\-flash|gemini\\-3\\.5\\-flash\\-lite|gemini\\-3\\.1\\-flash\\-lite|gemini\\-2\\.5\\-flash\\-lite):generateContent",
+                       "/v1beta/models/<모델>:generateContent", (), True, "application/json; charset=UTF-8", 64 * 1024, False)],
     }
+    KEY_HEADERS = {"ai_assist": ["x-goog-api-key"]}           # AI-2a: 길마다 '키 머리글' 칸 — 새 용도의 한 길만 `x-goog-api-key`, 나머지(기존 아홉 길)는 모두 빈 글(그래서 `Authorization: Bearer` 그대로)
     FIELDS = {                                                # 용도마다 길 말고 표의 칸 전부(이름 → 값)
         "update_check": dict(host="github.com", accept="*/*", max_response=1024 * 1024, max_redirects=3, redirect_hosts=("release-assets.githubusercontent.com",), cache_control="", accept_encodings=("identity",),
                              total_timeout=30.0, download_timeout=600.0, max_download=200 * 1024 * 1024, keep_headers=(), uncounted_statuses=(400, 422, 429), send_version=False),
@@ -206,12 +215,14 @@ class HostTableTest(unittest.TestCase):
                              download_timeout=0.0, max_download=0, keep_headers=(), uncounted_statuses=(400, 422, 429), send_version=True),
         "blogger_draft": dict(host="www.googleapis.com", accept="application/json", max_response=2 * 1024 * 1024, max_redirects=0, redirect_hosts=(), cache_control="", accept_encodings=("identity",), total_timeout=30.0,
                               download_timeout=0.0, max_download=0, keep_headers=(), uncounted_statuses=(400, 422, 429), send_version=True),
+        "ai_assist": dict(host=AI_HOST, accept="application/json", max_response=256 * 1024, max_redirects=0, redirect_hosts=(), cache_control="", accept_encodings=("identity",), total_timeout=90.0,
+                          download_timeout=0.0, max_download=0, keep_headers=(), uncounted_statuses=(400, 422, 429), send_version=True),          # AI-2a 의도적 갱신: 새 용도 한 줄(이동 0·총 시간 90초·받는 본문 256 KiB)
     }
 
     def test_every_route_and_every_endpoint_field_is_pinned_by_a_hand_written_table(self):
         """R-3 — 용도·길마다 (방법·길 글·길 이름·고정 질의·토큰·본문 종류·본문 상한·내려받기)와 용도의 칸 전부가 손으로 적은 표와 정확히 같다. 표에 칸이 새로 생기면 이 시험도 넓혀야 한다(칸 목록도 못박는다)."""
         import dataclasses as dc
-        self.assertEqual({field.name for field in dc.fields(endpoints.Route)}, {"method", "path", "shown", "query", "bearer", "content_type", "max_body", "download"}, "Route 에 칸이 늘었다 — 이 표도 넓힌다")
+        self.assertEqual({field.name for field in dc.fields(endpoints.Route)}, {"method", "path", "shown", "query", "bearer", "content_type", "max_body", "download", "key_header"}, "Route 에 칸이 늘었다 — 이 표도 넓힌다(AI-2a: `key_header` 한 칸, 기본은 빈 글)")
         self.assertEqual({field.name for field in dc.fields(endpoints.Endpoint)}, {"use", "routes", "label"} | set(next(iter(self.FIELDS.values()))), "Endpoint 에 칸이 늘었다 — 이 표도 넓힌다")
         self.assertEqual(sorted(endpoints.ENDPOINTS), sorted(self.ROUTES))
         for use, endpoint in endpoints.ENDPOINTS.items():
@@ -219,6 +230,7 @@ class HostTableTest(unittest.TestCase):
                 actual = [(route.method, route.path_text(), route.shown, tuple((key, value if isinstance(value, str) else value.pattern) for key, value in route.query), route.bearer, route.content_type, route.max_body,
                            route.download) for route in endpoint.routes]
                 self.assertEqual(actual, self.ROUTES[use])
+                self.assertEqual([route.key_header for route in endpoint.routes], self.KEY_HEADERS.get(use, [""] * len(endpoint.routes)))
                 self.assertEqual({name: getattr(endpoint, name) for name in self.FIELDS[use]}, self.FIELDS[use])
 
     def test_the_page_host_comes_from_the_one_owner_constant_the_origin_check_uses(self):
@@ -273,20 +285,23 @@ class RequestBytesTest(unittest.TestCase):
 
     def test_only_the_documented_header_names_are_ever_sent_and_nothing_else_is_added(self):
         allowed = {"Host", "User-Agent", "Accept", "Accept-Encoding", "Connection", "Content-Type", "Content-Length", "Authorization", "Cache-Control"}
+        # AI-2a 의도적 갱신: 새 용도의 요청을 이 표에 더한다 — 허용 머리글 이름에 키 머리글 `x-goog-api-key` 가 **이 용도에서만** 더해지고(`Authorization` 은 나가지 않는다), 금지 머리글 검사는 이름의 대소문자를 가리지 않게 넓혔다(단언을 줄이지 않고 늘렸다)
+        key_header = "x-goog-api-key"
         cases = [("update_check", UPDATE_URL, "GET", None, None), ("pages_site", SITE_URL, "GET", None, None), ("blogger_read", BLOG, "GET", None, "t"),
-                 ("blogger_draft", BLOG + "/posts?isDraft=true", "POST", b"{}", "t"), ("blogger_oauth", "https://oauth2.googleapis.com/revoke", "POST", b"token=x", None)]
+                 ("blogger_draft", BLOG + "/posts?isDraft=true", "POST", b"{}", "t"), ("blogger_oauth", "https://oauth2.googleapis.com/revoke", "POST", b"token=x", None), ("ai_assist", AI_URL, "POST", b"{}", "t")]
         for use, url, method, body, bearer in cases:
             with self.subTest(use=use):
                 env, _ = run(self, OK_JSON, use, url, method=method, body=body, bearer=bearer)
                 head = bytes(env.last_socket.sent).split(b"\r\n\r\n")[0].decode("ascii").split("\r\n")
                 names = [line.split(":", 1)[0] for line in head[1:]]
                 self.assertEqual(len(names), len(set(names)), "같은 머리글이 두 번 나갔다")
-                self.assertTrue(set(names) <= allowed, set(names) - allowed)
+                self.assertTrue(set(names) <= allowed | ({key_header} if use == "ai_assist" else set()), set(names) - allowed)
                 for banned in ("Cookie", "Referer", "Origin", "Accept-Language", "DNT", "X-"):
-                    self.assertFalse(any(name.startswith(banned) for name in names), banned)
+                    self.assertFalse(any(name.lower().startswith(banned.lower()) for name in names if name != key_header), banned)
                 self.assertEqual(head[0].split(" ")[2], "HTTP/1.1")
                 if use != "blogger_read" and use != "blogger_draft":
-                    self.assertNotIn("Authorization", names, "접근 토큰은 Blogger API 요청에만 붙는다")
+                    self.assertNotIn("Authorization", names, "접근 토큰은 Blogger API 요청에만 붙는다 — AI 보조의 키는 `Authorization` 이 아니라 키 머리글로 나간다")
+                self.assertEqual(key_header in names, use == "ai_assist", "키 머리글은 AI 보조 요청에만 있다")
 
     def test_the_user_agent_is_the_only_place_the_version_goes_and_nothing_else_about_this_pc_is_sent(self):
         import getpass

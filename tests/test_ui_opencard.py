@@ -1,7 +1,7 @@
 """정보 카드의 '열려 있는 인터넷 기능' 줄(OPENCARD)과 묶음 정보의 선택 칸 `open_switches`(UI1C-BASE B3, 결정 D-946, 설계서 3-3-5·UT-28) 시험 — PySide6 없이 돈다.
 
 켜는 순간 몰래 열린 채가 아님을 카드로 보이려는 것이라 **줄이 거짓이 되지 않는 것**이 전부다. 소스에서 켜진 상수 = 출하 표 = 묶음 정보의 칸 = 카드의 줄이 이어진다:
-  1) `OpenCardTruthTest` — 닫힌 판(1.0.0)은 '없음' 한 줄뿐. 상수 아홉의 512가지 조합 어디서든 줄이 열린 스위치와 같고('없음' 은 닫힘일 때만) 스위치 이름은 보이는 글에 없고 접힌 진단 정보에만 있다. 묶음 정보와 다르게 열렸을 때만 경보.
+  1) `OpenCardTruthTest` — 닫힌 판(1.0.0)은 '없음' 한 줄뿐. 상수 열의 1,024가지 조합(AI-2a 의도적 갱신 — 스위치가 열이 되었다) 어디서든 줄이 열린 스위치와 같고('없음' 은 닫힘일 때만) 스위치 이름은 보이는 글에 없고 접힌 진단 정보에만 있다. 묶음 정보와 다르게 열렸을 때만 경보.
   2) `PackageInfoOpenSwitchesTest` — 빌드 도구가 만든 안쪽·바깥 정보의 `open_switches` 는 출하 표(합성 표로도)와 같고 `schema` 는 1 그대로이며, 앱의 읽개(`parse_open_switches`)는 모양이 틀린 칸을 무시한다.
      `parse_package_info` 의 반환(커밋·안내 두 칸)은 그대로다.
   3) `ReleaseCheckIgnoresNewFieldTest` — 점검 도구(`scripts/release_check.py`)와 묶음 자가 점검(`gui_entry.check_package_info`)은 새 칸을 모르고도 통과한다.
@@ -38,12 +38,12 @@ if HAVE_QT:
     from chanceblog_desktop.ui.qt import screens as S
 
 VersionInfo = app_version.VersionInfo
-NINE = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY")
+TEN = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY", "NET_AI_ASSIST")        # AI-2a 의도적 갱신: 열째 스위치 `NET_AI_ASSIST` 를 더하고 변수 이름을 NINE 에서 TEN 으로 맞췄다
 # 카드에 보이는 순서(= `open_state.KINDS`)와 쉬운 말 — 이 시험이 코드와 따로 적었다
-CARD_ORDER = ("PAGES_BRANCH_PUSH", "NET_PAGES_SITE", "BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "NET_UPDATE_CHECK", "UPDATE_APPLY", "LOCAL_OCR", "EXTERNAL_WRITE")
+CARD_ORDER = ("PAGES_BRANCH_PUSH", "NET_PAGES_SITE", "BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "NET_UPDATE_CHECK", "UPDATE_APPLY", "LOCAL_OCR", "EXTERNAL_WRITE", "NET_AI_ASSIST")
 WORDS = {"PAGES_BRANCH_PUSH": "GitHub 에 글 올리기", "NET_PAGES_SITE": "공개 주소 확인", "BLOGGER_OAUTH_INPUT": "Blogger 로그인 정보 입력", "NET_BLOGGER_OAUTH": "Blogger 로그인",
          "NET_BLOGGER_DRAFT": "Blogger 초안 저장", "NET_UPDATE_CHECK": "업데이트 확인", "UPDATE_APPLY": "업데이트 설치", "LOCAL_OCR": "글자 읽기(이 PC 안에서만)",
-         "EXTERNAL_WRITE": "글을 밖으로 보내는 일 허용(다른 기능과 함께일 때만 써요)"}
+         "EXTERNAL_WRITE": "글을 밖으로 보내는 일 허용(다른 기능과 함께일 때만 써요)", "NET_AI_ASSIST": "AI 에 글 일부를 보내 보완 받기"}
 NONE_LINE = "이 버전에서 열려 있는 인터넷 기능: 없음"
 SOME_PREFIX = "이 버전에서 열려 있는 기능: "
 MISMATCH = "묶음 정보와 다르게 열려 있어요. 알려 주세요"
@@ -54,7 +54,7 @@ COMMIT7 = ps.FAKE_COMMIT[:7]
 
 def opened(names):
     stack = contextlib.ExitStack()
-    for name in NINE:
+    for name in TEN:
         stack.enter_context(mock.patch.object(capabilities, name, name in names))
     return stack
 
@@ -96,8 +96,8 @@ class OpenCardTruthTest(unittest.TestCase):
 
     def test_every_one_of_the_512_combinations_gives_a_line_that_matches_the_open_switches(self):
         ran = 0
-        for bits in itertools.product((False, True), repeat=len(NINE)):
-            on = {name for name, bit in zip(NINE, bits) if bit}
+        for bits in itertools.product((False, True), repeat=len(TEN)):
+            on = {name for name, bit in zip(TEN, bits) if bit}
             with self.subTest(on=sorted(on)), opened(on):
                 shown = info_of(None, a_data())
                 line = shown["open_switches"]["text"]
@@ -112,7 +112,7 @@ class OpenCardTruthTest(unittest.TestCase):
                 self.assertEqual(names_line, "open_switches: " + (", ".join(capabilities.open_switch_names()) if on else "none"))
                 self.assertEqual(shown["open_switches"]["alert"], "")
                 ran += 1
-        self.assertEqual(ran, 512)
+        self.assertEqual(ran, 1024)
 
     def test_the_card_reads_through_open_state_each_time_and_a_changed_switch_changes_the_next_card(self):
         self.assertEqual(info_of()["open_switches"]["text"], NONE_LINE)
@@ -123,12 +123,12 @@ class OpenCardTruthTest(unittest.TestCase):
         self.assertEqual(sv.info_vm(None, False, None, None, open_state=fake)["open_switches"]["text"], SOME_PREFIX + WORDS["NET_PAGES_SITE"], "시험이 읽은 값을 직접 줄 수 있다")
 
     def test_the_visible_lines_never_show_a_switch_name_and_the_names_are_only_in_the_folded_diagnostics(self):
-        with opened(set(NINE)):
-            info = info_of(VersionInfo("v1", "file", COMMIT7, "코드 서명 없음", tuple(NINE)), a_data())
+        with opened(set(TEN)):
+            info = info_of(VersionInfo("v1", "file", COMMIT7, "코드 서명 없음", tuple(TEN)), a_data())
         visible = list(strings(info["open_switches"])) + list(strings(info["version"]))
         for text in visible:
             self.assertIsNone(NAMEY.search(text), text)
-            for name in NINE:
+            for name in TEN:
                 self.assertNotIn(name, text)
         diag_line = info["diag"]["text"].splitlines()[-1]
         self.assertEqual(diag_line, "open_switches: " + ", ".join(capabilities.SWITCH_NAMES))
@@ -304,7 +304,7 @@ class OpenCardQtTest(unittest.TestCase):
             self.assertEqual(labels.count(MISMATCH), 1)
 
     def test_the_line_is_a_wrapping_caption_and_never_shows_a_switch_name(self):
-        with opened(set(NINE)):
+        with opened(set(TEN)):
             frame, labels = self.labels(VersionInfo("v1.0.0", "file", COMMIT7, app_version.PACKAGE_NOTICE, ()), a_data())
             line = next(label for label in frame.findChildren(UI.Label) if label.plain_text().startswith(SOME_PREFIX))
             self.assertTrue(line.wordWrap())

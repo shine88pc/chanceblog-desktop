@@ -8,6 +8,7 @@
   5) `SWITCH_NAMES` = 소스의 대문자 상수 = 점검 도구의 표 = 출하 표 안의 이름 = 문서 표. 출하 표는 지금 비어 있다(켜진 것 0).
   6) 모르는 용도 이름은 거절한다. 한 스위치를 켜도 그 스위치의 용도만 열린다.
 네트워크·실제 시크릿 없이 돈다(스위치는 `mock.patch.object` 로 임시로만 연다).
+AI-2a(확인 072 ①)가 접속 스위치 하나(`NET_AI_ASSIST`)와 용도 하나(`ai_assist`)를 더했다 — 위 표들이 그만큼 넓어졌고(조합 128가지·용도 일곱) 줄마다 이유를 달았다. 새 스위치도 출하 표는 비어 있고 꺼진 채다.
 """
 import ast
 import contextlib
@@ -30,12 +31,13 @@ from chanceblog_desktop import capabilities  # noqa: E402
 from chanceblog_desktop.errors import AppError  # noqa: E402
 
 SRC = ROOT / "src" / "chanceblog_desktop"
-NEW_SWITCHES = ("NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT")
+NEW_SWITCHES = ("NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "NET_AI_ASSIST")      # AI-2a 의도적 갱신: 새 접속 스위치 하나(`NET_AI_ASSIST`)를 더했다 — 아래 모든 조합 시험이 이 표를 쓰므로 새 스위치도 같은 그물에 걸린다
 OLD_SWITCHES = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR")
 APPLY_SWITCHES = ("UPDATE_APPLY",)                 # 접속이 아니라 설치 도구·시작 표식의 스위치(UPDATE 갈래) — 어떤 `require_net` 용도도 열지 않는다
 ALL_SWITCHES = OLD_SWITCHES + NEW_SWITCHES + APPLY_SWITCHES
 READERS = {"EXTERNAL_WRITE": "external_write_enabled", "BLOGGER_OAUTH_INPUT": "blogger_oauth_input_enabled", "LOCAL_OCR": "local_ocr_enabled", "NET_UPDATE_CHECK": "net_update_check_enabled",
-           "NET_PAGES_SITE": "net_pages_site_enabled", "PAGES_BRANCH_PUSH": "pages_branch_push_enabled", "NET_BLOGGER_OAUTH": "net_blogger_oauth_enabled", "NET_BLOGGER_DRAFT": "net_blogger_draft_enabled", "UPDATE_APPLY": "update_apply_enabled"}
+           "NET_PAGES_SITE": "net_pages_site_enabled", "PAGES_BRANCH_PUSH": "pages_branch_push_enabled", "NET_BLOGGER_OAUTH": "net_blogger_oauth_enabled", "NET_BLOGGER_DRAFT": "net_blogger_draft_enabled", "UPDATE_APPLY": "update_apply_enabled",
+           "NET_AI_ASSIST": "net_ai_assist_enabled"}                                         # AI-2a 의도적 갱신: 새 스위치의 읽는 함수 한 줄
 LOOK_ALIKES = (1, "yes", "True", [1], object(), 2, "1")
 
 # 설계서 3.3 의 진리표 — 코드(`require_net`)와 따로 적은 값이다. 용도 → (윗 스위치 `EXTERNAL_WRITE` 가 필요한가, 켜져 있어야 하는 새 상수들)
@@ -46,6 +48,7 @@ TRUTH = {
     "blogger_oauth": (False, ("NET_BLOGGER_OAUTH",)),
     "blogger_read": (False, ("NET_BLOGGER_OAUTH",)),
     "blogger_draft": (True, ("NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT")),
+    "ai_assist": (False, ("NET_AI_ASSIST",)),                      # AI-2a 의도적 갱신: 새 용도 한 줄 — 윗 스위치(`EXTERNAL_WRITE`)는 요구하지 않고 새 스위치 하나만 요구한다(바깥 상태를 바꾸지 않는 접속)
 }
 
 
@@ -189,7 +192,7 @@ class NoWayToTurnThemOnTest(unittest.TestCase):
 
 class UseTableTest(unittest.TestCase):
     def test_use_table_needs_exactly_the_documented_switches(self):
-        """NT-04 — `EXTERNAL_WRITE` + 새 상수 다섯의 64가지 조합 전부에서 용도 여섯의 결과가 진리표와 같다."""
+        """NT-04 — `EXTERNAL_WRITE` + 새 상수 여섯(AI-2a 가 하나를 더했다)의 128가지 조합 전부에서 용도 일곱의 결과가 진리표와 같다."""
         self.assertEqual(sorted(capabilities.NET_USES), sorted(TRUTH))
         names = ("EXTERNAL_WRITE",) + NEW_SWITCHES
         ran = 0
@@ -199,7 +202,7 @@ class UseTableTest(unittest.TestCase):
                 for use in TRUTH:
                     self.assertEqual(verdict(use), expected(use, on), f"{use} 켜진 것={sorted(on)}")
                     ran += 1
-        self.assertEqual(ran, 64 * 6)
+        self.assertEqual(ran, 128 * 7)                                  # AI-2a 의도적 갱신: 조합 64→128(새 스위치 하나)·용도 6→7(새 용도 하나) — 개수 단언은 표가 늘어난 만큼만 늘렸다
 
     def test_the_two_old_switches_that_are_not_net_uses_never_open_a_net_use(self):
         with set_switches(BLOGGER_OAUTH_INPUT=True, LOCAL_OCR=True):
@@ -210,7 +213,8 @@ class UseTableTest(unittest.TestCase):
         """NT-06 — 모르는 용도 이름은 모든 스위치가 열려 있어도 `NETWORK_DISABLED` 로 거절한다."""
         everything = {name: True for name in ("EXTERNAL_WRITE",) + NEW_SWITCHES}
         with set_switches(**everything):
-            for use in ("", "x", "Update_Check", "update_check ", " update_check", "update-check", "pages", "pages_site2", "blogger", "git", "naver_publish", "UPDATE_CHECK", None, 1, ("update_check",)):
+            for use in ("", "x", "Update_Check", "update_check ", " update_check", "update-check", "pages", "pages_site2", "blogger", "git", "naver_publish", "UPDATE_CHECK", None, 1, ("update_check",),
+                        "AI_ASSIST", "ai_assist ", "ai-assist", "ai_assist2", "gemini"):                  # AI-2a: 새 용도 이름의 닮은 이름도 거절(단언을 줄이지 않고 늘렸다)
                 with self.subTest(use=repr(use)):
                     self.assertEqual(verdict(use), "NETWORK_DISABLED")
 
