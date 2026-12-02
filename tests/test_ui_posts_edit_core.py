@@ -283,6 +283,14 @@ class PostEditFixSentenceTest(unittest.TestCase):
         self.assertIn(f"'{T['post_copy_new']}'", T["post_edit_locked"])
         self.assertIn(f"'{T['post_copy_new']}'", T["post_fail_edit_locked"])
 
+    def test_the_upload_failure_sentences_of_pages_and_blogger_point_to_the_real_button_too(self):
+        """Pages·Blogger 올리기 실패 문장 다섯('글을 고쳐 다시 검토해 주세요')도 이제 고칠 칸이 있으니 단추 이름을 가리킨다 — 이름은 실제 글자표(`post_edit_fix`)와 같은 글자다."""
+        for key in ("pg_fail_check_failed", "pg_fail_secret", "bg_fail_check", "bg_fail_secret", "bg_fail_secret_plain"):
+            with self.subTest(key=key):
+                self.assertIn(f"'{T['post_edit_fix']}'", T[key])
+                self.assertNotIn("글을 고쳐 다시", T[key])
+                self.assertTrue(T[key].endswith("다시 검토해 주세요."))
+
     def test_the_fix_key_follows_whether_the_post_can_be_edited(self):
         provider = post_fake.FakePostsProvider("empty")
         project_id = provider.add_post("글", LONG)
