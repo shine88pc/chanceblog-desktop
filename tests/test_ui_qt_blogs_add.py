@@ -3,9 +3,9 @@
 
 지키는 것:
   1) 등록한 블로그만 카드로 보이고 맨 끝에 '블로그 추가' 카드(점선·키보드·접근 이름)가 있다. 누르면 종류 고르기(네이버·Blogger·GitHub Pages 카드)가 폼 자리에 열리고 자리가 없는 종류는 눌러도 아무 일이 없으며 이유가 글로 보인다. 등록한 블로그가 없으면 처음부터 열려 있다.
-  2) 종류를 고르면 새 블로그 폼이 열린다: 이름 칸은 비어 있고 별명은 제안해 넣었으며 처음 포커스는 이름 칸이고 행동 줄은 저장·취소뿐이다. 카드에는 '등록 전' 으로 보인다. 취소하면 카드가 사라진다.
+  2) 종류를 고르면 새 블로그 폼이 열린다: 이름 칸에는 종류 번호가 붙은 이름이 미리 들어 있고(별명 칸은 따로 없다 — INPUTS-1 D-1090) 처음 포커스는 비어 있는 아이디·번호·주소 칸이며 행동 줄은 저장·취소뿐이다. 카드에는 '등록 전' 으로 보인다. 취소하면 카드가 사라진다.
   3) 화면의 어떤 글(보이는 글·접근 이름·툴팁)에도 슬롯 이름(`네이버 A`·`Blogger 한글` …)이 없다.
-  4) 낱말 칸은 제안 칩이 먼저이고 직접 추가 칸이 아래 있다 — 칩은 눌러서도 Space 로도 켜고 끄며 한도·겹침으로 못 고르는 칩은 꺼져 있고 이유가 보인다. 보기 칸은 보기 칩과 '직접 입력' 이고 입력 칸은 직접 입력일 때만 보이며, 별명·소개글은 제안 문장과 '쓰기' 단추가 있다.
+  4) 낱말 칸은 제안 칩이 먼저이고 직접 추가 칸이 아래 있다 — 칩은 눌러서도 Space 로도 켜고 끄며 한도·겹침으로 못 고르는 칩은 꺼져 있고 이유가 보인다. 보기 칸은 보기 칩과 '직접 입력' 이고 입력 칸은 직접 입력일 때만 보이며, 소개글은 한 문장이 미리 채워져 있다(별명 제안 줄·'쓰기' 단추는 없다 — INPUTS-1 D-1090·D-1094).
   5) 이미지 칸은 쓰는 칸이 아니라 읽기 전용이고 고르기·지우기 단추로만 바뀐다. 6) 새 부품도 키보드(Tab·Enter·Space)·접근 이름·36px 이상 누르는 칸을 지키고, 여섯 크기에서 글자 잘림·눌림·가로 스크롤이 없으며 아래 고정 행동 줄이 창 안에 있다.
   7) 종류 고르기·칩·보기·제안·취소는 **파일에 닿지 않는다**(임시 폴더 전체 바이트).
 """
@@ -592,6 +592,23 @@ class LayoutTest(Base):
                 add = ui.add_card
                 self.assertGreaterEqual(add.mapTo(window, add.rect().topLeft()).x(), 0)
                 self.assertLessEqual(add.mapTo(window, add.rect().topRight()).x(), window.width())
+
+    def test_the_new_form_never_asks_for_as_much_width_as_the_beside_layout_needs_to_stay_beside(self):
+        """INPUTS-1 추가(D-1090 ⑥): 새 폼 머리의 안내 글이 줄을 바꾸지 않아 길어지면 폼의 최소 폭이 커져 '목록 + 간격 + 폼' 이 옆에 두는 기준 폭(`blogs_beside_min`) 이상이 된다 — 그러면 좁은 창에서도 목록이 폼 위로 올라가지 못하고 옆에 남아 가로 스크롤만 생긴다(GitHub Pages 새 폼에서 2px 로 처음 드러났다). 증상(스크롤)이 아니라 원인(폭)을 바로 못 박는다."""
+        for kind in ("naver", "blogger", "github"):
+            with self.subTest(kind=kind):
+                window = self.make(size=(1366, 768))
+                window.blog_add_open()
+                self.settle(8)
+                window.blog_add_kind(kind)
+                self.settle(8)
+                self.open_fold(window)
+                self.settle(4)
+                body = window.screen_widget.findChild(blog_screen.BlogsBody)
+                form = body._layout.itemAt(1).widget()
+                need = tokens.LAYOUT["blogs_list"] + tokens.LAYOUT["gap"] + form.minimumSizeHint().width()
+                self.assertLess(need, tokens.LAYOUT["blogs_beside_min"], f"{kind}: 옆 배치의 최소 폭 {need}px 가 옆에 두는 기준 {tokens.LAYOUT['blogs_beside_min']}px 이상이다 — 좁은 창에서 목록이 위로 올라가지 못한다")
+                self.close_window(window)
 
     def test_all_chips_open_and_direct_input_boxes_open_never_make_a_horizontal_scroll_or_clip_text(self):
         for size in ((1366, 768), (900, 560)):

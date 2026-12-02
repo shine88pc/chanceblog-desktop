@@ -142,7 +142,7 @@ def _form(shell, vm, ui):
     titles.setSpacing(0)
     titles.addWidget(UI.label(form["title"], "h2", wrap=True))
     if form["kind"]:
-        titles.addWidget(UI.label(form["kind"], "caption"))
+        titles.addWidget(UI.label(form["kind"], "caption", wrap=True))                     # 새 폼의 안내 글은 한 문장이 길다 — 줄을 바꿔야 폼의 최소 폭이 그 글 때문에 커져 가로 스크롤이 생기지 않는다
     row.addLayout(titles, 1)
     if form["preset"]:
         badge = UI.Badge("muted", form["preset_text"])

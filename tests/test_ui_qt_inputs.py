@@ -514,7 +514,7 @@ class DraftSideFieldsQtTest(DraftBase):
         window, ui = self.with_options_open()
         drafts = window.state.drafts
         aimed = drafts.audience_prefill()
-        self.assertEqual((drafts.fields, drafts.options_pending(), ui.apply.isEnabled()), ({}, False, False), "건드리지 않으면 반영할 것이 없다")
+        self.assertEqual((drafts.fields, drafts.options_pending(), ui.pending_note.isVisibleTo(window)), ({}, False, False), "건드리지 않으면 반영할 것이 없다 — 알림 글도 없다(다시 만들기 버튼은 바쁘지 않은 동안 늘 눌린다)")
         edit = ui.fields["audience"]
         edit.setFocus(Qt.OtherFocusReason)
         edit.selectAll()
@@ -524,7 +524,7 @@ class DraftSideFieldsQtTest(DraftBase):
         edit.selectAll()
         self.type_ime(edit, aimed)
         self.assertEqual(edit.text(), aimed)
-        self.assertEqual((drafts.fields, drafts.options_pending(), ui.apply.isEnabled()), ({}, False, False), "처음 글을 다시 치면 적은 것이 아니다")
+        self.assertEqual((drafts.fields, drafts.options_pending(), ui.pending_note.isVisibleTo(window)), ({}, False, False), "처음 글을 다시 치면 적은 것이 아니다")
 
 
 # ---- 두 세계: 설정 시험을 켜기 묶음이 켜진 세계에서도 한 번 더 ------------------------------------------------------------------------------------
