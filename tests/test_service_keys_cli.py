@@ -18,6 +18,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import capability_support as cs  # noqa: E402
 import service_support as ss  # noqa: E402
 
 from chanceblog_desktop.security.keystore import ENV_KEYSTORE, ENV_KEYSTORE_DIR, TEST_DIR_PREFIX, TEST_MARKER, TEST_STORE_VALUE, MemoryStore  # noqa: E402
@@ -268,9 +269,17 @@ class AddTest(CliCase):
         self.assertEqual(len(self.store.list_refs()), 3)
 
     def test_the_git_purpose_takes_no_key(self):
-        code, out, err, _ = self.run_keys("add", "github_repo", "--name", "기본", "--stdin", stdin="{}")
+        with cs.closed_world():                                                    # 합성 닫힌 판(1.0.0 처럼) — 켜기 묶음(D-950)이 출하 판에서 올리기를 열어도 닫힌 판의 문장은 그대로 시험한다
+            code, out, err, _ = self.run_keys("add", "github_repo", "--name", "기본", "--stdin", stdin="{}")
         self.assertEqual((code, out), (1, ""))
         self.assertIn("이 시험 버전은 글을 GitHub 에 올리지 않아요", err)          # 의도적 갱신(PCSEC1V D7): 꺼진 빌드는 'Git 로그인을 쓴다' 대신 올리지 않는다고 사실대로 말한다(켜진 빌드의 예전 문장은 test_external_write_gate 가 본다)
+        self.assertNotIn("git push", err)
+        self.assertEqual(self.store.list_refs(), [])
+        with cs.only_open("EXTERNAL_WRITE", "PAGES_BRANCH_PUSH"):                  # 열린 판(올리기 길이 열림) — 같은 요청이 '키를 받지 않고 컴퓨터의 Git 로그인을 쓴다' 로 말한다(사실이다 — 올리기가 열려 있다)
+            code, out, err, _ = self.run_keys("add", "github_repo", "--name", "기본", "--stdin", stdin="{}")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("컴퓨터의 Git 로그인", err)
+        self.assertNotIn("이 시험 버전은 글을 GitHub 에 올리지 않아요", err)
         self.assertNotIn("git push", err)
         self.assertEqual(self.store.list_refs(), [])
 

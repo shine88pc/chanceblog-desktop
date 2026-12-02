@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
+import capability_support as cs  # noqa: E402
 import service_support as support  # noqa: E402
 
 from chanceblog_desktop.ui import posts_adapter  # noqa: E402
@@ -862,7 +863,11 @@ class PostsQtApproveTest(Base):
         self.assertTrue(window.dialog.is_open)
         self.assertEqual(provider.calls.count("approve_post"), 0, "확인창이 뜬 것만으로는 승인하지 않는다")
         body = window.dialog.findChild(UI.DialogBody).plain_text()
-        self.assertIn("어디에도 올리지 않아요", body)
+        if cs.shipped_open("pages_branch"):                                         # 출하 판(켜기 묶음 D-950) — 올리기 길이 열려 있어 '바로 올라가지 않아요' 로 말하고 '어디에도 올리지 않아요' 는 말하지 않는다
+            self.assertNotIn("어디에도 올리지 않아요", body)
+            self.assertIn("바로 올라가지 않아요", body)
+        else:
+            self.assertIn("어디에도 올리지 않아요", body)
         self.assertIn("GitHub Pages", body)
         self.assertEqual(window.dialog_default.text(), T["post_confirm_cancel"])
         self.assertEqual(QApplication.focusWidget(), window.dialog_default)
@@ -880,7 +885,8 @@ class PostsQtApproveTest(Base):
         self.dialog_button(window, T["post_confirm_ok"]).click()
         self.wait_write(window)
         self.assertEqual(provider.projects[project_id].variants[posts.PAGES].status, "APPROVED")
-        self.assertIn(T["post_done_approved"], [bar.text.plain_text() for bar in window.screen_widget.findChildren(blog_parts.NoticeBar)])
+        wanted = T["post_done_approved_open"] if cs.shipped_open("pages_branch") else T["post_done_approved"]       # 출하 판(켜기 묶음 D-950)에서 Pages 글의 승인 알림은 '아직 아무 곳에도 올라가지 않았어요' 문장이고 닫힌 판은 옛 문장이다 — 기대는 시험의 출하 모양 표에서
+        self.assertIn(wanted, [bar.text.plain_text() for bar in window.screen_widget.findChildren(blog_parts.NoticeBar)])
         review = self.ui(window).review
         self.assertNotIn("approve", review.buttons)
         self.assertEqual(review.buttons["revoke"].accessibleName(), T["post_revoke_a11y"].format(name="GitHub Pages"))

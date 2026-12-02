@@ -22,6 +22,7 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import capability_support as cs  # noqa: E402
 import outgoing_support as og  # noqa: E402
 import service_support as ss  # noqa: E402
 
@@ -186,8 +187,7 @@ class NoProcessBeforeRefusalTest(unittest.TestCase):
                 self.assertEqual(wire.calls, [])
 
     def test_the_gate_comes_first_so_a_closed_build_says_disabled_even_for_a_refused_shape(self):
-        ss.external_write_off()
-        self.addCleanup(ss.external_write_on)
+        cs.use_world(self)                                                        # 합성 닫힌 판 — 켜기 묶음(D-950)이 출하된 뒤에도 '닫힌 판의 첫 관문' 을 그대로 본다(끝나면 이 모듈의 임시 켜기로 돌아간다)
         with og.Tripwire() as wire:
             with self.assertRaises(AppError) as caught:
                 gitrepo.run_git(Path("."), ["push", "origin", "main"])

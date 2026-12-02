@@ -405,7 +405,7 @@ def build_info(*, variant, version, git, requirements, python_version, lock_sha2
     """정보 사전 하나. `variant` 가 'inner' 이면 시계·압축 파일 해시·검사 결과·자가 점검·만든 PC 정보를 담지 않는다(같은 입력이면 같은 바이트).
     `trial` 은 시험 빌드(외부 쓰기 관문 모듈이 아직 없는 소스를 `--allow-missing-gate` 로 만든 것) 표시 — 개인 PC 로 보내지 않는 빌드다.
     `installer`·`artifacts` 는 설치 파일(Inno Setup)을 만든 뒤에만 바깥 사본에 더하는 **선택 칸**이다(V1INSTALL, D-833 — schema 번호는 그대로 1, 안쪽 사본에는 절대 넣지 않는다).
-    `open_switches` 는 켜진 채 출하하는 스위치 이름의 선택 칸이다(출하 표 `pkgcommon.SHIPPED_OPEN_SWITCHES` 의 정렬된 목록 — 지금은 빈 목록) — 안쪽·바깥 사본 모두에 `signing` 다음에 더하고 `schema` 번호는 올리지 않는다(UI1C-BASE, 결정 D-946)."""
+    `open_switches` 는 켜진 채 출하하는 스위치 이름의 선택 칸이다(출하 표 `pkgcommon.SHIPPED_OPEN_SWITCHES` 의 정렬된 목록 — 출하 표가 비어 있는 닫힌 판은 빈 목록, 켜기 묶음 D-950 부터는 켜진 이름들) — 안쪽·바깥 사본 모두에 `signing` 다음에 더하고 `schema` 번호는 올리지 않는다(UI1C-BASE, 결정 D-946)."""
     if variant not in ("inner", "outer"):
         raise ValueError("variant 는 inner 또는 outer")
     info = {

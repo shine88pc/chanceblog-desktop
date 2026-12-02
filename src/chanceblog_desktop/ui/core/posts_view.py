@@ -801,7 +801,7 @@ class PostsController:
         busy = self.busy or self.reading_file
         ready = title_chars > 0 and body_chars > 0 and not busy
         working = T["post_im_importing"] if self.busy else T["post_im_reading"] if self.reading_file else ""
-        return {"title": T["post_im_title"], "intro": T["post_im_intro"], "a11y": T["post_im_a11y"], "kind": self.import_kind, "kind_label": T["post_im_kind"], "kind_a11y": T["post_im_kind_a11y"],
+        return {"title": T["post_im_title"], "intro": T["post_im_intro_open" if read_open_state().pages_push else "post_im_intro"], "a11y": T["post_im_a11y"], "kind": self.import_kind, "kind_label": T["post_im_kind"], "kind_a11y": T["post_im_kind_a11y"],
                 "kinds": [{"key": key, "text": T["post_im_kind_" + key], "selected": key == self.import_kind} for key in KINDS], "kind_note": T["post_im_html_note"] if self.import_kind == "html" else "",
                 "title_label": T["post_im_title_label"], "title_hint": T["post_im_title_hint"], "body_label": T["post_im_body_label"], "body_hint": T["post_im_body_hint"],
                 "count": T["post_im_chars"].format(n=f"{body_chars:,}"), "count_a11y": T["post_im_chars_a11y"].format(n=f"{body_chars:,}"),

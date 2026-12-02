@@ -820,12 +820,18 @@ class SelftestParsingTest(unittest.TestCase):
         출하 표가 비어 있지 않으면(접속이 열린 채 출하) `tls` 도 다른 점검처럼 필수다(D-738 — 독립 검증 S 권고-3 (a)). 첫 구현이 `tls` 를 점검 목록에 더하고 이 시험의 예외를 빠뜨려 CI 조각이 빨갰다."""
         for key in ps.SELFTEST_KEYS:
             with self.subTest(key=key):
-                ok, _gate, _override, bad = self.judge(drop=(key,))
+                with mock.patch.object(pc, "SHIPPED_OPEN_SWITCHES", ()):                 # 빈 출하 표(닫힌 판 — 1.0.0 같은 모양): `tls` 는 알림 점검이다(켜기 묶음 D-950 의 출하 표는 비어 있지 않아 아래 둘째 묶음이 필수로 본다)
+                    ok, _gate, _override, bad = self.judge(drop=(key,))
                 if key == "tls":
                     self.assertEqual((ok, bad), (True, []), "출하 표가 비어 있는 동안 tls 는 알림 점검이다")
                     continue
                 self.assertFalse(ok)
                 self.assertIn(key, bad)
+        ok, _gate, _override, bad = self.judge(drop=("tls",))
+        if pc.SHIPPED_OPEN_SWITCHES:                                                            # 지금의 진짜 출하 표(켜기 묶음) — 접속이 열린 채 나가므로 tls 줄이 필수다
+            self.assertEqual((ok, bad), (False, ["tls"]), "지금의 진짜 출하 표에서는 tls 줄이 없는 묶음을 거절한다")
+        else:                                                                                   # 되돌린 판(빈 표) — 닫힌 판의 약속으로 돌아간다
+            self.assertEqual((ok, bad), (True, []), "빈 출하 표(되돌린 판)에서는 tls 줄이 없어도 거절 조건이 아니다")
         with mock.patch.object(pc, "SHIPPED_OPEN_SWITCHES", ("NET_UPDATE_CHECK",)):
             for key in ps.SELFTEST_KEYS:
                 with self.subTest(key=key, shipped_open=True):

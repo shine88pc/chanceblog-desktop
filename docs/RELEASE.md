@@ -1,7 +1,7 @@
 # 설치 파일·자동 업데이트·릴리스
 
 > **이 문서는 설치 파일(Setup)·휴대용 압축 파일·릴리스 초안·서명 매니페스트를 만드는 쪽과 앱이 그것을 읽는 쪽의 규칙을 적는다 — '릴리스 노트 규칙' 부터의 뒤쪽 절은 규칙과 코드·시험으로 들어온 흐름이고, 앞쪽 일곱 절('방식' 에서 '확인하지 못한 것' 까지)은 2026-10-30 조사를 줄인 초기 설계라 아래 정정이 먼저다.**
-> 정정: 설치 도구는 Velopack 이 아니라 Inno Setup 이고(D-811), 파일 이름은 `ChanceBlogDesktop-<버전>-Setup.exe`·`ChanceBlogDesktop-<버전>-win64.zip` 이며, 채널은 `stable`(온라인 확인)과 `rc`(공개 전 후보) 둘이다. 이 버전(1.0.0)은 인터넷 접속·업데이트 스위치가 모두 꺼진 채 나가서 앱이 스스로 새 버전을 확인하거나 적용하지 않는다([`SECURITY.md`](SECURITY.md) 의 스위치 표). 설치 파일과 휴대용 압축 파일을 만드는 법은 [`PACKAGE.md`](PACKAGE.md), 운영자가 개인 PC 에서 해 보는 순서는 [`PERSONAL_PC_TEST.md`](PERSONAL_PC_TEST.md)(아직 0.1.0 시험판용이라 1.0.0 용으로 바꾸는 중 — 점검표 D10)에 있다.
+> 정정: 설치 도구는 Velopack 이 아니라 Inno Setup 이고(D-811), 파일 이름은 `ChanceBlogDesktop-<버전>-Setup.exe`·`ChanceBlogDesktop-<버전>-win64.zip` 이며, 채널은 `stable`(온라인 확인)과 `rc`(공개 전 후보) 둘이다. 공개된 1.0.0 은 인터넷 접속·업데이트 스위치가 모두 꺼진 채 나갔다. 이 소스에서 어느 스위치가 켜져 있는지는 [`SECURITY.md`](SECURITY.md) 의 스위치 표와 README 의 스위치 두 줄이 말하고, 앱이 스스로 새 버전을 확인하거나 적용하는 스위치는 켜지 않았다. 설치 파일과 휴대용 압축 파일을 만드는 법은 [`PACKAGE.md`](PACKAGE.md), 운영자가 개인 PC 에서 해 보는 순서는 [`PERSONAL_PC_TEST.md`](PERSONAL_PC_TEST.md)(아직 0.1.0 시험판용이라 1.0.0 용으로 바꾸는 중 — 점검표 D10)에 있다.
 
 > 2026-10-30 조사(조사 에이전트가 공식 문서·릴리스 API 를 읽은 보고, `chanceblog` 의 `docs/analysis/2026-10-30_desktop-release-update.md`)를 이 저장소에 맞춰 줄인 것이다. **세부 수치는 요약 도구를 거친 것이라 시행 전에 원문과 대조한다.** 결정은 [`DECISIONS.md`](DECISIONS.md) D-04·D-05.
 
@@ -118,7 +118,7 @@
 
 ## 업데이트 매니페스트 schema 1 — 앱이 읽는 규칙 (UPDATE 갈래, D-792·D-793, 앱 쪽은 구현됨·꺼진 채)
 
-> **이 절은 앱이 매니페스트를 읽는 쪽의 확정 규칙이다.** 읽는 코드(`update/manifest.py`)는 앱에 들어와 있고(스위치는 모두 꺼진 채 — [`SECURITY.md`](SECURITY.md) '업데이트 코드' 절), **매니페스트를 만들고 서명하는 쪽은 아래 '서명 도구와 릴리스 점검' 절의 `scripts/update_manifest.py`·`scripts/update_sign.py` 와 '릴리스 워크플로' 절의 `release.yml` 에 있다.** 만드는 쪽이 이 절을 어기면 앱은 그 매니페스트를 거절한다(`tests/test_update_manifest.py` 가 규칙마다 거절을 확인한다).
+> **이 절은 앱이 매니페스트를 읽는 쪽의 확정 규칙이다.** 읽는 코드(`update/manifest.py`)는 앱에 들어와 있고(업데이트 스위치는 모두 꺼진 채 — [`SECURITY.md`](SECURITY.md) '업데이트 코드' 절), **매니페스트를 만들고 서명하는 쪽은 아래 '서명 도구와 릴리스 점검' 절의 `scripts/update_manifest.py`·`scripts/update_sign.py` 와 '릴리스 워크플로' 절의 `release.yml` 에 있다.** 만드는 쪽이 이 절을 어기면 앱은 그 매니페스트를 거절한다(`tests/test_update_manifest.py` 가 규칙마다 거절을 확인한다).
 
 ### 올릴 파일과 위치
 

@@ -939,7 +939,9 @@ class PagesTextCoreTest(unittest.TestCase):
     def test_the_connection_states_and_problems_the_provider_can_return_all_have_a_sentence(self):
         self.assertEqual(set(CONNECTION_STATES), {"none", "connected", "invalid", "unreadable"})
         from chanceblog_desktop.ui.core import pages_view
-        self.assertEqual(set(pages_view.PROBLEM_TEXT), {"repo", "not_main", "settings", "shape"})
+        self.assertEqual(set(pages_view.PROBLEM_TEXT), {"repo", "not_main", "settings", "shape", "config"})
+        from chanceblog_desktop.ui.core import pages as pages_values
+        self.assertEqual(set(pages_view.PROBLEM_TEXT), set(pages_values.PROBLEMS), "연결 카드가 말하는 문제 종류와 값 객체가 아는 종류가 같다")
         for key in pages_view.PROBLEM_TEXT.values():
             self.assertIn(key, T)
         for key in pages_view.WORKING_TEXT.values():

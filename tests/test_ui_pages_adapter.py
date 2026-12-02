@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "src"))
+import capability_support as cs  # noqa: E402
 import outgoing_support as og  # noqa: E402
 import service_support as ss  # noqa: E402
 from test_service_pages_git import GitBase  # noqa: E402
@@ -388,8 +389,9 @@ class PagesAdapterOffTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        ss.external_write_off()
-        cls.addClassCleanup(ss.external_write_on)                                   # 이 파일의 나머지 시험은 켠 채로 돈다(`setUpModule`)
+        manager = cs.closed_world()                                                 # 합성 닫힌 판 — 아홉 상수가 모두 False(켜기 묶음 D-950 이 출하 판을 열어도 1.0.0 의 모양으로 시험한다)
+        manager.__enter__()
+        cls.addClassCleanup(manager.__exit__, None, None, None)                     # 이 파일의 나머지 시험은 켠 채로 돈다(`setUpModule`)
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

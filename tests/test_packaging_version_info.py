@@ -7,6 +7,7 @@ import json
 import unittest
 from pathlib import Path
 
+import capability_support as cs
 import packaging_support as ps
 from chanceblog_desktop.ui.core import settings_view as sv
 from chanceblog_desktop.ui.core import version as app_version
@@ -222,6 +223,10 @@ class InfoViewModelTest(unittest.TestCase):
         self.assertEqual((only_notice["text"], only_notice["notice"]), ("v1", "알림"))
 
     def test_the_rest_of_the_info_group_is_unchanged(self):
+        with cs.closed_world():                                                    # 합성 닫힌 판(1.0.0 과 같은 모양) — 출하 판의 줄은 `tests/test_open_shipped_shape.py` 가 묶음 정보의 `open_switches` 칸과 함께 지킨다(켜기 묶음 D-950)
+            self.check_the_rest_of_the_info_group_in_the_closed_build()
+
+    def check_the_rest_of_the_info_group_in_the_closed_build(self):
         view = sv.info_vm(None, True, None, VersionInfo("v1", "file", "abcdef0", "알림"))
         self.assertEqual(set(view), {"key", "title", "open", "chips", "summary", "a11y", "version", "open_switches", "diag", "copy"})         # 의도적 갱신(UI1C-BASE, D-946): 새 칸 `open_switches` — 닫힌 판의 줄은 아래와 같다 · 의도적 갱신(L3, D-539): `진단 정보 복사` 단추의 글 칸 `copy` 가 더해졌다 — 그 밖의 칸은 그대로다
         self.assertEqual((view["key"], view["title"], view["open"], view["chips"]), ("info", "정보", True, []))

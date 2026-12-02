@@ -24,6 +24,9 @@ from .core.pages import Connection, PagesFailure, PagesOutcome, PagesProvider, P
 from .core.text import T
 
 SHAPE_REASONS = ("length", "control", "network", "url")                         # 서비스 `FolderRejected.reason` 의 고정 낱말들
+CONFIG_REASON = "config"                                                       # 서비스 `PAGES_LOCAL_REPO_INVALID` 의 `사유` — 폴더 안 Git 설정에 위험할 수 있는 줄이 있다(GITCFG 의 거절, `설정` 칸에 **고정 이름들**만 담긴다)
+CONFIG_NAMES_LIMIT = 160                                                       # 연결 카드에 말하는 설정 이름들의 글자 수 상한
+CONFIG_FAILURE_NAMES_LIMIT = 80                                                # 실패 알림에 말하는 이름들의 상한 — 알림 한 장은 화면 글 상한(200자) 안에 문장 전체가 들어가야 한다(고치는 방법이 끝에서 잘리면 안 된다)
 FAILURES = {"PAGES_LOCAL_REPO_INVALID": ("fix_setup", "pg_fail_repo_invalid"), "PAGES_LOCAL_REPO_DIRTY": ("fix_setup", "pg_fail_repo_dirty"), "PAGES_LOCAL_REPO_NOT_MAIN": ("fix_setup", "pg_fail_not_main"),
             "PAGES_LOCAL_REPO_DIVERGED": ("operator", "pg_fail_diverged"), "PAGES_LOCAL_FILE_IN_THE_WAY": ("internal", "pg_fail_other"), "PAGES_PUSH_REFUSED": ("internal", "pg_fail_push_refused"),
             "PAGES_MERGE_DIFFERENT": ("operator", "pg_fail_merge_different"), "PAGES_MERGE_LIMIT": ("operator", "pg_fail_merge_limit"), "GIT_NOT_INSTALLED": ("fix_setup", "pg_fail_git_missing"),
@@ -43,12 +46,20 @@ DEPLOY_SECONDS = 720                                                           #
 _IDLE = threading.Event()                                                      # 켜지 않는 사건 — 기다림 조각을 취소 신호를 보며 쪼개 쓰려고 `wait(조각)` 만 부른다
 
 
+def config_names(error, limit=CONFIG_NAMES_LIMIT):
+    """`사유 == config` 인 거절 오류의 `설정` 칸 — 위험한 설정 줄의 **고정 이름들**이다(값·명령 글·부분 이름은 서비스가 담지 않는다). 그래도 화면 글이 지나가는 한 지점(`rules.shown`)으로 비밀 모양을 가린 한 줄로 줄이고, 비었으면 '이름을 알 수 없어요' 로 둔다. 오류의 세부(`detail`)는 읽지 않는다."""
+    names = rules.shown(error.slots.get("설정", ""), limit)
+    return names or T["pg_config_unnamed"]
+
+
 def failure_of(error, *, action="read"):
     """서비스 오류 → 화면용 실패(종류 + 고정 문장 + 진단 코드). `action` 은 어디서 났나(`read`·`plan`·`connect`·`disconnect`·`access`·`publish`·`merge`·`abandon`·`deploy`·`legacy`) — 지금은 문장을 가르지 않는다.
     문장에 들어가는 값은 **고정 이름**뿐이고 입력한 글·경로·주소·계정은 없다."""
     code = error.code
     if code == "PAGES_LOCAL_REPO_INVALID" and error.slots.get("사유") in SHAPE_REASONS:
         return PagesFailure(T["pg_fail_shape"], code=code, kind="folder_shape")
+    if code == "PAGES_LOCAL_REPO_INVALID" and error.slots.get("사유") == CONFIG_REASON:
+        return PagesFailure(T["pg_fail_config"].format(names=config_names(error, CONFIG_FAILURE_NAMES_LIMIT)), code=code, kind="fix_setup")
     if code == "CONTENT_INVALID":
         kind, key = CONTENT_ITEMS.get(str(error.slots.get("항목", "")), ("internal", "pg_fail_other"))
     else:
@@ -105,6 +116,8 @@ class ServicePagesProvider(PagesProvider):
         """읽을 때 나는 설정 문제 셋(저장소가 아님·main 이 아님·설정 파일이 깨짐·폴더 모양)은 오류가 아니라 '폴더를 확인해 주세요' 연결 상태다 — 다른 읽기 실패는 None."""
         code = error.code
         if code == "PAGES_LOCAL_REPO_INVALID":
+            if error.slots.get("사유") == CONFIG_REASON:
+                return Connection("invalid", problem="config", code=code, names=config_names(error))
             return Connection("invalid", problem="shape" if error.slots.get("사유") in SHAPE_REASONS else "repo", code=code)
         if code == "PAGES_LOCAL_REPO_NOT_MAIN":
             return Connection("invalid", problem="not_main", branch=rules.shown(error.slots.get("브랜치"), 40), code=code)

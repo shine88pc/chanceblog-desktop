@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import capability_support as cs  # noqa: E402
 import service_support as ss  # noqa: E402
 
 from chanceblog_desktop.content import status as st  # noqa: E402
@@ -874,7 +875,8 @@ class RealProcessTest(unittest.TestCase):
         self.assertEqual([row["title"] for row in json.loads(out)["data"]["projects"]], ["프로세스 글"])
         code, out, err = self.run_module("--data-dir", data, "publish-pages", "ffffffff")
         self.assertEqual((code, out), (1, ""))
-        self.assertIn("코드: EXTERNAL_WRITE_DISABLED", err)          # 의도적 갱신(PCSEC1 H3): 진짜 프로세스(소스 상수 False)에서는 글 번호를 보기 전에 외부 Write 관문이 거절한다(예전: CONTENT_NOT_FOUND)
+        shipped_write = "EXTERNAL_WRITE" in cs.SHIPPED_ON                  # 진짜 프로세스는 소스의 출하 값을 그대로 읽는다(패치가 닿지 않는다) — 기대는 시험의 출하 모양 표에서
+        self.assertIn("코드: CONTENT_NOT_FOUND" if shipped_write else "코드: EXTERNAL_WRITE_DISABLED", err)          # 의도적 갱신(PCSEC1 H3): 외부 쓰기가 꺼진 진짜 프로세스는 글 번호를 보기 전에 관문이 거절하고(켜기 묶음의 출하 판은 관문을 지나 글을 찾는다 — 예전 CONTENT_NOT_FOUND)
         self.assertNotIn("Traceback", err)
 
     @unittest.skipUnless(ss.HAVE_GIT, "git 이 필요하다")
@@ -882,7 +884,7 @@ class RealProcessTest(unittest.TestCase):
         data = self.tmp / "d"
         code, out, err = self.run_module("--data-dir", str(data), "doctor")
         self.assertEqual((code, err), (0, ""), out + err)
-        for needle in ("[정상] 프로그램 버전", "[정상] 외부 게시", "[건너뜀] git", "[정상] 핵심 코드(vendor/)", "[주의] 연결한 chanceblog 저장소"):         # 의도적 갱신(PCSEC1 H3): 외부 게시가 꺼진 진짜 프로세스는 git 을 부르지 않는다(예전: '[정상] git')
+        for needle in ("[정상] 프로그램 버전", "[주의] 외부 게시" if "EXTERNAL_WRITE" in cs.SHIPPED_ON else "[정상] 외부 게시", "[건너뜀] git", "[정상] 핵심 코드(vendor/)", "[주의] 연결한 chanceblog 저장소"):         # 의도적 갱신(PCSEC1 H3): 외부 게시가 꺼진 진짜 프로세스는 git 을 부르지 않는다(예전: '[정상] git')
             self.assertIn(needle, out)
         self.assertFalse(data.exists(), "점검은 아무것도 만들지 않는다")
 

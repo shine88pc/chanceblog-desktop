@@ -20,6 +20,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "src"))
 import blogger_flow_support as bfs  # noqa: E402
 import blogger_support as bs  # noqa: E402
+import capability_support as cs  # noqa: E402
 import outgoing_support as og  # noqa: E402
 import service_support as ss  # noqa: E402
 
@@ -836,12 +837,23 @@ class BloggerProductionWiringTest(unittest.TestCase):
         self.assertIs(app_state.AppState(blogger=injected).blogger_provider, injected)
 
     def test_building_the_state_and_drawing_its_views_calls_nothing_with_the_switches_off(self):
-        with tempfile.TemporaryDirectory() as tmp, og.Tripwire() as wire:
+        with tempfile.TemporaryDirectory() as tmp, og.Tripwire() as wire, cs.closed_world():      # 합성 닫힌 판(1.0.0 처럼) — 켜기 묶음(D-950)이 출하 판의 Blogger 로그인을 열어도 닫힌 판의 약속을 그대로 시험한다
             state = app_state.AppState(ServiceHomeProvider(tmp))
             state.settings_view()
             state.blogger.connection_view()
             self.assertEqual(state.blogger.post_card_view("x", 1), None)
             self.assertEqual(sorted(path.name for path in Path(tmp).iterdir()), [], "화면을 만들고 그리는 것만으로는 데이터 폴더에 아무것도 생기지 않는다")
+        self.assertEqual(wire.calls, [])
+
+    def test_building_the_state_and_drawing_its_views_calls_nothing_with_every_blogger_switch_open_too(self):
+        """열린 판의 짝 — 로그인·초안 스위치가 모두 열려도 상태를 만들고 그리기만 하는 일은 접속·하위 프로세스를 한 번도 부르지 않고 데이터 폴더에 아무것도 만들지 않는다(읽기는 사용자가 화면을 열 때 셸이 시작한다)."""
+        with tempfile.TemporaryDirectory() as tmp, og.Tripwire() as wire, cs.only_open("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT"):
+            state = app_state.AppState(ServiceHomeProvider(tmp))
+            state.settings_view()
+            state.blogger.connection_view()
+            card = state.blogger.post_card_view("x", 1)
+            self.assertEqual(card["state"], "loading", "열린 판의 글 카드는 읽는 중 모습으로 그려질 뿐이다(읽기는 셸이 시작한다)")
+            self.assertEqual(sorted(path.name for path in Path(tmp).iterdir()), [], "그리기만으로는 데이터 폴더에 아무것도 생기지 않는다")
         self.assertEqual(wire.calls, [])
 
     def test_creating_the_real_state_in_a_clean_interpreter_loads_no_connection_part(self):
