@@ -88,10 +88,16 @@ class NameMergeTest(RealBase):
         self.assertEqual((slot.display_name, slot.alias), ("내 영문 블로그", "내 영문 블로그"))
         card = next(card for card in controller.view()["list"]["cards"] if card["key"] == key)
         self.assertEqual((card["title"], card["headline"]), ("내 영문 블로그", "내 영문 블로그"), "카드의 제목도 이름도 같은 글이다")
+        self.assertEqual(card["caption"], "", "같은 글을 카드에 두 줄로 보이지 않는다 — 제목 줄에는 배지만 남는다")
+        self.assertEqual(card["a11y"].split(", ")[:2], ["내 영문 블로그", "등록됨"])
+        self.assertEqual(card["a11y"].count("내 영문 블로그"), 1, "접근 이름도 이름을 한 번만 읽는다")
 
     def test_a_stored_pair_of_different_names_shows_the_alias_and_saving_another_field_keeps_both_values(self):
         self.put("naver_a", display_name="표시 이름 하나", alias="별명 하나", blog_ref="example-blog-a")
         controller = self.controller()
+        card = next(card for card in controller.view()["list"]["cards"] if card["key"] == "naver_a")
+        self.assertEqual((card["caption"], card["title"], card["headline"]), ("별명 하나", "별명 하나", "표시 이름 하나"), "두 이름이 다르게 저장된 옛 파일은 카드에 두 줄이 그대로 보인다")
+        self.assertEqual(card["a11y"].split(", ")[:3], ["별명 하나", "등록됨", "표시 이름 하나"])
         controller.select("naver_a")
         self.assertEqual(fields_of(controller)["display_name"]["value"], "별명 하나", "앱 어디서나 보이는 이름은 별명이다")
         self.assertFalse(controller.is_dirty("naver_a"))

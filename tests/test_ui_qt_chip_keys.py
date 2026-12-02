@@ -200,7 +200,10 @@ class ChipGroupsOnTheFormTest(Base):
         QTest.mouseClick(window.screen_widget.blogs_ui.fields["exclude_keywords"].chips[word], Qt.LeftButton)   # 다른 칸에서 같은 낱말을 고른다
         self.settle(2)
         self.assertFalse(priority.chips[3].isEnabled(), "다른 칸에서 이미 고른 낱말은 꺼진다")
-        self.assertEqual([chip for chip in priority.chips if chip.focusPolicy() == Qt.StrongFocus], [priority.chips[0]], "정거장이던 칩이 꺼지면 쓸 수 있는 첫 칩으로 옮긴다")
+        usable = priority.usable()
+        stop = next((chip for chip in usable if chip.isChecked()), usable[0])                      # 의도적 갱신(INPUTS-1, D-1094): 저장된 낱말이 제안에 없으면 '직접 추가' 칩이 켜져 있다(입력 칸이 열려 있다) — 정거장 규칙(고른 첫 칩, 없으면 쓸 수 있는 첫 칩)은 그대로이고 기대값을 규칙으로 계산한다
+        self.assertNotIn(priority.chips[3], usable)
+        self.assertEqual([chip for chip in priority.chips if chip.focusPolicy() == Qt.StrongFocus], [stop], "정거장이던 칩이 꺼지면 고른 첫 칩(없으면 쓸 수 있는 첫 칩)으로 옮긴다")
         self.focus(priority.chips[2])
         QTest.keyClick(priority.chips[2], Qt.Key_Right)
         self.settle(1)

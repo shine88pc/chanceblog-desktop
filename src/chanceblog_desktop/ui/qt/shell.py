@@ -792,10 +792,10 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
             self._restore_focus("slot:" + str(self.state.blogs.selected))
 
     def blog_add_kind(self, kind):
-        """종류를 골랐다 — 같은 종류의 빈 슬롯을 새 블로그 폼으로 연다(파일에 닿지 않는다). 처음 포커스는 이름 칸이고, 좁은 창에서 폼이 목록 아래에 걸려 있어도 그 칸이 보이게 페이지를 내린다."""
+        """종류를 골랐다 — 같은 종류의 빈 슬롯을 새 블로그 폼으로 연다(파일에 닿지 않는다). 처음 포커스는 아직 비어 있는 주소 칸이다(이름은 '종류 번호' 가 미리 들어 있다 — INPUTS-1). 좁은 창에서 폼이 목록 아래에 걸려 있어도 그 칸이 보이게 페이지를 내린다."""
         if self.state.blogs.start_adding(kind) is not None:
             self.render()
-            self._restore_focus("blogs:field:display_name")
+            self._restore_focus("blogs:field:blog_ref")
             self._reveal_focus_in_page()
 
     def _reveal_focus_in_page(self):

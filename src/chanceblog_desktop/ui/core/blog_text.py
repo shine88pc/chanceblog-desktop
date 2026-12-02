@@ -15,8 +15,8 @@ BLOG_T = {
     "blogs_gen_on": "후보 만들기 켜짐", "blogs_gen_off": "후보 만들기 꺼짐", "blogs_gen_none": "후보 만들기 지원 전",
     "blogs_lang_ko": "한국어", "blogs_lang_en": "영어",
     "blogs_card_ref": "블로그 {ref}", "blogs_card_preset": "색 {name}",
-    "blogs_card_a11y": "{slot}, {state}, {name}", "blogs_card_selected": "{base}, 선택됨",
-    "blogs_card_new_title": "새 블로그", "blogs_card_new_desc": "이름과 블로그 주소를 넣고 저장하면 연결돼요.", "blogs_card_unfinished_desc": "블로그 주소를 넣으면 등록이 끝나요.", "blogs_card_a11y_new": "{slot}, 등록 전, {name}",
+    "blogs_card_a11y": "{slot}, {state}, {name}", "blogs_card_a11y_one": "{slot}, {state}", "blogs_card_selected": "{base}, 선택됨",
+    "blogs_card_new_title": "새 블로그", "blogs_card_new_desc": "한 칸만 채우고 저장하면 연결돼요.", "blogs_card_unfinished_desc": "블로그 주소를 넣으면 등록이 끝나요.", "blogs_card_a11y_new": "{slot}, 등록 전, {name}",
     # '블로그 추가' 카드와 종류 고르기(네이버·Blogger·GitHub Pages — 사용자 눈에는 슬롯 이름이 없다)
     "blogs_add_title": "블로그 추가", "blogs_add_desc": "연결할 사이트를 골라요.", "blogs_add_a11y": "블로그 추가, 눌러서 연결할 사이트 고르기",
     "blogs_pick_title": "어느 사이트의 블로그를 연결할까요?", "blogs_pick_desc": "사이트를 고르면 이름과 블로그 주소를 넣는 칸이 열려요. 저장하기 전에는 아무것도 바뀌지 않아요.",
@@ -24,7 +24,7 @@ BLOG_T = {
     "blogs_pick_count": "연결 {used}개 · 남은 자리 {left}개", "blogs_pick_full": "이 사이트는 더 연결할 수 없어요. 연결한 블로그를 먼저 지워 주세요.",
     "blogs_kinddesc_naver": "네이버에서 운영하는 블로그를 연결해요. 블로그 아이디만 알면 돼요.", "blogs_kinddesc_blogger": "Blogger 에서 운영하는 블로그를 연결해요. 블로그 번호(숫자)가 필요해요.", "blogs_kinddesc_github": "GitHub Pages 로 운영하는 블로그를 연결해요.",
     # 폼 머리·구역
-    "blogs_form_new": "{kind} 새로 연결하기", "blogs_form_new_desc": "이름과 블로그 주소를 넣고 저장하면 내 블로그에 나타나요.", "blogs_form_edit": "{slot} 정보", "blogs_form_unfinished": "{slot} · 등록 마무리",
+    "blogs_form_new": "{kind} 새로 연결하기", "blogs_form_new_desc": "이름은 미리 적어 뒀어요. 한 칸만 채우고 저장하면 내 블로그에 나타나요.", "blogs_form_edit": "{slot} 정보", "blogs_form_unfinished": "{slot} · 등록 마무리",
     "blogs_form_a11y": "{slot} 프로필 입력",
     "blogs_sec_basic": "기본 정보", "blogs_sec_basic_desc": "필수 칸만 채우면 저장할 수 있어요.",
     "blogs_sec_more": "자세한 정보(선택)", "blogs_sec_more_desc": "비워 둬도 돼요. 주제를 고를 때 참고해요.",

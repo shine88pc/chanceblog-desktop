@@ -76,7 +76,7 @@ DRAFT_T = {
     "drf_copy_title": "제목 복사", "drf_copy_body": "본문 복사", "drf_copy_all": "전체 복사", "drf_copied_title": "✓ 제목 복사됨", "drf_copied_body": "✓ 본문 복사됨", "drf_copied_all": "✓ 전체 복사됨",
     "drf_copy_tip_title": "제목을 복사해요. 고친 그대로 복사돼요.", "drf_copy_tip_body": "본문을 복사해요. 고친 그대로 복사돼요.", "drf_copy_tip_all": "제목과 본문을 이어서 복사해요.",
     "drf_open_naver": "네이버 글쓰기 열기", "drf_open_tip": "브라우저로 글쓰기 주소만 열어요. 로그인·입력·발행은 하지 않아요.",
-    "drf_open_why_profile": "블로그 관리에서 이 블로그의 ‘블로그 ID 또는 주소’ 를 적으면 열 수 있어요.",
+    "drf_open_why_profile": "블로그 관리에서 이 블로그의 ‘블로그 아이디’ 를 적으면 열 수 있어요.",
     "drf_open_why_unusable": "적어 둔 블로그 주소가 네이버 블로그 주소(blog.naver.com 의 블로그 아이디)가 아니라서 열지 않아요. 블로그 관리에서 확인해 주세요.", "drf_open_why_wait": "초안을 만든 뒤에 열 수 있어요.", "drf_actions_a11y": "복사와 열기 행동 줄",
     "drf_copy_failed": "복사하지 못했어요. 다시 시도해 주세요.", "drf_open_failed": "주소를 열지 못했어요.",
     # 확인창들

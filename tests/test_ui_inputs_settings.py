@@ -95,12 +95,14 @@ class PrepAreaTest(Base):
         env.reload()
         prep = env.state.settings_view()["prep"]
         self.assertEqual(prep["summary"], T["conn_prep_summary"].format(n=2))
+        self.assertIn("2", prep["summary"], "등록된 키 개수가 글에 보인다(글 틀이 숫자를 빠뜨려도 두 쪽이 같아지는 시험이 되지 않게 숫자를 직접 본다 — 변이 M16)")
         self.assertIn(prep["summary"], prep["a11y"])
         self.provider.add_key("naver_searchad", services._PROVIDER_TABLE["naver_searchad"][0][0], "광고", searchad_box(), False, lambda *_: None, lambda: False)
         env.reload()
         prep = env.state.settings_view()["prep"]
         self.assertEqual([item["key"] for item in prep["items"]], ["naver_apihub", "naver_searchad", "image_provider", "ai_assist"], "키가 생긴 검색광고도 같은 구역으로 들어온다")
         self.assertEqual(prep["summary"], T["conn_prep_summary"].format(n=3))
+        self.assertIn("3", prep["summary"])
 
     def test_the_area_remembers_being_opened_and_refuses_an_unknown_name_and_the_four_groups_are_not_touched(self):
         env = Env(provider=self.provider)

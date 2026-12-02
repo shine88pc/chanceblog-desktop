@@ -6,16 +6,32 @@
   2) 우선·제외 키워드는 제안 칩이고 '직접 추가' 를 눌러야 입력 칸이 보인다. 짝 칸에서 고른 낱말·한도를 넘는 칩은 꺼진다.
   3) 제안 이유는 접혀 있다 — 단추를 눌러야 보이고, 글이나 오류가 있으면 열려 있다.
   4) 칩을 누르는 사용 경로로 새 Seed 를 등록하면 키로 친 칸은 출발 낱말 하나뿐이다.
+  5) 설정: '아직 앱이 쓰지 않는 연결(준비 중)' 은 접힌 아코디언(용도 묶음 넷 아래·정보 위)이고, 쓰임 없는 용도의 '키 등록' 단추와 키 줄은 그 안에만 있다(카드는 제자리에서 이름·상태·읽기 전용 줄만 보인다). 펴고 접은 것은 다시 그려도 기억된다.
+  6) 설정: 비밀이 아닌 칸(클라이언트 ID·고객 ID)은 글자로 보이고 칸마다 모양 줄이 있으며 비밀 칸은 점이다 — 닫거나 취소하면 두 종류 모두 비워진다. Blogger 별칭 바꾸기는 영문·한글 칩이고 다른 항목이 쓰는 이름은 꺼진다(Blogger 키 입력이 열린 빌드).
+  7) 사진: '목록 고치기'(새 종류·새 장소 분위기 입력 칸)는 화면에 없다 — 스위치(`SHOW_LIST_EDITING`)를 켜면 그대로 되살아난다.
+  8) 초안: '특정 독자층' 칸에는 이 초안이 겨냥한 독자가 미리 보이고(고치지 않으면 보내지 않는다) 칸마다 한도가 안내에 있다.
+  9) 설정 시험(5·6)은 스위치가 모두 꺼진 세계(기본)와 켜기 묶음 여섯이 켜진 세계에서 차례로 돈다 — 두 세계의 설정 화면이 같은 칸을 가진다.
 """
+import contextlib
 import importlib.util
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
-from chanceblog_desktop.ui.core import blog_options as bo, seeds, text  # noqa: E402
+import capability_support  # noqa: E402
+import key_leak_support as leak  # noqa: E402
+import service_support as ss  # noqa: E402
+
+from chanceblog_desktop.ui import keys_adapter  # noqa: E402
+from chanceblog_desktop.ui.core import blog_options as bo, keys, seeds, services, text  # noqa: E402
+from test_ui_inputs_drafts import LIMITS  # noqa: E402,I001
+from test_ui_keys_adapter import box_of  # noqa: E402,I001
+from test_ui_nav_core import OPEN_WORLD, world  # noqa: E402,I001
+from test_ui_qt_keys import KEY, NEEDLES  # noqa: E402,I001
 
 HAVE = importlib.util.find_spec("PySide6") is not None
 if HAVE:
@@ -23,11 +39,15 @@ if HAVE:
     import ui_offscreen
     ui_offscreen.prepare_environment()
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QApplication, QLineEdit
+    from PySide6.QtWidgets import QAbstractButton, QApplication, QLineEdit, QWidget
     from chanceblog_desktop.ui.qt import components as UI
+    from chanceblog_desktop.ui.qt import photo_screen
+    from test_ui_qt_drafts import Base as DraftBase  # noqa: E402,I001
+    from test_ui_qt_keys import Base as KeysBase  # noqa: E402,I001
+    from test_ui_qt_photo import PhotoBase, fake_path  # noqa: E402,I001
     from test_ui_qt_seeds import Base as SeedBase  # noqa: E402,I001
 else:
-    SeedBase = unittest.TestCase
+    SeedBase = KeysBase = DraftBase = PhotoBase = unittest.TestCase
 
 T = text.T
 
@@ -47,7 +67,7 @@ class SeedDrawerTest(SeedBase):
 
     def fold_button(self, window):
         drawer = window.drawer
-        return next(button for button in drawer.findChildren(UI.Button) if button.property("focus_key") == "seeds:fold")
+        return next(button for button in drawer.findChildren(QAbstractButton) if button.property("focus_key") == "seeds:fold")
 
     def test_the_major_and_minor_are_chips_of_the_registered_words_and_the_typing_box_is_hidden_until_new_is_pressed(self):
         window = self.open_new()
@@ -103,7 +123,7 @@ class SeedDrawerTest(SeedBase):
         for chip in group.chips:
             self.assertTrue(chip.accessibleName().strip(), chip.text())
         self.assertEqual(minor.custom_chip.accessibleName(), T["sf_custom_new_a11y"].format(label="중분류"))
-        self.assertEqual(len(minor.findChildren(UI.FilterChip)), len(minor.chips) + 1, "예전 칩은 칸에서 떼어졌다(새 칩과 직접 쓰기 칩만 남는다)")
+        self.assertEqual(len(minor.findChildren(QAbstractButton)), len(minor.chips) + 1, "예전 칩은 칸에서 떼어졌다(새 칩과 직접 쓰기 칩만 남는다)")
         self.assertTrue(old_chips and all(chip not in minor.chips.values() for chip in old_chips))
         self.assertIs(minor.controls[1], list(minor.chips.values())[0])
 
@@ -188,8 +208,8 @@ class SeedDrawerTest(SeedBase):
         window = self.open_new(provider=provider)
         ui = self.dui(window)
         typed = []
-        edits = [view.edit for view in ui.fields.values() if view.edit is not None and visible_to(view.edit, view)]
-        self.assertEqual([view.name for view in ui.fields.values() if view.edit is not None and visible_to(view.edit, view)], ["keyword"], "처음에 보이는 입력 칸은 출발 낱말 하나뿐이다")
+        edits = [view.edit for view in ui.fields.values() if view.edit is not None and visible_to(view.edit, window.drawer)]
+        self.assertEqual([view.name for view in ui.fields.values() if view.edit is not None and visible_to(view.edit, window.drawer)], ["keyword"], "처음에 보이는 입력 칸은 출발 낱말 하나뿐이다(접힌 칸은 서랍 안에서 숨겨져 있다)")
         self.assertTrue(all(isinstance(edit, QLineEdit) for edit in edits))
         self.type_into(window, "keyword", "예시 새 낱말")
         typed.append("keyword")
@@ -223,6 +243,309 @@ class SeedDrawerTest(SeedBase):
             self.assertTrue(self.dui(window).fields[name].custom_chip.accessibleName().endswith("새로 적기 — 목록에 없는 이름을 적는 칸을 열어요"), "직접 쓰기 칩은 묶음 안에서 화살표로 닿는다")
         for widget in seen:
             self.assertTrue(widget.accessibleName().strip(), type(widget).__name__)
+
+
+# ---- 설정: 아직 앱이 쓰지 않는 연결(준비 중) 구역 -----------------------------------------------------------------------------------------------
+UNUSED_IN_SAMPLE = ("naver_apihub", "naver_searchad", "ai_assist")           # 예시 화면에서 호출 코드가 없는 용도 — 예시의 이미지 공급자는 호출 코드가 있는 것으로 보여 제자리에 남는다(실제 서비스 표에서는 네 용도 모두 없다 — test_ui_inputs_settings)
+
+
+def open_blogger_input(test):
+    """Blogger 키 입력이 열린 빌드로 이 시험 안에서만 연다(소스 상수는 False 그대로 — 시험이 임시로만 바꾸고 끝나면 되돌린다)."""
+    capability_support.blogger_input_on()
+    test.addCleanup(capability_support.blogger_input_off)
+
+
+class SettingsBase(KeysBase):
+    def setUp(self):
+        super().setUp()
+        open_blogger_input(self)
+
+    def to_settings(self, window):
+        window.go("settings")
+        ui_offscreen.wait_until(self.app, lambda: window.state.conn_state != "loading" and not window.state.conn_loading, 10)
+        self.settle()
+
+    def closed_window(self, provider=None):
+        """설정 화면을 아무 묶음도 따로 펴지 않은 채로 연다(`make` 의 기본은 설정 화면에서 모든 묶음을 펴 준다)."""
+        window = self.make(provider, page="blogs")
+        self.to_settings(window)
+        return window
+
+    def accordions(self, window):
+        return {accordion.key: accordion for accordion in window.screen_widget.findChildren(UI.Accordion)}
+
+    def captions(self, root):
+        return [label.plain_text() for label in root.findChildren(UI.Label)]
+
+
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class SettingsPrepQtTest(SettingsBase):
+    def test_the_area_is_a_closed_accordion_after_the_four_groups_and_before_info_and_the_unused_register_buttons_live_only_in_it(self):
+        window = self.closed_window()
+        accordions = self.accordions(window)
+        self.assertEqual(list(accordions), ["data", "image", "ai", "publish", "prep", "info"])
+        screen = window.screen_widget
+        tops = [accordion.toggle.mapTo(screen, accordion.toggle.rect().topLeft()).y() for accordion in accordions.values()]
+        self.assertEqual(tops, sorted(tops), "위에서 아래로 네 묶음 · 준비 중 · 정보")
+        prep = accordions["prep"]
+        self.assertEqual((prep.is_open, prep.toggle.text().strip()), (False, T["conn_group_prep"]))
+        self.assertIn(T["conn_group_closed"], prep.toggle.accessibleName())
+        self.assertFalse(prep.body.isVisibleTo(window), "접힌 채로 시작한다")
+        for purpose in UNUSED_IN_SAMPLE:
+            button = self.register_button(window, purpose)
+            self.assertTrue(prep.body.isAncestorOf(button), purpose)
+            self.assertFalse(button.isVisibleTo(window), purpose + ": 접혀 있으면 단추도 안 보인다")
+            for group in ("data", "image", "ai", "publish"):
+                self.assertFalse(accordions[group].body.isAncestorOf(button), f"{purpose} 의 키 등록 단추가 {group} 묶음에도 있다")
+        self.assertTrue(accordions["publish"].body.isAncestorOf(self.register_button(window, "blogger")), "발행 용도는 제자리다")
+        self.assertTrue(accordions["image"].body.isAncestorOf(self.register_button(window, "image_provider")), "예시 화면의 이미지 공급자는 호출 코드가 있는 용도라 제자리에 남는다")
+
+    def test_opening_it_shows_the_buttons_and_the_open_state_is_remembered_across_a_redraw(self):
+        window = self.closed_window()
+        prep = self.accordions(window)["prep"]
+        self.click(prep.toggle)
+        self.assertTrue(prep.is_open)
+        self.assertIn("prep", window.state.conn_open)
+        for purpose in UNUSED_IN_SAMPLE:
+            self.assertTrue(self.register_button(window, purpose).isVisibleTo(window), purpose)
+        window.go("home")
+        self.settle(4)
+        self.to_settings(window)
+        again = self.accordions(window)["prep"]
+        self.assertTrue(again.is_open and again.body.isVisibleTo(window), "다시 그려도 펼친 채다")
+        self.click(again.toggle)
+        self.assertNotIn("prep", window.state.conn_open)
+
+    def test_the_cards_stay_in_their_groups_with_read_only_lines_and_the_key_rows_and_buttons_are_only_in_the_area(self):
+        window = self.closed_window()
+        accordions = self.accordions(window)
+        card = next(card for group in window.state.settings_view()["groups"] for card in group["cards"] if card["key"] == "naver_apihub")
+        data = accordions["data"]
+        data.flip()
+        self.settle()
+        self.assertIn(card["name"], self.captions(data.body), "카드는 제자리에 이름을 보인다")
+        shown = [label.text() for label in data.body.findChildren(UI.ElidedLabel)]
+        self.assertIn(card["entries"][0]["name"], shown, "등록된 키의 이름은 카드에 읽기 전용 줄로 남는다")
+        keyed = [button for button in data.body.findChildren(QAbstractButton) if str(button.property("focus_key") or "").startswith("key")]
+        self.assertEqual(keyed, [], "카드 안에는 키 단추가 없다")
+        prep = accordions["prep"]
+        prep.flip()
+        self.settle()
+        rows = self.rows(window, "naver_apihub")
+        self.assertTrue(rows, "키 줄과 줄 단추는 준비 중 구역에 있다")
+        self.assertTrue(all(prep.body.isAncestorOf(row) for row in rows))
+        self.assertTrue(all(not data.body.isAncestorOf(row) for row in rows))
+        image_rows = self.rows(window, "image_provider")
+        self.assertTrue(image_rows and all(accordions["image"].body.isAncestorOf(row) for row in image_rows), "호출 코드가 있는 예시 용도의 키 줄은 제자리에 남는다")
+
+    def test_the_register_dialog_opens_from_the_area_and_a_masked_secret_stays_dots(self):
+        window = self.closed_window()
+        self.click(self.accordions(window)["prep"].toggle)
+        form = self.open_register(window, "ai_assist")
+        self.assertEqual({name: edit.echoMode() for name, edit in form.secret_edits.items()}, {"key": QLineEdit.Password})
+        captions = self.captions(form)
+        self.assertNotIn(T["keys_reg_open_hint"], captions, "비밀 칸만 있는 창에는 글자로 보이는 칸의 안내가 없다")
+        self.assertIn(T["keys_reg_field_hint"], captions)
+        self.click(form.cancel_button)
+        self.assertFalse(window.dialog.is_open)
+
+
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class ClosedBuildQtTest(KeysBase):
+    """Blogger 키 입력이 닫힌 빌드(소스 상수 그대로) — 준비 중 구역은 같고 Blogger 의 키 등록 단추는 없다."""
+
+    def test_the_closed_build_has_the_same_area_and_no_blogger_register_button(self):
+        window = self.make(page="blogs")
+        window.go("settings")
+        ui_offscreen.wait_until(self.app, lambda: window.state.conn_state != "loading" and not window.state.conn_loading, 10)
+        self.settle()
+        accordions = {accordion.key: accordion for accordion in window.screen_widget.findChildren(UI.Accordion)}
+        self.assertEqual(list(accordions), ["data", "image", "ai", "publish", "prep", "info"])
+        buttons = {str(button.property("focus_key")) for button in window.screen_widget.findChildren(QAbstractButton)}
+        self.assertNotIn("key-register:blogger", buttons)
+        for purpose in ("naver_apihub", "naver_searchad", "image_provider", "ai_assist"):
+            self.assertIn(f"key-register:{purpose}", buttons)
+
+
+# ---- 설정: 비밀이 아닌 칸은 글자로·모양 줄·Blogger 별칭 칩(실제 어댑터·임시 폴더·가짜 보관소) -------------------------------------------------------
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class ReadableFieldsQtTest(SettingsBase):
+    def make_real(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.ctx = ss.make_ctx(tmp.name, clock=ss.Clock())
+        self.store = self.ctx.keystore
+        provider = keys_adapter.ServiceKeysProvider(None, context_factory=lambda data_dir=None: self.ctx)
+        return provider, self.make(provider)
+
+    def add_entry(self, provider, purpose, name, key=KEY):
+        provider.add_key(purpose, services._PROVIDER_TABLE[purpose][0][0], name, box_of(purpose, key), False, lambda *_: None, lambda: False)
+
+    def test_the_ids_are_text_the_secrets_are_dots_and_each_box_has_its_shape_line_and_nothing_stays_after_cancel(self):
+        provider, window = self.make_real()
+        form = self.open_register(window, "naver_apihub")
+        self.assertEqual({name: edit.echoMode() for name, edit in form.secret_edits.items()}, {"client_id": QLineEdit.Normal, "client_secret": QLineEdit.Password})
+        captions = self.captions(form)
+        rows = {row["name"]: row for row in form.draft.vm()["fields"]}
+        self.assertEqual(set(rows), {"client_id", "client_secret"})
+        for name, row in rows.items():
+            self.assertTrue(row["shape"].startswith("모양: "), name)
+            self.assertIn(row["shape"], captions, name + ": 칸마다 모양 줄이 화면에 있다")
+        self.assertEqual((captions.count(T["keys_reg_open_hint"]), captions.count(T["keys_reg_field_hint"])), (1, 1), "글자로 보이는 칸의 안내 하나, 가린 칸의 안내 하나")
+        self.type_key(form)
+        self.assertEqual(form.secret_edits["client_id"].text(), KEY, "글자로 보이는 칸은 친 글이 그대로 보인다")
+        self.assertEqual(leak.widget_hits(window, NEEDLES, typing_into=list(form.secret_edits.values())), [], "칸 자신의 글 말고는 어디에도 없다")
+        self.click(form.cancel_button)
+        self.assertEqual({name: edit.text() for name, edit in form.secret_edits.items()}, {"client_id": "", "client_secret": ""}, "취소하면 글자로 보이던 칸도 비워진다")
+        self.assertEqual(leak.widget_hits(window, NEEDLES), [])
+
+    def test_the_blogger_client_id_is_text_with_the_google_cloud_line_and_the_alias_is_two_chips(self):
+        provider, window = self.make_real()
+        form = self.open_register(window, "blogger")
+        self.assertEqual({name: edit.echoMode() for name, edit in form.secret_edits.items()}, {"client_id": QLineEdit.Normal, "client_secret": QLineEdit.Password})
+        captions = self.captions(form)
+        self.assertEqual(captions.count(T["keys_note_blogger_client_id"]), 1, "한 줄 안내는 클라이언트 ID 칸에만")
+        self.assertIn("apps.googleusercontent.com", T["keys_note_blogger_client_id"])
+        self.assertEqual(set(form.alias_chips), {"영문", "한글"})
+        self.assertFalse(form.alias_edit.isVisibleTo(form), "입력 줄 대신 칩")
+        self.assertEqual(form.draft.alias, "영문", "비어 있는 첫 이름이 미리 골라져 있다")
+        self.click(form.alias_chips["한글"])
+        self.assertEqual((form.draft.alias, form.alias_edit.text()), ("한글", "한글"), "칩이 같은 값을 넣는다")
+        self.click(form.cancel_button)
+        self.assertEqual({name: edit.text() for name, edit in form.secret_edits.items()}, {"client_id": "", "client_secret": ""})
+
+    def test_the_rename_window_offers_the_two_names_the_taken_one_is_off_and_a_chip_renames_through_the_real_path(self):
+        provider, window = self.make_real()
+        self.add_entry(provider, "blogger", "영문", leak.make_key("a"))
+        self.add_entry(provider, "blogger", "한글", leak.make_key("b"))
+        window.reload_connections()
+        self.wait_write(window)
+        english = next(row for row in self.rows(window, "blogger") if row.name.text() == "영문")
+        self.click(english.buttons["rename"])
+        form = window.key_rename_form
+        self.assertEqual(set(form.chips), {"영문", "한글"})
+        self.assertFalse(form.edit.isVisibleTo(form), "입력 줄 대신 칩")
+        self.assertEqual((form.chips["영문"].isEnabled(), form.chips["영문"].isChecked()), (True, True), "자기 이름은 고른 채로 켜져 있다")
+        self.assertFalse(form.chips["한글"].isEnabled(), "다른 항목이 쓰는 이름은 꺼진다")
+        self.assertIn(T["bg_alias_taken"], form.chips["한글"].accessibleName())
+        self.click(form.cancel_button)
+        korean = next(row for row in self.rows(window, "blogger") if row.name.text() == "한글")
+        self.click(korean.buttons["delete"])
+        self.click(self.button_with(window, "지우기"))
+        self.wait_write(window)
+        self.click(self.rows(window, "blogger")[0].buttons["rename"])
+        form = window.key_rename_form
+        self.assertTrue(form.chips["한글"].isEnabled(), "이름을 쓰던 항목이 없어지면 칩이 다시 켜진다")
+        self.click(form.chips["한글"])
+        self.assertEqual(form.edit.text(), "한글", "칩이 같은 값을 넣는다")
+        self.click(form.ok_button)
+        self.wait_write(window)
+        self.assertEqual([row.name.text() for row in self.rows(window, "blogger")], ["한글"])
+        self.assertEqual(leak.file_hits(self.ctx.workspace.root, leak.needles(leak.make_key("a"), leak.make_key("b"))), [], "데이터 폴더에 키가 없다")
+
+    def test_another_service_keeps_the_plain_input_line(self):
+        provider, window = self.make_real()
+        self.add_entry(provider, "ai_assist", "기본")
+        window.reload_connections()
+        self.wait_write(window)
+        self.click(self.rows(window, "ai_assist")[0].buttons["rename"])
+        form = window.key_rename_form
+        self.assertEqual((form.chips, form.edit.isVisibleTo(form)), ({}, True))
+        self.click(form.cancel_button)
+
+
+# ---- 사진: 목록 고치기는 화면에 없다 ------------------------------------------------------------------------------------------------------------
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class PhotoListsHiddenQtTest(PhotoBase):
+    def test_the_list_editing_part_is_not_on_the_sheet_and_no_new_name_box_exists(self):
+        self.assertIs(photo_screen.SHOW_LIST_EDITING, False)
+        window, form = self.sheet()
+        self.add_photos(form, fake_path(1), fake_path(2))
+        self.assertEqual((form.lists_toggle, form.lists_body, form.lists_parts), (None, None, {}))
+        found = {str(widget.property("focus_key") or "") for widget in form.findChildren(QWidget)}
+        self.assertEqual([key for key in found if key.startswith(("pho:lists", "pho:list-"))], [], "목록 고치기의 단추·입력 칸이 없다")
+        self.assertNotIn(T["pho_lists_open"], self.shown_texts(form))
+        names = {edit.accessibleName() for edit in form.findChildren(QLineEdit)}
+        self.assertTrue({T["pho_lists_new_type_a11y"], T["pho_lists_new_setting_a11y"]}.isdisjoint(names))
+
+    def test_the_kept_code_comes_back_when_the_switch_is_turned_on(self):
+        window, form = self.sheet(lists=True)
+        self.assertIsNotNone(form.lists_toggle)
+        self.assertEqual(set(form.lists_parts), {"types", "settings"})
+        names = {edit.accessibleName() for edit in form.findChildren(QLineEdit)}
+        self.assertTrue({T["pho_lists_new_type_a11y"], T["pho_lists_new_setting_a11y"]} <= names)
+
+
+# ---- 초안: 옆 칸의 한도·미리 보이는 독자 ----------------------------------------------------------------------------------------------------------
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class DraftSideFieldsQtTest(DraftBase):
+    def with_options_open(self):
+        window = self.drafted()
+        ui = self.ui(window)
+        ui.options_toggle.click()
+        self.settle(3)
+        self.assertTrue(ui.options_panel.isVisibleTo(window))
+        return window, ui
+
+    @staticmethod
+    def value_of(widget):
+        return widget.text() if isinstance(widget, QLineEdit) else widget.toPlainText()
+
+    def test_every_field_hint_on_the_screen_says_its_limit_and_the_audience_box_shows_the_aimed_reader(self):
+        window, ui = self.with_options_open()
+        drafts = window.state.drafts
+        rows = {row["name"]: row for row in drafts.options_vm()["fields"]}
+        captions = [label.plain_text() for label in ui.options_panel.findChildren(UI.Label)]
+        self.assertEqual(list(rows), list(LIMITS), "칸의 수와 순서")
+        for name, (count, width) in LIMITS.items():
+            self.assertIn(rows[name]["hint"], captions, name)
+            self.assertIn(f"{width:,}자까지", rows[name]["hint"], name)
+            if count:
+                self.assertIn(f"{count}줄까지", rows[name]["hint"], name)
+            self.assertIn(rows[name]["hint"], ui.fields[name].toolTip(), name + ": 툴팁에도 같은 안내")
+        aimed = drafts.audience_prefill()
+        self.assertTrue(aimed)
+        self.assertEqual(self.value_of(ui.fields["audience"]), aimed, "이 초안이 겨냥한 독자가 미리 보인다")
+        for name in LIMITS:
+            if name != "audience":
+                self.assertEqual(self.value_of(ui.fields[name]), "", name)
+
+    def test_leaving_the_box_alone_sends_nothing_and_typing_another_reader_is_what_goes_and_typing_the_same_words_again_is_not(self):
+        window, ui = self.with_options_open()
+        drafts = window.state.drafts
+        aimed = drafts.audience_prefill()
+        self.assertEqual((drafts.fields, drafts.options_pending(), ui.apply.isEnabled()), ({}, False, False), "건드리지 않으면 반영할 것이 없다")
+        edit = ui.fields["audience"]
+        edit.setFocus(Qt.OtherFocusReason)
+        edit.selectAll()
+        self.type_ime(edit, "예시 다른 독자")                                                    # 한글은 입력기 이벤트로(`QTest.keyClicks` 는 한글에서 프로세스가 죽는다)
+        self.assertEqual(drafts.fields, {"audience": "예시 다른 독자"})
+        self.assertTrue(drafts.options_pending() and ui.apply.isEnabled() and ui.pending_note.isVisibleTo(window))
+        edit.selectAll()
+        self.type_ime(edit, aimed)
+        self.assertEqual(edit.text(), aimed)
+        self.assertEqual((drafts.fields, drafts.options_pending(), ui.apply.isEnabled()), ({}, False, False), "처음 글을 다시 치면 적은 것이 아니다")
+
+
+# ---- 두 세계: 설정 시험을 켜기 묶음이 켜진 세계에서도 한 번 더 ------------------------------------------------------------------------------------
+class OpenWorldMixin:
+    """같은 시험을 스위치 여섯이 모두 켜진 세계(켜기 묶음)에서 한 번 더 돌린다 — 닫힌 세계(기본)와 결과가 같아야 한다(NAV 의 `world()` 도우미 — 시험 안에서만 켜고 끝나면 되돌린다)."""
+
+    def setUp(self):
+        super().setUp()
+        stack = contextlib.ExitStack()
+        stack.enter_context(world(*OPEN_WORLD))
+        self.addCleanup(stack.close)
+
+
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class SettingsPrepOpenWorldQtTest(OpenWorldMixin, SettingsPrepQtTest):
+    pass
+
+
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class ReadableFieldsOpenWorldQtTest(OpenWorldMixin, ReadableFieldsQtTest):
+    pass
 
 
 if __name__ == "__main__":

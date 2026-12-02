@@ -27,7 +27,7 @@ def preview(_path):
 
 
 def main(width, height):
-    photo_screen.SHOW_LIST_EDITING = True                  # 의도적 갱신(INPUTS-1 T15·T16): '목록 고치기' 는 기본으로 화면에 잇지 않는다 — 이 점검은 이은 모양(마지막 '목록 고치기' 모습)까지 크기를 본다. 자식 프로세스 안에서만 켠다
+    photo_screen.SHOW_LIST_EDITING = True                  # 의도적 갱신(INPUTS-1 T15·T16): '목록 고치기' 는 기본으로 화면에 연결하지 않는다 — 이 점검은 연결한 모양(마지막 '목록 고치기' 모습)까지 크기를 본다. 자식 프로세스 안에서만 켠다
     ui_offscreen.install_system_fonts()
     app = qapp.make_app()
     window = shell_module.AppShell(services.FakeHomeProvider(), autoload=False, photos=pv.FakePhotoProvider(), photo_preview_maker=preview)

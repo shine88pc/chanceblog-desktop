@@ -81,7 +81,7 @@ class NoticeBar(QFrame):
 
 class SlotCard(UI.Pressable):
     """블로그 카드 — 별명(없으면 종류 + 번호)·상태·블로그 이름·블로그 ID 한 줄·종류와 언어·후보 만들기 상태·색 프리셋 이름. 전체가 누르는 칸이고(Enter·Space 도 된다) 선택은 2px 테두리, 채널 색은 왼쪽 줄·테두리·배지에만 쓴다.
-    **등록한 블로그만** 카드로 보인다(슬롯 이름은 보이지 않는다). 새로 연결하는 중인 블로그는 '등록 전' 카드로 보인다(새 블로그 + 이름과 블로그 주소를 넣고 저장하면 연결돼요)."""
+    **등록한 블로그만** 카드로 보인다(슬롯 이름은 보이지 않는다). 새로 연결하는 중인 블로그는 '등록 전' 카드로 보인다(새 블로그 + 한 칸만 채우고 저장하면 연결돼요)."""
 
     def __init__(self, vm):
         super().__init__(vm["a11y"])
@@ -98,7 +98,7 @@ class SlotCard(UI.Pressable):
 
     def update_from(self, vm):
         """뷰모델에 맞게 카드 안을 다시 짠다(선택·저장 전 변경이 바뀔 때만 — 칸을 칠 때마다 다섯 카드를 다시 짜지 않는다)."""
-        signature = (vm["selected"], vm["unsaved"], vm["title"], vm["headline"], vm["sub"], vm["meta"], vm["role"], vm["preset"], vm["a11y"], vm["status"]["text"])
+        signature = (vm["selected"], vm["unsaved"], vm.get("caption", vm["title"]), vm["headline"], vm["sub"], vm["meta"], vm["role"], vm["preset"], vm["a11y"], vm["status"]["text"])
         if signature == self._signature:
             return
         self._signature = signature
@@ -113,7 +113,11 @@ class SlotCard(UI.Pressable):
         row = QHBoxLayout(top)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(K.SPACE["2"])
-        row.addWidget(UI.label(vm["title"], "caption"), 1)
+        caption = vm.get("caption", vm["title"])                                             # 이름과 같은 글이면 비어 있다 — 같은 글을 두 줄로 보이지 않는다(INPUTS-1)
+        if caption:
+            row.addWidget(UI.label(caption, "caption"), 1)
+        else:
+            row.addStretch(1)
         if vm["unsaved"]:
             row.addWidget(UI.Badge("warning", T["blogs_status_unsaved"]))
         row.addWidget(UI.Badge(vm["status"]["tone"], vm["status"]["text"]))

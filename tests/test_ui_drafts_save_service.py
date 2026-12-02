@@ -248,7 +248,7 @@ class FlowTest(unittest.TestCase):
         register_channel(self.setup.ctx, "https://example.invalid/myid")
         controller = make(self.setup.controller(), self.engine)
         self.assertEqual(controller.open_info(), ("", T["drf_open_why_unusable"]))
-        self.assertIn("블로그 ID 또는 주소", T["drf_open_why_profile"])
+        self.assertIn("블로그 아이디", T["drf_open_why_profile"])                                       # 의도적 갱신(INPUTS-1, D-1093): 네이버 블로그의 칸 이름표가 '블로그 아이디' 가 되어 안내 글도 같은 이름으로 가리킨다
 
     def test_the_old_profile_address_behaves_as_before(self):
         ss.naver_profiles(self.setup.ctx)

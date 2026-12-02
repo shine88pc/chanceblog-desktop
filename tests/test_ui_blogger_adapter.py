@@ -628,7 +628,7 @@ class BloggerAdapterFailureTest(unittest.TestCase):
         from chanceblog_desktop.errors import AppError
         failure = blogger_adapter.failure_of(AppError("CONTENT_INVALID", {"항목": "블로그 번호(숫자)"}))
         self.assertEqual(failure.kind, "fix_setup")
-        self.assertIn("블로그 ID 또는 주소", failure.user_message)
+        self.assertIn("「블로그 번호」", failure.user_message)                                          # 의도적 갱신(INPUTS-1, D-1093): Blogger 블로그의 칸 이름표가 '블로그 번호' 가 되어 안내 글도 같은 이름으로 가리킨다
         other = blogger_adapter.failure_of(AppError("CONTENT_INVALID", {"항목": "Blogger 구분(영문 또는 한글)"}))
         self.assertEqual(other.kind, "internal")
 

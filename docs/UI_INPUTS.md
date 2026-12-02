@@ -38,7 +38,7 @@
 | T26 | Seed 관리 | Seed 찾기 | 유지 | 검색어라 형식 고민이 없다 | 낱말·대분류·중분류로 찾아요 | T2(바꾸지 않음) |
 | T27 | Seed 관리 › 새 Seed 등록 | Seed 낱말 | 유지 | 사용자만 아는 출발 낱말이라 직접 적는 칸이 맞다. 예시를 붙이고 숨은 규칙(`{기준 지역}`)을 한 줄로 알린다 | 후보 주제의 출발이 되는 낱말이에요(60자까지). 등록한 뒤에는 고칠 수 없어요. 예) 겨울 난방비. 지역 이름이 들어가야 하면 낱말에 {기준 지역} 을 적어요 — 지역을 정하는 곳이 아직 없어서 지금은 그 Seed 로 후보가 만들어지지 않아요. | T2 |
 | T28 | 〃 | 대분류 | 고르기로 | 이미 등록한 Seed 의 대분류 낱말을 칩으로 보인다. 새 분류만 접힌 칸에 적는다 | 대분류를 골라요. 목록에 없으면 ‘새로 적기’ 를 눌러요. | T2 |
-| T29 | 〃 | 중분류 | 고르기로 | 이미 등록한 Seed 의 중분류 낱말을 칩으로 보인다(고른 대분류에 속한 것을 먼저). 새 분류만 접힌 칸에 적는다 | 중분류를 골라요. 목록에 없으면 ‘새로 적기’ 를 눌러요. | T2 |
+| T29 | 〃 | 중분류 | 고르기로 | 이미 등록한 Seed 의 중분류 낱말을 칩으로 보인다(고른 대분류가 이미 등록된 분류이면 그 대분류의 것만, 아니면 등록된 것 전부 — 많이 쓴 것부터 20개까지). 새 분류만 접힌 칸에 적는다 | 중분류를 골라요. 목록에 없으면 ‘새로 적기’ 를 눌러요. | T2 |
 | T30 | 〃 · 고치기 | 제외 키워드 | 고르기로 | 블로그 관리와 같은 제안 칩을 쓴다. 직접 추가는 접힌 칸이다. 우선 키워드와 겹치는 낱말은 칩이 꺼진다 | 이 Seed 에서 만든 후보에 들어가면 안 되는 낱말을 골라요(20개까지). 없는 낱말은 ‘직접 추가’ 를 눌러 적어요. | T2 |
 | T31 | 〃 | 우선 키워드 | 고르기로 | T30 과 같다 | 후보를 만들 때 먼저 붙이고 싶은 낱말을 골라요(10개까지). 없는 낱말은 ‘직접 추가’ 를 눌러 적어요. | T2 |
 | T32 | 〃 | 제안 이유 | 접기 | 쓰이는 곳이 적고 형식 고민이 큰 서술 칸이라 ‘더 적기(선택)’ 접힌 곳에 둔다 | 더 적기(선택) — 왜 이 Seed 가 필요한지 한 줄로 적어요(200자까지). | T2 |
@@ -63,6 +63,8 @@
 | T42 | 〃 | 우선 키워드 | 접기 | 앱이 아직 쓰지 않는 저장 전용 칸이다. 지우지 않고 접힌 ‘고급’ 구역으로 옮긴다(저장된 값·백업 그대로) | 고급(선택) — 아직 앱이 쓰지 않아요. 이 칸들은 지금 저장만 해요. | T2 |
 | T43 | 〃 | 제외 키워드 | 접기 | T42 와 같다 | 〃 | T2 |
 | (선호 글 유형) | 〃 | 선호 글 유형 | 접기 | 칩이지만 T42 와 같이 저장 전용이라 같은 ‘고급’ 구역에 둔다 | 〃 | T2 |
+| P05 | 블로그 관리 › 모양 | 프로필 이미지 | 유지 | 글을 적는 칸이 아니라 ‘파일 고르기’·‘지우기’ 단추로만 바뀌는 읽기 전용 위치 표시다(키인 칸이 아니다). 이미지 파일은 복사하거나 올리지 않고 위치만 기억한다 | 파일 고르기로 이미지를 골라요. 이미지 파일은 복사하거나 올리지 않고 위치만 기억해요. | T2(바꾸지 않음) |
+| P06 | 〃 | 커버 이미지 | 유지 | P05 와 같다 | 〃 | T2(바꾸지 않음) |
 
 ### 1-4. 설정 (T44–T57)
 
@@ -93,6 +95,153 @@
 
 ## 3. 화면별 글 받는 부품 수(시험이 고정한다)
 
-`tests/test_ui_inputs_pin.py` 가 화면마다 글을 받는 부품(한 줄 입력·비밀 입력·여러 줄 입력·붙여 넣기 상자·제목 입력)의 수와 이름을 이 표와 맞춘다. 칸을 몰래 더하면 시험이 빨개진다. INPUTS-2 가 글 검토 화면의 행을 같은 표에 덧붙인다.
+글을 받는 부품(한 줄 입력·가린 한 줄 입력·글자로 보이는 입력·여러 줄 입력·제목 입력·붙여 넣기 상자·한 줄 고치기, 그리고 Qt 의 기본 입력 부품을 직접 만들거나 이어받은 것)을 두 겹으로 고정한다. 칸을 몰래 더하거나 접어 둔 칸을 처음부터 펴 두면 시험이 빨개지고, 고치는 사람은 결정표(1절)와 이 절의 표를 먼저 고쳐야 한다.
 
-(표는 구현 뒤에 채운다.)
+① 소스 겹 — `tests/test_ui_inputs_pin.py`(PySide6 없이 CI 에서도 돈다): 화면 쪽 소스(`ui/qt`)에서 글 받는 부품을 만드는 곳과 새 종류를 정의한 곳이 3-1 표와 같다. 3-2 표의 번호는 모두 결정표에 있고, 숨김·제거로 정한 칸은 3-2 표에서 처음 보임이 없음이며, 결정표의 모든 칸이 3-2 표 어딘가에 있다.
+② 화면 겹 — `tests/test_ui_qt_inputs_pin.py`(PySide6 가 있을 때만 돈다, 창을 띄우지 않는다): 화면 상태마다 실제로 만들어진 글 받는 부품의 종류·이름·처음 보임이 3-2 표와 같다.
+
+INPUTS-2 가 글 검토 화면(T18–T25)의 행을 같은 표에서 맡는다. 지금은 소스에 있는 만큼(3-1)과 자리 표시 행(3-2)만 올려 두었다.
+
+### 3-1. 글 받는 부품을 만드는 곳(소스 겹)
+
+한 행은 파일(`ui/qt` 안)·위치(클래스.함수)·부품·개수·어느 화면의 어느 칸인지다. 부품이 정의이면 그 파일이 글 받는 새 부품 종류를 정의한 곳이다.
+
+| 파일 | 위치 | 부품 | 개수 | 화면·칸 |
+|---|---|---|---|---|
+| blog_parts.py | FieldView._build | TextInput | 1 | 블로그 관리의 그림 파일 위치 칸 — 읽기 전용, 고르기·지우기 단추로만 바뀐다(키인 칸이 아니다) |
+| blog_parts.py | FieldView._text_input | TextInput | 1 | 블로그 관리·Seed 서랍의 한 줄·낱말·참조 칸 — 블로그 이름·ID·역할·독자·문체·소개글·낱말 직접 추가(T27–T43) |
+| candidate_screen.py | _filter_card | TextInput | 1 | 주제 후보 › 후보 찾기(T01) |
+| draft_screen.py | _body_card | TextArea | 1 | 초안 작성 › 본문(T03) |
+| draft_screen.py | _options_panel | TextArea | 1 | 만드는 방법의 줄마다 적는 칸 셋(T09–T11) |
+| draft_screen.py | _options_panel | TextInput | 1 | 만드는 방법의 한 줄 칸 다섯(T04–T08) |
+| draft_screen.py | _title_card | TitleInput | 1 | 초안 작성 › 제목(T02) |
+| key_parts.py | KeyDialog._build_input | OpenInput | 1 | 키 등록 › 글자로 보이는 값 칸(T45·T47·T52) |
+| key_parts.py | KeyDialog._build_input | SecretInput | 1 | 키 등록 › 가려 보이는 값 칸(T46·T48–T51·T53) |
+| key_parts.py | KeyDialog._build_input | TextInput | 1 | 키 등록 › 별칭(T44) |
+| key_parts.py | RenameForm.__init__ | TextInput | 1 | 키 줄 › 별칭 바꾸기(T54) |
+| photo_ocr_parts.py | OcrLineRow.__init__ | LineEditor | 1 | 사진 정리 › 읽은 글 줄 고치기(T17 — 글자 읽기가 꺼져 있어 지금은 화면에 없다) |
+| photo_parts.py | FieldBox.__init__ | TextInput | 1 | 사진 정리 › 사진마다 한 줄 칸(T12–T14) |
+| photo_screen.py | PhotoSheet._build_lists | TextInput | 1 | 사진 정리 › 목록 고치기의 새 이름(T15·T16 — 스위치가 꺼져 있어 만들지 않는다) |
+| references_dialog.py | ReferencesDialog._build_editor | BodyBox | 1 | 참고 글 보관함 › 본문(T57) |
+| references_dialog.py | ReferencesDialog._build_editor | TextInput | 1 | 참고 글 보관함 › 제목(T56) |
+| seed_screen.py | _overview_card | TextInput | 1 | Seed 관리 › Seed 찾기(T26) |
+| style_dialog.py | StyleDialog._build_select | PasteBox | 1 | 내 글 문체 참고값 › 붙여 넣기(T55) |
+| blogger_post_card.py | _panel | TextInput | 1 | 글 검토 › Blogger 라벨(T25) — INPUTS-2 가 맡는다 |
+| post_package_parts.py | RecordDialog.__init__ | TextInput | 1 | 글 검토 › 발행한 글 주소(T24) — INPUTS-2 가 맡는다 |
+| post_parts.py | ImportDialog.__init__ | PasteBox | 1 | 글 검토 › 가져오기 본문(T23) — INPUTS-2 가 맡는다 |
+| post_parts.py | ImportDialog.__init__ | TextInput | 1 | 글 검토 › 가져오기 제목(T22) — INPUTS-2 가 맡는다 |
+| post_parts.py | PagesDialog._field | TextInput | 1 | 글 검토 › Pages 분야·대표 이미지·태그·설명(T18–T21) — INPUTS-2 가 맡는다 |
+| components.py | OpenInput | QLineEdit | 1 | 부품 정의 — 글자로 보이는 한 줄 입력(비밀이 아닌 값) |
+| components.py | SecretInput | QLineEdit | 1 | 부품 정의 — 가려 보이는 한 줄 입력 |
+| components.py | TextInput | QLineEdit | 1 | 부품 정의 — 한 줄 입력 |
+| draft_parts.py | TextArea | 정의 | 1 | 부품 정의 — 여러 줄 입력 |
+| draft_parts.py | TitleInput | 정의 | 1 | 부품 정의 — 제목 입력 |
+| photo_ocr_parts.py | LineEditor | 정의 | 1 | 부품 정의 — 읽은 글 한 줄 고치기 |
+| references_dialog.py | BodyBox | 정의 | 1 | 부품 정의 — 참고 글 본문 칸(붙여 넣기 상자를 이어받음) |
+| style_dialog.py | PasteBox | 정의 | 1 | 부품 정의 — 붙여 넣기 상자 |
+
+### 3-2. 화면 상태마다 글 받는 부품(화면 겹)
+
+한 행은 화면 상태 하나의 글 받는 부품 하나다. 이름은 부품의 포커스 열쇠(없으면 부품 낱말과 순번)이고, 처음 보임은 그 상태가 처음 그려질 때 창 안에서 보이는가(보임)·접힌 곳이나 칩 뒤에 만들어져만 있는가(접힘)·화면에 부품이 아예 없는가(없음)다. 칸은 결정표(1절)의 번호다. 부품이 없는 결정(숨김·제거·딴 화면에 있는 칸)은 처음 보임이 없음인 자리 표시 행으로 둔다.
+
+부품 낱말: 한 줄(보통 입력)·비밀 한 줄(점으로 가림)·TitleInput·TextArea·PasteBox·BodyBox·LineEditor — 읽기 전용이면 뒤에 ‘·읽기 전용’ 이 붙는다. INPUTS-2 는 글 검토 화면(T18–T25)의 상태를 이 표에 같은 모양으로 더한다.
+
+| 화면·상태 | 부품 | 이름 | 처음 보임 | 칸 |
+|---|---|---|---|---|
+| 주제 후보 | 한 줄 | cand-query | 보임 | T01 |
+| 초안 작성 | 한 줄 | drf-field:message | 접힘 | T04 |
+| 초안 작성 | 한 줄 | drf-field:experience | 접힘 | T05 |
+| 초안 작성 | 한 줄 | drf-field:opinion | 접힘 | T06 |
+| 초안 작성 | 한 줄 | drf-field:conclusion | 접힘 | T07 |
+| 초안 작성 | 한 줄 | drf-field:audience | 접힘 | T08 |
+| 초안 작성 | TextArea | drf-field:must_include | 접힘 | T09 |
+| 초안 작성 | TextArea | drf-field:price_date | 접힘 | T10 |
+| 초안 작성 | TextArea | drf-field:urls | 접힘 | T11 |
+| 초안 작성 | TitleInput | drf-title | 보임 | T02 |
+| 초안 작성 | TextArea | drf-body | 보임 | T03 |
+| 초안 작성 › 만드는 방법 펼침 | 한 줄 | drf-field:message | 보임 | T04 |
+| 초안 작성 › 만드는 방법 펼침 | 한 줄 | drf-field:experience | 보임 | T05 |
+| 초안 작성 › 만드는 방법 펼침 | 한 줄 | drf-field:opinion | 보임 | T06 |
+| 초안 작성 › 만드는 방법 펼침 | 한 줄 | drf-field:conclusion | 보임 | T07 |
+| 초안 작성 › 만드는 방법 펼침 | 한 줄 | drf-field:audience | 보임 | T08 |
+| 초안 작성 › 만드는 방법 펼침 | TextArea | drf-field:must_include | 보임 | T09 |
+| 초안 작성 › 만드는 방법 펼침 | TextArea | drf-field:price_date | 보임 | T10 |
+| 초안 작성 › 만드는 방법 펼침 | TextArea | drf-field:urls | 보임 | T11 |
+| 초안 작성 › 만드는 방법 펼침 | TitleInput | drf-title | 보임 | T02 |
+| 초안 작성 › 만드는 방법 펼침 | TextArea | drf-body | 보임 | T03 |
+| 사진 정리(사진 한 장) | 한 줄 | pho:subject:p001 | 보임 | T12 |
+| 사진 정리(사진 한 장) | 한 줄 | pho:note:p001 | 보임 | T13 |
+| 사진 정리(사진 한 장) | 한 줄 | pho:caption:p001 | 접힘 | T14 |
+| Seed 관리 | 한 줄 | seeds-query | 보임 | T26 |
+| Seed 관리 › 새 Seed 등록 | 한 줄 | seeds:field:keyword | 보임 | T27 |
+| Seed 관리 › 새 Seed 등록 | 한 줄 | seeds:field:major | 접힘 | T28 |
+| Seed 관리 › 새 Seed 등록 | 한 줄 | seeds:field:minor | 접힘 | T29 |
+| Seed 관리 › 새 Seed 등록 | 한 줄 | seeds:field:excluded_keywords | 접힘 | T30 |
+| Seed 관리 › 새 Seed 등록 | 한 줄 | seeds:field:priority_keywords | 접힘 | T31 |
+| Seed 관리 › 새 Seed 등록 | 한 줄 | seeds:field:reason | 접힘 | T32 |
+| Seed 관리 › Seed 고치기 | 한 줄 | seeds:field:excluded_keywords | 접힘 | T30 |
+| Seed 관리 › Seed 고치기 | 한 줄 | seeds:field:priority_keywords | 접힘 | T31 |
+| Seed 관리 › Seed 고치기 | 한 줄 | seeds:field:reason | 보임 | T32 |
+| 블로그 관리 › 새 블로그(네이버) | 한 줄 | blogs:field:display_name | 보임 | T33 |
+| 블로그 관리 › 새 블로그(네이버) | 한 줄 | blogs:field:blog_ref | 보임 | T34-네이버 |
+| 블로그 관리 › 새 블로그(네이버) | 한 줄 | blogs:field:channel_role | 접힘 | T36 |
+| 블로그 관리 › 새 블로그(네이버) | 한 줄 | blogs:field:main_topics | 접힘 | T37 |
+| 블로그 관리 › 새 블로그(네이버) | 한 줄 | blogs:field:audience | 접힘 | T38 |
+| 블로그 관리 › 새 블로그(네이버) | 한 줄 | blogs:field:tone | 접힘 | T39 |
+| 블로그 관리 › 새 블로그(네이버) | 한 줄 | blogs:field:categories | 접힘 | T40 |
+| 블로그 관리 › 새 블로그(네이버) | 한 줄 | blogs:field:intro | 보임 | T41 |
+| 블로그 관리 › 새 블로그(네이버) | 한 줄·읽기 전용 | blogs:field:profile_image | 보임 | P05 |
+| 블로그 관리 › 새 블로그(네이버) | 한 줄·읽기 전용 | blogs:field:cover_image | 보임 | P06 |
+| 블로그 관리 › 새 블로그(네이버) | 한 줄 | blogs:field:priority_keywords | 접힘 | T42 |
+| 블로그 관리 › 새 블로그(네이버) | 한 줄 | blogs:field:exclude_keywords | 접힘 | T43 |
+| 블로그 관리 › 새 블로그(Blogger) | 한 줄 | blogs:field:display_name | 보임 | T33 |
+| 블로그 관리 › 새 블로그(Blogger) | 한 줄 | blogs:field:blog_ref | 보임 | T34-Blogger |
+| 블로그 관리 › 새 블로그(Blogger) | 한 줄 | blogs:field:channel_role | 접힘 | T36 |
+| 블로그 관리 › 새 블로그(Blogger) | 한 줄 | blogs:field:main_topics | 접힘 | T37 |
+| 블로그 관리 › 새 블로그(Blogger) | 한 줄 | blogs:field:audience | 접힘 | T38 |
+| 블로그 관리 › 새 블로그(Blogger) | 한 줄 | blogs:field:tone | 접힘 | T39 |
+| 블로그 관리 › 새 블로그(Blogger) | 한 줄 | blogs:field:categories | 접힘 | T40 |
+| 블로그 관리 › 새 블로그(Blogger) | 한 줄 | blogs:field:intro | 보임 | T41 |
+| 블로그 관리 › 새 블로그(Blogger) | 한 줄·읽기 전용 | blogs:field:profile_image | 보임 | P05 |
+| 블로그 관리 › 새 블로그(Blogger) | 한 줄·읽기 전용 | blogs:field:cover_image | 보임 | P06 |
+| 블로그 관리 › 새 블로그(Blogger) | 한 줄 | blogs:field:priority_keywords | 접힘 | T42 |
+| 블로그 관리 › 새 블로그(Blogger) | 한 줄 | blogs:field:exclude_keywords | 접힘 | T43 |
+| 블로그 관리 › 새 블로그(GitHub Pages) | 한 줄 | blogs:field:display_name | 보임 | T33 |
+| 블로그 관리 › 새 블로그(GitHub Pages) | 한 줄 | blogs:field:blog_ref | 보임 | T34-GitHub |
+| 블로그 관리 › 새 블로그(GitHub Pages) | 한 줄 | blogs:field:channel_role | 접힘 | T36 |
+| 블로그 관리 › 새 블로그(GitHub Pages) | 한 줄 | blogs:field:main_topics | 접힘 | T37 |
+| 블로그 관리 › 새 블로그(GitHub Pages) | 한 줄 | blogs:field:audience | 접힘 | T38 |
+| 블로그 관리 › 새 블로그(GitHub Pages) | 한 줄 | blogs:field:tone | 접힘 | T39 |
+| 블로그 관리 › 새 블로그(GitHub Pages) | 한 줄 | blogs:field:categories | 접힘 | T40 |
+| 블로그 관리 › 새 블로그(GitHub Pages) | 한 줄 | blogs:field:intro | 보임 | T41 |
+| 블로그 관리 › 새 블로그(GitHub Pages) | 한 줄·읽기 전용 | blogs:field:profile_image | 보임 | P05 |
+| 블로그 관리 › 새 블로그(GitHub Pages) | 한 줄·읽기 전용 | blogs:field:cover_image | 보임 | P06 |
+| 블로그 관리 › 새 블로그(GitHub Pages) | 한 줄 | blogs:field:priority_keywords | 접힘 | T42 |
+| 블로그 관리 › 새 블로그(GitHub Pages) | 한 줄 | blogs:field:exclude_keywords | 접힘 | T43 |
+| 설정 | (부품 없음) | (키 값은 ‘키 등록’ 창에서만 받아요) | 없음 |  |
+| 설정 › 키 등록(AI 보조) | 한 줄 | keydlg:alias | 보임 | T44 |
+| 설정 › 키 등록(AI 보조) | 비밀 한 줄 | keydlg:secret:key | 보임 | T51 |
+| 설정 › 키 등록(이미지 공급자) | 한 줄 | keydlg:alias | 보임 | T44 |
+| 설정 › 키 등록(이미지 공급자) | 비밀 한 줄 | keydlg:secret:access_key | 보임 | T50 |
+| 설정 › 키 등록(NAVER API HUB) | 한 줄 | keydlg:alias | 보임 | T44 |
+| 설정 › 키 등록(NAVER API HUB) | 한 줄 | keydlg:secret:client_id | 보임 | T45 |
+| 설정 › 키 등록(NAVER API HUB) | 비밀 한 줄 | keydlg:secret:client_secret | 보임 | T46 |
+| 설정 › 키 등록(검색광고) | 한 줄 | keydlg:alias | 보임 | T44 |
+| 설정 › 키 등록(검색광고) | 한 줄 | keydlg:secret:customer_id | 보임 | T47 |
+| 설정 › 키 등록(검색광고) | 비밀 한 줄 | keydlg:secret:access_license | 보임 | T48 |
+| 설정 › 키 등록(검색광고) | 비밀 한 줄 | keydlg:secret:secret_key | 보임 | T49 |
+| 설정 › 키 등록(Blogger) | 한 줄 | keydlg:alias | 접힘 | T44 |
+| 설정 › 키 등록(Blogger) | 한 줄 | keydlg:secret:client_id | 보임 | T52 |
+| 설정 › 키 등록(Blogger) | 비밀 한 줄 | keydlg:secret:client_secret | 보임 | T53 |
+| 설정 › 별칭 바꾸기(AI 보조) | 한 줄 | keyren:edit | 보임 | T54 |
+| 설정 › 별칭 바꾸기(Blogger) | 한 줄 | keyren:edit | 접힘 | T54 |
+| 설정 › 내 글 문체 참고값 | PasteBox | style:paste | 보임 | T55 |
+| 설정 › 참고 글 보관함 | 한 줄 | ref:title | 보임 | T56 |
+| 설정 › 참고 글 보관함 | BodyBox | ref:body | 보임 | T57 |
+| 사진 정리 › 목록 고치기 | (부품 없음) | (화면에 연결하지 않았어요) | 없음 | T15, T16 |
+| 사진 정리 › 읽은 글 줄 | LineEditor | (글자 읽기가 꺼져 있어 만들지 않아요) | 없음 | T17 |
+| 글 검토(INPUTS-2 가 채워요) | (부품 없음) | (INPUTS-2 가 실제 화면 상태로 바꿔요) | 없음 | T18–T25 |
+| Seed 관리 | (부품 없음) | (제안 파일 불러오기는 단추와 안내 문장뿐이에요) | 없음 | P04 |
+| Seed 관리 › Seed 고치기 | (부품 없음) | (안내 문장만 있어요) | 없음 | U-14 |
+| 블로그 관리 › 새 블로그(네이버) | (부품 없음) | (별명 칸은 없애고 블로그 이름 한 칸에 합쳤어요 — 세 종류 모두) | 없음 | T35 |
+| 블로그 관리 › 새 블로그(네이버) | (부품 없음) | (선호 글 유형은 칩만 있어요) | 없음 | (선호 글 유형) |

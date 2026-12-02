@@ -20,7 +20,7 @@ from .key_parts import DialogScroll
 from .photo_parts import TONE, PhotoRowCard
 from .style_dialog import _empty_layout
 
-SHOW_LIST_EDITING = False                                                        # 종류·장소 분위기 '목록 고치기' 를 화면에 잇는가(INPUTS-1 T15·T16) — 거짓이면 단추도 입력 칸도 만들지 않는다(코드는 그대로, 되살릴 때 켠다)
+SHOW_LIST_EDITING = False                                                        # 종류·장소 분위기 '목록 고치기' 를 화면에 연결하는가(INPUTS-1 T15·T16) — 거짓이면 단추도 입력 칸도 만들지 않는다(코드는 그대로, 되살릴 때 켠다)
 DIALOG_WIDTH = 820                                                               # 사진 줄이 들어갈 만큼 넓은 대화상자(창 논리 폭의 94% 를 넘지 않는다 — `Dialog.place`)
 PREVIEW_PIXELS = rules.THUMB_SIDE * 2                                            # 이미지 읽기 도구가 줄여 읽는 긴 변(화면에는 `THUMB_SIDE` 로 줄여 그린다)
 OCR_REFIT_DELAYS_MS = (0, 40, 160)                                              # 읽는 중 상태 글이 두 줄이 되면 창의 키를 맞추는 때(ms) — 첫 번째는 바로, 나머지는 겹친 배치가 자리를 잡은 뒤
@@ -126,7 +126,7 @@ class PhotoSheet(QWidget):
 
     def _build_lists(self, column):
         """종류·장소 분위기 목록 고치기 — 접혀 있다(앱을 닫으면 처음 목록으로 돌아간다).
-        **지금은 화면에 잇지 않는다**(`SHOW_LIST_EDITING` 이 거짓 — INPUTS-1 T15·T16): 고친 목록은 앱을 닫으면 처음 목록으로 돌아가 쓸모가 짧고, 기본 종류 아홉·분위기 여섯과 '기타' 로 충분하다. 코드·뷰모델·규칙은 그대로 두고
+        **지금은 화면에 연결하지 않는다**(`SHOW_LIST_EDITING` 이 거짓 — INPUTS-1 T15·T16): 고친 목록은 앱을 닫으면 처음 목록으로 돌아가 쓸모가 짧고, 기본 종류 아홉·분위기 여섯과 '기타' 로 충분하다. 코드·뷰모델·규칙은 그대로 두고
         화면 연결만 끊었다(되살리려면 스위치만 켠다 — 시험이 켠 모양도 계속 본다)."""
         self.lists_toggle, self.lists_body, self.lists_message, self.lists_parts = None, None, None, {}
         if not SHOW_LIST_EDITING:
@@ -373,7 +373,7 @@ class PhotoSheet(QWidget):
         self.rejected_clear.setAccessibleName(rejected["clear_a11y"])
 
     def _sync_lists(self, lists):
-        if self.lists_body is None:                                                  # 목록 고치기를 화면에 잇지 않았다(`SHOW_LIST_EDITING`)
+        if self.lists_body is None:                                                  # 목록 고치기를 화면에 연결하지 않았다(`SHOW_LIST_EDITING`)
             return
         self.lists_message.set_text(lists["notice"]["text"] if lists["notice"] else "")
         self.lists_message.set_tone(TONE.get(lists["notice"]["level"], "slate") if lists["notice"] else "slate")

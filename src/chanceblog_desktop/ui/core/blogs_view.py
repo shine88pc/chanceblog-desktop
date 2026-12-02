@@ -7,12 +7,12 @@
   · 다른 곳이 먼저 바꿔(낡은 판) 저장이 거절되면 최신 내용을 다시 읽고(읽기만) 초안은 그대로 둔다 — 확인한 뒤 다시 저장한다. 초안은 **고친 칸만** 들고 있어 안 고친 칸은 다시 읽은 최신 값을 따른다(다른 곳이 바꾼 칸을 낡은 값으로 되돌려 쓰지 않는다).
   · 오류 문장은 쉬운 말뿐이다(파이썬 목록·내부 예외·오류 코드·경로 없음). 코드는 읽기 오류의 접힌 '진단 정보'에만 있다.
   · **등록한 블로그만 카드로 보이고 맨 끝에 '블로그 추가' 카드가 있다**(저장 형식의 다섯 슬롯은 그대로 — 사용자 눈에서만 숨는다): 카드는 `blog_form.is_listed`(등록됐거나 내용이 있거나 새로 연결하는 중)인 슬롯뿐이고,
-    '블로그 추가' 는 종류(네이버·Blogger·GitHub Pages)를 고르게 한 뒤 **같은 종류의 빈 슬롯**을 속에서 쓴다(`start_adding` — 사용자에게 슬롯 이름은 보이지 않는다). 새로 연결하는 슬롯의 이름 칸은 빈 글이고
-    별명은 종류 + 번호로 제안해 미리 넣어 둔다(고칠 수 있다). 빈 슬롯은 이 흐름에서만 열리고, 이미 내용이 있는 슬롯은 덮어쓰지 않는다.
+    '블로그 추가' 는 종류(네이버·Blogger·GitHub Pages)를 고르게 한 뒤 **같은 종류의 빈 슬롯**을 속에서 쓴다(`start_adding` — 사용자에게 슬롯 이름은 보이지 않는다). 새로 연결하는 슬롯의 이름 칸에는
+    종류 + 번호 이름이 미리 들어 있다(고칠 수 있다). 빈 슬롯은 이 흐름에서만 열리고, 이미 내용이 있는 슬롯은 덮어쓰지 않는다.
   · **이름은 한 칸이다**(INPUTS-1): '블로그 이름'(`display_name`) 한 칸이 별명(`alias`)도 같은 값으로 정한다 — 별명 칸은 화면에 없고 저장 형식은 그대로다. 새 블로그에는 종류 + 번호 이름을 미리 넣고(고칠 수 있다),
     **블로그 ID 또는 주소**는 종류마다 다르게 묻는다(네이버 아이디 — 주소를 붙여 넣으면 아이디만 뽑는다 · Blogger 번호(숫자) · GitHub Pages 사이트 주소). 새 블로그의 소개글은 고른 값으로 만든 한 문장을 미리 넣는다.
   · **직접 입력은 보기로 고른다**: 낱말 칸(주요 주제·카테고리·우선·제외 키워드)은 제안 칩을 켜고 끄며(`toggle_choice` — 한도와 우선·제외 겹침 금지는 그대로), 한 줄 칸 셋(채널 역할·대상 독자·문체)은 보기 하나를 고르거나
-    '직접 입력' 을 눌러 적고(`choose_option`·`open_custom`), 별명·소개글은 제안 문장을 눌러 쓴다(`apply_suggestion`). 저장하는 값은 기존과 같은 글이다.
+    '직접 입력' 을 눌러 적고(`choose_option`·`open_custom`), 소개글은 제안 문장을 눌러 쓴다(`apply_suggestion` — 이름은 새 블로그에 미리 들어 있다). 저장하는 값은 기존과 같은 글이다.
 실제 블로그 이름·아이디는 이 코드에 없다(저장된 값을 보이기만 하고, 보일 때는 비밀 모양을 가린 뒤 줄인다).
 """
 from __future__ import annotations
@@ -708,10 +708,14 @@ class BlogsController:
             chips.append({"tone": "muted", "text": T["blogs_gen_none"]})
         if unsaved:
             chips.append({"tone": "warning", "text": T["blogs_status_unsaved"]})
-        base = T["blogs_card_a11y"].format(slot=title, state=T["blogs_status_registered"], name=headline) if registered else T["blogs_card_a11y_new"].format(slot=title, name=headline)
+        same = bf.clean_line(title).casefold() == bf.clean_line(headline).casefold()           # 이름은 한 칸이라 새로 저장한 블로그는 카드 제목(별명)과 이름이 같은 글이다 — 같은 글을 두 줄로 보이지 않는다(제목 줄에는 배지만 남고 접근 이름도 한 번만 읽는다, INPUTS-1)
+        if same:
+            base = T["blogs_card_a11y_one"].format(slot=title, state=T["blogs_status_registered" if registered else "blogs_status_new"])
+        else:
+            base = T["blogs_card_a11y"].format(slot=title, state=T["blogs_status_registered"], name=headline) if registered else T["blogs_card_a11y_new"].format(slot=title, name=headline)
         selected = key == self.selected and not self.picking
         meta = " · ".join([kind] + [chip["text"] for chip in chips if chip["tone"] != "warning"]) if registered else kind                  # 카드의 마지막 줄 — 종류 · 언어 · 후보 만들기 상태(저장 전 변경은 카드 윗줄의 배지)
-        return {"key": key, "title": title, "kind": kind, "registered": registered, "fresh": fresh, "headline": headline, "sub": sub, "role": role if registered else "", "chips": chips, "meta": meta,
+        return {"key": key, "title": title, "caption": "" if same else title, "kind": kind, "registered": registered, "fresh": fresh, "headline": headline, "sub": sub, "role": role if registered else "", "chips": chips, "meta": meta,
                 "status": {"tone": "ok" if registered else "muted", "text": T["blogs_status_registered" if registered else "blogs_status_new"]}, "unsaved": unsaved,
                 "preset": (slot.color_preset or "") if registered else "", "preset_text": T["blogs_card_preset"].format(name=bf.preset_name(slot.color_preset)) if registered and slot.color_preset else "",
                 "selected": selected, "sample": slot.sample, "a11y": T["blogs_card_selected"].format(base=base) if selected else base}
