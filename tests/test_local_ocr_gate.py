@@ -16,7 +16,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import service_support as ss  # noqa: E402
-from capability_support import local_ocr_off, local_ocr_on  # noqa: E402
+from capability_support import STAYS_OFF, closed_world, local_ocr_off, local_ocr_on  # noqa: E402
 
 from chanceblog_desktop import capabilities  # noqa: E402
 from chanceblog_desktop.errors import CATALOG, AppError  # noqa: E402
@@ -44,14 +44,19 @@ def is_gate_call(node):
 
 class ConstantTest(unittest.TestCase):
     def test_the_shipped_constant_is_off_and_independent_of_the_other_gates(self):
-        self.assertIs(capabilities.LOCAL_OCR, False)
+        self.assertIs(capabilities.LOCAL_OCR, False)                              # 켜기 묶음(D-950)에도 글자 읽기는 들지 않는다 — 출하 판에서도 꺼져 있다
+        self.assertIn("LOCAL_OCR", STAYS_OFF)
         self.assertFalse(capabilities.local_ocr_enabled())
+        with closed_world():                                                      # 합성 닫힌 판 — 다른 관문이 열려 있는 출하 판에서도 '서로 영향이 없다' 를 같은 장면으로 본다
+            with mock.patch.object(capabilities, "LOCAL_OCR", True):
+                self.assertTrue(capabilities.local_ocr_enabled())
+                self.assertFalse(capabilities.external_write_enabled(), "글자 읽기를 켜도 외부 쓰기는 안 열린다")
+                self.assertFalse(capabilities.blogger_oauth_input_enabled())
+            with mock.patch.object(capabilities, "EXTERNAL_WRITE", True):
+                self.assertFalse(capabilities.local_ocr_enabled(), "외부 쓰기를 켜도 글자 읽기는 안 열린다")
+        before = (capabilities.external_write_enabled(), capabilities.blogger_oauth_input_enabled())      # 출하 판에서도 글자 읽기를 켜면 다른 관문의 값은 그대로다
         with mock.patch.object(capabilities, "LOCAL_OCR", True):
-            self.assertTrue(capabilities.local_ocr_enabled())
-            self.assertFalse(capabilities.external_write_enabled(), "글자 읽기를 켜도 외부 쓰기는 안 열린다")
-            self.assertFalse(capabilities.blogger_oauth_input_enabled())
-        with mock.patch.object(capabilities, "EXTERNAL_WRITE", True):
-            self.assertFalse(capabilities.local_ocr_enabled(), "외부 쓰기를 켜도 글자 읽기는 안 열린다")
+            self.assertEqual((capabilities.external_write_enabled(), capabilities.blogger_oauth_input_enabled()), before)
 
     def test_the_gate_refuses_with_the_catalog_code_and_names_the_operation(self):
         with self.assertRaises(AppError) as caught:

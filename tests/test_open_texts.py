@@ -1,0 +1,553 @@
+"""켜기 묶음(OPEN C1, D-950에서 D-959) 둘째 라운드 — **켠 판에서 사용자가 읽는 문장이 사실인가**를 시험이 못박는다(독립 검증 S2 N-2·R-6·R-1·R-9, 시험 렌즈 G-3).
+합성 판(`capability_support.only_open`)으로 닫힌 판·부분 판·출하 판을 따로 만들어 같은 화면·명령의 문장을 견준다 — 출하 값이 단계마다 바뀌어도 이 시험은 표(`SHIPPED_ON`)만 읽는다.
+  1) 설정의 Blogger 카드와 `keys purposes`(글·JSON)가 **로그인이 열린 판**에서 '준비 중 · 아직 연결 기능이 없어요'·'호출 코드가 없어' 라고 말하지 않는다. 입력만 열린 판(로그인 닫힘)에서는 그 말이 사실이라 그대로 있다.
+  2) 제3자 고지의 OpenSSL 줄(`packaging/build_package.notices_text`)은 출하 표가 비어 있는 판과 비어 있지 않은 판에서 각각 사실을 말한다.
+  3) `blogger` 도움말은 어느 판에서도 '스위치가 모두 꺼져 있어' 라고 현재를 단정하지 않는다.
+  4) 글 가져오기 안내(`post_im_intro`)는 올리기 길이 열린 판에서 '올리기를 따로 누를 때만 올라가요' 를 덧붙인다.
+  5) (O4) `keys test`·`keys add` 의 '참고' 줄·`keys test --help` 도 로그인이 열린 판의 Blogger 에서 '준비 중·아직 실제 호출을 하지 않습니다' 라고 말하지 않는다 — 로그인과 연결 확인은 `blogger` 명령·설정 화면 단추로 한다고 말한다.
+  6) (O5) 운영자·사용자 문서(운영자 시험 순서 3번·시험지 9-1a·문제 해결·GITCFG 절)가 설정 줄 거절을 진짜 화면 글(`pg_fail_config`·`pg_fail_repo_invalid`)로 인용하고, 키 카드 새 까닭 문장의 현재 모양(글줄이 아니라 풍선말뿐)을 문서가 사실대로 말한다.
+  7) (O5 추가 2) 화면 문장 셋(`keys_why_blogger`·`pg_fail_config`·`pg_conn_bad_config`)의 뜻을 가르는 앞 구절을 글자 묶음으로 못박고, 낡은 옛 단추 이름이 문서에 다시 생기지 않는다.
+네트워크·실제 시크릿 없이 돈다.
+"""
+import contextlib
+import io
+import json
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "packaging"))
+import blogger_support as bs  # noqa: E402
+import capability_support as cs  # noqa: E402
+import open_docs_support as ds  # noqa: E402
+import packaging_support as ps  # noqa: E402
+import service_support as ss  # noqa: E402
+
+from chanceblog_desktop.errors import AppError  # noqa: E402
+from chanceblog_desktop.security.keystore import MemoryStore  # noqa: E402
+from chanceblog_desktop.service import cli  # noqa: E402
+from chanceblog_desktop.service import connections as cn  # noqa: E402
+from chanceblog_desktop.ui import pages_adapter  # noqa: E402
+from chanceblog_desktop.ui.adapters import ServiceConnectionsProvider  # noqa: E402
+from chanceblog_desktop.ui.core import jobs, keys, keys_view, post_fake, posts_view, services, settings_view  # noqa: E402
+from chanceblog_desktop.ui.core.text import T  # noqa: E402
+
+PREP_WORDS = ("준비 중", "아직 연결 기능이 없어요")
+
+
+def blogger_card(names):
+    """진짜 어댑터(`ServiceConnectionsProvider`)가 만든 Blogger 용도 정보를 진짜 `card_vm` 에 넣는다."""
+    with tempfile.TemporaryDirectory() as tmp, cs.only_open(*names):
+        data = ServiceConnectionsProvider(tmp, keystore=MemoryStore()).load_connections(lambda *args: None, lambda: False)
+        info = next(item for item in data.purposes if item.key == "blogger")
+        return info, settings_view.card_vm(info, False)
+
+
+def purposes_output(names, *flags):
+    with tempfile.TemporaryDirectory() as tmp, cs.only_open(*names):
+        ctx = ss.make_ctx(Path(tmp))
+        ss.naver_profiles(ctx)
+        code, out, err = ss.run_cli(ctx, "keys", "purposes", *flags)
+    assert code == 0, err
+    return out
+
+
+def blogger_block(text):
+    block, keep = None, []
+    for line in text.splitlines():
+        if line.startswith("["):
+            block = line.split("]")[0][1:]
+        if block == "blogger":
+            keep.append(line)
+    return "\n".join(keep)
+
+
+class BloggerReadinessTextTest(unittest.TestCase):
+    """S2 N-2 — 켠 판의 Blogger 카드·`keys purposes` 가 '아직 호출 코드가 없어' 라고 거짓을 말하던 것(어댑터가 용도 표의 고정값 `spec.implemented` 를 읽었다)."""
+
+    def test_the_card_says_ready_when_the_login_is_open_and_still_says_preparing_while_it_is_closed(self):
+        login_open = "NET_BLOGGER_OAUTH" in cs.SHIPPED_ON
+        for label, names, prep in (("합성 닫힌 판", (), None), ("입력만 열린 판", ("BLOGGER_OAUTH_INPUT",), True), ("로그인까지 열린 판", ("BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH"), False), ("출하 판", cs.SHIPPED_ON, not login_open)):
+            with self.subTest(world=label):
+                info, vm = blogger_card(names)
+                if prep is None:                                        # 입력도 닫힘 — 키를 받지 않는 카드(옛 문장 그대로)
+                    self.assertFalse(info.takes_keys)
+                    self.assertEqual(vm["ready"]["text"], T["ready_nokey"])
+                    continue
+                if label == "출하 판" and "BLOGGER_OAUTH_INPUT" not in cs.SHIPPED_ON:
+                    continue
+                self.assertTrue(info.takes_keys)
+                self.assertEqual(info.implemented, not prep, "용도 정보의 '호출 코드 있음' 은 켜진 판을 아는 `is_implemented` 가 말한다")
+                self.assertEqual(vm["ready"]["text"] == T["ready_prep"], prep, label)
+                for word in PREP_WORDS:
+                    self.assertEqual(word in (vm["ready"]["text"] + vm["note"]), prep, f"{label}: {word}")
+
+    def test_the_group_chip_does_not_count_a_login_that_is_open(self):
+        for label, names, prep in (("입력만 열린 판", ("BLOGGER_OAUTH_INPUT",), 1), ("로그인까지 열린 판", ("BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH"), 0)):
+            with self.subTest(world=label):
+                info, _vm = blogger_card(names)
+                chips = settings_view.chips_of([info])
+                self.assertEqual(sum(1 for chip in chips if chip["text"] == T["conn_chip_prep"].format(n=1)), prep, chips)
+
+    def test_keys_purposes_text_and_json_follow_the_open_login_and_never_claim_there_is_no_call_code_when_there_is(self):
+        for label, names, call_code in (("입력만 열린 판", ("BLOGGER_OAUTH_INPUT",), False), ("로그인까지 열린 판", ("BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH"), True), ("출하 판", cs.SHIPPED_ON, "NET_BLOGGER_OAUTH" in cs.SHIPPED_ON)):
+            with self.subTest(world=label):
+                if label == "출하 판" and "BLOGGER_OAUTH_INPUT" not in cs.SHIPPED_ON:
+                    continue
+                block = blogger_block(purposes_output(names))
+                self.assertIn("준비 상태:", block)
+                self.assertEqual("실제 호출 코드가 있습니다" in block, call_code, block)
+                self.assertEqual("호출 코드가 없어" in block, not call_code, block)
+                if call_code:
+                    self.assertIn("blogger login", block)                    # 연결은 `blogger` 명령이 한다 — `keys test` 가 아니다
+                    self.assertNotIn("연결 시험을 할 수 있습니다", block, "Blogger 에는 `keys test` 시험 함수가 없다 — 그렇게 말하지 않는다")
+                import json
+                data = json.loads(purposes_output(names, "--json"))
+                rows = data["data"]["purposes"] if isinstance(data.get("data"), dict) and "purposes" in data["data"] else data["data"]
+                row = next(item for item in rows if item["purpose"] == "blogger")
+                self.assertIs(row["implemented"], call_code)
+
+    def test_the_closed_world_keeps_the_old_sentences_byte_for_byte_where_they_are_true(self):
+        """합성 닫힌 판에서 Blogger 는 입력을 받지 않아 '준비 상태' 줄이 아예 없고 안내가 있다 — 이 라운드가 닫힌 판의 출력을 바꾸지 않았다."""
+        block = blogger_block(purposes_output(()))
+        self.assertNotIn("준비 상태:", block)
+        self.assertIn("안내:", block)
+
+
+class KeysSentenceTest(unittest.TestCase):
+    """O4 — S1 2차 권고 ① · S2 2R-1: `keys test`·`keys add`·`keys test --help` 가 **로그인이 열린 판의 Blogger** 에서 '준비 중·이 용도는 아직 실제 호출을 하지 않습니다' 라고 말하지 않는다
+    (그 판의 Blogger 에는 실제 호출 코드가 있다 — `keys purposes` 는 이미 맞게 말한다). 로그인이 열리지 않은 판(합성 닫힌 판·입력만 열린 판)과 다른 용도에서는 그 말이 사실이라 **예전 글 그대로**다.
+    `keys test` 는 어느 판에서도 접속하지 않고 키를 꺼내지 않으며 파일을 바꾸지 않는다."""
+
+    FIELDS = {"client_id": bs.CLIENT_ID, "client_secret": bs.CLIENT_SECRET}
+    OLD_NOT_READY = "시험 기능 준비 중 — 이 용도는 아직 실제 호출을 하지 않습니다"                                   # 예전 글 — 로그인이 열리지 않은 판에서 한 글자도 안 바뀐다
+    OLD_ADD_NOTE = "참고: 연결 시험은 아직 준비 중이라 '연결 확인 필요' 로 보입니다. 키가 없어도 핵심 기능은 그대로 됩니다."
+    OLD_HELP = "연결 시험(최소 호출 1번) — 지금은 어느 용도도 실제 호출을 하지 않아 준비 중이라고만 알립니다"
+    WAY = ("`blogger login`", "`blogger check`", "'로그인'", "'연결 확인' 단추")                                   # 켠 판의 Blogger 문장이 말해야 하는 길(명령 둘과 설정 화면 단추 둘)
+    WORLDS = (("합성 닫힌 판", (), False), ("입력만 열린 판", ("BLOGGER_OAUTH_INPUT",), False), ("로그인까지 열린 판", ("BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH"), True),
+              ("출하 판", cs.SHIPPED_ON, "NET_BLOGGER_OAUTH" in cs.SHIPPED_ON))
+
+    def context(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        return ss.make_ctx(Path(tmp.name))
+
+    def context_with_blogger_entry(self):
+        ctx = self.context()
+        with cs.only_open("BLOGGER_OAUTH_INPUT"):                                                              # 항목은 입력이 열린 판에서만 더해진다 — 이미 저장된 항목은 닫힌 판에서도 읽힌다
+            cn.add_entry(ctx, "blogger", name="영문", fields=self.FIELDS)
+        return ctx
+
+    def test_keys_test_says_the_truth_about_blogger_in_every_world_and_never_touches_anything(self):
+        ctx = self.context_with_blogger_entry()
+        store = ctx.get_keystore()
+        for label, names, login_open in self.WORLDS:
+            with self.subTest(world=label), cs.only_open(*names):
+                files, blobs = ss.tree_snapshot(ctx.workspace.root), dict(store._blobs)
+                code, out, err = ss.run_cli(ctx, "keys", "test", "1")
+                self.assertEqual((code, err), (0, ""), label)
+                self.assertIn("(아무것도 바꾸지 않았고 키를 보내지도 않았습니다)", out)
+                if login_open:
+                    self.assertIn(cn.TEST_BLOGGER_OPEN, out)
+                    for way in self.WAY:
+                        self.assertIn(way, out, way)
+                    self.assertNotIn("아직 실제 호출을 하지 않습니다", out, "로그인이 열린 판의 Blogger 에는 실제 호출 코드가 있다")
+                    self.assertNotIn("시험 기능 준비 중", out)
+                else:
+                    self.assertIn(self.OLD_NOT_READY, out, "로그인이 열리지 않은 판은 예전 글 그대로다")
+                    self.assertNotIn("blogger check", out)
+                self.assertEqual((ss.tree_snapshot(ctx.workspace.root), dict(store._blobs)), (files, blobs), "`keys test` 는 파일도 보관소도 바꾸지 않는다")
+                code, out, err = ss.run_cli(ctx, "--json", "keys", "test", "1")
+                payload = json.loads(out)
+                data = payload.get("data", payload)
+                self.assertEqual((code, data.get("ran"), data.get("reason")), (0, False, "not_ready"), "JSON 칸은 어느 판에서도 같다(문장만 판에 따른다)")
+
+    def test_the_service_result_and_the_text_function_follow_the_same_fact(self):
+        ctx = self.context_with_blogger_entry()
+        for label, names, login_open in self.WORLDS:
+            with self.subTest(world=label), cs.only_open(*names):
+                calls = []
+                result = cn.test_entry(ctx, "1", tester=lambda *args: calls.append(args))                       # 시험 함수를 줘도 Blogger 는 `implemented` 가 아니라 아무것도 부르지 않는다
+                self.assertEqual((result.ran, result.reason, calls), (False, "not_ready", []))
+                self.assertEqual(result.message, cn.TEST_BLOGGER_OPEN if login_open else cn.TEST_NOT_READY)
+                self.assertEqual(cn.not_ready_text(cn.PURPOSES["blogger"]), result.message)
+        self.assertEqual(cn.TEST_NOT_READY, self.OLD_NOT_READY, "예전 글의 상수가 글자 그대로다")
+
+    def test_other_purposes_keep_the_old_sentences_in_every_world_and_no_other_purpose_has_call_code_yet(self):
+        self.assertEqual([key for key, spec in cn.PURPOSES.items() if spec.implemented], [], "표에서 호출 코드가 있는 용도가 생기면 `keys test` 의 '준비 중' 문장을 용도마다 다시 따져야 한다")
+        for label, names, _login_open in self.WORLDS:
+            with self.subTest(world=label), cs.only_open(*names):
+                for key, spec in cn.PURPOSES.items():
+                    if key == "blogger":
+                        continue
+                    self.assertEqual(cn.not_ready_text(spec), cn.TEST_NOT_READY, key)
+                    self.assertEqual(cn.add_note_text(spec, "연결 확인 필요"), self.OLD_ADD_NOTE, key)
+
+    def test_keys_add_note_says_how_blogger_connects_when_the_login_is_open_and_keeps_the_old_note_otherwise(self):
+        for label, names, login_open in self.WORLDS:
+            if "BLOGGER_OAUTH_INPUT" not in names:
+                continue                                                                                       # 입력이 닫힌 판은 Blogger 키를 받지 않는다(거절 — 다른 시험이 지킨다)
+            with self.subTest(world=label):
+                ctx = self.context()
+                with cs.only_open(*names):
+                    out, err = io.StringIO(), io.StringIO()
+                    code = cli.main(["keys", "add", "blogger", "--name", "영문", "--stdin"], out=out, err=err, ctx=ctx, stdin=io.StringIO(json.dumps(self.FIELDS)))
+                self.assertEqual((code, err.getvalue()), (0, ""), label)
+                text = out.getvalue()
+                self.assertNotIn(bs.CLIENT_SECRET, text, "키 원문은 어느 판에서도 나오지 않는다")
+                if login_open:
+                    self.assertIn(f"참고: {cn.BLOGGER_OPEN_WAY}. 지금은 '연결 확인 필요' 로 보입니다. 키가 없어도 핵심 기능은 그대로 됩니다.", text)
+                    for way in self.WAY:
+                        self.assertIn(way, text, way)
+                    self.assertNotIn("연결 시험은 아직 준비 중", text, "로그인이 열린 판의 Blogger 에는 연결 시험이 준비 중이라는 말이 거짓이다")
+                else:
+                    self.assertIn(self.OLD_ADD_NOTE, text, "로그인이 열리지 않은 판은 예전 글 그대로다")
+                    self.assertNotIn("blogger check", text)
+
+    def test_keys_test_help_points_to_the_blogger_commands_only_when_the_login_is_open(self):
+        ctx = self.context()
+        for label, names, login_open in self.WORLDS:
+            with self.subTest(world=label), cs.only_open(*names), mock.patch.dict("os.environ", {"COLUMNS": "400"}):
+                code, out, err = ss.run_cli(ctx, "keys", "test", "--help")
+                text = " ".join(out.split())
+                self.assertEqual(code, 0, err)
+                self.assertEqual(cn.test_help_text(), cn.TEST_HELP_BLOGGER_OPEN if login_open else self.OLD_HELP)
+                if login_open:
+                    self.assertIn(" ".join(cn.TEST_HELP_BLOGGER_OPEN.split()), text)
+                    self.assertNotIn("지금은 어느 용도도 실제 호출을 하지 않아", text)
+                else:
+                    self.assertIn(self.OLD_HELP, text, "닫힌 판의 도움말은 예전 글 그대로다")
+
+    def test_the_keys_purposes_line_and_the_three_new_sentences_name_the_same_way_to_connect(self):
+        """`keys purposes` 의 준비 상태 줄(이미 맞다)과 `keys test`·`keys add` 문장이 같은 길(`blogger login`·`blogger check`)을 가리킨다 — 한 문장은 다른 문장과 어긋나지 않는다."""
+        block = blogger_block(purposes_output(("BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH")))
+        for way in ("`blogger login`", "`blogger check`"):
+            self.assertIn(way, block)
+            self.assertIn(way, cn.BLOGGER_OPEN_WAY)
+        self.assertIn("`keys test` 는 쓰지 않습니다", block, "`keys purposes` 는 `keys test` 를 쓰지 말라고 하고, `keys test` 도 시험하지 않는다고 말한다")
+        self.assertIn("시험 호출을 하지 않습니다", cn.TEST_BLOGGER_OPEN)
+
+
+class KeysScreenReasonTest(unittest.TestCase):
+    """O4 — 명령줄 문장(`KeysSentenceTest`)의 화면 짝. 설정의 키 카드에서 Blogger 항목의 '연결 시험' 단추는 어느 판에서도 꺼져 있다(시험 함수가 없다). 꺼진 까닭이 **로그인이 열린 판**에서도
+    '이 서비스는 아직 실제 연결 기능이 없어요(준비 중)' 였던 것이 같은 거짓이라 그 판에서만 '로그인과 연결 확인은 이 카드 아래 Blogger 연결의 단추로 해요' 로 말한다. 진짜 어댑터가 만든 용도 정보(`implemented`)를 쓴다."""
+
+    def keys_action(self, names):
+        info, _vm = blogger_card(names)
+        entry = services.EntryInfo("영문", "active", True, "ref0001")
+        data = services.ConnectionsData(purposes=(info,), store_ready=True)
+        controller = keys_view.KeysController(keys.FakeKeysProvider(), jobs.JobRunner(), lambda: data)
+        return info, controller.action(info, entry, "test")
+
+    def test_the_test_button_is_off_in_every_world_and_the_reason_is_true_in_each(self):
+        for label, names, login_open in (("입력만 열린 판", ("BLOGGER_OAUTH_INPUT",), False), ("로그인까지 열린 판", ("BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH"), True),
+                                         ("출하 판", cs.SHIPPED_ON, "NET_BLOGGER_OAUTH" in cs.SHIPPED_ON)):
+            if "BLOGGER_OAUTH_INPUT" not in names:
+                continue                                                                            # 입력이 닫힌 판은 Blogger 항목이 화면에 없다(키를 받지 않는 카드)
+            with self.subTest(world=label):
+                info, action = self.keys_action(names)
+                self.assertEqual((info.implemented, info.can_test, action["enabled"]), (login_open, False, False), "시험 함수가 없어 어느 판에서도 단추는 꺼져 있다")
+                if login_open:
+                    self.assertEqual(action["reason"], T["keys_why_blogger"])
+                    self.assertNotIn("실제 연결 기능이 없어요", action["reason"], "로그인이 열린 판의 Blogger 에는 실제 연결 기능이 있다")
+                else:
+                    self.assertEqual(action["reason"], T["keys_why_prep"], "로그인이 열리지 않은 판은 예전 글 그대로다")
+
+    def test_other_purposes_keep_the_old_reason_whatever_the_blogger_login_is(self):
+        with cs.only_open("BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH"):
+            other = services.PurposeInfo("ai_assist", "AI 보조", implemented=False, takes_keys=True)
+            data = services.ConnectionsData(purposes=(other,), store_ready=True)
+            controller = keys_view.KeysController(keys.FakeKeysProvider(), jobs.JobRunner(), lambda: data)
+            action = controller.action(other, services.EntryInfo("기본", "active", True, "ref0002"), "test")
+        self.assertEqual((action["enabled"], action["reason"]), (False, T["keys_why_prep"]))
+        self.assertEqual(T["keys_why_prep"], "아직 시험할 수 없어요(준비 중). 이 서비스는 아직 실제 연결 기능이 없어요.", "예전 글이 한 글자도 안 바뀌었다")
+
+    def test_the_new_sentence_follows_the_wording_rules_and_names_the_section_the_card_really_has(self):
+        sentence = T["keys_why_blogger"]
+        self.assertIn(T["bg_sec_title"].replace("Blogger 연결", "‘Blogger 연결’"), sentence, "카드 안의 구역 제목('Blogger 연결')을 가리킨다")
+        for button in (T["bg_login"], T["bg_check"]):
+            self.assertIn(button, sentence, "구역의 단추 이름('로그인'·'연결 확인')이 문장에 있다")
+        self.assertNotIn(chr(0x7E), sentence)
+        self.assertNotRegex(sentence, r"[A-Z][A-Z0-9]+_[A-Z0-9_]+|://|\{")
+
+
+class UserSentencePromiseWordsTest(unittest.TestCase):
+    """O5 추가 지시 2 · Q 3차 R3-1(변이 N02·N18) — 사용자에게 보이는 세 문장의 **뜻을 가르는 앞 구절**을 글자 묶음으로 못박는다. 지금까지는 문장을 `T[...]` 끼리 자기 비교하고 '고치는 방법' 구절만 못박아서
+    앞 구절을 반대로 바꿔도('여기서는 시험하지 않아요' → '시험해 봐요', '아무것도 하지 않았어요' → '일을 했어요') 시험이 통과했다(문서 인용 시험은 글자표와 문서가 **함께** 바뀌면 통과한다).
+    `SafetyPromiseWordsTest` 가 문서의 안전 약속을 글자 묶음으로 지키듯 화면 문장의 약속을 지킨다. 약속이 참인 까닭은 다른 시험이 지킨다 — 설정 줄 거절은 git 을 부르기 전에 멈추고
+    (`test_open_config_reject.GuardedGitCommandsTest`)·키 카드의 Blogger 항목에는 시험 함수가 없다(`KeysScreenReasonTest`)."""
+
+    OPENINGS = (                                                                               # (글자표 열쇠, 문장이 이 글자 그대로 시작해야 하는 앞 구절, 그 안의 약속 낱말 묶음)
+        ("keys_why_blogger", "여기서는 시험하지 않아요. ", "시험하지 않아요"),
+        ("pg_fail_config", "이 폴더의 Git 설정에 위험할 수 있는 줄이 있어 아무것도 하지 않았어요. 설정 이름: ", "아무것도 하지 않았어요"),
+        ("pg_conn_bad_config", "연결한 폴더의 Git 설정에 위험할 수 있는 줄이 있어 쓰지 않았어요. 해당 설정 이름: ", "쓰지 않았어요"),
+    )
+
+    def test_every_sentence_starts_with_its_promise_word_for_word(self):
+        for key, opening, promise in self.OPENINGS:
+            with self.subTest(key=key):
+                self.assertIn(promise, opening, "이 목록이 스스로 맞다")
+                self.assertTrue(T[key].startswith(opening), f"{key} 의 앞 구절이 바뀌었다 — 사용자가 처음 읽는 약속이다: {T[key][:70]}")
+                self.assertEqual(T[key].count(promise), 1, f"{key}: 약속 낱말 묶음은 문장에 한 번만 나온다")
+
+    def test_the_card_sentence_and_the_notice_sentence_make_different_promises(self):
+        """연결 카드('쓰지 않았어요' — 그 폴더를 쓰지 않았다)와 실패 알림('아무것도 하지 않았어요' — 누른 일을 하지 않았다)은 말이 다르다 — 한쪽 말로 다른 쪽을 덮어쓰면 빨개진다."""
+        self.assertNotIn("아무것도 하지 않았어요", T["pg_conn_bad_config"])
+        self.assertNotIn("쓰지 않았어요", T["pg_fail_config"])
+        self.assertNotIn("시험하지 않아요", T["pg_fail_config"] + T["pg_conn_bad_config"])
+
+
+def doc_line(rel, prefix):
+    """문서에서 `prefix` 로 시작하는 줄(정확히 하나)."""
+    found = [line for line in (ROOT / rel).read_text(encoding="utf-8").split("\n") if line.startswith(prefix)]
+    assert len(found) == 1, f"{rel}: '{prefix}' 로 시작하는 줄이 {len(found)}개다(정확히 1개여야 한다)"
+    return found[0]
+
+
+class DocsQuoteTheRealScreenTextTest(unittest.TestCase):
+    """O5 — S1 R3-1·R3-2 · S2 3R-1·3R-2: 운영자·사용자 문서가 **설정 줄 거절**을 진짜 화면 글자 그대로 인용한다. 진짜 글은 `pages_text.pg_fail_config`(실패 알림 — 이름 자리 앞 절)와 `pg_fail_repo_invalid`(첫 문장)다.
+    (O4 보고 부록 D 의 한 줄은 '…줄이 있어요…' 로 글자가 달랐고 '압축을 풀었거나 남에게 받은 폴더는 거절된다' 로 일반화해 틀렸다 — 위험한 줄이 없는 폴더는 통과하고 `.git` 이 없는 폴더는 다른 글로 거절된다.)"""
+
+    PLACES = (("docs/SECURITY.md", "3. **O1(Pages) — T1**", "운영자 시험 순서 3번"), ("docs/SECURITY.md", "- **화면 문장**: 거절은 기존 코드", "GITCFG 절 '화면 문장'"),
+              ("docs/TROUBLESHOOTING.md", "- **낯선 폴더를 고르자", "문제 해결 GITCFG 항목"), ("docs/PERSONAL_PC_TEST_V1_DRAFT.md", "- [ ] **9-1a.", "시험지 9-1a"))
+
+    def quotes(self):
+        config = T["pg_fail_config"].split("{names}")[0] + "…"                      # '이 폴더의 Git 설정에 위험할 수 있는 줄이 있어 아무것도 하지 않았어요. 설정 이름: …'
+        repo = T["pg_fail_repo_invalid"].split(".")[0]                              # '연결한 폴더가 chanceblog 저장소가 아니에요'
+        return config, repo
+
+    def test_the_four_places_quote_both_real_sentences_word_for_word(self):
+        config, repo = self.quotes()
+        self.assertTrue(config.startswith("이 폴더의 Git 설정에 위험할 수 있는 줄이 있어") and repo.endswith("저장소가 아니에요"), (config, repo))
+        for rel, prefix, name in self.PLACES:
+            line = doc_line(rel, prefix)
+            with self.subTest(place=name):
+                self.assertIn(config, line, f"{name}: 설정 줄 거절의 진짜 화면 글(이름 자리 앞 절 + '…')을 그대로 인용해야 한다")
+                self.assertIn(repo, line, f"{name}: `.git` 이 없는 폴더 같은 다른 이유의 거절 글도 말해야 한다")
+
+    def test_the_quoted_sentence_is_what_the_screen_really_says_for_a_config_refusal(self):
+        config, _repo = self.quotes()
+        failure = pages_adapter.failure_of(AppError("PAGES_LOCAL_REPO_INVALID", {"사유": "config", "설정": "core.fsmonitor"}))
+        self.assertTrue(failure.user_message.startswith(config[:-1] + "core.fsmonitor"), failure.user_message)      # 인용에서 '…' 자리에 이름이 들어간 글이 알림의 시작이다
+        self.assertEqual(failure.kind, "fix_setup")
+
+    def test_the_step_three_line_does_not_generalise_who_is_refused(self):
+        line = doc_line("docs/SECURITY.md", "3. **O1(Pages) — T1**")
+        for needle in ("직접 `git clone` 한 저장소", "위험한 줄이 없는 폴더는 이 검사에 걸리지 않는다", "`.git` 이 없는 폴더(압축만 푼 것)"):
+            self.assertIn(needle, line, needle)
+        self.assertLess(line.index("직접 `git clone`"), line.index("제목이 '[시험]'"), "폴더 연결 안내가 시험 글 만들기보다 먼저다")
+
+    def test_no_document_misquotes_the_refusal_or_says_every_unpacked_folder_is_refused(self):
+        wrong = ("Git 설정에 위험할 수 있는 줄이 있어요", "압축을 풀었거나 남에게 받은 폴더는 설정 줄 검사", "압축을 풀었거나 남에게 받은 폴더는 모두 거절")
+        for path in [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]:
+            text = path.read_text(encoding="utf-8")
+            for fragment in wrong:
+                self.assertNotIn(fragment, text, f"{path.name}: 틀린 인용이나 일반화가 있다: {fragment}")
+
+
+class OperatorOrderNamesTest(unittest.TestCase):
+    """O5 추가 지시 7 · S2 3차 후속 F-1·F-2·F-3 — SECURITY.md '운영자 시험 순서' 3–5번이 말하는 **단추·카드 이름이 진짜 화면 글자표에 글자 그대로 있다**(문서 → 글자표 방향). 낡은 이름('가지에 올리기'·'비교 링크' 같은 것)이 다시 생기면 빨개지고,
+    순서에 목록에 없는 따옴표 이름이 새로 생겨도 빨개진다(이 목록에 더해 글자표와 견주게 한다). 운영자가 문서의 이름으로 화면을 찾으므로 이름이 틀리면 시험이 막힌다."""
+
+    NAMES = (                                                                                 # (문서에 쓴 이름, 글자표 열쇠) — 값이 글자 그대로 같아야 하고 문서에는 따옴표('…')나 역따옴표(`…`)로 싼 이름으로 있어야 한다
+        ("폴더 연결", "pg_btn_connect"), ("설정으로 가기", "pg_go_settings"), ("올리기 권한 확인", "pg_btn_access"), ("GitHub 에 올리기", "pg_btn_publish"), ("올리기", "pg_pub_ok"),
+        ("주소 복사", "pg_btn_copy_link"), ("병합하지 않기로 했어요", "pg_btn_abandon"), ("정리하기", "pg_aban_ok"),
+        ("키 등록", "keys_register"), ("로그인", "bg_login"), ("시작", "bg_login_start"), ("연결 확인", "bg_check"), ("맞아요", "bg_check_yes"), ("연결 끊기", "bg_disconnect"), ("끊기", "bg_disc_ok"),
+        ("다시 로그인", "bg_login_again"), ("Blogger 에 초안으로 저장", "bg_save"), ("초안으로 저장", "bg_save_ok"), ("초안 저장됨", "post_status_DRAFT_SAVED"),
+    )
+    NOT_UI = ("[시험]", "연결된 앱", "git clone", ".git", "같은 글을 한 번 더 저장", "R3·R4 둘 다 필수")  # 화면 글자표 밖의 따옴표 글 — 시험 글 제목 표지·구글 화면의 이름·명령·폴더 이름, 문서가 자기 말을 인용한 것(옛 R4 문장·병합 조건 이름)
+    STALE = ("가지에 올리기", "비교 링크", "병합 확인", "공개 확인")                              # 화면에 없는 옛 이름(`pg_btn_publish`·`pg_btn_merge_check`·`pg_btn_deploy` 의 낭독 글·소스 주석에만 남은 말)
+
+    def lines(self):
+        section = ds.section_after((ROOT / "docs" / "SECURITY.md").read_text(encoding="utf-8"), "### 운영자 시험 순서")
+        found = [line for line in section.split("\n") if line.startswith(("3. ", "4. ", "5. "))]
+        self.assertEqual(len(found), 3, "운영자 시험 순서에 3·4·5번 줄이 하나씩 있다")
+        return "\n".join(found)
+
+    def test_every_listed_name_is_a_real_ui_text_and_the_order_quotes_it(self):
+        text = self.lines()
+        for name, key in self.NAMES:
+            with self.subTest(name=name):
+                self.assertEqual(T[key], name, f"글자표 {key} 의 글이 문서의 이름과 다르다")
+                self.assertTrue(f"'{name}'" in text or f"`{name}`" in text, f"운영자 시험 순서 3–5번에 '{name}' 이 따옴표로 나오지 않는다 — 문서와 이 목록을 맞춘다")
+        self.assertEqual(cn.PURPOSES["github_repo"].label, "GitHub 저장소", "설정 카드 이름")
+        self.assertIn("'GitHub 저장소'", text)
+        part = T["pg_result_link"].split(":")[0]                                              # 올린 뒤 화면에 나오는 줄의 앞 절 '비교 주소(글자로만 보여요)'
+        self.assertEqual(part, "비교 주소(글자로만 보여요)")
+        self.assertIn(f"'{part}'", text)
+
+    def test_no_stale_name_is_back_and_no_quoted_name_is_unlisted(self):
+        text = self.lines()
+        for stale in self.STALE:
+            self.assertNotIn(stale, text, f"화면에 없는 옛 이름이 운영자 시험 순서에 다시 생겼다: {stale}")
+        known = {name for name, _key in self.NAMES} | set(self.NOT_UI) | {"GitHub 저장소", T["pg_result_link"].split(":")[0], T["pg_fail_config"].split("{names}")[0] + "…", T["pg_fail_repo_invalid"].split(".")[0]}
+        quoted = [first or second for first, second in re.findall(r"'([^']+)'|`([^`]+)`", text)]
+        self.assertGreater(len(quoted), 20, "따옴표 이름을 찾지 못했다 — 빈 실험이다")
+        unknown = [name for name in quoted if name not in known]
+        self.assertEqual(unknown, [], "운영자 시험 순서에 목록에 없는 따옴표 이름이 있다 — 화면 글자표에서 찾아 `NAMES` 에 더하거나 화면 밖의 글이면 `NOT_UI` 에 이유와 함께 더한다")
+
+    def test_the_old_wrong_sentence_of_the_fifth_step_is_gone_and_it_points_at_the_correcting_decision(self):
+        text = self.lines()
+        self.assertNotIn("같은 글을 한 번 더 저장", text.replace("옛 문장 '같은 글을 한 번 더 저장'", ""), "R4 는 화면에서 할 수 없는 옛 방법('한 번 더 저장')을 시키지 않는다")
+        self.assertIn("D-959", text)
+        decision = [line for line in (ROOT / "docs" / "DECISIONS.md").read_text(encoding="utf-8").split("\n") if line.startswith("| D-959 |")]
+        self.assertEqual(len(decision), 1)
+        for needle in ("D-952", "R3·R4 둘 다 필수", "초안 저장됨", "OperatorOrderNamesTest"):
+            self.assertIn(needle, decision[0], needle)
+        d952 = [line for line in (ROOT / "docs" / "DECISIONS.md").read_text(encoding="utf-8").split("\n") if line.startswith("| D-952 |")]
+        self.assertNotIn("D-959", d952[0], "D-952 의 본문은 과거 기록이라 고치지 않는다")
+
+
+class OldButtonNamesAreGoneFromTheDocsTest(unittest.TestCase):
+    """O5 점검 — 운영자 시험 순서 밖의 문서에도 화면에 없는 옛 단추 이름('가지에 올리기'·'병합 확인'·'공개 확인')이 따옴표로 남아 있었다(README 글 검토 화면 문장·SECURITY.md PUBPR 절 T1·T2 표와 '병합 확인' 문장·
+    ARCHITECTURE.md 의 `PUSHED` 설명 — 모두 진짜 이름으로 고쳤다). 결정 기록(`DECISIONS*.md`)은 과거 기록이라 뺀 모든 문서에서 옛 이름이 따옴표·역따옴표로 다시 나오면 빨개진다.
+    옛 이름을 일부러 말하는 줄(낡은 이름·옛 이름·옛 말·옛 문장·화면에 없다고 적은 줄)은 허용한다. 운영자 시험 순서 3–5번의 이름은 `OperatorOrderNamesTest` 가 따로 글자표와 견준다."""
+
+    OLD = ("가지에 올리기", "병합 확인", "공개 확인")
+    REAL = {"pg_btn_publish": "GitHub 에 올리기", "pg_btn_merge_check": "병합했는지 확인", "pg_btn_deploy": "공개 주소 확인"}   # 옛 이름 자리에 쓴 진짜 단추 이름 — 글자표 값과 같아야 한다
+    TALKING_ABOUT_THE_OLD_NAME = ("낡은 이름", "옛 이름", "옛 말", "옛 문장", "화면에 없")
+
+    def documents(self):
+        return [ROOT / "README.md"] + sorted(path for path in (ROOT / "docs").glob("*.md") if not path.name.startswith("DECISIONS"))
+
+    def test_the_names_that_replaced_them_are_the_real_screen_texts(self):
+        for key, name in self.REAL.items():
+            with self.subTest(key=key):
+                self.assertEqual(T[key], name, f"글자표 {key} 의 글이 문서가 쓰는 진짜 단추 이름과 다르다")
+
+    def test_no_document_but_the_decision_log_quotes_an_old_button_name(self):
+        quotes = [f"'{name}'" for name in self.OLD] + [f"`{name}`" for name in self.OLD] + [f"‘{name}’" for name in self.OLD]
+        paths = self.documents()
+        self.assertGreater(len(paths), 10, "문서를 찾지 못했다 — 빈 실험이다")
+        hits = []
+        for path in paths:
+            for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
+                if any(quote in line for quote in quotes) and not any(word in line for word in self.TALKING_ABOUT_THE_OLD_NAME):
+                    hits.append(f"{path.name}:{number}")
+        self.assertEqual(hits, [], "화면에 없는 옛 단추 이름이 따옴표로 남은 줄 — 'GitHub 에 올리기'·'병합했는지 확인'·'공개 주소 확인' 으로 바로잡는다(옛 이름을 일부러 말하는 줄이면 '옛 이름' 같은 말을 함께 적는다)")
+
+    def test_the_places_that_were_fixed_say_the_real_names(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        security = (ROOT / "docs" / "SECURITY.md").read_text(encoding="utf-8")
+        architecture = (ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
+        self.assertIn("글 상세의 'GitHub 에 올리기' 를 눌러", readme)
+        rows = [line for line in security.split("\n") if line.startswith(("| T1 | 운영자 |", "| T2 | 운영자 |"))]
+        self.assertEqual(len(rows), 2, "PUBPR 절의 T1·T2 표 줄이 하나씩 있다")
+        for needle in ("'GitHub 에 올리기'", "'주소 복사'"):
+            self.assertIn(needle, rows[0], needle)
+        for needle in ("'병합했는지 확인'", "'공개 주소 확인'"):
+            self.assertIn(needle, rows[1], needle)
+        self.assertIn("앱은 사용자가 '병합했는지 확인' 을 누를 때만", security)
+        self.assertIn("사용자가 '병합했는지 확인' 을 눌러", architecture)
+
+
+class KeyCardReasonShapeTest(unittest.TestCase):
+    """O5 — S1 R3-3: 키 카드의 새 까닭 문장(`keys_why_blogger`)은 단추의 풍선말·접근성 설명으로만 보이고 단추 밑 글줄은 `keys_why_prep`·`keys_why_terms` 둘뿐이다.
+    그 '현재 모양' 을 SECURITY.md 가 사실대로 말하므로(시험한 묶음과 병합할 소스를 같게 두려고 앱 소스를 안 바꿨다) 화면 쪽 목록이 바뀌면 이 시험이 빨개져 문서를 같이 고치게 한다."""
+
+    def test_the_visible_reason_list_is_the_two_old_ones_and_the_security_doc_says_so(self):
+        source = (ROOT / "src" / "chanceblog_desktop" / "ui" / "qt" / "key_parts.py").read_text(encoding="utf-8")
+        found = re.search(r"^VISIBLE_REASONS = \(([^)]*)\)", source, re.M)
+        self.assertIsNotNone(found, "`ui/qt/key_parts.py` 에 VISIBLE_REASONS 가 없다 — 문서의 '현재 모양' 문단을 다시 쓴다")
+        self.assertEqual(sorted(re.findall(r'"(keys_why_[a-z_]+)"', found.group(1))), ["keys_why_prep", "keys_why_terms"],
+                         "단추 밑 글줄로 보이는 까닭이 바뀌었다 — SECURITY.md '열린 길도 지키는 것' 의 키 카드 항목(현재 모양)을 같이 고친다")
+        bullet = doc_line("docs/SECURITY.md", "- **키 카드의 Blogger 항목 '연결 시험' 단추는 어느 판에서도 꺼져 있다**")
+        for word in ("keys_why_blogger", "VISIBLE_REASONS", "keys_why_prep", "keys_why_terms", "풍선말"):
+            self.assertIn(word, bullet, word)
+
+    def test_the_new_reason_is_a_real_text_entry_and_the_doc_quotes_it_word_for_word(self):
+        sentence = T["keys_why_blogger"]
+        bullet = doc_line("docs/SECURITY.md", "- **키 카드의 Blogger 항목 '연결 시험' 단추는 어느 판에서도 꺼져 있다**")
+        self.assertIn("'" + sentence + "'", bullet, "문서가 인용한 새 까닭 문장이 진짜 화면 글과 글자까지 같다")
+
+
+class ImportIntroTest(unittest.TestCase):
+    """S2 R-6 — 글 가져오기 안내는 올리기 길이 열린 판에서 '어디에도 올라가지 않아요' 만 말하지 않는다(같은 글을 승인한 뒤 올릴 수 있다)."""
+
+    def intro(self, names):
+        with cs.only_open(*names):
+            controller = posts_view.PostsController(post_fake.FakePostsProvider("empty"), jobs.JobRunner())
+            self.assertTrue(controller.open_import())
+            return controller.import_view(0, 0)["intro"]
+
+    def test_the_intro_follows_the_push_switch_and_never_promises_nowhere_while_the_push_is_open(self):
+        closed = ("합성 닫힌 판", (), False)
+        site_only = ("사이트 확인만 열린 판", ("EXTERNAL_WRITE", "NET_PAGES_SITE"), False)
+        push_open = ("올리기 길이 열린 판", ("EXTERNAL_WRITE", "PAGES_BRANCH_PUSH", "NET_PAGES_SITE"), True)
+        shipped = ("출하 판", cs.SHIPPED_ON, "PAGES_BRANCH_PUSH" in cs.SHIPPED_ON and "EXTERNAL_WRITE" in cs.SHIPPED_ON)
+        for label, names, opened in (closed, site_only, push_open, shipped):
+            with self.subTest(world=label):
+                intro = self.intro(names)
+                self.assertIn("이 PC 에만 저장되고", intro)
+                self.assertEqual("어디에도 올라가지 않아요" in intro and "가져오기만으로는" not in intro, not opened, intro)
+                self.assertEqual("올리기는 승인한 GitHub Pages 글을 ‘GitHub 에 올리기’ 로 따로 눌러 확인할 때만 해요" in intro, opened, intro)
+        self.assertEqual(self.intro(()), T["post_im_intro"], "닫힌 판의 문장은 그대로다")
+        self.assertEqual(self.intro(push_open[1]), T["post_im_intro_open"])
+
+
+class ThirdPartyNoticeTest(unittest.TestCase):
+    """S2 R-1·Q G-3(Q23) — 제3자 고지의 OpenSSL 줄은 출하 표를 따라간다: 비어 있으면 '스위치가 모두 꺼진 지금은 접속하지 않는다', 채워졌으면 '켜진 스위치의 기능에서만, 사용자가 누를 때만' 과 `open_switches` 안내."""
+
+    DEPS = [{"name": "PySide6_Essentials", "version": "6.12.0", "role": "runtime", "license": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"},
+            {"name": "shiboken6", "version": "6.12.0", "role": "runtime", "license": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"},
+            {"name": "pyinstaller", "version": "6.22.3", "role": "build", "license": "GPL"}]
+
+    def notice(self, table=None):
+        if table is None:
+            return ps.build_package.notices_text(ps.VERSION, self.DEPS, ps.FAKE_COMMIT)
+        with mock.patch.object(ps.pkgcommon, "SHIPPED_OPEN_SWITCHES", tuple(table)):
+            return ps.build_package.notices_text(ps.VERSION, self.DEPS, ps.FAKE_COMMIT)
+
+    def openssl_row(self, text):
+        return next(line for line in text.split("\n") if line.startswith("| OpenSSL 3"))
+
+    def test_an_empty_ship_table_says_nothing_connects_and_a_filled_one_says_only_the_switched_on_features_connect(self):
+        empty = self.openssl_row(self.notice(()))
+        self.assertIn("스위치가 모두 꺼진 지금은 접속하지 않는다", empty)
+        self.assertNotIn("open_switches", empty)
+        for table in (("EXTERNAL_WRITE",), cs.APPROVED_OPEN, ("NET_UPDATE_CHECK",)):
+            with self.subTest(table=table):
+                filled = self.openssl_row(self.notice(table))
+                self.assertNotIn("모두 꺼진 지금", filled, "출하 표에 켜진 것이 있는데 '모두 꺼진 지금은 접속하지 않는다' 라고 하면 거짓이다")
+                for needle in ("켜진 스위치의 기능에서만", "사용자가 누를 때만", "PACKAGE_INFO.json", "open_switches"):
+                    self.assertIn(needle, filled, needle)
+
+    def test_the_real_ship_table_decides_the_sentence_and_the_rest_of_the_notice_does_not_change(self):
+        real = self.notice()
+        self.assertEqual("모두 꺼진 지금" in self.openssl_row(real), not cs.SHIPPED_ON)
+        shipped_shape, closed_shape = self.notice(cs.APPROVED_OPEN), self.notice(())
+        different = [(old, new) for old, new in zip(closed_shape.split("\n"), shipped_shape.split("\n")) if old != new]
+        self.assertEqual(len(different), 1, "고지에서 판에 따라 달라지는 곳은 OpenSSL 줄 하나뿐이다")
+        self.assertEqual(len(closed_shape.split("\n")), len(shipped_shape.split("\n")))
+
+
+class BloggerHelpTest(unittest.TestCase):
+    """S2 R-9·Q G-3(Q29) — `blogger` 도움말은 어느 판에서도 '스위치가 모두 꺼져 있어' 라고 현재를 단정하지 않는다(켜진 빌드에서는 거짓이다)."""
+
+    def help_text(self, names):
+        with cs.only_open(*names):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+                cli.build_parser().parse_args(["blogger", "--help"])
+        return " ".join(out.getvalue().split())
+
+    def test_the_help_states_a_condition_and_points_at_the_switch_table_in_both_worlds(self):
+        for label, names in (("합성 닫힌 판", ()), ("승인한 여섯을 연 판", cs.APPROVED_OPEN), ("출하 판", cs.SHIPPED_ON)):
+            with self.subTest(world=label):
+                text = self.help_text(names)
+                self.assertIn("Blogger 접속 스위치(소스 상수)가 꺼진 빌드에서는", text)
+                self.assertIn("docs/SECURITY.md 의 스위치 표가 말합니다", text)
+                for stale in ("이 빌드(시험 버전)는", "스위치가 모두 꺼져 있어", "접속 스위치가 모두 꺼져"):
+                    self.assertNotIn(stale, text, f"옛 현재형 문장 '{stale}' 이 되살아났다")
+                self.assertIn("status 는 읽기만 합니다", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

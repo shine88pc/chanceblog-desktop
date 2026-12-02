@@ -126,6 +126,7 @@ POST_T = {
     # 가져오기 대화
     "post_im_title": "글 가져오기",
     "post_im_intro": "내가 쓴 글을 이 앱으로 가져와요. 가져온 글은 이 PC 에만 저장되고 어디에도 올라가지 않아요.",
+    "post_im_intro_open": "내가 쓴 글을 이 앱으로 가져와요. 가져온 글은 이 PC 에만 저장되고, 가져오기만으로는 어디에도 올라가지 않아요. 올리기는 승인한 GitHub Pages 글을 ‘GitHub 에 올리기’ 로 따로 눌러 확인할 때만 해요.",   # 올리기 길이 열린 판(켜기 묶음, D-950)에서만 쓴다
     "post_im_kind": "글 종류", "post_im_kind_a11y": "가져올 글 종류 고르기",
     "post_im_kind_markdown": "Markdown 글", "post_im_kind_html": "기존 HTML 글",
     "post_im_html_note": "HTML 글은 붙여 넣기만 읽어요. 허용된 태그만 남기고 스크립트와 속성은 지워서 Markdown 으로 바꿔요.",

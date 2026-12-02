@@ -5,6 +5,8 @@
 `os.system`·`os.spawn*`·`os.exec*`·`os.startfile`·`webbrowser`) **세어서 0** 을 단언한다. 허용 목록은 비어 있다 — 네이버 글쓰기 주소 열기는 화면(Qt)의 `qt_open_url` 한 길이고(주소 모양 검사 뒤 기본 브라우저가
 연다 — 앱이 연결하지 않는다) 클립보드·자격 증명 관리자 호출(`ctypes` — 로컬)은 소켓·하위 프로세스가 아니다.
 입력은 올바른 것과 틀린 것을 섞어 쓴다(틀린 입력의 오류 길도 바깥으로 나가지 않는다). 결과(종료 코드·오류)는 따지지 않고 **바깥 호출 0** 과 **예외로 끝나지 않음**만 본다.
+**꺼진 판(합성)에서 도는 시험이다**(켜기 묶음 D-950): 아홉 상수를 모두 `False` 로 패치한 합성 닫힌 판 — 출하 판이 켜져 있어도 '꺼진 판에서 호출 0' 은 그대로 지켜진다. 켜진 판에서 정확히 어디가 열리는지(스위치 조합 × 사용자 동작 → 호출)는
+`tests/test_open_call_table.py` 가 표로 지킨다.
 """
 import argparse
 import io
@@ -15,6 +17,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import capability_support as cs  # noqa: E402
 import outgoing_support as og  # noqa: E402
 import service_support as ss  # noqa: E402
 
@@ -84,6 +87,9 @@ def argv_for(path, parser, tmp, *, with_yes=False):
 
 
 class EveryCommandTest(unittest.TestCase):
+    def setUp(self):
+        cs.use_world(self)                                                        # 합성 닫힌 판 + 빈 어댑터 등록부 — 출하 값이 열려 있어도 같은 장면을 본다
+
     def test_the_sweep_really_covers_the_parser(self):
         leaves = leaf_commands(cli.build_parser())
         names = {" ".join(path) for path, _parser in leaves}
@@ -132,6 +138,9 @@ class EveryCommandTest(unittest.TestCase):
 
 class EveryScreenActionTest(unittest.TestCase):
     """화면이 서비스로 가는 유일한 문(`ui/*_adapter.py` 의 제공자)의 모든 동작 — 올바른 입력과 틀린 입력으로 한 번씩."""
+
+    def setUp(self):
+        cs.use_world(self)                                                        # 합성 닫힌 판 + 빈 어댑터 등록부 — 출하 값이 열려 있어도 같은 장면을 본다
 
     def test_every_provider_method_makes_no_outgoing_call(self):
         progress, cancelled = (lambda *args, **kwargs: None), (lambda: False)

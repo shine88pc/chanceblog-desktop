@@ -6,6 +6,7 @@
 import importlib.util
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -281,12 +282,40 @@ class BloggerQtOpenOnGuiThreadTest(Base):
             gate.set()
             self.wait_for(lambda: not thread.is_alive(), 10)
         self.assertEqual(len(results), 1)
+        self.assertEqual(results, [False], "기다림 한도(`OPEN_WAIT_SECONDS`)가 지나면 늦게 열린 결과가 와도 '열지 못함'(False) 으로 끝난다 — 한도를 없애면 True 가 나온다(G-1)")
         window.state.blogger.login_cancel = True
         cancelled = []
         thread = threading.Thread(target=lambda: cancelled.append(window.state.blogger.open_url("x")), daemon=True)
         thread.start()
         self.wait_for(lambda: not thread.is_alive(), 10)
         window.state.blogger.login_cancel = False
+
+    def test_a_cancel_ends_the_wait_at_once_while_the_gui_thread_is_still_busy(self):
+        """G-1(QO-2) — 화면 스레드가 열기에 오래 묶여 있어도 로그인 취소가 오면 작업 스레드는 한 조각(0.1초) 안에 False 로 끝난다. 취소 확인을 없애면 화면 스레드가 풀릴 때까지(3.5초) 기다려 True 가 나온다."""
+        window = self.make(go=None)
+        controller = window.state.blogger
+        controller.login_cancel = False
+        gate = threading.Event()
+        window._url_opener = lambda url: (gate.wait(5), True)[1]                  # 화면 스레드가 열기에서 오래 묶인다
+        out = []
+
+        def worker():
+            began = time.monotonic()
+            out.append((controller.open_url("x"), time.monotonic() - began))
+
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        timers = [threading.Timer(0.3, lambda: setattr(controller, "login_cancel", True)), threading.Timer(3.5, gate.set)]
+        for timer in timers:
+            timer.daemon = True
+            timer.start()
+        self.wait_for(lambda: not thread.is_alive(), 10)
+        controller.login_cancel = False
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0][0], False, "취소가 오면 열지 못함으로 끝난다")
+        self.assertLess(out[0][1], 2.0, "취소 확인이 있으면 화면 스레드가 풀리기(3.5초) 한참 전에 끝난다 — 없으면 풀릴 때까지 기다린다")
+        gate.set()
+        self.settle(2)
 
     def test_the_main_thread_calls_the_opener_directly_without_waiting_on_itself(self):
         window = self.make(go=None)

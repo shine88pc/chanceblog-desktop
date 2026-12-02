@@ -1,13 +1,13 @@
 """인터넷 접속 스위치 다섯과 관문 `require_net` 시험(NET 설계서 NT-01–NT-07 — 운영자 확인 038 ①, 결정 D-720–D-723).
 
 지키는 것:
-  1) 스위치 여덟(기존 셋 + 새 다섯)은 소스에서 글자 그대로 `False` 이고, **글자 그대로 `True` 일 때만** 열린다(참 비슷한 값 일곱 가지는 못 연다).
-  2) 상수에 값을 넣는 곳은 `capabilities.py` 의 `= False` 한 번씩뿐이고 다른 모듈은 이름도 글자로도 쓰지 않는다 — 켜는 길이 설정·환경 변수·명령줄·화면에 없다.
+  1) 스위치 아홉은 소스에서 글자 그대로 `True`·`False` 이고 **출하 값은 `capability_support.SHIPPED_ON`(= 출하 표)이 말한다**(켜기 묶음 D-950 — 단계마다 그 표 한 곳만 바뀐다). 열리는 것은 **글자 그대로 `True` 일 때만**이다(참 비슷한 값 일곱 가지는 못 연다).
+  2) 상수에 값을 넣는 곳은 `capabilities.py` 의 `= True`·`= False` 한 번씩뿐이고 다른 모듈은 이름도 글자로도 쓰지 않는다 — 켜는 길이 설정·환경 변수·명령줄·화면에 없다.
   3) `capabilities.py` 는 바깥(환경 변수·파일·인자)을 읽지 않는다.
   4) `require_net(용도, 작업)` 은 `EXTERNAL_WRITE` + 새 상수 다섯의 64가지 조합 전부에서 설계서 3.3 의 진리표와 같게 지나거나 거절한다(시험은 표를 코드와 따로 적는다).
-  5) `SWITCH_NAMES` = 소스의 대문자 상수 = 점검 도구의 표 = 출하 표 안의 이름 = 문서 표. 출하 표는 지금 비어 있다(켜진 것 0).
+  5) `SWITCH_NAMES` = 소스의 대문자 상수 = 점검 도구의 표 = 출하 표 안의 이름 = 문서 표. 켜진 상수의 집합은 출하 표와 정확히 같고 `SHIPPED_ON` 과도 같다.
   6) 모르는 용도 이름은 거절한다. 한 스위치를 켜도 그 스위치의 용도만 열린다.
-네트워크·실제 시크릿 없이 돈다(스위치는 `mock.patch.object` 로 임시로만 연다).
+네트워크·실제 시크릿 없이 돈다(스위치는 `mock.patch.object` 로 임시로만 바꾼다 — 합성 판은 아홉 상수를 모두 패치해 출하 값과 무관하다).
 """
 import ast
 import contextlib
@@ -24,6 +24,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "packaging"))
 
+import capability_support as cs  # noqa: E402
 import pkgcommon  # noqa: E402
 
 from chanceblog_desktop import capabilities  # noqa: E402
@@ -54,10 +55,10 @@ def src_files():
 
 
 def set_switches(**values):
-    """여러 상수를 한꺼번에 임시로 바꾼다(`with` 로 쓴다)."""
+    """합성 판 — 아홉 상수를 모두 임시로 바꾼다(`with` 로 쓴다). `values` 에 없는 상수는 글자 그대로 `False` 다(출하 값이 무엇이든 같은 판 — 켜기 묶음 D-950 전에는 늘 False 라는 데 기댄 시험이 그대로 같은 장면을 본다)."""
     stack = contextlib.ExitStack()
-    for name, value in values.items():
-        stack.enter_context(mock.patch.object(capabilities, name, value))
+    for name in ALL_SWITCHES:
+        stack.enter_context(mock.patch.object(capabilities, name, values.get(name, False)))
     return stack
 
 
@@ -82,13 +83,13 @@ def expected(use, on):
 
 class SwitchConstantsTest(unittest.TestCase):
     def test_every_switch_is_false_in_source_and_only_literal_true_opens_it(self):
-        """NT-01 — 출하 값은 모두 False 이고(출하 표가 비어 있다), 참 비슷한 값 일곱 가지로는 읽는 함수도 관문도 열리지 않는다."""
-        self.assertEqual(pkgcommon.SHIPPED_OPEN_SWITCHES, (), "지금 켜진 채 내보내도 되는 스위치는 0 이다 — 켜려면 갈래마다 새 번호를 받는다")
+        """NT-01 — 출하 값은 출하 표가 말하고(소스에서 켜진 것 = 출하 표 = `capability_support.SHIPPED_ON`, 켜기 묶음 D-950), 참 비슷한 값 일곱 가지로는 읽는 함수도 관문도 열리지 않는다."""
+        self.assertEqual(pkgcommon.SHIPPED_OPEN_SWITCHES, cs.SHIPPED_ON, "켜진 채 내보내도 되는 스위치는 출하 표와 시험의 표가 같은 이름뿐이다 — 켜려면 갈래마다 새 번호를 받는다")
         for name in ALL_SWITCHES:
             with self.subTest(name=name):
-                self.assertIs(getattr(capabilities, name), False)
-                self.assertIs(getattr(capabilities, READERS[name])(), False)
-        self.assertEqual(capabilities.open_switch_names(), ())
+                self.assertIs(getattr(capabilities, name), name in cs.SHIPPED_ON)
+                self.assertIs(getattr(capabilities, READERS[name])(), name in cs.SHIPPED_ON)
+        self.assertEqual(capabilities.open_switch_names(), tuple(name for name in capabilities.SWITCH_NAMES if name in cs.SHIPPED_ON))
         for name in ALL_SWITCHES:
             for value in LOOK_ALIKES:
                 with self.subTest(name=name, value=repr(value)[:20]), set_switches(**{name: value}):
@@ -98,7 +99,7 @@ class SwitchConstantsTest(unittest.TestCase):
                 self.assertIs(getattr(capabilities, READERS[name])(), True)
                 self.assertEqual(capabilities.open_switch_names(), (name,))
         for name in ALL_SWITCHES:
-            self.assertIs(getattr(capabilities, name), False, "시험의 임시 켜기는 끝나면 원래대로다")
+            self.assertIs(getattr(capabilities, name), name in cs.SHIPPED_ON, "시험의 임시 바꾸기는 끝나면 원래대로다")
 
     def test_look_alike_values_never_open_a_use_even_when_everything_else_is_open(self):
         """NT-01(참 비슷한 값) — 나머지가 모두 열려 있어도 한 상수만 참 비슷한 값이면 그 상수에 기대는 용도는 열리지 않는다(`is True` 를 `if 값:` 으로 바꾼 변이를 잡는다)."""
@@ -114,17 +115,21 @@ class SwitchConstantsTest(unittest.TestCase):
                         self.assertEqual(verdict(use), expected(use, on), f"{use}: {name}={value!r}")
 
     def test_the_gate_refuses_with_the_catalog_codes_and_names_the_operation(self):
-        with self.assertRaises(AppError) as caught:
+        with set_switches():                                                      # 합성 닫힌 판(1.0.0 과 같은 모양) — 출하 값이 열려 있어도 같은 장면을 본다
+            with self.assertRaises(AppError) as caught:
+                capabilities.require_net("update_check", "업데이트 확인")
+            error = caught.exception
+            self.assertEqual((error.code, error.slots), ("NETWORK_DISABLED", {"작업": "업데이트 확인"}))
+            shown = error.rendered()
+            self.assertIn("업데이트 확인", shown.message)
+            self.assertIn("꺼져", shown.message)
+            self.assertEqual(shown.retry_kind, "no")
+            with self.assertRaises(AppError) as caught:
+                capabilities.require_net("pages_site", "공개 주소 확인")
+            self.assertEqual(caught.exception.code, "EXTERNAL_WRITE_DISABLED", "윗 스위치가 필요한 용도는 옛 문구 그대로 거절한다")
+        with self.assertRaises(AppError) as caught:                                # 출하 판에서도 켜기 묶음에 들지 않은 업데이트 확인은 그대로 거절한다
             capabilities.require_net("update_check", "업데이트 확인")
-        error = caught.exception
-        self.assertEqual((error.code, error.slots), ("NETWORK_DISABLED", {"작업": "업데이트 확인"}))
-        shown = error.rendered()
-        self.assertIn("업데이트 확인", shown.message)
-        self.assertIn("꺼져", shown.message)
-        self.assertEqual(shown.retry_kind, "no")
-        with self.assertRaises(AppError) as caught:
-            capabilities.require_net("pages_site", "공개 주소 확인")
-        self.assertEqual(caught.exception.code, "EXTERNAL_WRITE_DISABLED", "윗 스위치가 필요한 용도는 옛 문구 그대로 거절한다")
+        self.assertEqual((caught.exception.code, caught.exception.slots), ("NETWORK_DISABLED", {"작업": "업데이트 확인"}))
 
 
 class NoWayToTurnThemOnTest(unittest.TestCase):
@@ -152,7 +157,7 @@ class NoWayToTurnThemOnTest(unittest.TestCase):
                     outside.append((rel, getattr(node, "lineno", 0)))           # 이름을 글자로 쓰는 길(setattr·환경 변수 이름)도 없다
         for name, found in stores.items():
             with self.subTest(name=name):
-                self.assertEqual([(rel, value) for rel, _line, value in found], [("capabilities.py", "False")], f"{name}: 소스 상수에 값을 넣는 곳은 capabilities.py 의 `{name} = False` 하나뿐이다")
+                self.assertEqual([(rel, value) for rel, _line, value in found], [("capabilities.py", cs.shipped_literal(name))], f"{name}: 소스 상수에 값을 넣는 곳은 capabilities.py 의 `{name} = {cs.shipped_literal(name)}`(출하 표가 말하는 글자 그대로의 값) 하나뿐이다")
         self.assertEqual(outside, [], "capabilities.py 밖에서는 스위치 이름을 쓰지 않는다 — 부르는 것은 읽는 함수와 관문 함수뿐이다")
 
     def test_capabilities_still_reads_nothing_from_outside(self):
@@ -163,7 +168,8 @@ class NoWayToTurnThemOnTest(unittest.TestCase):
             self.assertNotIn(word, body, f"capabilities.py 는 바깥에서 값을 읽지 않고 접속하지도 않는다: {word}")
         code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
         for name in ALL_SWITCHES:
-            self.assertIn(f"{name} = False", code, name)
+            self.assertIn(f"{name} = {cs.shipped_literal(name)} ", code, name)                  # 뒤의 공백이 `True`·`False` 가 다른 글자로 이어지지 않음을 지킨다
+            self.assertNotIn(f"{name} = {'False' if name in cs.SHIPPED_ON else 'True'}", code, name)
         imports = [ast.unparse(node) for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom))]
         self.assertEqual(imports, ["from __future__ import annotations", "from .errors import AppError"], "capabilities.py 가 가져오는 것은 오류 클래스 하나뿐이다")
 
@@ -231,9 +237,17 @@ class UseTableTest(unittest.TestCase):
                 self.assertEqual(closed, depends)
 
     def test_the_gate_never_opens_with_no_open_switch_in_the_default_build(self):
+        """스위치가 하나도 열리지 않은 판(합성 닫힌 판 — 1.0.0 과 같은 모양)에서는 용도 여섯이 모두 거절이다. 출하 판은 출하 표가 열어 주는 용도만 열린다(진리표로 따로 센다)."""
+        with set_switches():
+            for use in TRUTH:
+                self.assertIsNotNone(verdict(use), use)
+            self.assertEqual({verdict(use) for use in TRUTH}, {"NETWORK_DISABLED", "EXTERNAL_WRITE_DISABLED"})
+        shipped = set(cs.SHIPPED_ON)
+        self.assertEqual(sorted(use for use in TRUTH if verdict(use) is None), sorted(use for use in TRUTH if expected(use, shipped) is None), "출하 판에서 열린 용도 = 진리표가 출하 표로 계산한 용도")
+        self.assertEqual(sorted(use for use in TRUTH if verdict(use) is None), sorted(cs.OPEN_USES), "출하 판에서 열린 용도의 정확한 목록(단계마다 `capability_support.OPEN_USES` 한 곳이 바뀐다)")
         for use in TRUTH:
-            self.assertIsNotNone(verdict(use), use)
-        self.assertEqual({verdict(use) for use in TRUTH}, {"NETWORK_DISABLED", "EXTERNAL_WRITE_DISABLED"})
+            if use not in cs.OPEN_USES:
+                self.assertIsNotNone(verdict(use), use)
 
 
 class SwitchTablesTest(unittest.TestCase):
@@ -298,7 +312,8 @@ class SwitchTablesTest(unittest.TestCase):
         section = text.split("### 스위치 표", 1)[1].split("\n### ", 1)[0]
         for name in ALL_SWITCHES:
             row = next(line for line in section.splitlines() if line.startswith(f"| `{name}` |"))
-            self.assertIn("False", row, name)
+            cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
+            self.assertEqual(cells[1], cs.shipped_literal(name), f"{name}: 문서 표의 출하 값은 출하 표가 말하는 글자 그대로의 값이다")        # 메서드 이름은 그대로(사라진 id 0) — 본문은 '모두 꺼진 채' 가 아니라 출하 표와 같음으로 일반화했다
         for use in TRUTH:
             self.assertIn(f"`{use}`", text.split("### 용도 표", 1)[1].split("\n### ", 1)[0], use)
 

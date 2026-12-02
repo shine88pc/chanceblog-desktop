@@ -14,6 +14,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import capability_support as cs  # noqa: E402
 import outgoing_support as og  # noqa: E402
 import service_support as ss  # noqa: E402
 
@@ -32,6 +33,7 @@ class BareRepoExperiment(unittest.TestCase):
         cls.addClassCleanup(cls.box.cleanup)
 
     def setUp(self):
+        cs.use_world(self)                                                        # 합성 닫힌 판 + 빈 어댑터 등록부 — 출하 값이 열려 있어도 '꺼진 채' 실험은 그대로 돌고, 대조 실험은 안에서 관문을 열어 같은 장면을 만든다(켜기 묶음 D-950)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)

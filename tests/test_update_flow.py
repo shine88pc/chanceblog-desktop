@@ -25,6 +25,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "src"))
 
+import capability_support as cs  # noqa: E402
 import net_support as ns  # noqa: E402
 import outgoing_support as og  # noqa: E402
 import update_flow_support as fs  # noqa: E402
@@ -262,10 +263,11 @@ class GateOffTest(unittest.TestCase):
     def test_the_registered_factory_is_the_wiring_one_when_the_switch_is_on_and_absent_when_off(self):
         from chanceblog_desktop.service import wiring
         external.unregister(external.KIND_UPDATE)
-        self.assertEqual(wiring.register_enabled(), ())
-        with fs.switches_on("NET_UPDATE_CHECK"):
-            self.assertEqual(wiring.register_enabled(), ("update",))
-            self.assertIs(external.adapter_factory(external.KIND_UPDATE), wiring._update_factory)
+        with cs.closed_world():                                                    # 합성 닫힌 판 — 출하 판에서는 Pages·Blogger 어댑터가 이미 꽂히므로 '업데이트만의 모양' 을 직접 만든다
+            self.assertEqual(wiring.register_enabled(), ())
+            with cs.only_open("NET_UPDATE_CHECK"):
+                self.assertEqual(wiring.register_enabled(), ("update",))
+                self.assertIs(external.adapter_factory(external.KIND_UPDATE), wiring._update_factory)
         external.unregister(external.KIND_UPDATE)
         self.assertIsNone(external.adapter_factory(external.KIND_UPDATE))
 

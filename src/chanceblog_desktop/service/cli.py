@@ -899,7 +899,7 @@ def _add_keys_parser(add, common):
     found.add_argument("purpose", choices=order, metavar="용도")
     found.add_argument("--on-limit", choices=connections.ON_LIMIT, metavar="save|failover", help="failover: 한도·일시 오류일 때 허용된 다음 키로 전환(기본) · save: 절약 모드만(다른 키로 넘어가지 않음)")
     found.add_argument("--tier", metavar="등급", help="한도 등급(예: 이미지 공급자 demo·production — 서비스가 승인한 뒤에만 production)")
-    found = leaf("test", cmd_keys_test, "연결 시험(최소 호출 1번) — 지금은 어느 용도도 실제 호출을 하지 않아 준비 중이라고만 알립니다")
+    found = leaf("test", cmd_keys_test, connections.test_help_text())
     found.add_argument("ref", metavar="항목", help="항목의 순번이나 번호(앞 4자 이상)")
 
 
@@ -1209,7 +1209,7 @@ def _add_blogger_parser(add, common):
     """`blogger` 와 그 하위 명령들 — 초안 전용이다(공개·수정·삭제 명령은 없다). 로그인 값(갱신용 인증 값)은 앱이 받아 자격 증명 관리자에만 보관하고 화면·파일·기록에 쓰지 않는다."""
     group = add("blogger", None, "Blogger 초안 저장 — 로그인·상태·연결 확인·초안 저장·연결 해제(공개는 사람이 Blogger 에서 합니다)")
     group.epilog = ("처음이라면: keys add blogger --name 영문 --stdin → blogger login 영문 → blogger check 영문 → blogger check 영문 --yes → blogger save-draft 글번호 영문 --yes. "
-                    "이 빌드(시험 버전)는 Blogger 접속 스위치가 모두 꺼져 있어 login·check·save-draft·disconnect 는 아무것도 보내지 않고 거절합니다. status 는 읽기만 합니다. "
+                    "Blogger 접속 스위치(소스 상수)가 꺼진 빌드에서는 login·check·save-draft·disconnect 는 아무것도 보내지 않고 거절합니다 — 어느 스위치가 켜져 있는지는 docs/SECURITY.md 의 스위치 표가 말합니다. status 는 읽기만 합니다. "
                     "글을 보내려면 먼저 blogger review 글번호 영문 → blogger approve 글번호 영문 으로 검토·승인해야 합니다(review·approve·revoke 는 접속하지 않아 스위치가 꺼져 있어도 됩니다).")
     inner = group.add_subparsers(dest="blogger_command", metavar="하위명령", parser_class=KoreanParser)
     inner.required = True

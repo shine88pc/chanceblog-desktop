@@ -177,7 +177,7 @@ git status --short
 - Package 는 **미서명**이다. SmartScreen 의 파란 창이나 스마트 앱 컨트롤 차단이 나올 수 있다([`PACKAGE.md`](PACKAGE.md) §10).
 - 잠금 파일에 wheel 해시가 없다(위 2번).
 - 정식 CI 에 PySide6 가 없어 화면 시험은 CI 에서 건너뛰어진다(위 5번).
-- 외부 게시(GitHub Pages 올리기·Blogger·네이버 자동화)는 소스 상수로 완전히 꺼져 있다 — clone 한 앱에서 `connect` 로 chanceblog 폴더를 연결해도 글 올리기는 `EXTERNAL_WRITE_DISABLED` 로 멈춘다([`README.md`](../README.md) '명령줄로 써 보기').
+- 외부 게시(GitHub Pages 올리기·Blogger 초안 저장)는 소스 상수 스위치가 켜진 것만 일한다 — 어느 것이 켜져 있는지는 [`README.md`](../README.md) 의 스위치 두 줄과 [`SECURITY.md`](SECURITY.md) 의 스위치 표가 말한다(네이버 자동화는 어느 판에도 없다). 스위치가 꺼져 있으면 clone 한 앱에서 `connect` 로 chanceblog 폴더를 연결해도 글 올리기는 `EXTERNAL_WRITE_DISABLED` 로 멈춘다([`README.md`](../README.md) '명령줄로 써 보기').
 - **새 PC 에서 처음부터 따라 해 본 기록이 없다**(위 머리말).
 
 ### 6-4. 도구 표 (`scripts/`·`packaging/`)

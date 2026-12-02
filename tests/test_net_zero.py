@@ -17,6 +17,7 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import capability_support as cs  # noqa: E402
 import net_support as ns  # noqa: E402
 import outgoing_support as og  # noqa: E402
 import service_support as ss  # noqa: E402
@@ -41,9 +42,8 @@ def unregister_all():
 
 @contextlib.contextmanager
 def switches(*names):
-    with contextlib.ExitStack() as stack:
-        for name in names:
-            stack.enter_context(mock.patch.object(capabilities, name, True))
+    """합성 판 — 아홉 상수를 모두 패치해 `names` 만 열고 나머지는 닫는다(출하 값이 무엇이든 '하나씩만 켠 채' 가 정말 하나뿐이다) + 어댑터 등록부를 비웠다가 나갈 때 돌려 놓는다. `switches()` 는 합성 닫힌 판이다."""
+    with cs.only_open(*names):
         yield
 
 
@@ -79,12 +79,13 @@ class EverySwitchAloneTest(unittest.TestCase):
         """NT-50 — 기본 빌드(스위치 모두 꺼짐): 새 부명령이 생겨도 자동으로 훑고, 어댑터는 하나도 꽂히지 않는다."""
         leaves = zero.leaf_commands(cli.build_parser())
         self.assertGreaterEqual(len(leaves), 50)
-        self.assertEqual(capabilities.open_switch_names(), ())
-        with tempfile.TemporaryDirectory() as tmp, og.Tripwire() as wire:
-            ran, problems = sweep_commands(self, self.fresh_ctx(tmp))
-        self.assertEqual((wire.calls, problems), ([], []))
-        self.assertGreaterEqual(ran, 50)
-        self.assertEqual(external.registered_kinds(), ())
+        with switches():                                                          # 합성 닫힌 판 — 켜기 묶음(D-950)이 출하된 뒤에도 '기본 빌드(스위치 모두 꺼짐)' 의 약속을 그대로 지킨다
+            self.assertEqual(capabilities.open_switch_names(), ())
+            with tempfile.TemporaryDirectory() as tmp, og.Tripwire() as wire:
+                ran, problems = sweep_commands(self, self.fresh_ctx(tmp))
+            self.assertEqual((wire.calls, problems), ([], []))
+            self.assertGreaterEqual(ran, 50)
+            self.assertEqual(external.registered_kinds(), ())
 
     def test_each_switch_alone_without_user_action_makes_zero_calls(self):
         """NT-51 — 스위치를 하나씩만 켠 채(그리고 모두 켠 채) 모든 부명령(확인 없이)이 바깥 호출 0 이고, 켜진 스위치의 어댑터 종류만 꽂힌다."""
@@ -137,7 +138,7 @@ class EverySwitchAloneTest(unittest.TestCase):
 
     def test_doctor_without_online_makes_zero_calls_and_lists_open_switches(self):
         """NT-54 — `doctor`(`--online` 없이)는 접속하지 않고 열려 있는 스위치 이름을 알린다(기본은 '없음')."""
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(usage, "SESSION", usage.Usage()):         # 같은 프로세스의 다른 시험이 남긴 전역 세션 기록과 무관하게(CI 는 시험 전부를 한 프로세스로 돈다)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(usage, "SESSION", usage.Usage()), switches():         # 같은 프로세스의 다른 시험이 남긴 전역 세션 기록과 무관하게(CI 는 시험 전부를 한 프로세스로 돈다) — 합성 닫힌 판(켜기 묶음 D-950)
             ctx = self.fresh_ctx(tmp)
             with og.Tripwire() as wire:
                 results = doctor.run_doctor(ctx)
@@ -187,15 +188,16 @@ class RegistrationFollowsSwitchesTest(unittest.TestCase):
                 self.assertEqual(external.registered_kinds(), expected)
                 self.assertNotIn("naver_publish", external.registered_kinds())
         unregister_all()
-        self.assertEqual(external.registered_kinds(), (), "스위치를 모두 끄면 등록도 없다(기본 빌드)")
-        self.assertEqual(wiring.register_enabled(), ())
+        with switches():                                                          # 합성 닫힌 판 — 출하 값이 열려 있어도 '스위치를 모두 끄면' 의 장면을 그대로 본다
+            self.assertEqual(external.registered_kinds(), (), "스위치를 모두 끄면 등록도 없다(기본 빌드)")
+            self.assertEqual(wiring.register_enabled(), ())
 
     def test_the_wiring_never_overwrites_an_adapter_a_test_plugged_and_never_removes_anything(self):
         marker = object()
-        with external.registered(external.KIND_PAGES_GIT, lambda **parts: marker), switches("EXTERNAL_WRITE", "PAGES_BRANCH_PUSH"):
+        with switches("EXTERNAL_WRITE", "PAGES_BRANCH_PUSH"), external.registered(external.KIND_PAGES_GIT, lambda **parts: marker):          # 합성 판이 먼저(등록부를 비운다), 그 안에서 시험이 꽂는다
             self.assertEqual(wiring.register_enabled(), ("pages_git",))
             self.assertIs(external.pages_backend(), marker)
-        with external.registered(external.KIND_BLOGGER, lambda **parts: marker):
+        with switches(), external.registered(external.KIND_BLOGGER, lambda **parts: marker):                       # 합성 닫힌 판 — 켜진 스위치가 없어도 이미 꽂힌 것을 빼지 않는다
             self.assertEqual(wiring.register_enabled(), ("blogger",), "스위치가 꺼져 있어도 이미 꽂힌 것을 빼지 않는다")
 
     def test_the_placeholder_adapters_open_nothing(self):

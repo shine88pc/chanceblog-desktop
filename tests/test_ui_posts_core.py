@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import capability_support as cs  # noqa: E402
 import service_support as ss  # noqa: E402
 
 from chanceblog_desktop.content import status as st  # noqa: E402
@@ -1373,15 +1374,25 @@ class PostsApproveCoreTest(unittest.TestCase):
     def test_the_confirm_text_says_approval_is_not_publishing(self):
         controller = self.reviewed()
         review_pages(controller)
-        dialog = controller.approve_dialog()
+        with cs.closed_world():                                                    # 합성 닫힌 판(1.0.0 과 같은 모양) — 닫힌 판의 확인창은 '어디에도 올리지 않아요'(켜기 묶음 D-950 이 출하 판에서 Pages 를 열어도 이 장면은 그대로 시험된다)
+            dialog = controller.approve_dialog()
         self.assertEqual(dialog["title"], T["post_confirm_title"])
         self.assertIn("어디에도 올리지 않아요", dialog["body"])
         self.assertIn("취소할 수 있어요", dialog["body"])
         self.assertIn("GitHub Pages", dialog["body"])
         self.assertIn(f"판 {controller.detail.revision}", dialog["body"])
         self.assertEqual((dialog["ok"], dialog["cancel"]), (T["post_confirm_ok"], T["post_confirm_cancel"]))
+        with cs.only_open("EXTERNAL_WRITE", "PAGES_BRANCH_PUSH"):                  # 열린 판(올리기 길이 열림) — 같은 확인창이 '바로 올라가지 않아요 … 따로 올리기를 눌러요' 로 말하고 '어디에도 올리지 않아요' 는 말하지 않는다
+            opened = controller.approve_dialog()
+        self.assertNotIn("어디에도 올리지 않아요", opened["body"])
+        self.assertIn("바로 올라가지 않아요", opened["body"])
+        self.assertIn("취소할 수 있어요", opened["body"])
+        self.assertIn(f"판 {controller.detail.revision}", opened["body"])
+        real = controller.approve_dialog()                                         # 출하 판 — 소스의 출하 값(시험의 출하 모양 표)이 말하는 쪽
+        self.assertEqual(real["body"], (opened if cs.shipped_open("pages_branch") else dialog)["body"])
 
     def test_approve_after_the_dialog_moves_the_post_to_approved_and_a_second_press_does_nothing(self):
+        cs.use_world(self)                                                         # 합성 닫힌 판 — 닫힌 판의 승인 알림 문장(열린 판의 알림은 test_ui_pages_core·test_open_shipped_shape 가 따로 못박는다)
         controller = self.reviewed()
         review_pages(controller)
         status, end, todo = approve(controller)

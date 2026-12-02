@@ -29,7 +29,7 @@ class FakePagesProvider(PagesProvider):
 
     def __init__(self, *, connected=True, folder=FAKE_FOLDER):
         self.folder = folder if connected else ""
-        self.problem = ""                                     # 시험이 '폴더를 확인해 주세요' 를 흉내 낼 때 `repo`·`not_main`·`settings`·`shape`
+        self.problem = ""                                     # 시험이 '폴더를 확인해 주세요' 를 흉내 낼 때 `repo`·`not_main`·`settings`·`shape`·`config`
         self.statuses = {}                                    # 글 번호 → Pages 상태(시험이 넣는다)
         self.titles = {}
         self.calls = []                                       # (메서드 이름, 부른 스레드 이름)
@@ -59,7 +59,7 @@ class FakePagesProvider(PagesProvider):
     def load_connection(self, progress, cancelled):
         self._note("load_connection")
         if self.problem:
-            return Connection("invalid", problem=self.problem, branch="other" if self.problem == "not_main" else "", code="PAGES_LOCAL_REPO_INVALID", sample=True)
+            return Connection("invalid", problem=self.problem, branch="other" if self.problem == "not_main" else "", code="PAGES_LOCAL_REPO_INVALID", sample=True, names="core.fsmonitor, credential.helper" if self.problem == "config" else "")
         if not self.folder:
             return Connection("none", sample=True)
         return Connection("connected", self.folder, "main", self.by_environment, sample=True)

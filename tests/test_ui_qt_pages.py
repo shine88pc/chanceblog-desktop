@@ -226,6 +226,11 @@ class PagesQtConnectTest(Base):
 class PagesQtOffBuildTest(Base):
     """꺼진 빌드(1.0.0) — 연결 구역이 **그려지지 않고** 서비스·공급자 호출이 0 이다. 'GitHub 저장소' 카드는 지금과 같다."""
 
+    def setUp(self):
+        super().setUp()
+        import capability_support
+        capability_support.use_world(self)                                         # 합성 닫힌 판(1.0.0 처럼) — 켜기 묶음(D-950)이 출하 판의 올리기를 열어도 닫힌 빌드의 카드 문장을 그대로 시험한다
+
     def test_the_closed_card_draws_no_connection_area_and_no_connect_button_and_calls_nothing(self):
         provider = FakePagesProvider()
         window = self.make(provider, opened=OpenState())
@@ -482,6 +487,11 @@ class PagesQtPublishFlowTest(PostBase):
 
 
 class PagesQtOffPostTest(PostBase):
+    def setUp(self):
+        super().setUp()
+        import capability_support
+        capability_support.use_world(self)                                         # 합성 닫힌 판 — 닫힌 빌드의 승인 문장·구역을 그대로 시험한다(열린 쪽은 시험이 `read_open_state` 를 바꿔 끼운다)
+
     def test_the_closed_build_shows_one_line_and_no_publish_button_and_never_calls_the_provider(self):
         window, pages, posts, project_id = self.post_window(st.APPROVED, opened=OpenState())
         self.open_detail(window, project_id)

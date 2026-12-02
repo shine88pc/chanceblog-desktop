@@ -278,7 +278,7 @@ def check_vendor(root, core, *, find_spec=importlib.util.find_spec, pin=None):
 
 def check_capabilities(*, import_module=importlib.import_module):
     """외부 쓰기·인터넷 접속 관문 — 켜진(글자 그대로 `True`) 소스 상수의 집합이 출하 표(`pkgcommon.SHIPPED_OPEN_SWITCHES`)와 **정확히 같아야** 통과한다(NET 설계서 3.3, D-722).
-    지금 표는 비어 있어서 '켜진 것 0' 이 곧 통과 조건이다(예전의 '`EXTERNAL_WRITE`·`BLOGGER_OAUTH_INPUT` 둘 다 `False`' 와 같은 엄격함이고 대상이 일곱으로 늘었다).
+    출하 표가 비어 있던 1.0.0 은 '켜진 것 0' 이 통과 조건이었고(예전의 '`EXTERNAL_WRITE`·`BLOGGER_OAUTH_INPUT` 둘 다 `False`' 와 같은 엄격함이고 대상이 일곱으로 늘었다), 켜기 묶음(D-950)부터는 표에 오른 이름이 켜져 있고 그것뿐인 것이 통과 조건이다.
     표 밖이 켜졌거나 표의 것이 꺼졌거나, 상수가 없거나 True·False 가 아니면 실패다(관문 없는 소스로는 시험용도 내보내지 않는다). `LOCAL_OCR` 는 예전처럼 알림 줄일 뿐이다.
     '모듈 자체가 없음'과 '모듈은 있는데 안에서 가져오기가 실패함'은 다른 글로 알린다 — 빌드의 `--allow-missing-gate` 는 앞의 것만 넘긴다(D-419)."""
     try:
@@ -316,7 +316,7 @@ def check_capabilities(*, import_module=importlib.import_module):
 
 def check_tls(*, import_module=importlib.import_module, platform=None, shipped=None):
     """보안 접속(TLS) 부품 점검 — 접속은 하지 않는다(NET 설계서 C9, D-723). `ssl` 이 불러와지고 기본 보안 환경이 만들어지며 윈도 신뢰 저장소에서 루트를 읽는지 본다.
-    묶음에서 `_ssl`·`libssl` 이 빠진 것을 빨리 알리려는 것이다. 출하 표(`pkgcommon.SHIPPED_OPEN_SWITCHES`)가 **비어 있는 동안**(지금 — 인터넷에 접속하지 않는다)은 실패해도 알림일 뿐 빌드 거절 조건이 아니다
+    묶음에서 `_ssl`·`libssl` 이 빠진 것을 빨리 알리려는 것이다. 출하 표(`pkgcommon.SHIPPED_OPEN_SWITCHES`)가 **비어 있는 동안**(닫힌 판 — 인터넷에 접속하지 않는다)은 실패해도 알림일 뿐 빌드 거절 조건이 아니다
     (늘 `ok` 로 돌려주고 글이 '알림' 으로 시작한다). 표에 스위치가 하나라도 오르면(접속이 열린 채 출하) 같은 점검이 **실패 조건**이 된다 — 부품이 빠진 묶음으로 접속이 열린 채 나가지 않게(D-738, 독립 검증 S 권고-3 (a)).
     `shipped` 는 시험이 출하 표를 바꿔 끼우는 자리다."""
     platform = sys.platform if platform is None else platform
