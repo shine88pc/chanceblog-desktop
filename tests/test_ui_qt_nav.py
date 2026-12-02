@@ -9,6 +9,7 @@
   4) 글 검토는 돌아오면 목록부터 보이고 방금 보던 글이 있으면 목록 위 `이어서 보기` 한 줄만 있다(누르면 그 상세 — 검토 결과·고른 플랫폼 그대로).
   5) 모든 하위 화면에는 눈에 보이는 돌아갈 길이 있고 입력 칸이 없는 곳은 Esc 로도 간다(점검표).
 """
+import functools
 import importlib.util
 import sys
 import unittest
@@ -41,6 +42,26 @@ import datetime  # noqa: E402
 T = text.T
 NOW = datetime.datetime(2026, 12, 2, 21, 40, 0)
 WORLDS = {"꺼진 세계": (), "켠 세계": OPEN_WORLD}
+
+
+def both_worlds(test):
+    """시험 하나를 스위치가 모두 꺼진 세계와 켠 세계(켜기 묶음 여섯)에서 차례로 돌린다 — 출하 값이 무엇이든 두 장면이 모두 시험된다. 시험이 이미 두 세계를 직접 돌면 `worlds_done` 표시를 달아 겹치지 않게 한다."""
+    @functools.wraps(test)
+    def run(self):
+        for name, switches in WORLDS.items():
+            with self.subTest(world=name), world(*switches):
+                test(self)
+    return run
+
+
+def in_both_worlds(*classes):
+    """클래스의 모든 시험 메서드를 `both_worlds` 로 감싼다(이미 두 세계를 도는 시험은 건너뛴다)."""
+    for cls in classes:
+        for name in [name for name in dir(cls) if name.startswith("test_")]:
+            method = getattr(cls, name)
+            if not getattr(method, "worlds_done", False):
+                setattr(cls, name, both_worlds(method))
+    return classes
 
 
 @unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
@@ -157,6 +178,7 @@ class ReclickEveryMenuTest(Base):
                     self.assertFalse(window.dialog.is_open)
             self.assertGreaterEqual(scrolled, 3, "스크롤이 생기는 화면이 있어야 '맨 위로' 를 본 것이다")
         self.run_in_worlds(check)
+    test_every_menu_pressed_again_redraws_its_first_screen_at_the_top_and_keeps_its_mark.worlds_done = True
 
     def test_the_mark_stays_on_the_screen_with_mouse_space_key_and_repeated_presses(self):
         window = self.make()
@@ -574,6 +596,7 @@ class ResumeTest(Base):
         for name, switches in WORLDS.items():
             with self.subTest(world=name), world(*switches):
                 check()
+    test_coming_back_to_posts_shows_the_list_and_only_one_resume_line_that_opens_the_detail.worlds_done = True
 
     def test_the_line_works_with_the_keyboard_and_has_a_visible_focus_target(self):
         window = self.make(start="posts")
@@ -687,6 +710,9 @@ class WayBackTest(Base):
         names = self.visible_buttons(window)
         self.assertTrue(any("주제 후보" in name for name in names), sorted(names))
         self.assertIn("저장한 초안", names)
+
+
+in_both_worlds(ReclickEveryMenuTest, FirstScreenTest, ProtectionTest, EscapeTest, ResumeTest, WayBackTest)
 
 
 if __name__ == "__main__":

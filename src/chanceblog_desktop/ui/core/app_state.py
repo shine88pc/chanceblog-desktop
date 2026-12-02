@@ -248,7 +248,8 @@ class AppState:
         return bool(self.blogs.busy or self.seeds.busy or self.candidates.busy or self.drafts.store_busy or self.posts.busy or self.pages.busy or self.blogger.busy)
 
     def nav(self, key, force=False):
-        """화면을 옮긴다. 초안 작성 화면을 떠날 때 고친 내용이 있으면 `force`(확인창에서 `그래도 이동` 을 눌렀다)가 아니면 옮기지 않는다 — 그리고 떠나면 초안은 메모리에서 지운다(저장하지 않는다)."""
+        """화면을 옮긴다. 초안 작성 화면을 떠날 때 고친 내용이 있으면 `force`(확인창에서 `그래도 이동` 을 눌렀다)가 아니면 옮기지 않는다 — 그리고 떠나면 초안은 메모리에서 지운다(저장하지 않는다).
+        **지금 보는 메뉴를 다시 누른 것(`nav_kind` 가 `same`)은 옮기는 일이 아니라 늘 False 다** — 그 메뉴의 첫 화면으로 가는 길은 `to_root` 가 따로 맡는다(NAV, D-1050). 글 검토를 떠날 때는 열려 있던 글을 따로 두고 상세를 닫는다."""
         if key not in {item[0] for item in NAV} or key == self.page:
             return False
         if self.page == "drafts":
