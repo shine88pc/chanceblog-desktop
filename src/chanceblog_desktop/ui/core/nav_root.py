@@ -7,6 +7,9 @@
      `저장 안 하고 나가기` 만 입력을 버린다. 서랍·폼이 닫혀 있거나 쓰는 중이면 묻지 않는다(버릴 것이 없다). 글 검토의 Pages 값은 이 앱을 연 동안 기억되므로 묻지 않는다.
   3. **다른 메뉴에 갔다 글 검토로 돌아오면 목록부터 보인다**(`park_post`) — 떠날 때 열려 있던 글은 `ResumePost` 로 따로 두고(검토 결과·고른 플랫폼 포함) 상세는 닫는다.
   4. 돌아온 글 검토의 목록 위에는 그 글을 이어서 보는 **한 줄**(`resume_view`)만 놓고, 누르면 그 상세로 간다(`resume_open` — 받아 둔 검토 결과·고른 플랫폼을 되돌린다).
+  5. **글을 고치는 중이면(POSTEDIT, 결정 D-1065·D-1069)** 위 규칙들이 그 편집과 만나는 방식이 하나다: 고친 곳이 저장되지 않았으면(`surface_unsaved` 의 `posts`) 같은 메뉴를 다시 눌러도·다른 메뉴로 가도·Esc 로도
+     글 고치기의 세 갈래 확인창(`저장` / `저장 안 하고 나가기` / `계속 고치기` — `PostsController.edit_leave_dialog`)이 먼저고 한 번만 묻는다. 고친 곳이 없던 편집 모드(읽는 중·처음 그대로)는 묻지 않고 함께 닫는다.
+     따로 두는 글(`ResumePost`)에는 편집·승인 상태를 넣지 않는다 — `이어서 보기` 는 늘 읽기 모양의 상세다(고치는 글이 있으면 `resume_open` 은 아무것도 열지 않는다).
 이 파일은 화면 이동 규칙만 안다 — 컨트롤러의 공개 메서드만 부르고 쓰기(서비스) 호출은 하나도 없다.
 """
 from __future__ import annotations
@@ -36,7 +39,7 @@ def park_post(state):
     if posts.open_id is None:
         return None
     note = ResumePost(posts.open_id, posts.platform, posts.review)
-    posts.close_post()
+    posts.close_post(force=True)                             # 고치던 글의 저장하지 않은 고침은 부른 쪽이 먼저 물었다(`nav` 는 고친 곳이 있는데 force 가 아니면 가지 않는다) — 따로 두는 것에는 편집 상태를 넣지 않고 편집 모드는 함께 끝난다(POSTEDIT)
     state.resume = note
     return note
 
@@ -56,10 +59,13 @@ def resume_view(state):
 
 def resume_open(state, **callbacks):
     """`이어서 보기` 를 눌렀다 — 그 글을 열고(읽기뿐) 받아 둔 검토 결과·고른 플랫폼을 되돌린다 → `(상태, 작업)`: `("none", None)` 따로 둔 글이 없다 · `("busy", None)` 이미 읽는 중이라 그대로 둔다 ·
-    `("unknown", None)` 그 글이 목록에 없다(따로 둔 것을 버린다) · `("started", 작업)`."""
+    `("unknown", None)` 그 글이 목록에 없다(따로 둔 것을 버린다) · `("started", 작업)`. 글을 고치는 중이면(읽는 중 포함) 그대로 둔다 — 이어서 보기 줄은 목록에서만 눌리지만(`resume_view`) 규칙으로도 막아,
+    고치던 글을 두고 다른 글을 여는 길이 없게 한다(POSTEDIT, 결정 D-1065)."""
     note = state.resume
     if note is None:
         return "none", None
+    if state.posts.edit_mode:
+        return "busy", None
     status, job = state.posts.start_open(note.project_id, **callbacks)
     if status == "started":
         if note.platform in PLATFORMS:
@@ -86,7 +92,7 @@ def _drafts(state):
 
 def _posts(state):
     if state.posts.open_id is not None:
-        state.posts.close_post()
+        state.posts.close_post(force=True)                   # 고치던 글이 있으면 부른 쪽이 먼저 물었다(`to_root` 는 고친 곳이 있는데 force 가 아니면 가지 않는다) — 고친 곳이 없던 편집 모드는 묻지 않고 함께 닫힌다(POSTEDIT)
         state.resume = None                                  # 일부러 목록으로 왔다 — 방금 그 글을 이어서 보라는 한 줄을 또 두지 않는다. 목록을 보던 중이면 한 줄은 그대로다
 
 
@@ -122,9 +128,11 @@ def reset_to_root(state, key):
 
 # ---- 가면 사라지는 입력 --------------------------------------------------------------------------------------------------------------------
 def surface_unsaved(state, key):
-    """지금 눈앞의 화면(초안·열린 Seed 서랍·열린 블로그 폼)에 저장하지 않은 입력이 있나 — 첫 화면으로 가면 사라지는 것이다."""
+    """지금 눈앞의 화면(초안·열린 Seed 서랍·열린 블로그 폼·고치던 글)에 저장하지 않은 입력이 있나 — 첫 화면으로 가면 사라지는 것이다."""
     if key == "drafts":
         return state.drafts.has_unsaved()
+    if key == "posts":
+        return state.posts.edit_dirty                        # 글 고치기에서 고친 곳이 저장되지 않았다(POSTEDIT) — 목록으로 가면 사라진다(고친 곳이 없던 편집 모드는 버릴 것이 없다)
     if key == "seed":
         return state.seeds.surface_unsaved()
     if key == "blogs":
@@ -134,9 +142,12 @@ def surface_unsaved(state, key):
 
 def root_dialog(state, key):
     """같은 메뉴를 다시 눌렀을 때 입력이 사라지면 확인창의 글(없으면 None). 초안 작성은 초안 컨트롤러의 확인창(`leave_dialog`)이고, Seed 관리·블로그 관리는 세 갈래다 —
-    `choices`: `save` 저장(하고 간다) · `discard` 저장 안 하고 나가기(입력을 버리고 간다) · `stay` 계속 쓰기(아무것도 바꾸지 않는다, 처음 포커스). `root` 표시 — 셸이 초안 확인창과 가른다."""
+    `choices`: `save` 저장(하고 간다) · `discard` 저장 안 하고 나가기(입력을 버리고 간다) · `stay` 계속 쓰기(아무것도 바꾸지 않는다, 처음 포커스). `root` 표시 — 셸이 초안 확인창과 가른다.
+    글 검토는 고치던 글의 세 갈래 확인창을 그대로 쓴다(`PostsController.edit_leave_dialog` — `posts_edit` 표시, 처음 포커스 `저장`, `계속 쓰기` 대신 `계속 고치기`) — 다른 메뉴로 가는 질문(`leave_guard`)과 같은 한 가지 확인이다(POSTEDIT)."""
     if key == "drafts":
         return state.drafts.leave_dialog("leave")
+    if key == "posts":
+        return state.posts.edit_leave_dialog("leave")        # 고친 곳이 없으면 None — 같은 메뉴를 다시 눌러도 다른 메뉴로 가도 질문은 이 한 가지이고 두 번 묻지 않는다(`go` 는 `leave_guard` 가 없을 때만 `root_guard` 를 본다)
     if key not in ROOT_DIALOG_KEYS or not surface_unsaved(state, key):
         return None
     return {"title": T[f"navroot_{key}_title"], "body": T[f"navroot_{key}_body"], "ok": T["navroot_choice_save"], "cancel": T["navroot_choice_stay"],

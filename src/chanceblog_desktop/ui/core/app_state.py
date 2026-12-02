@@ -254,7 +254,8 @@ class AppState:
 
     def nav(self, key, force=False):
         """화면을 옮긴다. 초안 작성 화면을 떠날 때 고친 내용이 있으면 `force`(확인창에서 `그래도 이동` 을 눌렀다)가 아니면 옮기지 않는다 — 그리고 떠나면 초안은 메모리에서 지운다(저장하지 않는다).
-        **지금 보는 메뉴를 다시 누른 것(`nav_kind` 가 `same`)은 옮기는 일이 아니라 늘 False 다** — 그 메뉴의 첫 화면으로 가는 길은 `to_root` 가 따로 맡는다(NAV, D-1050). 글 검토를 떠날 때는 열려 있던 글을 따로 두고 상세를 닫는다."""
+        **지금 보는 메뉴를 다시 누른 것(`nav_kind` 가 `same`)은 옮기는 일이 아니라 늘 False 다** — 그 메뉴의 첫 화면으로 가는 길은 `to_root` 가 따로 맡는다(NAV, D-1050). 글 검토를 떠날 때는 열려 있던 글을 따로 두고 상세를 닫는다.
+        글을 고치던 중이고 고친 곳이 저장되지 않았으면 이것도 `force` 가 아니면 옮기지 않는다(POSTEDIT, D-1065 — 묻는 것은 `leave_guard` 다)."""
         if key not in {item[0] for item in NAV} or key == self.page:
             return False
         if self.page == "drafts":
@@ -262,6 +263,8 @@ class AppState:
                 return False
             self.drafts.leave()
         if self.page == "posts":
+            if self.posts.edit_dirty and not force:
+                return False                                         # 고치던 글이 저장되지 않았다 — 묻는 것은 화면 틀(`leave_guard`)의 몫이고, 묻지 않고 부르는 길이 있어도 고친 글은 사라지지 않는다(POSTEDIT, D-1065)
             nav_root.park_post(self)                                 # 글 검토를 떠난다 — 열려 있던 글은 따로 두고 상세는 닫는다(돌아오면 목록부터 보이고 목록 위 한 줄로 이어서 본다, NAV D-1050)
         self.page = key
         self.drawer_id = None
@@ -277,8 +280,9 @@ class AppState:
         return "same" if key == self.page else "move"
 
     def root_guard(self, key):
-        """지금 보는 메뉴를 다시 눌러 첫 화면으로 가려 할 때, 가면 사라지는 입력(고친 초안·열린 Seed 서랍·열린 블로그 폼)이 있으면 확인창의 글(없으면 None) — 화면 틀이 `to_root` 보다 먼저 부른다.
-        다른 메뉴로 가는 질문(`leave_guard`)과 따로다: Seed·블로그 입력은 다른 메뉴로 가면 컨트롤러에 남지만 첫 화면으로 가며 서랍·폼을 닫을 때는 버릴 수 있어 묻는다."""
+        """지금 보는 메뉴를 다시 눌러 첫 화면으로 가려 할 때, 가면 사라지는 입력(고친 초안·열린 Seed 서랍·열린 블로그 폼·저장하지 않은 고친 글)이 있으면 확인창의 글(없으면 None) — 화면 틀이 `to_root` 보다 먼저 부른다.
+        다른 메뉴로 가는 질문(`leave_guard`)과 따로다: Seed·블로그 입력은 다른 메뉴로 가면 컨트롤러에 남지만 첫 화면으로 가며 서랍·폼을 닫을 때는 버릴 수 있어 묻는다.
+        고치던 글은 어느 길로 떠나도 사라지므로 두 질문이 같은 세 갈래 확인창이고, 한 번의 누름에는 둘 중 하나만 묻는다(`go` 는 `leave_guard` 가 없을 때만 이것을 본다 — POSTEDIT)."""
         if self.nav_kind(key) != "same":
             return None
         return nav_root.root_dialog(self, key)
