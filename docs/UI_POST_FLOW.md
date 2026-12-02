@@ -501,7 +501,7 @@ D-18 은 14항목이고 아래는 이를 하위 기능까지 풀어 25줄로 적
 
 ### 10-8. 서비스를 부르는 길 — 열일곱
 
-어댑터(`ui/posts_adapter.py`)가 부르는 서비스 함수는 **열일곱**이다(읽기 아홉·쓰기 여덟 — 1b 의 열다섯에 둘이 더해졌다): 쓰기 `projects.edit_project`(제목·본문만 넘긴다 — 출처·이미지는 그대로) · 읽기 `gate.readable_chars`(순수 계산 하나 — 관문 자체인 `run_gates`·`require_gates` 는 여전히 부르지 않는다). 서비스에서 가져오는 이름 하나(`gate`)와 상수 둘(`MAX_TEXT_CHARS`·`LENGTH_MIN`)도 허용 목록에 더했다. 원고 읽기는 기존 `projects.show_project`(읽기 전용 컨텍스트)이다. 어댑터는 서비스를 부르기 **전에** ① 읽은 판이 지금과 같은지 ② 밖으로 나간 글이 아닌지 ③ 본문이 붙여 넣은 글과 같은 한도(10만 자·NUL·빈 글)인지 거른다. 허용 목록을 못박은 시험(`test_ui_posts_core.PostsSourceRulesTest`·`test_ui_posts_1b_matrix`)과 감시 표(`test_ui_posts_outside_zero`)는 줄마다 이유를 달아 갱신했고 단언은 늘리기만 했다(D-1068).
+어댑터(`ui/posts_adapter.py`)가 부르는 서비스 함수는 **열일곱**이다(읽기 아홉·쓰기 여덟 — 1b 의 열다섯에 둘이 더해졌다): 쓰기 `projects.edit_project`(제목·본문만 넘긴다 — 출처·이미지는 그대로) · 읽기 `gate.readable_chars`(순수 계산 하나 — 관문 자체인 `run_gates`·`require_gates` 는 여전히 부르지 않는다). 서비스에서 가져오는 이름 하나(`gate`)와 상수 둘(`MAX_TEXT_CHARS`·`LENGTH_MIN`)도 허용 목록에 더했다. 원고 읽기는 기존 `projects.show_project`(읽기 전용 컨텍스트)이다. 어댑터는 서비스를 부르기 **전에** ① 읽은 판이 지금과 같은지 ② 밖으로 나간 글이 아닌지 ③ 본문이 붙여 넣은 글과 같은 한도(10만 자·NUL·빈 글)인지 거른다. 허용 목록을 못박은 시험(`test_ui_posts_core.PostsSourceRulesTest`·`test_ui_posts_1b_matrix`)과 감시 표(`test_ui_posts_outside_zero`)는 줄마다 이유를 달아 갱신했고 단언은 늘리기만 했다(D-1068). 소스를 모듈 하나씩 훑다가 이웃 시험 둘이 더 걸렸다: 어댑터 표면의 차분 시험(`test_ui_surface_support` — 서비스 모듈 이름 표에 `gate_service` 한 줄, 기존 검사와 같은 모양을 지키려고)과 화면 스레드 규칙(`test_ui_thread_rules` — 10-5 의 순수 계산 하나만 좁게 면제하고 그 몸통·모양·길을 시험으로 못박았다. **늘리기만 한 것이 아니라 면제가 하나 생겼다**).
 
 ### 10-9. 하지 않은 것·알려진 한계
 
