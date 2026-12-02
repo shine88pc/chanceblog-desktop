@@ -215,6 +215,8 @@ class PostsController:
             return "unknown", None
         if self.open_id != project_id:
             self.platform, self.review, self.approve_asked = self._default_platform(project_id), None, None
+            if self.edit_mode and not self.edit_dirty:
+                self.edit_reset()                            # 다른 글을 열었다 — 고친 곳이 없던 편집 모드는 함께 끝난다(고친 곳이 있었다면 부른 쪽이 먼저 물었어야 한다)
         return self._start_detail(project_id, {"on_progress": on_progress, "on_done": on_done, "on_error": on_error, "on_cancel": on_cancel})
 
     def _start_detail(self, project_id, callbacks, keep_notice=False):
@@ -654,8 +656,9 @@ class PostsController:
             self.edit_reset()
             return "copy", source
         self.edit_mode, self.edit_revision = "editing", source.revision
-        self.edit_original = (source.title, source.body)
-        self._hold_edit_text(source.title, source.body)
+        body = source.body.replace("\r\n", "\n").replace("\r", "\n")      # 칸(평문 편집기)은 줄 끝을 한 가지(줄바꿈)로 돌려준다 — 명령줄로 만든 글의 윈도 줄 끝이 있어도 처음부터 '고친 곳이 있다' 가 되지 않게 읽은 글을 같은 모양으로 맞춘다
+        self.edit_original = (source.title, body)
+        self._hold_edit_text(source.title, body)
         return "edit", source
 
     def apply_source_failed(self, failure):

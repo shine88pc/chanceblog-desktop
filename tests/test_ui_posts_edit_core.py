@@ -357,6 +357,20 @@ class PostEditStateMachineTest(unittest.TestCase):
         self.assertNotIn(body[:20], repr(source), "그래도 repr 에는 글이 나오지 않는다")
         self.assertNotIn(body[:20], repr(controller.provider.load_source(project_id, SAFE, NEVER)))
 
+    def test_a_source_with_windows_line_ends_starts_clean_and_the_boxes_get_the_one_kind_of_line_end(self):
+        """명령줄로 만든 글에 윈도 줄 끝(`\\r\\n`)이 있어도 평문 칸은 줄바꿈 하나로 돌려주므로, 읽은 글을 같은 모양으로 맞춰 두어야 칸을 건드리지 않았는데 '고친 곳이 있어요' 가 되지 않는다."""
+        body = "첫 줄이에요.\r\n\r\n둘째 줄이에요.\r\n"
+        controller, project_id = make(body)
+        open_post(controller, project_id)
+        kind, source = begin_edit(controller)
+        self.assertEqual(source.body, body, "저장소의 글은 그대로 읽는다")
+        self.assertEqual(controller.edit_body, "첫 줄이에요.\n\n둘째 줄이에요.\n")
+        self.assertFalse(controller.edit_dirty)
+        controller.edit_text_changed("고칠 글", "첫 줄이에요.\n\n둘째 줄이에요.\n")                       # 칸이 돌려주는 모양 — 건드리지 않았다
+        self.assertFalse(controller.edit_dirty)
+        controller.edit_text_changed("고칠 글", "첫 줄이에요.\n\n둘째 줄이에요.\n셋째")
+        self.assertTrue(controller.edit_dirty)
+
     def test_typing_marks_dirty_updates_the_amount_and_can_be_undone_by_the_original_text(self):
         controller, project_id = make(SHORT, title="원래 제목")
         open_post(controller, project_id)

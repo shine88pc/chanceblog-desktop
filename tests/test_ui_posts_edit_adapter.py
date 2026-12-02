@@ -263,7 +263,7 @@ class PostEditSourceTest(Base):
         self.assertEqual(failure.kind, "io")
 
 
-class PostEditSaveTest(Base):
+class PostEditAdapterSaveTest(Base):
     def test_a_post_that_was_never_reviewed_just_gets_a_new_revision_and_nothing_resets(self):
         project_id = self.new_post("원래 제목", ss.ko_text())
         outcome = self.edit(project_id, "  새 제목  ", ss.ko_text() + "\n\n끝")
