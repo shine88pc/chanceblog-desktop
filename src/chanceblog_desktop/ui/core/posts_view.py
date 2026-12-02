@@ -701,7 +701,7 @@ class PostsController:
         if self.edit_mode == "reading":
             return {**base, "loading": {"text": T["post_edit_reading"], "a11y": T["post_edit_reading_a11y"]}, "cancel": {"text": T["post_edit_cancel"], "a11y": T["post_edit_cancel_a11y"], "enabled": True}}
         saving = self.pending_edit()
-        measure = self.provider.measure_body(self.edit_body)
+        measure = self.provider.measure_body(self.edit_body)          # 순수 계산(글자만 센다) — 화면 스레드 규칙의 유일한 예외(`test_ui_thread_rules.PURE_PROVIDER_CALLS`)
         amount = rules.amount_line(measure, self.platform, self._pages_lang())
         dirty = self.edit_dirty
         empty = not (self.edit_title.strip() and self.edit_body.strip())
