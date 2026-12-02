@@ -251,7 +251,7 @@ def _head_has(git, root, path):
 def _clear_my_staged_leftover(git, root, post):
     """지난번 실패가 남긴 '이 글 하나만 스테이징된' 상태(HEAD 를 못 읽어 치우지 못한 경우 등)면 그 스테이징만 취소해 다음 시도가 막히지 않게 한다.
     스테이징된 것이 정확히 이 글 하나이고 파일 내용이 글과 같을 때만 — 그 밖의 변경이 하나라도 있으면 아무것도 하지 않는다. 치웠으면 True."""
-    done = git(root, ["status", "--porcelain", "-z", "--untracked-files=no"])
+    done = git(root, ["status", "--porcelain", "-z", "--untracked-files=no", "--ignore-submodules=all"])          # 명령줄 플래그 — 설정 `submodule.<이름>.ignore` 가 기본값을 이기므로(독립 검증 S G-1)
     if done.returncode != 0 or [entry for entry in done.stdout.split("\0") if entry] != [f"A  {post.path}"]:
         return False
     if not _is_my_plain_copy(Path(root) / post.path, post.text.encode("utf-8")):

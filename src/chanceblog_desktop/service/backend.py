@@ -34,7 +34,7 @@ def _made_by_the_app(path, category, lang):
 
 class GitBranchBackend:
     def __init__(self, *, git=gitrepo.run_git, expected_origin=gitrepo.EXPECTED_ORIGIN, fetcher=None, sleep=None, monotonic=None):
-        self.git = git
+        self.git = gitrepo.guarded(git)       # 모든 git 호출 앞에 낯선 저장소 설정 검사(GITCFG, D-1030 — `publish/repo_config.py`): 연결한 폴더의 `.git` 설정이 명령을 실행하거나 올릴 곳을 바꿀 수 있으면 git 을 띄우기 전에 거절한다
         self.expected_origin = expected_origin
         self.fetcher = fetcher
         self.sleep = sleep

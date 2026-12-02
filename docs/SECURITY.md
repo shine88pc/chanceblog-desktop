@@ -1117,3 +1117,90 @@ BLOGGER 재작업 1(D-780)이 더한 그물: 탐지기의 이름 목록에 서�
 - **접속하는 일은 작업 스레드에서만**: 어댑터의 모든 공개 메서드는 작업 스레드에서 불리고(시험이 부른 스레드를 기록해 메인 스레드가 아님을 본다) 서비스 모듈은 쓸 때 함수 안에서 가져온다. 어댑터가 부르는 서비스 함수는 정확히 열이고 컨텍스트 사슬은 `ctx.reading_only` 하나뿐이다.
 - **공개 확인의 취소**: 최대 12분 기다리는 `check_pages_deploy` 는 취소를 받지 못해, 어댑터가 취소할 수 있는 sleep 을 컨텍스트에 넣어 `중단` 단추를 단다(서비스·vendor 는 바뀌지 않는다). 하던 요청 한 건은 끝까지 간다. 취소로 끝난 일은 문장을 추측하지 않고 상태를 다시 읽어 그린다. 앱을 닫을 때는 취소할 수 있는 일(공개 확인)에만 취소 신호를 먼저 보낸다 — 올리기 같은 나머지 쓰기에는 보내지 않는다.
 - **알려진 한계(사실대로)**: ① 병합 확인 때 서비스가 알려 주는 '같은 주소·같은 내용의 다른 파일' 안내와 '가지가 원격에 없어요' 안내는 구조 필드가 없어 화면에 나오지 않는다 ② 백업에서 되돌린 승인됨 글이 이미 올라갔는지 화면이 알 수 없어 Pages 구역에 늘 안내 한 줄을 둔다 ③ 켜진 판의 첫 실제 접속(Git 로그인 창·진짜 검사·진짜 CDN 의 404 보관·맞춤 도메인)은 가짜 세계로 시험하지 못해 운영자 실기(시험지 9단계)가 맡는다.
+
+## 낯선 저장소 설정(GITCFG — D-1030·D-1031, 독립 검증 S R-2 처리, 변경 등급 T2: 더 엄격한 쪽만 — 스위치·허용 목록·워크플로 0줄)
+
+Pages 올리기를 켜면 '폴더 연결' 단추가 **사용자가 고른 폴더**에 git 을 돌린다. 신뢰 가정은 '내가 만든(받은) clone 만 연결한다' 였지만 압축을 푼 폴더·남에게 받은 폴더·옮겨 온 폴더를 고르면 깨진다: 그 폴더의 `.git/config` 한 줄이 앱이 부르는 git 에서 **프로그램을 실행하거나 올릴 곳을 바꿀 수 있다.** 독립 검증 S(R-2)가 `core.fsmonitor` 하나를 재현했고(`publish/gitrepo.py` 의 고정 덮어쓰기 목록에 `core.fsmonitor=false` 가 없어 `inspect_repo` 의 `status` 가 그 폴더의 명령을 실행했다 — 표식 파일을 하나 쓰는 무해한 명령으로 확인), 이 갈래는 git 2.55 설치 문서(읽기)의 설정 변수 937개를 훑어 **같은 종류를 전수**했다(결과는 아래 전수표). 닫힌 판(1.0.0)은 파일만 읽는 `LocalOnlyBackend.inspect` 라 해당이 없다.
+
+### 두 겹으로 막는다
+
+1. **덮어쓰기**(`publish/repo_config.py::NEUTRALIZED`·`HOOK_EVENTS` → `gitrepo._config_overrides`): 값 하나로 막을 수 있는 것은 모든 git 호출에 늘 붙는 `-c` 로 덮는다(명령줄 `-c` 는 어떤 설정 파일보다 앞선다).
+
+| 덮는 값 | 막는 것 |
+|---|---|
+| `core.fsmonitor=false` | 파일 감시 명령(재현한 R-2). 값이 훅 프로그램이면 옛 git(2.35.1 이하)은 그것을 실행하므로 불리언이 아닌 값은 아래 거절 층도 거절한다 |
+| `core.askPass=`(빈 값) | 설정 파일의 비밀번호 묻는 프로그램(환경 변수 `GIT_ASKPASS`·`SSH_ASKPASS` 는 기존 환경 정리가 지운다) |
+| `hook.<이벤트>.enabled=false` — 이벤트 28개 | **설정 훅**(`hook.<이름>.command`, git 2.54 부터): `core.hooksPath` 로는 꺼지지 않고 이벤트마다 이 값으로만 꺼진다. 훅 파일(`.git/hooks/`)은 기존 `core.hooksPath=널 장치` 가 막는다 |
+| `merge.verifySignatures=false`·`log.showSignature=false` | 서명이 든 커밋을 만나면 `gpg.program` 을 실행하게 만드는 스위치 |
+| `fetch.recurseSubmodules=false`·`submodule.recurse=false`·`diff.ignoreSubmodules=all`·`status.submoduleSummary=false` | 받기·`status` 가 채워진 **하위 저장소** 안에서 git 을 한 번 더 돌려 그곳의 설정(우리가 읽지 않는 파일)을 실행하는 길. 앞의 둘은 받기·병합을 막고(명령 수준 값이라 `submodule.<이름>.fetchRecurseSubmodules` 가 못 이긴다), 뒤의 둘은 `status` 의 **기본값**일 뿐이다 — 설정 `submodule.<이름>.ignore`(`.gitmodules` 한 줄 또는 `.git/config`)가 기본값을 이기므로(독립 검증 S G-1) `status` 를 부르는 곳은 **명령줄** `--ignore-submodules=all` 도 함께 준다(명령줄은 설정을 이긴다). 받을 파일 목록(`diff --raw HEAD origin/main`)은 기본값이 하위 저장소 포인터 변경까지 가려서 그 호출만 `--ignore-submodules=none` 을 준다 |
+| `core.useReplaceRefs=false`(와 환경 변수 `GIT_NO_REPLACE_OBJECTS=1`) | `refs/replace/<원격 main 끝>` 이 읽는 쪽의 객체를 가짜 커밋으로 바꿔치면 '글 하나만 더한 커밋' 확인이 속지만 `git push` 는 진짜 객체를 담는다(독립 검증 S G-8) |
+
+2. **거절**(`publish/repo_config.py::RISK_RULES`·`BENIGN_HTTP` + `gitrepo.guarded` + `GitBranchBackend`): 값을 덮을 수 없는 것 — 값을 **더하는** 키(`credential.helper`)·이름이 열려 있는 키(`filter.<이름>.*`·`diff.<이름>.*`·`merge.<이름>.*`)·다른 파일을 끌어들이는 키(`include`)·`-c` 의 일반 키보다 **더 구체적인 주소별 키가 이기는** 접속 설정(`http.<주소>.*`) — 은 git 을 띄우기 **전에** 그 폴더의 `.git/config`(와 `config.worktree`)를 **글자로 읽어** 위험한 줄이 있으면 `PAGES_LOCAL_REPO_INVALID`(사유 `config`)로 멈춘다. `GitBranchBackend` 가 자기 git 실행기를 `gitrepo.guarded` 로 감싸므로 연결(`inspect`)·올리기 점검·받기·올리기·병합 확인·읽기 질문까지 **서비스의 모든 git 호출이 호출마다** 이 검사를 지난다(연결 뒤에 설정이 바뀌어도 다음 호출이 멈춘다). 설정 글자는 git 의 `config.c` 와 같은 규칙으로 읽고(`include` 는 따라가지 않는다) 조금이라도 낯설면 '읽을 수 없는 모양' 으로 거절한다 — 진짜 git(`config --list -z`)과 같게 읽는지는 시험이 견준다. 오류에는 **고정된 설정 이름**(아래 표의 글)만 담기고 줄의 값·명령 글·하위 이름은 한 글자도 담기지 않는다. 위험 목록 + 시험 방식이다(허용 목록이 아니다 — `user.name`·`core.autocrlf`·`pull.rebase`·`remote.origin.url`·`branch.*`·`submodule.<이름>.url`·`active` 같은 정당한 설정은 거절하지 않는다). 예외 둘: `http.*` 는 모두 접속 방법(믿는 인증서·프록시·주소 풀이·머리글)이라 `postBuffer` 같은 조정 이름 열여섯만 통과시키는 작은 허용 목록이고, 설치된 도구(Git LFS·자격 증명 관리자)가 낯선 폴더의 설정을 읽으므로 구역 `lfs.*`·`credential.*` 도 허용 이름(`lfs.repositoryformatversion`·`credential.<주소>.username`·`useHttpPath`·비우는 `helper =`)만 통과시킨다(독립 검증 S G-2).
+
+### 작업 폴더·색인을 읽는 git 호출과 하위 저장소 처리(독립 검증 S G-1 — 호출 전수)
+
+하위 저장소 안에서 git 을 한 번 더 돌리는 길은 작업 폴더와 색인을 비교하는 명령(`status`·`diff` 의 작업 폴더 비교)뿐이다. 앱이 부르는 git 호출을 모두 훑었다(`gitrepo`·`pages`·어댑터 — 소스 훑기 시험 `SubmoduleFlagSourceTest` 가 `status` 호출마다 `--ignore-submodules=all` 이 있는지와 `diff` 호출이 둘뿐(트리↔트리의 받을 파일 목록은 `none`, 색인↔트리)인지, `RunGitReferencesTest` 가 감싸지 않은 실행기가 나오는 곳을 본다).
+
+| 호출(부르는 곳) | 닿는 것 | 하위 저장소 처리 | 이유 |
+|---|---|---|---|
+| `status --porcelain -z --untracked-files=no`(`gitrepo._changed_files` — 연결 점검 `inspect_repo`·병합이 멈춘 뒤 `_undo_partial_merge`) | 작업 폴더·색인 ↔ HEAD | 명령줄 `--ignore-submodules=all` | 하위 저장소 안으로 들어가는 유일한 길(재현: `.gitmodules` 의 `ignore = none` 한 줄 + 하위 저장소의 `filter.<이름>.clean`) |
+| `status --porcelain -z --untracked-files=no`(`pages._clear_my_staged_leftover`) | 〃 | 명령줄 `--ignore-submodules=all` | 위와 같다 |
+| `diff --raw … HEAD refs/remotes/origin/main`(`gitrepo._incoming_changes`) | 트리 ↔ 트리(작업 폴더 없음) | 명령줄 `--ignore-submodules=none` | 하위 저장소 안으로 들어가지 않는다 — 덮어쓰기 기본값이 포인터 변경까지 가려서 이 호출만 보이게 한다(받을 파일 점검에서 빠지지 않게) |
+| `diff --cached --raw … HEAD`(`_undo_partial_merge`) | 색인 ↔ 트리(작업 폴더 없음) | 플래그 없음(덮어쓰기 기본값 `diff.ignoreSubmodules=all` 이 가린다) | 작업 폴더를 읽지 않아 하위 저장소 안으로 못 들어간다. 하위 저장소 경로는 되돌리지 않아 앞서 `wanted` 가 이미 뺐고, 기존 시험이 이 호출의 인자 목록을 못박아 두어 바꾸지 않았다 |
+| `merge --ff-only`·`fetch` | 작업 폴더·참조 | 덮어쓰기 `submodule.recurse=false`·`fetch.recurseSubmodules=false`(명령 수준 값) | 하위 저장소는 포인터만 옮기고 안으로 들어가지 않는다(시험: 하위 저장소가 채워진 폴더로 `sync_latest` 끝까지) |
+| `add`·`commit --only`·`reset`·`restore`·`rm --cached`·`ls-files` | 글 경로 하나의 색인·작업 폴더 | 해당 없음(`--ignore-submodules` 를 받지 않는다) | 하위 저장소 비교(`is_submodule_modified`)를 하지 않는 명령 — 같은 적대적 모양으로 하나씩 돌려 표식 0 을 시험이 본다 |
+| `hash-object --stdin-paths`(받은 파일의 내용 번호) | 파일 내용 | 해당 없음 | 필터는 속성 파일이 정한다 — 아래 '시스템 필터' 한계 |
+| `rev-parse`·`rev-list`·`log`·`cat-file`·`ls-tree`·`diff-tree`·`merge-base`·`symbolic-ref`·`hash-object --no-filters`·`mktree`·`commit-tree`·`remote get-url` | 객체·참조·설정만 | 해당 없음 | 작업 폴더·색인을 읽지 않는다 |
+
+### 전수표 — 키·하는 일·이 앱의 명령이 닿는가·막는 방법
+
+'닿는다' 는 앱이 쓰는 git 명령(`status`·`fetch`·`push`·`merge --ff-only`·`log`·`diff --raw`·`ls-tree`·`rev-parse`·`hash-object`·`commit-tree` …)으로 표식 시험이 실제로 표식을 만들 수 있다는 뜻이고(기준 코드에서 표식이 생겼고 대조 시험이 앱 밖의 평범한 git 으로 같은 일을 보인다), '안 닿는다' 는 앱의 명령 목록에 그 설정을 읽는 명령이 없거나(git 문서 근거) 시험이 표식이 안 생김을 보였다는 뜻이다(시험으로 보인 것: 훅 파일·`diff.*`·`merge.*`·pager·editor·별칭 — `UnreachableKeysTest`). 그래도 거절 목록에는 둔다(앞으로 명령이 늘 때를 대비한 둘째 방어).
+
+| 설정 이름(오류에 나가는 글) | 하는 일 | 닿는가 | 막는 방법 |
+|---|---|---|---|
+| `core.fsmonitor` | 파일 감시 프로그램 실행 | 닿는다(`status`·`diff`·`merge`·`add` — R-2) | 덮어쓰기 + 불리언이 아닌 값 거절 |
+| `core.sshCommand` | ssh 대신 명령 실행 | 닿는다(ssh 모양 origin 의 받기·올리기) | 거절(사용자의 전역 설정·환경 변수 값은 그대로 쓴다) |
+| `core.gitProxy` | git 전송의 중계 명령 | 안 닿는다(git 전송은 `protocol.allow=never`) | 거절 |
+| `core.pager`·`pager.<명령>` | 출력 보기 프로그램 | 안 닿는다(출력은 파일로 받는다) | 거절 |
+| `core.editor`·`sequence.editor`·`interactive.diffFilter` | 편집기·필터 | 안 닿는다(`GIT_EDITOR=true`·대화형 명령 없음) | 거절 |
+| `core.alternateRefsCommand` | 대체 저장소의 참조를 나열하는 명령 | 안 닿는다(로컬 전송 전용) | 거절 |
+| `credential.helper` | 자격 증명 도우미 실행(`!` 뒤는 셸 명령) | 닿는다(https 받기·올리기에서 로그인이 필요할 때) | 거절(`helper =` 로 비우는 줄은 통과) |
+| `filter.<이름>.clean·smudge·process` | 파일을 색인에 넣을 때·꺼낼 때 변환 명령(`.gitattributes` 나 `.git/info/attributes` 가 이름을 부른다) | 닿는다(`status` 가 내용을 다시 읽을 때) | 거절(단 **시스템 설정이 정의한 필터 `lfs`** 는 설치된 프로그램이라 낯선 `.gitattributes` 가 부르면 돈다 — 아래 한계) |
+| `lfs.* (repositoryformatversion 만 통과)` | Git LFS 가 낯선 폴더의 설정을 읽는다 — `lfs.extension.<이름>.clean·smudge`(명령 글)·`lfs.customtransfer.<이름>.path`(프로그램)·`lfs.url`·`lfs.pushurl`(접속처) | 닿는다(LFS 를 설치한 PC 에서 `filter=lfs` 를 부르는 파일의 `status` 가 확장 명령을 실행 — 독립 검증 S G-2 재현) | 구역 전체 거절(`repositoryformatversion` 만 통과 — LFS 가 스스로 쓰는 `lfs.<주소>.locksverify` 같은 줄도 걸리므로 그 줄은 지운다: TROUBLESHOOTING) |
+| `credential.* (username·useHttpPath·빈 helper 만 통과)` | 자격 증명 도우미(Git Credential Manager 같은 것)가 낯선 폴더의 설정을 읽는다 — `credential.trace`(추적 파일을 쓸 경로)·`traceSecrets`·`cacheOptions`·`credentialStore`·`provider`·`namespace`·`interactive` … | 닿는다(도우미가 있는 PC 에서 로그인이 필요할 때 — S 재현: 설정이 가리킨 경로에 추적 파일을 썼다) | 구역 전체 거절(사용자 이름·`useHttpPath`·비우는 `helper =` 만 통과 — 비어 있지 않은 `helper` 는 위 줄) |
+| `submodule.<이름>.ignore·update·fetchRecurseSubmodules` | 하위 저장소 따라가기·갱신 방식 — `ignore` 는 `status` 의 기본값을 이기고, `update` 의 느낌표 명령은 `git submodule update` 가 실행하고, `fetchRecurseSubmodules` 는 받기가 하위 저장소로 내려가게 한다 | `ignore` 는 닿는다(`status` — S G-1 재현), 나머지는 안 닿는다(앱은 `git submodule` 을 부르지 않고 받기는 `fetch.recurseSubmodules=false` 가 이긴다) | 거절(세 키 모두 값 무관) + `status` 의 명령줄 플래그(`.gitmodules` 는 읽지 않는다) |
+| `diff.external`·`diff.<이름>.command·textconv` | 차이를 만들 때 변환 명령 | 안 닿는다(앱은 `diff --raw`·`diff-tree`·`log` — 변환 없음) | 거절 |
+| `merge.<이름>.driver` | 내용 병합 명령 | 안 닿는다(`merge --ff-only` 는 빨리감기뿐) | 거절 |
+| `difftool·mergetool·browser·man·guitool 의 cmd·path`·`help.browser·man.viewer·web.browser·instaweb` | 외부 도구·브라우저 | 안 닿는다(앱은 그 명령을 부르지 못한다 — 하위 명령 허용 목록) | 거절 |
+| `gpg.program`·`gpg.ssh.defaultKeyCommand` | 서명 만들기·확인 프로그램 | 서명 확인 스위치가 켜질 때만 닿는다(`log.showSignature`·`merge.verifySignatures`) | 스위치를 덮어쓰기로 끄고 프로그램 줄은 거절 |
+| `alias(느낌표로 시작하는 별칭)` | 셸 별칭 | 안 닿는다(별칭은 내장 명령을 가리지 못하고 앱은 허용 목록의 이름만 부른다) | 거절 |
+| `trace2.normalTarget·perfTarget·eventTarget` | git 의 추적 글을 아무 경로·소켓에 씀 | 안 닿는다(저장소 설정에서는 읽지 않고 전역·시스템 설정에서만 읽는다 — 임시 폴더 탐침으로 확인: 저장소 설정의 줄은 파일을 안 만들고 전역 설정의 같은 줄은 만든다) | 해당 없음(거절 목록에 두지 않음) |
+| `hook.<이름>.command` | 설정 훅 실행 | 닿는다(받기의 참조 갱신 `reference-transaction` 등, git 2.54 부터) | 이벤트 28개 덮어쓰기 + 줄 거절(새 이벤트에도) |
+| `trailer.<이름>.cmd`·`uploadpack.packObjectsHook·gc.recentObjectsHook·receive.procReceiveRefs·imap.tunnel`·`sendemail 의 프로그램 칸` | 그 밖의 프로그램 칸 | 안 닿는다(앱이 쓰지 않는 명령·서버 쪽·자동 정리 `gc.auto=0`) | 거절 |
+| `이름이 cmd·command·program·tunnel 로 끝나는 설정(프로그램 칸)` | **목록 밖 새 키**를 잡는 둘째 그물 | — | 거절(`alias` 는 제외) |
+| `include.path·includeIf.<조건>.path` | 다른 파일의 설정을 끌어들임(위의 줄이 거기 숨을 수 있다) | 닿는다(git 은 따라간다) | 줄 자체를 거절(우리는 따라가지 않는다) |
+| `http.* (프록시·인증서·주소 풀이 같은 접속 설정)` | 프록시·믿는 인증서·주소 풀이·머리글·주소별 `sslVerify`(주소별 키는 `-c http.sslVerify=true` 보다 구체적이라 이긴다) | 닿는다 | 작은 허용 목록 밖은 모두 거절(주소별 키는 이름과 관계없이 거절) |
+| `remote.<이름>.proxy·vcs·receivepack·uploadpack` | 중계·다른 전송 도우미·서버 쪽 프로그램 이름 | 닿는다 | 거절 |
+| `remote.<이름>.promisor`·`extensions.partialClone` | 부분 복제의 **지연 받기**가 `origin` 이 아닌 다른 원격으로 감(앱의 주소 확인은 `origin` 만 본다) | 닿는다(읽기 명령도 빠진 객체를 받는다) | 거절 |
+| `fetch.bundleURI·transfer.bundleURI·bundle.*` | 받기 전에 설정이 가리킨 **다른 주소**에서 묶음을 내려받음 | 닿는다 | 거절 |
+| `protocol.allow·protocol.<이름>.allow` | 쓸 수 있는 전송을 넓힘(`ext::` 같은 명령 실행 전송) | 앱 흐름은 origin 정규식이 https·ssh 만 받아 안 닿는다 | 거절 |
+| `core.worktree`·`core.bare` | 다른 폴더를 작업 폴더로 삼음 | 닿는다 | 거절(`bare = false` 는 통과) |
+| `네트워크 경로 모양의 값(역슬래시·슬래시 둘로 시작 — 섞어 써도 같다)`·`.git/objects/info/alternates` | 파일을 읽으려고 SMB 접속(윈도 로그인 정보가 새 나갈 수 있다 — D-605 와 같은 이유) | 닿는다 | 거절 — 키 이름과 상관없이 모든 값(윈도는 슬래시와 역슬래시를 같은 구분자로 읽으므로 앞 둘이 섞여도 같고, 슬래시 둘뿐인 값은 호스트가 없어 통과). alternates 는 **모든 줄**을 보고(`#` 주석 줄은 git 이 항목으로 읽지 않고 네트워크 경로 모양도 아니라 걸리지 않는다) 따옴표로 시작하는 줄은 git 이 C 식으로 풀어 읽어 풀이가 줄 경계까지 바꾸므로 따라가지 않고 거절한다(독립 검증 Q F-1) |
+| `.git` 이 폴더가 아니라 파일·링크·junction, `.git/commondir`, 읽을 수 없는·너무 큰·낯선 모양의 `config`, `.git` 이 없는데 위쪽 폴더가 저장소인 폴더(git 이 위로 거슬러 올라가 그 저장소의 설정을 읽는다 — 독립 검증 S G-6) | 다른 곳의 저장소를 가리키거나 우리가 같게 읽는다고 믿을 수 없다(`git worktree` 로 만든 작업 폴더·하위 모듈 폴더도 여기 걸린다 — 닫힌 판의 파일 읽기 점검 `inspect_folder` 도 `.git` 폴더를 요구했다) | — | 거절 |
+| `url.<기준>.insteadOf·pushInsteadOf`·`remote.origin.pushurl` | 올릴 곳을 바꿈 | 닿는다 | 기존 `recheck_origin` 이 git 이 푼 주소(`remote get-url --all`·`--push`)를 정규식과 견준다(거절 목록에는 안 둔다). 정규식의 사용자 정보 칸이 슬래시·공백만 빼고 아무 글자나 받았을 때는 낯선 호스트 뒤에 `#@github.com/…` 를 붙인 주소가 통과해 git·curl 이 `#` 앞의 낯선 호스트로 연결했다(독립 검증 S G-3) — 이제 사용자 정보는 영문·숫자와 RFC 3986 이 사용자 정보에 허용하는 기호(`.`·`_`·`%`·`!`·`$`·`&`·`'`·`(`·`)`·`*`·`+`·`,`·`;`·`=`·`:`·`-` 와 물결표)만 받아 정규식이 본 호스트와 git·curl 이 연결하는 호스트가 같다(시험이 진짜 git 의 연결 대상을 기록기로 본다). 표시용 가리기(`security/mask.py`)는 일부러 넓게 가려서(비밀번호에 `@` 가 있어도) 거절된 주소가 진단 정보에 `***@github.com/…` 꼴로 보일 수 있다 — 거절 자체는 정규식이 한다 |
+
+정당한 설정(`user.*`·`core.autocrlf`·`core.filemode`·`pull.rebase`·`remote.origin.url`(일반 주소)·`branch.*`·`submodule.<이름>.url`·`active`·`credential.<주소>.username`·`core.fsmonitor=true`·`core.hooksPath`·`core.askPass` …)은 걸리지 않고 연결된다(`LegitimateFolderTest`가 진짜 git 으로 확인).
+
+### 사실대로 적는 한계
+
+- **목록 밖 새 키**: 위험 목록 + 시험 방식이라 git 이 앞으로 만드는 프로그램 칸을 처음부터 알 수는 없다. 둘째 그물 셋 — 이름이 `cmd`·`command`·`program`·`tunnel` 로 끝나는 키, `http.*` 의 작은 허용 목록, `hook.<이름>.command` 줄 거절(새 훅 이벤트가 생겨도 설정 파일의 훅은 안 돈다). 이 밖의 새 이름은 문서(`git help config`)를 다시 훑어 목록에 더한다.
+- **내 전역·시스템 설정은 믿는다**: 사용자 PC 의 전역 `credential.helper`(자격 증명 관리자)·`filter.lfs.*`·`core.sshCommand` 는 그대로 쓴다. 그래서 LFS 를 설치한 PC 에서는 **시스템 필터 `lfs`** 가 낯선 폴더의 파일 내용에 돈다 — 낯선 `.gitattributes` 가 `filter=lfs` 처럼 시스템에 이미 있는 이름을 부르면 사용자가 설치한 그 프로그램이 낯선 파일 내용에 돈다(프로그램은 사용자의 것이다. 앱은 `-c filter.lfs.*=` 로 덮지 않는다 — LFS 를 쓰는 저장소가 깨진다). 앱이 막는 것은 그 프로그램을 옮기거나 부리는 **낯선 설정**이다: `filter.*`·`lfs.*`(확장 명령·전송 프로그램·주소)·`credential.*`(추적 파일 경로 …)는 거절한다. 앱은 환경 변수(`GIT_SSH_COMMAND` 등)와 Git 로그인 범위를 줄이지 못한다(기존 한계).
+- **확인과 실행 사이의 틈**: 검사 뒤 git 이 설정을 읽기 전에 파일이 바뀌면 못 잡는다(설정 파일을 쓸 수 있는 공격자가 이미 PC 를 가진 경우 — 위 'origin 확인과 push 사이의 창' 과 같은 종류).
+- **하위 저장소의 설정은 읽지 않는다**: 작업 폴더 안에 채워진 저장소(`.git/modules`·중첩 저장소)의 자체 설정은 검사하지 않는다 — 대신 `status` 가 그 안으로 따라 들어가지 않게 **명령줄** `--ignore-submodules=all` 을 준다(설정 `submodule.<이름>.ignore` 는 `.gitmodules` 한 줄로도 덮어쓰기 기본값을 이기지만 명령줄은 설정을 이긴다 — 독립 검증 S G-1). 받기·병합은 `fetch.recurseSubmodules=false`·`submodule.recurse=false` 로 막고, `.git/config` 의 `submodule.<이름>.ignore`·`update`·`fetchRecurseSubmodules` 줄은 값과 상관없이 거절한다(`.gitmodules` 는 읽지 않는다). 위 호출 표대로 `status`·`diff` 를 부르는 모든 곳이 플래그를 갖는지는 소스 훑기 시험이 본다(`SubmoduleIgnoreTest`·`SubmoduleFlagSourceTest`).
+- **`.git/hooks`·`.git/info/attributes`·`.gitattributes` 는 읽지 않는다**: 훅은 `core.hooksPath` 널 장치와 설정 훅 끄기로, 설정에 정의된 드라이버는 위 설정 줄 거절로 막는다. 속성 파일이 **시스템이 정의한 필터**(`lfs`)를 부르면 그 프로그램은 돈다(위 '내 전역·시스템 설정은 믿는다').
+- **`run_git` 자신은 감싸지 않는다**: 시험이 아무 폴더(`'.'` 같은 CI 검사 폴더 — 그 설정에 `http.<주소>.extraheader` 가 있다)로 부르기 때문이다. 서비스의 길은 모두 `GitBranchBackend` 의 감싼 실행기를 지나고(시험이 소스로 확인) 새 호출자가 `run_git` 을 곧바로 부르면 감싸야 한다 — 소스 훑기 시험(`RunGitReferencesTest`)이 감싸지 않은 `run_git` 이 `src/` 의 어디에 나오는지(함수 기본값 열둘·가져오기 하나·어댑터 기본값 하나·배선 하나)를 허용 목록으로 못박아 새 곳이 생기면 빨개지고, `gitrepo.*`·`pages.*` 를 부르는 곳이 git 실행기를 직접 넘기는지도 본다.
+- **닫힌 판(1.0.0)에는 이 검사가 없다**: 닫힌 판은 git 을 아예 부르지 않는다(`inspect_folder` 는 파일만 읽는다). 켜기 전에 연결해 둔 폴더가 위험하면 켠 뒤 첫 git 호출(올리기 권한 확인 등)에서 거절된다.
+- **화면 문장**: 거절은 기존 코드 `PAGES_LOCAL_REPO_INVALID` 라서 화면은 '연결한 폴더가 chanceblog 저장소가 아니에요' 일반 문장을 보인다(진단 정보에 사유 `config`·설정 이름). 전용 문장은 화면 글자표(`ui/`) 변경이라 이 갈래 밖이다 — 켜기 갈래에서 정한다.
+- **위쪽 저장소**: `.git` 이 없는 폴더가 다른 저장소 안에 있으면 git 이 위로 거슬러 올라가 그 저장소의 설정을 읽는다(독립 검증 S G-6) — 연결한 폴더 검사는 그 설정을 보지 않으므로 `guarded` 가 그런 폴더(존재하고, `.git` 이 없고, 위쪽 어딘가에 `.git` 이 있는 폴더)를 git 을 띄우기 전에 거절한다(같은 `PAGES_LOCAL_REPO_INVALID`·'맨 위 폴더가 아니다'). `.git` 없이 HEAD·objects·refs 가 바로 있는 bare 모양의 위쪽 폴더는 보지 않는다(앱이 그 폴더에서 부르는 읽기 명령은 색인을 읽지 않는다).
+- **후속(이 갈래 밖, D-1032 에 적음)**: 닫힌 판의 파일 읽기 점검(`service/external.py::_origin_urls`)은 줄 단위 정규식이라 줄 이음에서 git 과 다르게 읽을 수 있다(화면의 '연결됨' 표시만 속일 수 있고 열린 판은 git 이 푼 주소를 다시 확인한다) · `core.protectNTFS=false`·`core.attributesFile`·`core.excludesFile` 같은 보호를 약하게 하는 키는 거절 목록에 없다(실행·접속처가 아니라 데이터 쪽).
+- **확인하지 않은 것(사실대로)**: ① 작업 폴더의 `.lfsconfig`(Git LFS 가 읽는 설정 모양 파일 — 접속처 `lfs.url` 같은 줄을 둘 수 있다)는 읽지도 거절하지도 않는다 — 앱의 명령이 LFS 객체를 내려받는 `smudge` 를 도는 것은 원격 main 에 LFS 포인터 파일이 있을 때뿐이라 chanceblog 에는 닿지 않는다고 보지만 실행해 보지는 않았다 ② 진짜 자격 증명 관리자는 시험에서 쓰지 않았다(가짜 도우미로 '설치된 도구가 낯선 폴더의 설정을 읽어 파일을 쓴다' 는 모양만 만들었고, 진짜 도구의 재현은 독립 검증 S 가 했다) ③ 리눅스·맥 러너와 git 2.54 이하의 실제 동작은 보지 않았다(시험은 능력 탐침으로 건너뛴다).
