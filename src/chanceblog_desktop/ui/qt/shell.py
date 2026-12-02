@@ -573,7 +573,11 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
     def go(self, key, force=False):
         """화면을 옮긴다. 초안 작성 화면에서 고친 내용이 사라지는 이동이면 확인창이 먼저다(처음 포커스는 취소 — `그래도 이동` 을 눌러야 `force` 로 옮긴다). 고친 곳이 없으면 바로 옮기고 초안은 메모리에서 지운다.
         **지금 보는 메뉴를 다시 누르면 그 메뉴의 첫 화면으로 간다**(NAV, D-1050 — `_go_root`). 그때도 가면 사라지는 입력(고친 초안·열린 Seed 서랍·열린 블로그 폼)이 있으면 확인창이 먼저고(`root_guard`),
-        사이드바의 선택 표시는 어느 길로 끝나든 늘 지금 화면과 같다(맨 끝의 `_sync_nav_checks` 와, 그리다 예외가 나도 부르는 `_marks_follow_screen`)."""
+        사이드바의 선택 표시는 어느 길로 끝나든 늘 지금 화면과 같다(맨 끝의 `_sync_nav_checks` 와, 그리다 예외가 나도 부르는 `_marks_follow_screen`).
+        글 고치기 저장이 도는 중이면(POSTEDIT, D-1065) 어느 메뉴도 — 같은 메뉴도 — 옮기지 않고 안내만 한다(끝난 뒤 다시 누른다. 확인창의 `저장` 으로 시작한 저장은 끝나면 스스로 이어서 옮긴다)."""
+        if not force and self.state.page == "posts" and self.state.posts.pending_edit():
+            self.notify(T["post_busy"])
+            return                                                                    # 선택 표시는 `_marks_follow_screen` 이 이 길에서도 지금 화면에 맞춘다
         if not force:
             self._photos_flush()                                                  # 떠나기 질문이 사진 정리 창을 치우기 전에 치는 중인 글을 넘긴다(취소해도 글이 남게 — 검증 S U-10)
         dialog = None if force else self.state.leave_guard(key)

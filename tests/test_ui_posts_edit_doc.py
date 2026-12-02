@@ -2,9 +2,10 @@
 
 지키는 것:
   1) 10-11 표의 모든 줄이 다섯 칸이고 번호가 E01 부터 빠짐없이 이어지며 단계 칸이 `글 고치기` 이고, 줄이 적은 시험 이름(백틱)은 실제로 있는 시험 클래스이며 그 안에 시험이 하나 이상 있다.
-  2) 글 고치기의 시험 파일 셋에 있는 모든 시험 클래스(부품 클래스 `Base` 만 빼고)가 표에 올라 있다 — 표가 시험을 따라간다.
+  2) 글 고치기의 시험 파일 다섯(순수 둘·어댑터 하나·화면 둘 — 이동 규칙과 만나는 곳의 시험 둘 포함)에 있는 모든 시험 클래스(부품 클래스 `Base` 만 빼고)가 표에 올라 있다 — 표가 시험을 따라간다.
   3) 이 갈래의 결정 D-1060–D-1069 가 문서와 결정 기록에 하나씩 있고 자기 구간을 넘지 않는다.
   4) 문서가 말하는 사실이 코드와 같다: 밖으로 나간 상태 여섯·어댑터가 부르는 서비스 함수 열일곱·병합 접점이라고 적은 셸의 세 줄과 `leave_guard` 한 곳이 실제로 있다·옛 문서 줄이 사실대로 바로잡혔다.
+  5) 이동 규칙(NAV)과 만나는 곳(10-12): 길마다 한 줄씩 있고 줄이 적은 시험 이름이 실제로 있는 시험 클래스다.
 """
 import ast
 import re
@@ -21,7 +22,7 @@ from chanceblog_desktop.ui.core import post_rules  # noqa: E402
 
 DOC = ROOT / "docs" / "UI_POST_FLOW.md"
 LOG = ROOT / "docs" / "DECISIONS.md"
-TEST_FILES = ("test_ui_posts_edit_core.py", "test_ui_posts_edit_adapter.py", "test_ui_qt_posts_edit.py")
+TEST_FILES = ("test_ui_posts_edit_core.py", "test_ui_posts_edit_adapter.py", "test_ui_qt_posts_edit.py", "test_ui_posts_nav_core.py", "test_ui_qt_posts_nav.py")      # 뒤의 둘은 NAV 머리 위로 옮기며 더한 접점 시험(10-12)
 OWN = tuple(range(1060, 1070))
 
 
@@ -67,7 +68,7 @@ class PostEditMatrixTest(unittest.TestCase):
     def test_every_test_class_of_the_three_files_is_named_in_the_matrix(self):
         named = {name for row in matrix_rows() for name in re.findall(r"`([^`]+)`", row[4])}
         missing = sorted(name for name, (_file, count) in defined_classes().items() if count and name not in named)
-        self.assertEqual(missing, [], "표(10-11)에 올리지 않은 시험 클래스")
+        self.assertEqual(missing, [], "표(10-11)에 올리지 않은 시험 클래스(시험 파일 다섯)")
 
     def test_the_test_class_names_are_unique_across_the_three_files(self):
         seen = {}
@@ -105,7 +106,8 @@ class PostEditDecisionsTest(unittest.TestCase):
         """결정 행은 큰 결정 표의 마지막 D 행 바로 뒤에 둔다(문서 끝에 새 표를 붙이지 않는다 — 다른 갈래의 행과 합칠 때 같은 자리에서 만난다)."""
         rows = [number for number in re.findall(r"(?m)^\| D-(\d+) \|", self.log)]
         self.assertEqual(rows[-len(OWN):], [str(number) for number in OWN])
-        self.assertIn("| D-1040 |", self.log.split("| D-1060 |", 1)[0].splitlines()[-1])
+        before = re.match(r"\| D-(\d+) \|", self.log.split("| D-1060 |", 1)[0].splitlines()[-1])                  # NAV 머리 위로 옮긴 뒤(on-nav): 바로 앞 줄은 NAV 의 D-1055 다(NAV 가 없는 세계에서는 D-1040) — 어느 쪽이든 같은 큰 표의 D 행이다
+        self.assertTrue(before is not None and int(before.group(1)) < 1060, "D-1060 바로 앞 줄은 같은 큰 표의 D 행(1060 보다 작은 번호)이어야 한다")
 
 
 class PostEditDocumentFactsTest(unittest.TestCase):
@@ -157,6 +159,23 @@ class PostEditDocumentFactsTest(unittest.TestCase):
         self.assertIn("글 고치기에서 열일곱으로 늘었다", self.doc)
         self.assertIn("열다섯", self.doc, "1b 의 사실(열다섯)은 그 시점의 사실로 그대로 둔다")
         self.assertIn("정확히 아홉", self.doc, "1a 의 사실(아홉)도 그대로 둔다")
+
+    def test_the_contact_section_has_one_row_per_way_out_and_names_real_test_classes(self):
+        """10-12 — 나가는 길마다 한 줄이고 줄이 적은 시험 이름은 실제로 있는 시험 클래스다(문서가 지어낸 시험이 없다)."""
+        section = self.doc[self.doc.index("### 10-12."):]
+        rows = [[cell.strip() for cell in line.strip().strip("|").split(" | ")] for line in section.splitlines() if line.startswith("| ") and not line.startswith("| 길 ")]
+        self.assertEqual([row[0] for row in rows], ["다른 메뉴를 누름", "같은 메뉴를 다시 누름", "Esc", "`이어서 보기`", "저장이 도는 중", "저장이 실패함", "그 밖의 직접 호출"])
+        classes = defined_classes()
+        for row in rows:
+            with self.subTest(way=row[0]):
+                self.assertEqual(len(row), 4, row)
+                names = re.findall(r"`([^`]+)`", row[3])
+                self.assertTrue(names)
+                for name in names:
+                    self.assertIn(name, classes, f"{row[0]}: 시험 클래스가 없다 — {name}")
+                    self.assertGreaterEqual(classes[name][1], 1)
+        self.assertIn("고친 곳이 저장되지 않았으면 어느 길로 나가려 해도 세 갈래 확인창", section)
+        self.assertIn("한 번만 묻는다", section)
 
     def test_the_second_stage_design_paragraph_names_the_before_delete_copy_and_the_two_ways(self):
         paragraph = self.section.split("### 10-9.", 1)[1].split("### 10-10.", 1)[0]
