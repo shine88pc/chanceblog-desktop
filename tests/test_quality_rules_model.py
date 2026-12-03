@@ -363,6 +363,15 @@ class DocumentedAdviceTest(unittest.TestCase):
                 self.assertIn(name, qr.__all__)
                 self.assertTrue(callable(getattr(qr, name)))
 
+    def test_the_scan_and_the_phrase_length_cap_the_consumers_read_are_public_names_of_this_module(self):
+        # 소비자(`service/reply_gate`·AI-1b)가 읽는 이 갈래의 새 공개 이름 둘 — `__all__` 에서 빠지면 모듈의 공개 면을 훑는 쪽에게 안 보인다
+        for name in ("leak_scan", "MAX_FORBIDDEN_PHRASE_CHARS"):
+            with self.subTest(name=name):
+                self.assertIn(name, qr.__all__)
+                self.assertTrue(hasattr(qr, name))
+        self.assertTrue(callable(qr.leak_scan))
+        self.assertIsInstance(qr.MAX_FORBIDDEN_PHRASE_CHARS, int)
+
     def test_the_finders_do_not_call_the_guards_themselves(self):
         # 안내는 '가드가 없다' 이다 — 찾기 함수가 어느 날 가드를 갖게 되면 이 시험과 머리말을 함께 고친다(반환 모양은 그대로여야 한다)
         spaces = "x\n" + " " * (qr.MAX_WHITESPACE_RUN + 50) + "제목: 가"

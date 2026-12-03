@@ -7,8 +7,8 @@
   3) 판정을 내는 기존 모듈은 새 모듈(`content/quality_rules`·`service/reply_gate`)을 가져오지 않는다 — 기존 흐름에 새 표를 거는 일은 이 시험과 박제본을 함께 고치는 눈에 띄는 결정이어야 한다.
   4) 이 갈래가 소스를 훑는 시험 둘(`tests/test_service_photo_manifest.py` 의 `MODULE_USERS`·`tests/test_ui_photo_core.py` 의 `PHOTO_FILES`)의 허용 목록에 얹은 한 줄씩(`service/reply_gate.py`)과 결정 D-1116 행의 문장이 서로 어긋나지 않는다 —
      행은 제목에 '허용 목록 0줄'이라 적지 않고 '하지 않은 것' 끝에 두 줄을 사실대로 적는다.
-  5) 금지 표현 길이 상한을 '정규화 뒤 글자 수'로 센다는 것과 그 결과(원문이 60자 안이어도 `…`·`㈜` 처럼 정규화로 세 글자가 되는 글자가 들어 정규화 뒤 60자를 넘으면 버려진다)를
-     결정 D-1116 행·`accepted_phrases` 설명·상수 `MAX_FORBIDDEN_PHRASE_CHARS` 의 주석 셋이 같은 말과 코드가 내는 같은 숫자(62자·58자·60자)로 적는다 —
+  5) 금지 표현 길이 상한을 '정규화 뒤 글자 수'로 센다는 것과 그 결과(원문이 60자 안이어도 `…`·`㈜`·`ﬁ`·`㎏` 처럼 정규화로 둘 이상의 글자가 되는 글자가 들어 정규화 뒤 60자를 넘으면 버려진다)를
+     결정 D-1116 행·`accepted_phrases` 설명·상수 `MAX_FORBIDDEN_PHRASE_CHARS` 의 주석 셋이 같은 말과 코드가 내는 같은 숫자(`…` 는 62자·58자·60자, `ﬁ`·`㎏` 은 61자·59자·60자)로 적는다 —
      실제 동작은 `test_quality_rules_tables`(경계 시험)·`test_service_reply_gate`(진짜 프로필)가 지킨다.
 """
 import json
@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import quality_rules_baseline as baseline  # noqa: E402
 
 from chanceblog_desktop.content import quality_rules as qr  # noqa: E402
+from chanceblog_desktop.content.profiles import NaverProfile  # noqa: E402
 from chanceblog_desktop.service import gate  # noqa: E402
 
 ROOT = baseline.ROOT
@@ -116,7 +117,7 @@ class AllowlistLinesTest(unittest.TestCase):
         for needle in ("`MODULE_USERS`", "`PHOTO_FILES`", "`service/reply_gate.py`", "한 줄씩", "`personal_number_problem`", "재사용"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, not_done)
-        self.assertNotIn("선" + "형", row)                                      # '길이에 선형' 같은 사실이 아닌 말은 이 행에도 없다
+        self.assertNotIn("선" + "형", row)                                      # 걸리는 시간이 글 길이에 비례한다는 사실이 아닌 옛 말(낱말을 쪼개 적은 것)은 이 행에도 없다
 
     def test_each_of_the_two_tests_has_exactly_one_reply_gate_line_inside_its_allowlist(self):
         for relative, name in self.ALLOWLISTS:
@@ -132,7 +133,7 @@ class AllowlistLinesTest(unittest.TestCase):
 
 
 class PhraseCapSentenceTest(unittest.TestCase):
-    """금지 표현 길이 상한을 '정규화 뒤 글자 수'로 센다는 것과 그 결과(원문이 60자 안이어도 `…`·`㈜` 이 들어 정규화 뒤 60자를 넘으면 버려진다)를 결정 행(D-1116)·`accepted_phrases` 설명·상수 주석이 같은 말과 같은 숫자로 적는다."""
+    """금지 표현 길이 상한을 '정규화 뒤 글자 수'로 센다는 것과 그 결과(원문이 60자 안이어도 `…`·`㈜`·`ﬁ`·`㎏` 이 들어 정규화 뒤 60자를 넘으면 버려진다)를 결정 행(D-1116)·`accepted_phrases` 설명·상수 주석이 같은 말과 같은 숫자로 적는다."""
 
     @staticmethod
     def places():
@@ -148,7 +149,7 @@ class PhraseCapSentenceTest(unittest.TestCase):
         limit = qr.MAX_FORBIDDEN_PHRASE_CHARS
         over, fits = "a" * (limit - 1) + "…", "a" * (limit - 3) + "…"                    # `…` 하나가 든 표현: 원문 60자는 정규화 뒤 62자 · 원문 58자는 정규화 뒤 60자
         shared = (f"원문 {len(over)}자에 `…` 하나만 있어도 {len(qr.normalize_for_rules(over))}자", f"원문 {len(fits)}자까지는 하나 들어도 {len(qr.normalize_for_rules(fits))}자",
-                  f"정규화 뒤 {limit}자를 넘으면", f"원문이 {limit}자 안이어도", "`…`·`㈜` 처럼 NFKC 로 세 글자가 되는 글자")
+                  f"정규화 뒤 {limit}자를 넘으면", f"원문이 {limit}자 안이어도", "`…`·`㈜`·`ﬁ`·`㎏` 처럼 NFKC 로 둘 이상의 글자가 되는 글자")
         for place, text in self.places().items():
             for needle in shared:
                 with self.subTest(place=place, needle=needle):
@@ -166,6 +167,42 @@ class PhraseCapSentenceTest(unittest.TestCase):
             with self.subTest(raw=raw, grown=grown):
                 self.assertEqual((len(text), len(qr.normalize_for_rules(text))), (raw, grown))
         self.assertEqual(qr.MAX_FORBIDDEN_PHRASE_CHARS, 60)
+
+    def test_the_three_places_name_every_example_character_and_say_the_two_letter_case_with_the_numbers_the_code_gives(self):
+        limit = qr.MAX_FORBIDDEN_PHRASE_CHARS
+        norm = qr.normalize_for_rules
+        examples = ("…", "㈜", "ﬁ", "㎏")                                                        # 문장이 드는 글자 — 모두 NFKC 로 둘 이상의 글자가 된다(`…`·`㈜` 는 셋, `ﬁ`·`㎏` 은 둘)
+        self.assertEqual([len(norm(char)) for char in examples], [3, 3, 2, 2])
+        two_letter = set()
+        for char in ("ﬁ", "㎏"):
+            over, fits = "a" * (limit - 1) + char, "a" * (limit - 2) + char                    # 원문 60자 → 정규화 뒤 61자 · 원문 59자 → 정규화 뒤 60자
+            two_letter.add((len(over), len(norm(over)), len(fits), len(norm(fits))))
+            with self.subTest(char=char):
+                self.assertEqual(qr.accepted_phrases([over]), ())                                  # 61자는 버린다
+                self.assertEqual(qr.accepted_phrases([fits]), (norm(fits),))                       # 60자는 쓴다
+        self.assertEqual(two_letter, {(limit, limit + 1, limit - 1, limit)})                       # 두 글자 둘이 같은 숫자를 낸다
+        raw_over, grown_over, raw_fits, grown_fits = two_letter.pop()
+        shared = ("`" + "`·`".join(examples) + "` 처럼 NFKC 로 둘 이상의 글자가 되는 글자", f"`ﬁ`·`㎏` 은 원문 {raw_over}자에 하나만 있어도 {grown_over}자라 버려지고 {raw_fits}자까지는 쓰인다")
+        self.assertEqual(grown_fits, limit)
+        for place, text in self.places().items():
+            for needle in shared:
+                with self.subTest(place=place, needle=needle[:16]):
+                    self.assertIn(needle, text)
+
+    def test_a_dropped_phrase_leaves_no_signal_and_comparing_the_two_lengths_counts_the_unused_ones_as_the_sentences_say(self):
+        limit = qr.MAX_FORBIDDEN_PHRASE_CHARS
+        listed = ("가나다", "a" * (limit - 1) + "ﬁ", "라마바", "a" * (limit - 1) + "…")             # 진짜 프로필이 넷 모두 받는다(원문은 모두 상한 안) — 가운데 둘은 정규화 뒤 61자·62자
+        profile = NaverProfile(key="naver_a", display_name="블로그 A", blog_url="https://blog.naver.com/example_a", forbidden_phrases=listed)
+        self.assertEqual(profile.forbidden_phrases, listed)
+        kept = qr.accepted_phrases(profile.forbidden_phrases)
+        self.assertEqual(kept, ("가나다", "라마바"))                                                # 신호 없이(예외·경고·바뀐 반환 모양 없이) 튜플만 짧아진다
+        self.assertEqual(len(profile.forbidden_phrases) - len(kept), 2)                            # 길이를 견주면 안 쓰인 표현의 수
+        places = self.places()
+        for place in ("accepted_phrases 설명", "D-1116 행"):
+            for needle in ("아무 신호 없이 사라진다", "프로필의 금지 표현 목록 길이", "튜플의 길이를 견주면"):
+                with self.subTest(place=place, needle=needle):
+                    self.assertIn(needle, places[place])
+        self.assertIn("새 공개 이름은 만들지 않았다", places["D-1116 행"])
 
 
 if __name__ == "__main__":

@@ -359,7 +359,7 @@ class BlockedByTablesTest(unittest.TestCase):
                 self.assertEqual(details(verdict, qr.CODE_FORBIDDEN), ["forbidden-1"])
 
     def test_a_profile_phrase_that_grows_past_the_cap_after_normalizing_is_ignored_as_documented(self):
-        # 문서(D-1116·`accepted_phrases` 설명·상수 주석)에 적은 대로 — 원문이 프로필이 받는 60자 안이어도 `…`·`㈜` 처럼 NFKC 로 세 글자가 되는 글자가 하나라도 들어 정규화 뒤 60자를 넘으면 상한에서 버려져 걸지 않는다
+        # 문서(D-1116·`accepted_phrases` 설명·상수 주석)에 적은 대로 — 원문이 프로필이 받는 60자 안이어도 `…`·`㈜`·`ﬁ`·`㎏` 처럼 NFKC 로 둘 이상의 글자가 되는 글자가 하나라도 들어 정규화 뒤 60자를 넘으면 상한에서 버려져 걸지 않는다(세 글자가 되는 `…`·`㈜` 는 아래, 두 글자가 되는 `ﬁ`·`㎏` 은 다음 시험)
         limit = qr.MAX_FORBIDDEN_PHRASE_CHARS
         grows = ("a" * (limit - 1) + "…", "a" * (limit - 2) + "…", "a" * (limit - 1) + "㈜", "…" * (limit // 3 + 1))     # 원문 60·59·60·21자 — 정규화 뒤 62·61·62·63자
         fits = ("a" * (limit - 3) + "…", "…" * (limit // 3), "a" * limit)                                                  # 원문 58·20·60자 — 정규화 뒤 60자
@@ -372,6 +372,19 @@ class BlockedByTablesTest(unittest.TestCase):
             with self.subTest(fits=phrase):                                                                                  # 정규화 뒤 60자까지는 그대로 건다
                 fitted = check("문단: 앞 문장이에요 " + phrase + " 뒤 문장이에요", profile=profile(forbidden_phrases=(phrase,)))
                 self.assertEqual(details(fitted, qr.CODE_FORBIDDEN), ["forbidden-1"])
+
+    def test_a_profile_phrase_with_a_two_letter_character_is_ignored_at_raw_sixty_and_used_at_raw_fifty_nine_as_documented(self):
+        # 문서에 적은 `ﬁ`·`㎏`(NFKC 로 `fi`·`kg` 두 글자) 몫 — 원문 60자에 하나만 있어도 61자라 버려지고 59자까지는 쓰인다
+        limit = qr.MAX_FORBIDDEN_PHRASE_CHARS
+        for char in ("ﬁ", "㎏"):
+            over, fits = "a" * (limit - 1) + char, "a" * (limit - 2) + char                                                  # 원문 60자 → 정규화 뒤 61자 · 원문 59자 → 정규화 뒤 60자
+            with self.subTest(char=char):
+                self.assertEqual((len(qr.normalize_for_rules(char)), len(over), len(qr.normalize_for_rules(over)), len(fits), len(qr.normalize_for_rules(fits))), (2, limit, limit + 1, limit - 1, limit))
+                self.assertEqual(profile(forbidden_phrases=(over,)).forbidden_phrases, (over,))                              # 진짜 프로필은 받는다(원문은 상한 안)
+                ignored = check("문단: 앞 문장이에요 " + over + " 뒤 문장이에요", profile=profile(forbidden_phrases=(over,)))
+                self.assertNotIn(qr.CODE_FORBIDDEN, ignored.codes())
+                used = check("문단: 앞 문장이에요 " + fits + " 뒤 문장이에요", profile=profile(forbidden_phrases=(fits,)))
+                self.assertEqual(details(used, qr.CODE_FORBIDDEN), ["forbidden-1"])
 
 
 class BlockedByClaimsTest(unittest.TestCase):
@@ -655,6 +668,13 @@ class EdgeTest(unittest.TestCase):
         self.assertEqual(self.leaks("저는 AI 입니다. 저는\nAI 입니다.\n" + self.BODY), [("leak-01", 1, "body")])
         self.assertEqual(self.leaks("죄송합니다 저는\nAI 입니다.\n" + self.BODY), [("leak-01", 1, "body"), ("leak-05", 1, "head")])
 
+    # 걸침 짝은 (규칙 번호, 줄 번호) 로 견준다 — 번호만 보면 같은 규칙의 다른 줄에 걸친 맞춤 때문에 한 줄짜리 맞춤까지 body(반려)가 된다
+    def test_a_one_line_leak_at_the_head_stays_head_when_the_same_rule_spans_two_lines_further_down(self):
+        self.assertEqual(self.leaks("저는 AI 입니다.\n본문이에요.\n저는\nAI 입니다.\n끝이에요."), [("leak-01", 1, "head"), ("leak-01", 3, "body")])
+
+    def test_a_one_line_leak_at_the_tail_stays_tail_when_the_same_rule_spans_two_lines_further_up(self):
+        self.assertEqual(self.leaks("본문이에요.\n저는\nAI 입니다.\n본문이에요.\n저는 AI 입니다."), [("leak-01", 2, "body"), ("leak-01", 5, "tail")])
+
     def test_blank_lines_before_a_one_line_leak_do_not_turn_it_into_a_spanning_one(self):
         self.assertEqual(self.leaks("\n\n제목: 오늘의 습도\n" + self.BODY), [("leak-12", 3, "head")])
         self.assertEqual(self.leaks("\n \n  # 오늘의 습도\n" + self.BODY), [("leak-16", 3, "head")])
@@ -849,6 +869,25 @@ class ContractTest(unittest.TestCase):
         linked = check("[링크](http://a.example/b) 를 보세요.")                                                   # 대괄호 속 글이 자리표시 낱말이면 표 11번에 걸린다
         self.assertEqual((linked.verdict, set(linked.codes())), (qr.VERDICT_BLOCK, {qr.CODE_BROKEN_SHAPE, qr.CODE_AI_LEAK}))
         self.assertIn("leak-11", details(linked, qr.CODE_AI_LEAK))
+
+    def test_the_contract_text_says_the_user_sentences_error_comes_only_with_experience_given_and_the_link_line_gets_two_findings(self):
+        text = " ".join(reply_gate.__doc__.split())
+        for sentence in ("`user_sentences` 모양 오류의 CONTENT_INVALID(`experience_given=True` 일 때만",
+                         "`[링크](http://…) 글` 은 `AI_LEAK leak-11` 외에 `BROKEN_SHAPE placeholder` 도 함께 나 막힌다"):
+            with self.subTest(sentence=sentence[:24]):
+                self.assertIn(sentence, text)
+        for bad in (5, [5], ["가나다.", 5]):                                                       # ⓐ 모양이 틀린 `user_sentences` — 경험을 입력했을 때(True)만 부르는 쪽의 실수로 막고, 아니면(기본 False) 보지 않는다
+            with self.subTest(user_sentences=bad):
+                self.assertEqual(check("문단: 가나다라", experience_given=False, user_sentences=bad).verdict, qr.VERDICT_PASS)
+                with self.assertRaises(AppError) as caught:
+                    check("문단: 가나다라", experience_given=True, user_sentences=bad)
+                self.assertEqual(caught.exception.code, "CONTENT_INVALID")
+        for reply in ("[링크](http://a.example/b) 를 보세요.", "[링크](http://…) 글"):              # ⓑ 링크 줄 — 표 11번 말고 글 모양 깨짐(자리표시)도 함께 난다
+            with self.subTest(reply=reply):
+                linked = check(reply)
+                self.assertEqual((linked.verdict, set(linked.codes())), (qr.VERDICT_BLOCK, {qr.CODE_BROKEN_SHAPE, qr.CODE_AI_LEAK}))
+                self.assertEqual(details(linked, qr.CODE_BROKEN_SHAPE), ["placeholder"])
+                self.assertEqual(details(linked, qr.CODE_AI_LEAK), ["leak-11"])
 
     def test_it_returns_a_verdict_object_and_the_same_one_every_time(self):
         for reply in CLEAN_REPLIES + PositionTest.CORPUS:

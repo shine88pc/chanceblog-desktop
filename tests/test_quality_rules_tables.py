@@ -6,7 +6,7 @@
   2) 표 줄마다 — 줄마다 걸림 입력과 이웃 입력이 하나씩 있다('걸려야 하는 입력'에서는 그 줄이 걸리고 '이웃한(거의 같지만 걸리면 안 되는) 입력'에서는 걸리지 않는다). 입력이 없는 줄이 하나라도 있으면 빨갛다.
      줄 안의 맨 바깥 갈래(`|`)마다는 '그 갈래에 걸리는 입력이 그 줄 입력 가운데 하나는 있다' 만 본다(괄호 속 갈래마다 따로 입력이 있는 것은 아니다). 평범한 글 몇십 문장은 어느 줄에도 걸리지 않는다(오탐 0).
   3) 걸린 곳 — 원문 줄 번호와 구간, 한 줄에 한 번, 앞 빈 줄을 삼킨 맞춤도 내용이 있는 줄로, 정규화(NFKC·보이지 않는 글자)로 가려진 것도 잡되 위치는 원문 기준.
-  4) 사용자 금지 표현과 제목 표를 합쳐 건다 — 합침·대소문자·정규식 글자는 낱말 취급·중복·줄바꿈이 든 것 버림·본문에는 제목 표를 걸지 않음·표현 하나의 길이 상한(정규화 뒤 60자 — 프로필이 받는 원문 60자와 같은 숫자지만 `…`·`㈜` 이 든 표현은 원문이 60자 안이어도 넘을 수 있다).
+  4) 사용자 금지 표현과 제목 표를 합쳐 건다 — 합침·대소문자·정규식 글자는 낱말 취급·중복·줄바꿈이 든 것 버림·본문에는 제목 표를 걸지 않음·표현 하나의 길이 상한(정규화 뒤 60자 — 프로필이 받는 원문 60자와 같은 숫자지만 `…`·`㈜`·`ﬁ`·`㎏` 이 든 표현은 원문이 60자 안이어도 넘을 수 있다).
   5) 줄 이름표(`label`)의 괄호 속 보기가 자기 번호의 정규식에 걸린다(이름표가 서로 바뀌면 빨갛다) · 가져온 날이 모듈 머리말과 박제 파일에서 같다.
   6) 제목 후보는 줄마다 따로 건다 — 두 줄에 걸친 짝(`이것만⏎알면`)은 걸리지 않는다 · AI 흘림의 `leak_scan` 은 맞춤이 여러 줄에 걸친 줄을 따로 알린다(앞 빈 줄·한 줄 맞춤은 아니다).
 """
@@ -217,7 +217,7 @@ class LabelExamplesTest(unittest.TestCase):
                         self.assertIsNone(found, "이 허용 항목은 이제 필요 없다")
                     else:
                         self.assertIsNotNone(found, f"이름표의 보기가 자기 줄 정규식에 걸리지 않는다: {rule.label}")
-        self.assertGreaterEqual(seen, 30)
+        self.assertEqual(seen, 32)                                                    # 이 시험이 뽑는 보기 수(AI 흘림 표·제목 금칙 표 이름표의 따옴표 글과 괄호 표시) — 보기가 줄거나 늘면 이 숫자와 허용 목록을 함께 본다
 
     def test_the_allowed_exceptions_are_real_label_examples(self):
         for key in self.NOT_AN_INPUT:
@@ -241,6 +241,19 @@ class LabelExamplesTest(unittest.TestCase):
         self.assertIn("대박", qr.TITLE_BAN_RULES[3].label)
         self.assertIn("후기", qr.TITLE_BAN_RULES[13].label)
 
+    def test_the_label_of_title_rule_11_names_the_marks_it_catches(self):
+        rule = qr.TITLE_BAN_RULES[10]                                                 # 11번 — 괄호 속 보기가 없는 이름표라 위 보기 시험이 못 건다: 이름표의 낱말과 정규식이 같은 것을 가리킨다
+        self.assertEqual(rule.number, 11)
+        for word in ("느낌표", "물음표", "겹침"):
+            with self.subTest(word=word):
+                self.assertIn(word, rule.label)
+        for text in ("!!", "??", "?!", "!?!"):
+            with self.subTest(caught=text):
+                self.assertIsNotNone(re.search(rule.pattern, "제목 " + text, re.IGNORECASE))
+        for text in ("!", "?", "! ?"):
+            with self.subTest(single=text):
+                self.assertIsNone(re.search(rule.pattern, "제목 " + text, re.IGNORECASE))
+
 
 class LeakScanTest(unittest.TestCase):
     """`leak_scan` — `leak_hits` 와 같은 걸림에 더해, 정규식 맞춤이 둘 이상의 줄에 걸친 `(번호, 줄)` 을 따로 알린다(AI 흘림을 한 줄만 지워서는 조각이 남는 경우)."""
@@ -257,6 +270,15 @@ class LeakScanTest(unittest.TestCase):
                     self.assertEqual(qr.leak_scan(reply)[0], qr.leak_hits(reply))
         for text in self.ONE_LINE:
             self.assertEqual(qr.leak_scan(text)[0], qr.leak_hits(text))
+
+    def test_the_hits_come_in_position_order_even_when_the_rule_order_is_a_different_one(self):
+        # 걸림은 표 순서(규칙 1 → 5)로 모이지만 머리말대로 `leak_hits` 와 같은 튜플 — 줄 순서(1줄 → 3줄)로 정렬해 돌려준다
+        text = "죄송합니다.\n본문이에요.\n저는 AI 입니다."
+        hits, spanning = qr.leak_scan(text)
+        self.assertEqual([(hit.rule, hit.line) for hit in hits], [(5, 1), (1, 3)])
+        self.assertNotEqual([hit.rule for hit in hits], sorted(hit.rule for hit in hits))      # 규칙 순서와 줄 순서가 다른 입력이다(아니면 이 시험은 정렬을 못 지킨다)
+        self.assertEqual(hits, qr.leak_hits(text))
+        self.assertEqual(spanning, frozenset())
 
     def test_a_match_over_two_lines_is_spanning_on_the_line_it_starts(self):
         for rule, text in self.SPANNING:
@@ -446,7 +468,7 @@ class ForbiddenPhraseMergeTest(unittest.TestCase):
 
     def test_a_phrase_short_in_the_original_is_dropped_when_it_is_over_the_cap_after_normalizing(self):
         limit = qr.MAX_FORBIDDEN_PHRASE_CHARS
-        # (이름, 표현, 원문 글자 수, 정규화 뒤 글자 수, 쓰이는가) — `…` 는 NFKC 로 세 글자, `㈜` 도 세 글자(`(주)`)라 원문이 상한 안이어도 정규화 뒤 상한을 넘을 수 있다
+        # (이름, 표현, 원문 글자 수, 정규화 뒤 글자 수, 쓰이는가) — `…` 는 NFKC 로 세 글자, `㈜` 도 세 글자(`(주)`)라 원문이 상한 안이어도 정규화 뒤 상한을 넘을 수 있다(두 글자가 되는 `ﬁ`·`㎏` 도 같다 — `test_quality_rules_existing` 의 `PhraseCapSentenceTest` 가 그 경계를 짚는다)
         cases = (
             ("원문 58자 + `…` 하나", "a" * (limit - 3) + "…", limit - 2, limit, True),
             ("`…` 20개", "…" * (limit // 3), limit // 3, limit, True),
@@ -474,6 +496,15 @@ class ForbiddenPhraseMergeTest(unittest.TestCase):
         many = [f"표현{index}" for index in range(qr.MAX_FORBIDDEN_PHRASES + 3)]
         kept = qr.accepted_phrases(longs + many)
         self.assertEqual((len(kept), kept[0], kept[-1]), (qr.MAX_FORBIDDEN_PHRASES, "표현0", f"표현{qr.MAX_FORBIDDEN_PHRASES - 1}"))
+
+    def test_a_dropped_long_phrase_is_not_put_into_the_duplicate_memory_even_when_its_casefold_equals_a_kept_one(self):
+        # `a` 59개 + `ss`(61자)와 `a` 59개 + `ß`(60자)는 대소문자 접기(`casefold`)로 같은 말 — 긴 쪽을 버린 뒤에도 중복 기억에 넣으면 쓸 수 있는 짧은 쪽까지 버려진다
+        limit = qr.MAX_FORBIDDEN_PHRASE_CHARS
+        longer, shorter = "a" * (limit - 1) + "ss", "a" * (limit - 1) + "ß"
+        self.assertEqual((len(qr.normalize_for_rules(longer).strip()), len(qr.normalize_for_rules(shorter).strip())), (limit + 1, limit))      # 61자(버림) · 60자(쓰임)
+        self.assertEqual(qr.normalize_for_rules(longer).casefold(), qr.normalize_for_rules(shorter).casefold())                                  # 같은 말로 접힌다
+        self.assertEqual(qr.accepted_phrases([longer, shorter]), (shorter,))
+        self.assertEqual(qr.accepted_phrases([shorter, longer]), (shorter,))
 
     def test_matching_is_case_insensitive_and_regex_characters_are_plain_letters(self):
         self.assertEqual(numbers(qr.forbidden_hits("ZOOM 으로 해요", ["zoom"])), {1})
