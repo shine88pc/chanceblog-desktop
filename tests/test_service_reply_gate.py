@@ -889,6 +889,25 @@ class ContractTest(unittest.TestCase):
                 self.assertEqual(details(linked, qr.CODE_BROKEN_SHAPE), ["placeholder"])
                 self.assertEqual(details(linked, qr.CODE_AI_LEAK), ["leak-11"])
 
+    def test_the_four_answers_stopped_before_their_sentences_are_read_pass_a_wrong_shaped_user_sentences_even_with_experience_given(self):
+        # T4 — 계약 글 ⓐ 의 뒷구절 '기본값 False 에서는 … 예외 없이 지나간다' 를 글자 그대로 지킨다(동작은 위 시험이 지킨다).
+        # S3-2 — 그 뒤에 더한 구절: `True` 여도 빈 답·글이 아닌 답·너무 긴 답·공백이 길게 이어진 답은 문장을 살피기 전에 막혀 `user_sentences` 모양과 상관없이 예외 없이 막힘만 돌려준다
+        text = " ".join(reply_gate.__doc__.split())
+        for sentence in ("기본값 False 에서는 `user_sentences` 를 보지 않아 예외 없이 지나간다",
+                         "`True` 여도 빈 답·글이 아닌 답·너무 긴 답·공백이 길게 이어진 답은 문장을 살피기 전에 막히므로 이 넷은 `user_sentences` 모양이 틀려도 예외 없이 막힘만 돌려준다"):
+            with self.subTest(sentence=sentence[:24]):
+                self.assertIn(sentence, text)
+        stopped = ((qr.CODE_EMPTY, ""), (qr.CODE_EMPTY, " \n  "), (qr.CODE_NOT_TEXT, None), (qr.CODE_NOT_TEXT, 5),
+                   (qr.CODE_TOO_LONG, "가" * (qr.reply_limit(qr.KIND_BODY, None, None) + 1)), (qr.CODE_WHITESPACE, "가나다" + " " * (qr.MAX_WHITESPACE_RUN + 50) + "라마바"))
+        for bad in (5, [5], ["가나다.", 5]):
+            for code, reply in stopped:
+                with self.subTest(user_sentences=bad, code=code, reply=repr(reply)[:12]):
+                    verdict = check(reply, experience_given=True, user_sentences=bad)
+                    self.assertEqual((verdict.verdict, verdict.codes()), (qr.VERDICT_BLOCK, (code,)))
+        with self.assertRaises(AppError) as caught:                                                # 대조 — 문장을 살피는 보통 글은 같은 입력에서 부르는 쪽의 실수로 막힌다
+            check("문단: 가나다라", experience_given=True, user_sentences=5)
+        self.assertEqual(caught.exception.code, "CONTENT_INVALID")
+
     def test_it_returns_a_verdict_object_and_the_same_one_every_time(self):
         for reply in CLEAN_REPLIES + PositionTest.CORPUS:
             first, second = check(reply), check(reply)

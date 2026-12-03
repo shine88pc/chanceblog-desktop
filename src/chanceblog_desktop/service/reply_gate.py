@@ -13,7 +13,7 @@
        `grounded_numbers`: **근거가 되는 숫자들**(요청서 재료에 있던 숫자 — `quality_rules.number_keys(재료 글)` 이나 숫자 목록). None(기본)이면 숫자 관문을 건너뛴다. 주면 그 밖의 숫자가 한 군데라도 있으면 막는다(줄 머리 '1.' 같은 목록 번호는 뺀다).
        `target_chars`: 이 답의 목표 분량(글자 수). 읽을 수 있는 길이 상한은 그 3배(`reply_limit`)다 — 없으면 프로필의 글 길이 상한(본문)·제목 길이 상한(제목)을 목표로 본다.
   출력  `ReplyVerdict(verdict, findings, chars, limit, truncated)`. 예외를 내지 않는다(부르는 쪽 실수만 낸다 — `kind`·`target_chars` 모양 오류와 `forbidden`·`local_paths`·`grounded_numbers` 가 글도 목록도 아닌 경우의 ValueError,
-       `user_sentences` 모양 오류의 CONTENT_INVALID(`experience_given=True` 일 때만 — 기본값 False 에서는 `user_sentences` 를 보지 않아 예외 없이 지나간다), 프로필의 길이 속성(`max_chars`·`max_title_chars`·`paragraph_max_chars`)이 숫자가 아닐 때의 TypeError, 프로필의 `forbidden_phrases` 가 글도 목록도 아닌 경우의 ValueError —
+       `user_sentences` 모양 오류의 CONTENT_INVALID(`experience_given=True` 일 때만 — 기본값 False 에서는 `user_sentences` 를 보지 않아 예외 없이 지나간다. `True` 여도 빈 답·글이 아닌 답·너무 긴 답·공백이 길게 이어진 답은 문장을 살피기 전에 막히므로 이 넷은 `user_sentences` 모양이 틀려도 예외 없이 막힘만 돌려준다), 프로필의 길이 속성(`max_chars`·`max_title_chars`·`paragraph_max_chars`)이 숫자가 아닐 때의 TypeError, 프로필의 `forbidden_phrases` 가 글도 목록도 아닌 경우의 ValueError —
        마지막 둘은 프로필이 검증을 거친 값이라 평소에는 나지 않고 메시지에 값이 들지 않는다; 답이 글이 아닌 것은 실수가 아니라 막힘 NOT_TEXT 다). 같은 입력이면 늘 같은 결과다.
        `findings` 는 막힘 먼저·위치 순이며 각 `ReplyFinding` 에 이유 코드(`CODE_*`)·세부·쉬운 한국어 이름·원문 위치(`start`~`end`, 줄 번호)가 있다. **걸린 글은 담지 않는다** — 필요하면 원문을 `start`~`end` 로 잘라 보인다.
   막힘(`VERDICT_BLOCK`): 글이 아님·빈 답·너무 김·공백이 너무 길게 이어짐 · 키 같은 비밀 모양 · 이 PC 의 폴더 경로 · 주민등록번호·카드 번호 모양 · AI 흘림(표 16줄) · 제목 금칙(제목 종류만, 표 14줄) · 사용자 금지 표현 ·

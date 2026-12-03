@@ -379,6 +379,22 @@ class DocumentedAdviceTest(unittest.TestCase):
         self.assertEqual([(hit.rule, hit.line) for hit in qr.leak_hits(spaces)], [(12, 2)])
         self.assertEqual(len(qr.numbers_in("x" * (qr.REPLY_LIMIT_MAX * 2) + " 7")), 1)
 
+    def test_the_note_on_the_line_check_says_a_lone_hash_line_counts_as_many_lines_and_that_errs_toward_rejecting(self):
+        # T3 — `_spans_lines` 설명: `#` 만 있는 줄은 규칙 16 의 끝 `\s` 가 줄바꿈을 삼켜 두 줄에 걸친 맞춤이 되고, 그것을 여러 줄로 보는 쪽이 반려 쪽으로 안전하다
+        text = " ".join(qr._spans_lines.__doc__.split())
+        for needle in ("`#⏎오늘의 습도`", "여러 줄로 본다", "반려 쪽으로 안전하다"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+        hits, spanning = qr.leak_scan("앞 줄이에요.\n#\n오늘의 습도")
+        self.assertEqual(([(hit.rule, hit.line) for hit in hits], sorted(spanning)), ([(16, 2)], [(16, 2)]))   # 둘째 줄의 `#` 가 다음 줄까지 걸친다 — 여러 줄 맞춤
+        hits, spanning = qr.leak_scan("# 오늘의 습도")
+        self.assertEqual(([(hit.rule, hit.line) for hit in hits], spanning), ([(16, 1)], frozenset()))          # 대조 — 같은 줄 안이면 한 줄 맞춤
+
+    def test_the_phrase_filter_the_consumers_call_is_a_public_callable_name_of_this_module(self):
+        # Q3-2 — `accepted_phrases`: 소비자(`service/reply_gate`·AI-1b 의 '일부 금지 표현이 쓰이지 않았다' 안내)가 부르는 이름이라 `__all__` 에서 빠지면 공개 면을 훑는 쪽에게 안 보인다
+        self.assertIn("accepted_phrases", qr.__all__)
+        self.assertTrue(callable(qr.accepted_phrases))
+
 
 class PlainSourceTest(unittest.TestCase):
     def test_the_module_has_no_io_or_clock_or_random_imports(self):

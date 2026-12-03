@@ -10,11 +10,14 @@
   5) 금지 표현 길이 상한을 '정규화 뒤 글자 수'로 센다는 것과 그 결과(원문이 60자 안이어도 `…`·`㈜`·`ﬁ`·`㎏` 처럼 정규화로 둘 이상의 글자가 되는 글자가 들어 정규화 뒤 60자를 넘으면 버려진다)를
      결정 D-1116 행·`accepted_phrases` 설명·상수 `MAX_FORBIDDEN_PHRASE_CHARS` 의 주석 셋이 같은 말과 코드가 내는 같은 숫자(`…` 는 62자·58자·60자, `ﬁ`·`㎏` 은 61자·59자·60자)로 적는다 —
      실제 동작은 `test_quality_rules_tables`(경계 시험)·`test_service_reply_gate`(진짜 프로필)가 지킨다.
+  6) 위 세 곳이 하는 숫자 아닌 말도 코드와 맞는다 — `accepted_phrases` 는 버린 까닭을 알려 주지 않고 경고도 내지 않는다(설명의 '왜 버렸는지까지는 알려 주지 않는다'·행의 '알 수 없고'),
+     행(D-1116 ①)은 '버린 수를 알리는' 새 공개 이름만 없다고 적고(`leak_scan`·`MAX_FORBIDDEN_PHRASE_CHARS` 같은 새 공개 이름은 있다) 상수 주석의 비용 말은 '수 초에서 십수 초'다.
 """
 import json
 import re
 import sys
 import unittest
+import warnings
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -203,6 +206,37 @@ class PhraseCapSentenceTest(unittest.TestCase):
                 with self.subTest(place=place, needle=needle):
                     self.assertIn(needle, places[place])
         self.assertIn("새 공개 이름은 만들지 않았다", places["D-1116 행"])
+
+    def test_the_texts_say_the_reason_a_phrase_was_dropped_is_not_told_and_the_return_value_carries_none(self):
+        # T2 — 설명의 '왜 버렸는지까지는 알려 주지 않는다'·행의 '알 수 없고': 길이·줄바꿈·글이 아님·빈 것·되풀이 어느 까닭으로 버려도 돌려주는 것은 쓰인 표현의 튜플 하나뿐이라 까닭이 남지 않는다
+        places = self.places()
+        self.assertIn("왜 버렸는지까지는 알려 주지 않는다", " ".join(places["accepted_phrases 설명"].split()))
+        self.assertIn("왜 버렸는지까지는 알 수 없고", places["D-1116 행"])
+        for reason, dropped in (("너무 김", "a" * (qr.MAX_FORBIDDEN_PHRASE_CHARS + 1)), ("줄바꿈", "가\n나"), ("글이 아님", 5), ("빈 것", "  "), ("되풀이", "가나다")):
+            with self.subTest(reason=reason):
+                kept = qr.accepted_phrases(["가나다", dropped])
+                self.assertEqual((type(kept), kept), (tuple, ("가나다",)))                          # 까닭이 달라도 같은 모양·같은 값 — 까닭을 담을 자리가 없다
+
+    def test_a_dropped_phrase_raises_no_warning_and_changes_no_return_shape(self):
+        # T7 — 위 시험의 '신호 없이(예외·경고·바뀐 반환 모양 없이)' 가운데 경고를 실제로 모아 본다: 버린 까닭이 여럿이어도 경고가 하나도 없다
+        limit = qr.MAX_FORBIDDEN_PHRASE_CHARS
+        listed = ("가나다", "a" * (limit - 1) + "ﬁ", "라마바", "a" * (limit - 1) + "…", "가\n나", 5, None, "  ", "가나다")
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            kept = qr.accepted_phrases(listed)
+        self.assertEqual(([str(item.message) for item in caught], type(kept), kept), ([], tuple, ("가나다", "라마바")))
+
+    def test_the_decision_row_says_only_the_dropped_count_has_no_new_public_name_and_the_constant_comment_gives_the_measured_range(self):
+        # S3-1 — 행 ① 의 '새 공개 이름은 만들지 않았다' 는 너무 넓었다(이 갈래는 `leak_scan`·`MAX_FORBIDDEN_PHRASE_CHARS` 같은 새 공개 이름을 만들었다) — 만들지 않은 것은 '버린 수를 알리는' 이름이다.
+        # Q3-4 — 상수 주석의 비용 말은 '수십 초' 가 아니라 '수 초에서 십수 초'
+        places = self.places()
+        self.assertIn("왜 버렸는지까지는 알 수 없고 버린 수를 알리는 새 공개 이름은 만들지 않았다", places["D-1116 행"])
+        for name in ("leak_scan", "MAX_FORBIDDEN_PHRASE_CHARS"):
+            self.assertIn(name, qr.__all__)                                                          # 새 공개 이름이 아주 없다는 말이 아니다 — 이 둘은 이 갈래가 새로 만든 공개 이름이다
+        counting = [name for name in qr.__all__ if any(word in name.lower() for word in ("drop", "discard", "skip", "unused", "reject", "omit", "ignore"))]
+        self.assertEqual(counting, [])                                                               # 버린 수를 알리는 공개 이름은 정말 없다 — 생기면 이 시험과 행 ① 을 함께 고친다
+        self.assertIn("긴 표현 200개를 한 줄에 걸면 수 초에서 십수 초가 걸려서 둔다", places["상수 주석"])
+        self.assertNotIn("수십 초", places["상수 주석"])
 
 
 if __name__ == "__main__":
