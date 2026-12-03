@@ -570,6 +570,13 @@ def edit_state(detail):
     return {"allowed": not locked, "locked": locked, "resets": resets}
 
 
+def edit_same(first, second):
+    """두 `(제목, 본문)` 이 **저장하면 같은 글**인가 — 고친 곳이 있는지·저장할 것이 있는지를 가르는 단 하나의 견줌이다(`고친 곳 있음` 과 `저장했더니 바뀐 곳 없음` 이 어긋나지 않게).
+    저장 쪽(어댑터·가짜 공급자)이 제목은 앞뒤 공백을 떼고 저장하므로 제목은 **앞뒤 공백을 뗀 글로** 견주고, 본문은 **한 글자도 만지지 않고** 견준다 — 본문의 앞뒤 공백·줄바꿈을 고친 것은 서비스도
+    새 판으로 보므로 여기서 떼면 저장할 수 있는 고침이 '고친 곳 없음' 이 된다."""
+    return (first[0].strip(), first[1]) == (second[0].strip(), second[1])
+
+
 def status_lines(pairs):
     """((플랫폼, 상태), …) → '플랫폼 · 상태' 줄들(이름이 없는 열쇠는 건너뛴다)."""
     return [f"{platform_name(key)} · {status_text(status)}" for key, status in pairs if platform_name(key)]

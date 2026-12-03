@@ -325,6 +325,114 @@ class PostEditNavLeaveQtTest(Base):
         self.assertEqual((provider.projects[project_id].revision, window.state.posts.edit_mode, window.state.page), (2, "", "posts"), "저장은 끝까지 끝난다")
 
 
+class PostEditNavPressQtTest(Base):
+    """고침 라운드 1(R7·R8) — 독립 검증 Q 가 변이로 놓친 접점과, 그가 확인창이 겹치는 길로 보아 문제가 없다고 한 모양을 시험으로 못박는다(창 위젯·진짜 셸)."""
+
+    def test_a_second_ctrl_s_while_the_save_confirm_is_open_saves_nothing_and_the_dialog_stays(self):
+        """R7(변이 QM20: 확인창이 떠 있어도 Ctrl+S 가 저장을 시작한다) — 승인한 글을 고쳐 Ctrl+S 하면 '승인이 풀려요' 확인창이 뜬다. 그 창이 떠 있는 채 Ctrl+S 를 또 눌러도 저장은 시작되지 않고 판은 그대로며 확인창은 그대로 떠 있다.
+        막는 장치가 둘이다(`post_edit_shortcut` 의 확인창 보호막과 `post_edit_save` 안의 둘째 방어) — 하나만 빠지면 사용자가 보는 일은 같아서 이 시험은 **둘 다 빠진 모양**에서 빨개진다. 보호막 하나씩은
+        순수 시험(`test_ui_posts_edit_core.PostEditShellRoutesTest`)이 따로 본다."""
+        window, provider, project_id = self.with_post(LONG, title="승인된 글")
+        self.approved(window)
+        card = self.start_edit(window)
+        card.body_input.insertPlainText("더. ")
+        self.settle(3)
+        QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier)
+        self.settle(4)
+        self.assertTrue(window.dialog.is_open, "승인한 글을 고치면 저장 전에 먼저 묻는다")
+        self.assertEqual(provider.projects[project_id].revision, 1)
+        asked = self.spy(window)
+        QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier)                                  # 확인창이 떠 있는 채 한 번 더
+        self.settle(6)
+        self.assertEqual((provider.projects[project_id].revision, window.state.posts.pending_edit(), window.dialog.is_open, asked), (1, False, True, []), "확인창이 떠 있는 동안 Ctrl+S 는 아무것도 하지 않는다")
+        self.dialog_buttons(window)[T["post_edit_save_cancel"]].click()
+        self.settle(4)
+        self.assertEqual((provider.projects[project_id].revision, window.state.posts.edit_mode, window.dialog.is_open), (1, "editing", False), "계속 고치기 — 아무것도 저장되지 않았다")
+
+    def test_a_menu_press_while_a_review_is_running_goes_there_and_is_not_refused_by_the_edit_guard(self):
+        """R8(변이 QM31: 셸 `go()` 의 '저장 중이면 안내만' 문턱이 글 쓰기 전반으로 넓어진다) — 문턱은 **글 고치기 저장이 도는 중**에만 메뉴를 막는다. 검토 같은 다른 쓰기가 도는 중에는 이동 규칙(NAV)의 옛 약속대로
+        메뉴가 그냥 가고 안내도 없다(위의 `a_press_while_saving_is_refused` 와 한 쌍 — 저장 중에는 막고 검토 중에는 막지 않는다)."""
+        window, provider, project_id = self.with_post(LONG, title="검토가 도는 중에 메뉴")
+        self.buttons(window.screen_widget)[T["post_review_start"]].click()
+        self.settle()
+        form = window.post_pages_form
+        self.assertIsNotNone(form)
+        for name, value in RAW_FIELDS.items():
+            form.inputs[name].setText(value)
+        provider.delay = 1.5
+        form.start_button.click()
+        self.wait_for(lambda: window.state.posts.busy)
+        self.assertFalse(window.state.posts.pending_edit(), "도는 쓰기는 검토다 — 고치기 저장이 아니다")
+        window.toast._expire()
+        window.nav_buttons["history"].click()
+        self.settle(6)
+        shown = window.toast.text() if window.toast.isVisible() else ""
+        self.assertEqual((window.state.page, shown == T["post_busy"]), ("history", False), "검토가 도는 중에는 메뉴가 그냥 간다 — 고치기 저장처럼 안내로 막지 않는다")
+        self.wait_for(lambda: not window.state.posts.busy)
+        self.settle(8)
+
+    def test_a_window_close_while_the_menu_dialog_is_open_keeps_the_text_and_turns_the_dialog_into_the_close_shape(self):
+        """확인창(세 갈래)이 이미 떠 있는 채 창 닫기(X·Alt+F4)가 겹쳐도 고친 글은 조용히 사라지지 않는다 — 창은 그대로 있고 확인창은 '앱 닫기' 모양(`저장 안 하고 닫기`)으로 바뀌며 `계속 고치기` 는 아무것도 바꾸지 않는다.
+        그 뒤 다시 닫기 → `저장` 을 고르면 저장하고 닫힌다."""
+        window, provider, project_id = self.dirty(LONG, title="겹침 A")
+        typed = window._post_edit_card().body_text()
+        self.press(window, "history")
+        self.assertTrue(window.dialog.is_open)
+        self.assertEqual(self.choices(window), [T["post_edit_choice_save"], T["post_edit_choice_leave"], T["post_edit_choice_stay"]])
+        window.close()
+        self.settle(8)
+        self.assertTrue(window.isVisible(), "확인창이 떠 있어도 창 닫기는 고친 글을 버리고 닫히지 않는다")
+        self.assertTrue(window.state.posts.edit_dirty)
+        self.assertEqual(self.choices(window), [T["post_edit_choice_save"], T["post_edit_choice_close"], T["post_edit_choice_stay"]], "앱 닫기 모양의 세 갈래(`저장 안 하고 닫기`)")
+        self.dialog_key(window, "stay").click()
+        self.settle(6)
+        card = window._post_edit_card()
+        self.assertEqual((window.dialog.is_open, card.body_text() == typed, window.state.page, window.state.posts.edit_mode), (False, True, "posts", "editing"), "계속 고치기 — 아무것도 바뀌지 않았다")
+        window.close()
+        self.settle(8)
+        self.assertTrue(window.dialog.is_open)
+        self.dialog_key(window, "save").click()
+        self.wait_write(window)
+        self.settle(8)
+        self.assertEqual(provider.projects[project_id].revision, 2)
+        self.assertFalse(window.isVisible(), "저장이 끝난 뒤 닫는다")
+
+    def test_a_window_close_while_the_approval_confirm_is_open_keeps_the_text_and_the_save_choice_saves_once(self):
+        """승인한 글을 고쳐 Ctrl+S → '승인이 풀려요' 확인창이 떠 있을 때 창 닫기: 같은 약속(글이 남는다)이고 `저장` 을 고르면 **확인창을 또 띄우지 않고** 저장한 뒤 닫히며 승인이 풀린다."""
+        window, provider, project_id = self.with_post(LONG, title="겹침 B")
+        self.approved(window)
+        self.start_edit(window)
+        self.type_more(window)
+        QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier)
+        self.settle(6)
+        self.assertTrue(window.dialog.is_open)
+        self.assertEqual(sorted(self.dialog_buttons(window)), sorted([T["post_edit_save_cancel"], T["post_edit_save_ok"]]), "승인 확인창의 단추는 둘뿐이다")
+        asked = self.spy(window)
+        window.close()
+        self.settle(8)
+        self.assertTrue(window.isVisible())
+        self.assertEqual(provider.projects[project_id].revision, 1, "아직 아무것도 저장되지 않았다")
+        self.assertTrue(window.dialog.is_open)
+        self.assertEqual(self.choices(window), [T["post_edit_choice_save"], T["post_edit_choice_close"], T["post_edit_choice_stay"]])
+        self.dialog_key(window, "save").click()
+        self.wait_write(window)
+        self.settle(8)
+        stored = provider.projects[project_id]
+        self.assertEqual((stored.revision, stored.variants[posts.PAGES].status, asked.count("show_dialog")), (2, st.DRAFT_GENERATED, 0), "저장하고 닫혔고 승인이 풀렸으며 확인창은 한 번 더 뜨지 않았다")
+
+    def test_escape_on_the_close_shaped_dialog_is_keep_editing(self):
+        window, provider, project_id = self.dirty(LONG, title="겹침 C")
+        typed = window._post_edit_card().body_text()
+        window.close()
+        self.settle(8)
+        self.assertTrue(window.dialog.is_open)
+        QTest.keyClick(window, Qt.Key_Escape)
+        self.settle(6)
+        card = window._post_edit_card()
+        self.assertEqual((window.dialog.is_open, window.isVisible(), card is not None and card.body_text() == typed, window.state.posts.edit_mode), (False, True, True, "editing"), "앱 닫기 모양의 확인창에서도 Esc 는 계속 고치기다")
+        self.assertEqual(provider.projects[project_id].revision, 1)
+
+
 class PostEditNavEscapeQtTest(Base):
     """Esc — 고치는 중이면 글 고치기의 규칙(`취소` 와 같다), 고치지 않는 글 상세는 이동 규칙(목록으로) — 서로 부딪치지 않는다."""
 
@@ -493,7 +601,7 @@ class PostEditNavOperatorPathQtTest(Base):
         self.assertEqual(asked.count("show_choice_dialog"), 4, "세 갈래 확인창은 누른 만큼만 — ④ ⑤ ⑥ ⑦ 에 한 번씩이고 그 밖에는 한 번도 뜨지 않았다")
 
 
-in_both_worlds(PostEditNavAskQtTest, PostEditNavLeaveQtTest, PostEditNavEscapeQtTest)
+in_both_worlds(PostEditNavAskQtTest, PostEditNavLeaveQtTest, PostEditNavPressQtTest, PostEditNavEscapeQtTest)
 
 
 if __name__ == "__main__":

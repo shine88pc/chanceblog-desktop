@@ -296,7 +296,7 @@ class PostFlowMixin:
             apply_status(self._post_edit_card(), posts.edit_view())
 
     def post_edit_reset(self):
-        """`처음 상태로` — 칸을 읽은 그대로의 글로 되돌린다(Ctrl+Z 로 방금 고친 글로 다시 돌아갈 수 있다)."""
+        """`처음 상태로` — 칸을 읽은 그대로의 글로 되돌린다(제목 칸·본문 칸 각각에서 Ctrl+Z 한 번으로 그 칸의 방금 고친 글로 다시 돌아갈 수 있다 — 두 칸 모두 한 번의 편집으로 바꾼다)."""
         posts = self.state.posts
         original = posts.edit_reset_text()
         card = self._post_edit_card()
@@ -338,9 +338,13 @@ class PostFlowMixin:
         """`저장`(Ctrl+S) — 칸의 글을 이때 한 번 읽어 컨트롤러에 넘긴다. **저장하면 '글 만듦' 으로 돌아가는 플랫폼이 있으면 확인창이 먼저**다(`by_choice` — 세 갈래 확인창의 `저장` 은 그 글에 같은 말이 이미 있어 다시 묻지 않는다).
         `after` 는 저장이 끝난 뒤 이어서 할 일이다. 저장하지 못하면 고친 글은 칸에 그대로 있고 이유가 편집 카드 안에 보인다."""
         posts = self.state.posts
-        card = self._post_edit_card()
-        if card is None or posts.edit_mode != "editing":
+        if posts.edit_mode != "editing":
             return None
+        if self.dialog.is_open and not by_choice:                                     # 다른 확인창이 떠 있다 — 접근성 동작으로 가려진 `저장` 이 눌려도 그 창이 먼저다(저장 확인을 건너뛰고 저장하지 않는다)
+            return "dialog-open"
+        card = self._post_edit_card()
+        if card is None:
+            return self._post_edit_no_card(after)
         title, body = card.title_text(), card.body_text()
         if self.state.save_blocked():
             self._notify_restoring()
@@ -350,16 +354,23 @@ class PostFlowMixin:
             self.notify(T["post_edit_why_clean"])
             return "unchanged"
         dialog = posts.edit_save_dialog()
-        if dialog is not None and not by_choice and not self.dialog.is_open:
+        if dialog is not None and not by_choice:
             self.show_dialog(dialog["title"], dialog["body"], ok=dialog["ok"], cancel=dialog["cancel"], on_ok=lambda: self._post_edit_start_save(after), safe_focus=True, on_cancel=posts.discard_edit_confirm)
             return "asked"
         return self._post_edit_start_save(after)
+
+    def _post_edit_no_card(self, after):
+        """고치던 글을 칸에서 읽을 수 없다(화면에 편집 카드가 없다 — 글 읽기가 실패해 오류 카드가 보이는 중이다) — **저장하지 못하는 `저장` 은 이유를 한 줄로 말한다**. 고친 글은 컨트롤러에 그대로 있고 글을 다시 읽으면
+        칸이 돌아온다. 이어서 하려던 일(`after` — 나가기·닫기)은 하지 않았다고 같은 알림이 말한다(말없이 버리지 않는다)."""
+        self.state.posts.discard_edit_leave()
+        self.notify(T["post_edit_no_card"].format(retry=T["post_retry"]) + (T["post_edit_no_card_after"] if after is not None else ""))
+        return "no-card"
 
     def _post_edit_start_save(self, after):
         posts = self.state.posts
         card = self._post_edit_card()
         if card is None:
-            return None
+            return self._post_edit_no_card(after)
         self._post_edit_after = after
         status, _job = posts.start_edit_save(card.title_text(), card.body_text(), **self.posts_write_bridge.callbacks())
         if status == "started":
@@ -422,6 +433,8 @@ class PostFlowMixin:
             self._render_posts()
             card = self._post_edit_card()
             if card is not None:
+                if self.state.posts.edit_adopt_readback(card.title_text(), card.body_text()):       # 칸이 글을 조금 바꿔 돌려주면(줄 구분 글자·공백 글자·맨 앞 보이지 않는 글자) 칸의 글이 '고친 곳' 의 기준이다 — 안 쳤는데 고친 곳이 있다고 하지 않는다
+                    apply_status(card, self.state.posts.edit_view())
                 card.focus_for(self.state.posts.edit_focus)
         elif kind == "copy":
             self._post_open_copy(found)
