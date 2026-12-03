@@ -23,6 +23,7 @@ from .candidates import FakeCandidatesProvider
 from .candidates_view import CandidatesController
 from .drafts import FakeDraftsProvider
 from .drafts_view import DraftsController
+from .flow_view import FlowGuide
 from .seeds import FakeSeedsProvider
 from .seeds_view import SeedsController
 from .jobs import JobFailure, JobRunner
@@ -206,6 +207,13 @@ class AppState:
         self.pages_provider = pages if pages is not None else (paired_pages() if paired_pages else FakePagesProvider())
         self.pages = PagesController(self.pages_provider, self.runner)
         self.pages.posts_changed = self._posts_epoch_up
+        # 글 검토의 진행 안내(FLOW, 결정 D-1080) — 컨트롤러 셋에 짧은 걸이를 이어 준다: 글에 대한 쓰기가 시작되면 세 곳의 지난 알림을 거두고, 칩·Blogger 카드를 만지면 고정 줄이 따라갈 채널을 바꾸고, 알림은 지금 상태에서 참일 때만 그린다
+        self.flow = FlowGuide(self)
+        self.posts.write_started = self.pages.write_started = self.blogger.write_started = self.flow.write_started
+        self.posts.chosen = self.flow.chosen
+        self.blogger.touched = self.flow.touched
+        self.pages.notice_guard = self.flow.guard_pages
+        self.blogger.notice_guard = self.flow.guard_blogger
         # 사진 정리(사진 연동 2단계, D-499) — 사진 파일을 읽기만 하는 짝 공급자(`ui/photo_adapter.py`). 사진 목록은 초안 컨트롤러(`self.drafts.photos`)가 들고 있고 저장한 초안을 저장·열기·지우기할 때 초안 공급자가 함께 다룬다(3단계). 짝이 없으면(예시 화면·시험) 파일을 읽지 않는 가짜다
         paired_photos = getattr(self.provider, "photos_provider", None)
         self.drafts.photos.provider = photos if photos is not None else (paired_photos() if paired_photos else FakePhotoProvider())
@@ -266,6 +274,7 @@ class AppState:
         """글 상세를 닫았다(`목록으로`·Esc·같은 메뉴 다시 누르기·글이 없어졌다·예상 못 한 오류) — 일부러 열고 닫은 뒤에는 따로 둔 글이 있어도 낡은 `이어서 보기` 한 줄을 거둔다(NAV, 검증 S F1).
         메뉴를 떠나며 따로 두는 길(`nav_root.park_post`)은 상세를 닫은 **뒤에** 새 한 줄을 둔다 — 그 한 줄은 이 신호가 지우지 않는다."""
         self.resume = None
+        self.flow.reset()                                            # 고정 줄이 따라가던 Blogger 칸도 글과 함께 놓는다(FLOW)
 
     def writers_busy(self):
         """복원이 바꾸는 파일(글 보관함·주제 보관함·채널 프로필·Seed)에 쓰는 일이 도는 중인가 — 그런 일이 도는 동안은 복원을 시작하지 않는다(`BackupController.restore_gate`). 저장한 초안은 목록·열기도 같은 작업 이름이라 함께 센다(잠깐이라 조심하는 쪽이다)."""
@@ -550,7 +559,7 @@ class AppState:
         """글 검토 화면 뷰모델 — 만드는 일은 `PostsController.view`(순수)가 한다. 읽기 오류의 진단 정보는 홈과 같은 규칙(오류 코드·시각뿐)이다."""
         failure = self.posts.detail_failure if self.posts.detail_state == "error" else self.posts.failure
         failed_at = self.posts.detail_failed_at if self.posts.detail_state == "error" else self.posts.failed_at
-        return self.posts.view(diagnostic_text(failure, failed_at) if failure else "")
+        return self.flow.apply(self.posts.view(diagnostic_text(failure, failed_at) if failure else ""))       # 윗 알림은 지금 상태에서 참인 것만, 글 상세 위 고정 줄은 `flow` 로(FLOW, D-1080)
 
     def history_view(self):
         """발행 기록 화면 뷰모델 — 만드는 일은 `HistoryController.view`(순수)가 한다. 읽기 오류(목록·작업 로그)의 진단 정보는 홈과 같은 규칙(오류 코드·시각뿐)이다."""

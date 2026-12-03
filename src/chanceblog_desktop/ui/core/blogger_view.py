@@ -44,6 +44,9 @@ def _stamped(item, epoch):
 
 class BloggerController:
     save_gate = None                                         # 복원이 도는 중이면 참을 돌려주는 함수 — `AppState` 가 이어 준다(복원 중에는 쓰기를 시작하지 않는다)
+    write_started = None                                     # 글에 대한 쓰기(검토·승인·승인 취소·저장)를 시작할 때 부르는 함수 — 진행 안내가 세 곳의 지난 알림을 거두게 이어 준다(FLOW, D-1080)
+    touched = None                                           # 카드(칸 고르기·글 쓰기 단추)를 만졌을 때 부르는 함수 — 진행 안내 줄이 이 칸을 따라가게 한다(FLOW)
+    notice_guard = None                                      # 카드 알림을 그리기 전에 부르는 함수 `(알림, 칸의 상태) → 알림 또는 None` — 지금 상태에서 참이 아닌 문장을 거른다(FLOW)
 
     def __init__(self, provider, runner):
         self.provider, self.runner = provider, runner
@@ -325,6 +328,8 @@ class BloggerController:
         if key not in SLOTS:
             return False
         self.slot, self.approve_asked, self.save_asked, self.label_problem = key, None, None, ""
+        if self.touched is not None:
+            self.touched()
         return True
 
     # ---- 검토·승인·승인 취소·초안 저장(쓰기) ----
@@ -442,6 +447,10 @@ class BloggerController:
         self.pending = {"kind": kind, **payload}
         if kind in ("review", "approve", "revoke", "save"):
             self.post_notice = None
+            if self.write_started is not None:
+                self.write_started()
+            if self.touched is not None:
+                self.touched()
         else:
             self.notice = None
         return "started", job
@@ -682,7 +691,10 @@ class BloggerController:
             name = SLOT_NAMES[key]
             status = rules.status_text(slot_post.status if slot_post is not None else st.NOT_STARTED)
             chips.append({"key": key, "name": name, "text": T["bg_chip"].format(slot=name, status=status), "a11y": T["bg_chip_a11y"].format(slot=name, status=status), "selected": key == self.slot})
-        return {**base, "state": "normal", "chips": chips, "chips_a11y": T["bg_chip_pick_a11y"], "panel": self._panel_view(post)}
+        panel = self._panel_view(post)
+        if self.notice_guard is not None:
+            base = {**base, "notice": self.notice_guard(base["notice"], panel["status"])}                    # 지금 상태에서 참이 아닌 문장은 내지 않는다(FLOW, 상태 × 문장 표)
+        return {**base, "state": "normal", "chips": chips, "chips_a11y": T["bg_chip_pick_a11y"], "panel": panel}
 
     def blocking_view(self):
         failure = self.blocking
