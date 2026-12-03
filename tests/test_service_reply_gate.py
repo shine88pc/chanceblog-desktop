@@ -359,13 +359,19 @@ class BlockedByTablesTest(unittest.TestCase):
                 self.assertEqual(details(verdict, qr.CODE_FORBIDDEN), ["forbidden-1"])
 
     def test_a_profile_phrase_that_grows_past_the_cap_after_normalizing_is_ignored_as_documented(self):
-        # 문서(D-1116·`accepted_phrases` 설명)에 적은 좁은 예외 — 프로필이 받는 원문 60자 안이어도 `…` 처럼 정규화로 늘어나는 글자뿐이면(21개 = 정규화 뒤 63자) 상한에서 버려져 걸지 않는다
-        grows, fits = "…" * 21, "…" * 20
-        self.assertEqual(profile(forbidden_phrases=(grows,)).forbidden_phrases, (grows,))              # 진짜 프로필은 받는다(원문 21자)
-        grown = check("문단: 앞 문장이에요 " + grows + " 뒤 문장이에요", profile=profile(forbidden_phrases=(grows,)))
-        self.assertNotIn(qr.CODE_FORBIDDEN, grown.codes())
-        fitted = check("문단: 앞 문장이에요 " + fits + " 뒤 문장이에요", profile=profile(forbidden_phrases=(fits,)))                  # 정규화 뒤 60자까지는 그대로 건다
-        self.assertEqual(details(fitted, qr.CODE_FORBIDDEN), ["forbidden-1"])
+        # 문서(D-1116·`accepted_phrases` 설명·상수 주석)에 적은 대로 — 원문이 프로필이 받는 60자 안이어도 `…`·`㈜` 처럼 NFKC 로 세 글자가 되는 글자가 하나라도 들어 정규화 뒤 60자를 넘으면 상한에서 버려져 걸지 않는다
+        limit = qr.MAX_FORBIDDEN_PHRASE_CHARS
+        grows = ("a" * (limit - 1) + "…", "a" * (limit - 2) + "…", "a" * (limit - 1) + "㈜", "…" * (limit // 3 + 1))     # 원문 60·59·60·21자 — 정규화 뒤 62·61·62·63자
+        fits = ("a" * (limit - 3) + "…", "…" * (limit // 3), "a" * limit)                                                  # 원문 58·20·60자 — 정규화 뒤 60자
+        for phrase in grows:
+            with self.subTest(grows=phrase):
+                self.assertEqual(profile(forbidden_phrases=(phrase,)).forbidden_phrases, (phrase,))                          # 진짜 프로필은 받는다(원문은 상한 안)
+                grown = check("문단: 앞 문장이에요 " + phrase + " 뒤 문장이에요", profile=profile(forbidden_phrases=(phrase,)))
+                self.assertNotIn(qr.CODE_FORBIDDEN, grown.codes())
+        for phrase in fits:
+            with self.subTest(fits=phrase):                                                                                  # 정규화 뒤 60자까지는 그대로 건다
+                fitted = check("문단: 앞 문장이에요 " + phrase + " 뒤 문장이에요", profile=profile(forbidden_phrases=(phrase,)))
+                self.assertEqual(details(fitted, qr.CODE_FORBIDDEN), ["forbidden-1"])
 
 
 class BlockedByClaimsTest(unittest.TestCase):

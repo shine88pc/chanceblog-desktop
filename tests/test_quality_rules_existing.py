@@ -7,8 +7,9 @@
   3) 판정을 내는 기존 모듈은 새 모듈(`content/quality_rules`·`service/reply_gate`)을 가져오지 않는다 — 기존 흐름에 새 표를 거는 일은 이 시험과 박제본을 함께 고치는 눈에 띄는 결정이어야 한다.
   4) 이 갈래가 소스를 훑는 시험 둘(`tests/test_service_photo_manifest.py` 의 `MODULE_USERS`·`tests/test_ui_photo_core.py` 의 `PHOTO_FILES`)의 허용 목록에 얹은 한 줄씩(`service/reply_gate.py`)과 결정 D-1116 행의 문장이 서로 어긋나지 않는다 —
      행은 제목에 '허용 목록 0줄'이라 적지 않고 '하지 않은 것' 끝에 두 줄을 사실대로 적는다.
-  5) 금지 표현 60자 상한을 '정규화 뒤 글자 수'로 센다는 것과 그 좁은 예외(`…` 21개처럼 정규화로 늘어나는 글자뿐인 표현은 프로필이 받은 원문 60자 안이어도 버려진다)를
-     결정 D-1116 행과 `accepted_phrases` 설명이 같은 말로 적는다(실제 동작은 `test_quality_rules_tables`·`test_service_reply_gate` 가 지킨다).
+  5) 금지 표현 길이 상한을 '정규화 뒤 글자 수'로 센다는 것과 그 결과(원문이 60자 안이어도 `…`·`㈜` 처럼 정규화로 세 글자가 되는 글자가 들어 정규화 뒤 60자를 넘으면 버려진다)를
+     결정 D-1116 행·`accepted_phrases` 설명·상수 `MAX_FORBIDDEN_PHRASE_CHARS` 의 주석 셋이 같은 말과 코드가 내는 같은 숫자(62자·58자·60자)로 적는다 —
+     실제 동작은 `test_quality_rules_tables`(경계 시험)·`test_service_reply_gate`(진짜 프로필)가 지킨다.
 """
 import json
 import re
@@ -131,20 +132,40 @@ class AllowlistLinesTest(unittest.TestCase):
 
 
 class PhraseCapSentenceTest(unittest.TestCase):
-    """금지 표현 길이 상한의 센 방식(정규화 뒤 글자 수)과 그 좁은 예외를 결정 행(D-1116)과 `accepted_phrases` 설명이 같은 말로 적는다."""
+    """금지 표현 길이 상한을 '정규화 뒤 글자 수'로 센다는 것과 그 결과(원문이 60자 안이어도 `…`·`㈜` 이 들어 정규화 뒤 60자를 넘으면 버려진다)를 결정 행(D-1116)·`accepted_phrases` 설명·상수 주석이 같은 말과 같은 숫자로 적는다."""
 
-    def test_the_decision_row_and_the_function_text_both_tell_the_normalized_count_and_the_one_exception(self):
-        clause = AllowlistLinesTest.decision_row().split("제목 금칙은 프로필의 금지 표현과 합쳐 건다(")[1][:400]
-        for needle in ("200개", "정규화 뒤 60자", "`…` 21개", "정규화 뒤 63자", "원문 60자 안이어도", "버려져 걸리지 않는다"):
-            with self.subTest(source="D-1116", needle=needle):
-                self.assertIn(needle, clause)
-        for needle in ("고른 모양의 글자 수로 센다", "`…`", "프로필이 받은 것이어도", "버려질 수 있다"):
-            with self.subTest(source="accepted_phrases", needle=needle):
-                self.assertIn(needle, qr.accepted_phrases.__doc__)
+    @staticmethod
+    def places():
+        row = AllowlistLinesTest.decision_row()
+        code = (ROOT / "src" / "chanceblog_desktop" / "content" / "quality_rules.py").read_text(encoding="utf-8")
+        return {
+            "D-1116 행": row.split("제목 금칙은 프로필의 금지 표현과 합쳐 건다(")[1].split("② 판정")[0],
+            "accepted_phrases 설명": qr.accepted_phrases.__doc__,
+            "상수 주석": next(line for line in code.split("\n") if line.startswith("MAX_FORBIDDEN_PHRASE_CHARS = ")),
+        }
 
-    def test_the_numbers_the_two_sentences_give_are_what_the_code_gives(self):
-        self.assertEqual((len("…" * 21), len(qr.normalize_for_rules("…" * 21))), (21, 63))             # 원문 21자는 프로필이 받는 길이 안이지만 정규화 뒤 63자다
-        self.assertEqual((qr.MAX_FORBIDDEN_PHRASE_CHARS, len(qr.accepted_phrases(["…" * 20])[0]), qr.accepted_phrases(["…" * 21])), (60, 60, ()))
+    def test_the_three_places_say_the_same_rule_with_the_numbers_the_code_gives(self):
+        limit = qr.MAX_FORBIDDEN_PHRASE_CHARS
+        over, fits = "a" * (limit - 1) + "…", "a" * (limit - 3) + "…"                    # `…` 하나가 든 표현: 원문 60자는 정규화 뒤 62자 · 원문 58자는 정규화 뒤 60자
+        shared = (f"원문 {len(over)}자에 `…` 하나만 있어도 {len(qr.normalize_for_rules(over))}자", f"원문 {len(fits)}자까지는 하나 들어도 {len(qr.normalize_for_rules(fits))}자",
+                  f"정규화 뒤 {limit}자를 넘으면", f"원문이 {limit}자 안이어도", "`…`·`㈜` 처럼 NFKC 로 세 글자가 되는 글자")
+        for place, text in self.places().items():
+            for needle in shared:
+                with self.subTest(place=place, needle=needle):
+                    self.assertIn(needle, text)
+            for narrow in ("뿐인", "스무 개", "안팎 든", "글자뿐"):                         # '`…` 뿐인 표현만' 이라는 좁히는 말은 없다 — `…` 하나만 있어도 넘을 수 있다
+                with self.subTest(place=place, narrow=narrow):
+                    self.assertNotIn(narrow, text)
+        self.assertIn("200개", self.places()["D-1116 행"])
+        self.assertIn("정규화 뒤 길이", self.places()["D-1116 행"])                       # 비용이 정규화 뒤 길이에 달려 있어 그 길이로 센다는 이유
+
+    def test_the_example_numbers_in_the_sentences_are_the_real_normalized_lengths(self):
+        self.assertEqual(qr.normalize_for_rules("…"), "...")                             # `…` 는 NFKC 로 세 글자
+        self.assertEqual(qr.normalize_for_rules("㈜"), "(주)")                            # `㈜` 도 세 글자
+        for text, raw, grown in (("a" * 57 + "…", 58, 60), ("a" * 59 + "…", 60, 62), ("a" * 59 + "㈜", 60, 62), ("…" * 20, 20, 60), ("…" * 21, 21, 63)):
+            with self.subTest(raw=raw, grown=grown):
+                self.assertEqual((len(text), len(qr.normalize_for_rules(text))), (raw, grown))
+        self.assertEqual(qr.MAX_FORBIDDEN_PHRASE_CHARS, 60)
 
 
 if __name__ == "__main__":

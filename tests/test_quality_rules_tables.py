@@ -6,7 +6,7 @@
   2) 표 줄마다 — 줄마다 걸림 입력과 이웃 입력이 하나씩 있다('걸려야 하는 입력'에서는 그 줄이 걸리고 '이웃한(거의 같지만 걸리면 안 되는) 입력'에서는 걸리지 않는다). 입력이 없는 줄이 하나라도 있으면 빨갛다.
      줄 안의 맨 바깥 갈래(`|`)마다는 '그 갈래에 걸리는 입력이 그 줄 입력 가운데 하나는 있다' 만 본다(괄호 속 갈래마다 따로 입력이 있는 것은 아니다). 평범한 글 몇십 문장은 어느 줄에도 걸리지 않는다(오탐 0).
   3) 걸린 곳 — 원문 줄 번호와 구간, 한 줄에 한 번, 앞 빈 줄을 삼킨 맞춤도 내용이 있는 줄로, 정규화(NFKC·보이지 않는 글자)로 가려진 것도 잡되 위치는 원문 기준.
-  4) 사용자 금지 표현과 제목 표를 합쳐 건다 — 합침·대소문자·정규식 글자는 낱말 취급·중복·줄바꿈이 든 것 버림·본문에는 제목 표를 걸지 않음·표현 하나의 길이 상한(프로필과 같은 60자).
+  4) 사용자 금지 표현과 제목 표를 합쳐 건다 — 합침·대소문자·정규식 글자는 낱말 취급·중복·줄바꿈이 든 것 버림·본문에는 제목 표를 걸지 않음·표현 하나의 길이 상한(정규화 뒤 60자 — 프로필이 받는 원문 60자와 같은 숫자지만 `…`·`㈜` 이 든 표현은 원문이 60자 안이어도 넘을 수 있다).
   5) 줄 이름표(`label`)의 괄호 속 보기가 자기 번호의 정규식에 걸린다(이름표가 서로 바뀌면 빨갛다) · 가져온 날이 모듈 머리말과 박제 파일에서 같다.
   6) 제목 후보는 줄마다 따로 건다 — 두 줄에 걸친 짝(`이것만⏎알면`)은 걸리지 않는다 · AI 흘림의 `leak_scan` 은 맞춤이 여러 줄에 걸친 줄을 따로 알린다(앞 빈 줄·한 줄 맞춤은 아니다).
 """
@@ -443,6 +443,31 @@ class ForbiddenPhraseMergeTest(unittest.TestCase):
         self.assertEqual(qr.accepted_phrases(["…" * 20]), ("..." * 20,))                          # NFKC 로 세 글자가 되어 60자 — 받는다
         self.assertEqual(qr.accepted_phrases(["…" * 21]), ())                                      # 63자 — 버린다
         self.assertEqual(qr.accepted_phrases([" " * 10 + "가" * 60 + " " * 10]), ("가" * 60,))        # 바깥 공백은 세지 않는다
+
+    def test_a_phrase_short_in_the_original_is_dropped_when_it_is_over_the_cap_after_normalizing(self):
+        limit = qr.MAX_FORBIDDEN_PHRASE_CHARS
+        # (이름, 표현, 원문 글자 수, 정규화 뒤 글자 수, 쓰이는가) — `…` 는 NFKC 로 세 글자, `㈜` 도 세 글자(`(주)`)라 원문이 상한 안이어도 정규화 뒤 상한을 넘을 수 있다
+        cases = (
+            ("원문 58자 + `…` 하나", "a" * (limit - 3) + "…", limit - 2, limit, True),
+            ("`…` 20개", "…" * (limit // 3), limit // 3, limit, True),
+            ("영문 60자", "a" * limit, limit, limit, True),
+            ("원문 59자 + `…` 하나", "a" * (limit - 2) + "…", limit - 1, limit + 1, False),
+            ("원문 60자 + `…` 하나", "a" * (limit - 1) + "…", limit, limit + 2, False),
+            ("원문 60자 + `㈜` 하나", "a" * (limit - 1) + "㈜", limit, limit + 2, False),
+            ("`…` 21개", "…" * (limit // 3 + 1), limit // 3 + 1, limit + 3, False),
+            ("영문 40자 + `…` 20개", "a" * (limit * 2 // 3) + "…" * (limit // 3), limit, limit * 5 // 3, False),
+            ("영문 61자", "a" * (limit + 1), limit + 1, limit + 1, False),
+        )
+        for name, phrase, raw, grown, used in cases:
+            with self.subTest(case=name):
+                self.assertEqual((len(phrase), len(qr.normalize_for_rules(phrase))), (raw, grown))
+                self.assertEqual(used, grown <= limit)
+                self.assertEqual(qr.accepted_phrases([phrase]), (qr.normalize_for_rules(phrase),) if used else ())
+                if raw <= limit and not used:                                                        # 프로필이 받는 길이(`MAX_PHRASE`) 안인데도 버려지는 경우
+                    self.assertLessEqual(len(phrase), profiles.MAX_PHRASE)
+                    self.assertEqual(qr.forbidden_hits("앞 " + phrase + " 뒤", [phrase]), ())
+                if used:
+                    self.assertEqual([(hit.table, hit.rule) for hit in qr.forbidden_hits("앞 " + phrase + " 뒤", [phrase])], [("forbidden", 1)])
 
     def test_dropped_long_phrases_do_not_use_up_the_count_cap_or_the_duplicate_memory(self):
         longs = ["길" * 61] * 5
