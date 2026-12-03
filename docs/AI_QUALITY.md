@@ -18,7 +18,7 @@
 
 | 번호 | 지표 | 무엇을 재나 | 기준을 읽는 곳 | '부족' 판정 | AI 도움 |
 |---|---|---|---|---|---|
-| 1 | 분량 | 글자 수 | 프로필의 `min_chars`·`max_chars`(블로그마다 운영자가 정한다) · 네이버 초안 목표(`content/draft_body.py` 의 `LOW_CHARS`·`HIGH_SPACED`) · Pages·Blogger 글은 `service/gate.py` 의 `LENGTH_MIN`(이유 `LEN_BODY`) | 경고: 프로필 하한 미만이거나 상한 초과. 권장: 초안 목표 하한 미만 | 조건부 — 사용자가 준 사실·후보 키워드·소제목 범위 안에서 문단을 더하는 것만(숫자·사례 늘리기 금지) |
+| 1 | 분량 | 글자 수 | 프로필의 `min_chars`·`max_chars`(블로그마다 운영자가 정한다) · 네이버 초안 목표(`content/draft_body.py` 의 `LOW_CHARS`·`HIGH_SPACED`) · Pages 글은 `service/gate.py` 의 `LENGTH_MIN`(이유 `LEN_BODY`)이고 Blogger 글에는 분량 검사가 없다(`service/blogger_flow.py` 의 `html_problems` 는 제목·원고 표기·폴더 경로만 본다) | 경고: 프로필 하한 미만이거나 상한 초과. 권장: 초안 목표 하한 미만 | 조건부 — 사용자가 준 사실·후보 키워드·소제목 범위 안에서 문단을 더하는 것만(숫자·사례 늘리기 금지) |
 | 2 | 구조 | 소제목 수·목록·문단 길이 | 프로필의 `subheading_min`·`subheading_max`·`paragraph_max_chars` · 소제목 수는 `check/profile_options.py` 의 `subheading_count`. **목록 점검과 Pages·Blogger 글의 구조 점검은 없다** | 소제목이 최소보다 적음 · 목록이 필요한데 없음 · 문단이 상한보다 김 | 예 — 소제목·목록의 틀만 제안(글 문장 불필요), 사용자가 확인 |
 | 3 | 도입부 | 첫 문단의 길이·핵심 키워드·독자 상황·상투구 | **재는 곳이 없다**(첫 문단 `intro` 는 `render/naver.py` 가 이미 뽑지만 비슷함 비교에만 쓴다). 어림 규칙을 새로 만든다 | 참고 신호: 첫 문단이 너무 짧거나 김 · 핵심 키워드가 첫 두 문장에 없음 · 상투구에 걸림 | 예 — 주제·키워드만으로 도입부를 새로 쓰기(AI 의 효과가 가장 큰 곳) |
 | 4 | 되풀이 | 같은 낱말의 연속·같은 문장의 반복 | `check/garbage.py` 의 `dup_word`·`dup_sentence` | 그 규칙에 걸린 곳이 한 건이라도 | 아니오(이번 범위) — 겹친 문장 지우기는 규칙으로 제안하고, 다시 쓰기는 문단이 있어야 해서 글 문장을 보내지 않는 범위 밖 |
@@ -29,7 +29,7 @@
 | 9 | 비슷함·중복 | 다른 블로그·내 글과 겹침 | `check/similarity.py` 의 `compare`·`check_pair` · 승인 때 `service/review.py`(네이버 A·B) | 임계값을 넘음(승인은 사람이 직접 한다) | 조건부 — 겹치는 소제목 이름만 알려 주고 다른 각도를 부탁한다(남의 글 본문은 보내지 않는다) |
 | 10 | 제목 | 길이·금칙·제목과 본문의 일치 | 프로필의 `max_title_chars`·`forbidden_phrases`(`render/naver.py` 가 읽는다) · Pages 글은 `service/gate.py` 의 `title_problems` | 길이 초과 · 금칙 일치 | 예 — 주제·키워드만으로 제목 후보를 받는다 |
 | 11 | 말투 일관성 | 내 글에서 세는 문체 숫자와의 거리 | `content/style_stats.py`(보기 전용 N-3a). **저장과 초안 적용(N-3b)은 없다**(D-339). '부족' 기준을 새로 정해야 한다 | 제안(4절): 내 글들의 범위 밖이면 '말투가 달라요' — 참고 신호. 글이 하나뿐이거나 짧으면 판정하지 않음 | 아니오(이번 범위) — 숫자를 요청서에 넣는 일은 N-3b 가 생긴 뒤 새 결정으로 한다 |
-| 12 | 시기 맞음 | 후보의 계절성 달과 오늘·준비 시기 | `content/suggest.py` 의 `SEASON_MATCH`·`SEASON_OFF` · `topics/schedule.py` 의 `season_state`(발행 중·준비 중·철 지남) | 후보의 달에 지금이 없음 · 준비 전 | 조건부 — 앱이 접속 없이 만든 시기 신호 줄만 요청서에 넣는다(만드는 일은 구현 갈래 AI-3) |
+| 12 | 시기 맞음 | 후보의 계절성 달과 오늘·준비 시기 | `content/suggest_score.py` 의 `SEASON_MATCH`·`SEASON_OFF` · `topics/schedule.py` 의 `season_state`(발행 중·준비 중·철 지남) | 후보의 달에 지금이 없음 · 준비 전 | 조건부 — 앱이 접속 없이 만든 시기 신호 줄만 요청서에 넣는다(만드는 일은 구현 갈래 AI-3) |
 | 13 | 사용자 사실 반영 | 사용자가 적은 '반드시 넣을 문장'·경험이 본문에 들어갔나 | 입력은 있다(`content/draft_body.py` 의 `USER_ITEMS`). **들어갔는지 재는 지표는 없다** | 적었는데 본문에 없음 | 예 — 그 문장은 사용자 입력이라 D-289 ㉦ 가 허용한다(문장 그대로 넣도록 부탁) |
 | 14 | 비밀·개인 정보 | 키·토큰·로컬 경로·번호 모양 | `security/scan.py` 의 `scan_secrets` · `security/shape.py` 의 `looks_secret`·`named_secret_spans` · `service/gate.py` 의 `local_path_problem` · `content/photo_manifest.py` 의 `personal_number_problem`. **전화·이메일·실명·주소를 찾는 점검은 없다** | 한 건이라도 | 절대 아니오 — AI 에 보이면 밖으로 나간다(보내기 전 점검, [`AI_REQUEST.md`](AI_REQUEST.md) 7절) |
 | 15 | AI 활용 표시 | AI 반영 여부의 기록과 고지문 | `render/naver.py` 의 `build_package` 의 `ai_assisted` 값 · 프로필의 `disclosure`. **반영 여부를 남기는 칸은 없다** | AI 를 반영했는데 고지문이 없음 | 해당 없음 — `AI 반영함` 표시를 새로 둔다(D-1103) |
@@ -48,9 +48,9 @@
 |---|---|---|---|
 | 2 구조 | 소제목 수를 세는 곳만 있다 | 목록 점검과 Pages·Blogger 글의 구조 점검(앱 쪽 규칙) | AI-4 |
 | 3 도입부 | 재는 곳이 없다(규칙 초안의 도입부는 `content/body_blocks.py` 의 고정 문장 틀) | 어림 규칙 셋의 숫자와 상투구 사전 — 시험이 경계를 지킨다 | AI-1a |
-| 6 AI 흘림 | 앱 쪽 표(`LEAK_PATTERNS`)는 Pages 글에만 건다. 클라우드 쪽 네이버 프로필에는 더 많은 패턴(`leak_patterns`, 2026-12-03 에 확인한 개수 16)이 있다 | 앱이 표를 소유하고 네이버 글 경로에도 거는 일(벤더 파일은 프로필 데이터를 가져오지 않는다) | AI-4 |
+| 6 AI 흘림 | 앱 쪽 표(`LEAK_PATTERNS`)는 Pages 글에만 건다. 클라우드 쪽 네이버 프로필 `naver_life_tips_ko` 에는 더 많은 패턴(`leak_patterns`, 2026-12-03 에 확인한 개수 16 — 프로필마다 다르다)이 있다 | 앱이 표를 소유하고 네이버 글 경로에도 거는 일(벤더 파일은 프로필 데이터를 가져오지 않는다) | AI-4 |
 | 9 비슷함·중복 | 있다 | AI 의 답을 원래 글과 최근 글에 견주는 연결 | AI-4 |
-| 10 제목 | 길이와 프로필의 금칙만 있다. 클라우드 쪽에는 제목 금칙 표(`title_banned_patterns`, 2026-12-03 에 확인한 개수 14)가 있다 | 그 표를 앱 쪽 표로 두고 사용자의 `forbidden_phrases` 와 합친다 | AI-4 |
+| 10 제목 | 길이와 프로필의 금칙만 있다. 클라우드 쪽 `naver_life_tips_ko` 프로필에는 제목 금칙 표(`title_banned_patterns`, 2026-12-03 에 확인한 개수 14 — 프로필마다 다르다)가 있다 | 그 표를 앱 쪽 표로 두고 사용자의 `forbidden_phrases` 와 합친다 | AI-4 |
 | 11 말투 일관성 | 보기만 있다. `content/style_stats.py` 의 `DIFF_SENTENCE_LENGTH`·`DIFF_HEADINGS`·`DIFF_PER_PARAGRAPH`·`DIFF_QUESTION` 같은 값은 '내 글 둘을 합산해 보일지 범위로 보일지' 를 가르는 기준이지 초안과의 거리가 아니다 | '부족' 기준(제안: 내 글들의 최소–최대 범위 밖이면 '말투가 달라요', 글이 하나뿐이거나 짧으면 판정하지 않음 — 참고 신호) | AI-1a |
 | 12 시기 맞음 | 후보 단위로 있다 | 요청서에 넣을 시기 신호 줄(달·절기·내 Seed·최근 같은 주제 글 간격) | AI-3 |
 | 13 사용자 사실 반영 | 입력만 있다 | 본문에 들어갔는지 재는 규칙 | AI-1a |

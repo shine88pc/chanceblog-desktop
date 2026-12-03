@@ -1,28 +1,35 @@
-"""'AI 글쓰기 길' 문서 묶음 시험 — AI-0 문서 갈래(운영자 확인 071, 2026-12-03, 이슈 #322·정정 #324).
+"""'AI 글쓰기 길' 문서 묶음 시험 — AI-0 문서 갈래(운영자 확인 071, 2026-12-03, 이슈 #322·정정 #324, 고침 라운드 1).
 
 글 품질 보완(다섯째 선택 보조 용도)의 방향·재료·화면 흐름이 문서에서 흩어지거나 뒤집히지 않게, 그리고 승인 범위 밖 약속이 문서에 끼지 않게 못 박는다.
 문서와 소스 글자만 읽는다(앱 모듈을 가져오지 않고 네트워크·비밀·창이 없다). 지키는 것은 다음이다:
   1) 결정 D-1100–D-1109 가 한 번씩 순서대로 있고 상태 칸에 승인(확인 071)이 적혀 있으며, 코드가 생기기 전에는 '구현 전' 이라고 말한다.
-  2) 옛 행(D-15·D-07·D-289)은 고치지 않았고 새 행이 '대체한다' 고 밝혔다.
+  2) 옛 행(D-15·D-07·D-289)은 고치지 않았고(해시로 본다) 새 행이 '대체한다' 고 밝혔다.
   3) 운영자 정정(이슈 #324)의 흐름 — 체크 → `프롬프트` 칸과 `보완하기` → 누를 때만 진행 → 좌우 나란히 → `이대로 사용`·`추가 보완`·`되돌리기` — 이 못 박혔고 폐기된 '자동 준비' 말이 없다.
-  4) 승인 범위 밖(직접 호출·고른 문단·켜기·자동 호출)은 '별도 확인·승인되기 전에는 약속하지 않는다' 로만 나오고 접속 이름이 문서에 없다.
+  4) 승인 범위 밖(직접 호출·고른 문단·켜기·자동 호출)은 '별도 확인·승인되기 전에는 약속하지 않는다' 로만 나오고 접속 이름이 문서에 없다(절 단위로 본다).
   5) 점검표 지표 15개의 이름·'AI 도움' 구분이 표와 3절에서 같고, 기준 숫자를 문서에 복제하지 않았다.
   6) 요청서 문서의 고정 지침 일곱·출력 표지·보내기 전 점검 P0–P8·실패 문장 표가 있다.
-  7) 문서가 코드에 대해 하는 말(이름이 있다·폴더가 없다)이 지금 소스 나무와 맞는다 — 코드가 생기면 이 시험이 알려 문서를 함께 고치게 한다.
+  7) 문서가 코드에 대해 하는 말(이름이 있다·경로가 있다·폴더가 없다)이 지금 소스 나무와 맞는다 — 코드가 생기면 이 시험이 알려 문서를 함께 고치게 한다.
+  8) 구현 갈래(AI-1a·AI-1b·AI-1c)가 병합돼 짝 파일이 생기면, 그 갈래가 맡은 행·문서의 '구현 전·계획이다·새로 만든다' 문장이 사실대로 고쳐졌는지 파일:줄 로 알려 준다(짝 파일이 없는 갈래 AI-4 는 알 수 없다).
+  9) 승인 경계 문장과 사용자에게 약속하는 문장은 글자 그대로 못 박는다 — 바꾸려면 근거(운영자 승인)와 함께 이 시험의 값도 고친다.
 """
+import ast
+import hashlib
 import re
+import unicodedata
 import unittest
 from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "chanceblog_desktop"
+VENDOR = ROOT / "vendor"
 TILDE = chr(0x7E)                                    # 물결표는 이 시험에도 직접 쓰지 않는다(문서 규칙 — 시험이 문서에서 찾는 글자라 조각으로 만든다)
 SCHEME = "https?" + ":" + "//"
 APPROVAL = "확정(운영자 확인 071, 2026-12-03, 이슈 #322)"
 NEW_IDS = tuple(f"D-{number}" for number in range(1100, 1110))
 GRADES = {"D-1100": "T3", "D-1101": "T3", "D-1102": "T3", "D-1103": "T2", "D-1104": "T2", "D-1105": "T2", "D-1106": "T2", "D-1107": "T2", "D-1108": "T2", "D-1109": "T2"}
 ASSIST_HEADING = "## 7. 선택 보조 AI"
+CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩⑪"
 
 # 운영자 정정(이슈 #324)이 폐기한 말과 옛 화면 이름 — 새로 쓴 문서 어디에도 없어야 한다
 REVOKED = (
@@ -34,9 +41,158 @@ REVOKED_ANYWHERE = ("자동으로 요청서", "요청서를 자동으로", "AI �
 # 접속 이름은 새 문서에 없어야 한다(이 길은 접속이 없고, 직접 호출은 별도 확인 072 의 몫이다)
 NET_NAMES = ("NET_AI_ASSIST", "generativelanguage")
 
+# 방향 문장만 고친 다른 문서 넷 — 문서 전체가 아니라 'AI 글쓰기 길' 말이 든 줄(길 줄)만 본다(다른 갈래가 같은 문서에 접속 이름 같은 말을 적을 수 있다)
+LIGHT_DOCS = ("README.md", "docs/PLATFORM_POLICY.md", "docs/SECURITY.md", "docs/UI_POST_FLOW.md")
+ROAD = re.compile(r"AI 글쓰기 길|글 품질 보완|AI_QUALITY|AI_REQUEST|보완하기|AI 자동 보완|AI 반영함|이대로 사용|D-110\d")
 
+# ---- 구현 갈래 모델 — 행·문서가 '구현 전' 이라고 말해도 되는지를 짝 파일(그 갈래가 병합되면 생기는 파일)로 가린다 ----
+ROW_LANES = {
+    "D-1100": ("AI-1a", "AI-1b", "AI-1c"), "D-1101": ("AI-1b", "AI-1c"), "D-1102": ("AI-1b",), "D-1103": ("AI-1c",), "D-1104": ("AI-1c",),
+    "D-1105": ("AI-1b", "AI-1c"), "D-1106": ("AI-1a",), "D-1107": ("AI-1b", "AI-4"), "D-1108": ("AI-1b", "AI-1c"), "D-1109": ("AI-1c",),
+}
+LANE_PAIR_FILES = {"AI-1a": "content/quality.py", "AI-1b": "assist/request.py"}      # AI-4 는 짝 파일을 두지 않는다 — 소스를 읽는 다른 시험이 그 갈래 병합 때 빨개지지 않게
+AI_1C_LABEL = "AI 자동 보완"                        # AI-1c(화면)는 짝 파일 이름을 모른다 — 화면 글자(체크박스 이름)가 소스의 문자열로 생기면 만들어진 것으로 본다
+LANE_EVIDENCE = {"AI-1a": "content/quality.py", "AI-1b": "assist/request.py", "AI-1c": "소스에 화면 글자 `AI 자동 보완`", "AI-4": "짝 파일 없음"}
+STALE_ENDS = "구현 전|계획이다|새로 만든다"
+
+# (갈래들, 파일, 문장, 이유) — 그 갈래 중 하나라도 만들어지면 이 문장은 낡은 말이다(없어져야 한다). 갈래가 모두 아직이면 문장이 있어야 한다(표가 정직한지 본다)
+STALE_SENTENCES = (
+    (("AI-1a",), "README.md", "지표 15개와 AI 도움 여부(설계 확정 — 구현 전)", "README 문서 표의 점검표 줄"),
+    (("AI-1b",), "README.md", "보내기 전 점검(설계 확정 — 구현 전)", "README 문서 표의 요청서 줄"),
+    (("AI-1a", "AI-1b", "AI-1c"), "README.md", "아직 구현 전입니다", "README 첫 문단"),
+    (("AI-1a",), "docs/AI_QUALITY.md", "상태: 설계 확정 — 구현 전, 구현 갈래 AI-1a(재기)와 AI-4(관문 강화)", "AI_QUALITY 상태 줄"),
+    (("AI-1a",), "docs/AI_QUALITY.md", "**아직 구현 전**이라", "AI_QUALITY 머리말"),
+    (("AI-1a",), "docs/AI_QUALITY.md", "어림 규칙을 새로 만든다", "AI_QUALITY 3번 도입부 줄"),
+    (("AI-1b", "AI-1c"), "docs/AI_REQUEST.md", "상태: 설계 확정 — 구현 전, 구현 갈래 AI-1b(요청서·답 읽기)와 AI-1c(화면)", "AI_REQUEST 상태 줄"),
+    (("AI-1b", "AI-1c"), "docs/AI_REQUEST.md", "**아직 구현 전**이라", "AI_REQUEST 머리말"),
+    (("AI-1b",), "docs/AI_REQUEST.md", "새로 만든다(AI-1b)", "AI_REQUEST P0 줄"),
+    (("AI-1b",), "docs/AI_REQUEST.md", "**새로 만든다**(AI-1b)", "AI_REQUEST P4 줄"),
+    (("AI-1b",), "docs/AI_REQUEST.md", "새로 만든다 · 시험이 지킨다", "AI_REQUEST P8 줄"),
+    (("AI-1c",), "docs/AI_REQUEST.md", "문구는 계획이다", "AI_REQUEST 9절 머리"),
+    (("AI-1b",), "docs/ARCHITECTURE.md", "만들 계획이다(D-1100·D-1108)", "ARCHITECTURE 폴더 표의 assist 줄"),
+    (("AI-1a", "AI-1b", "AI-1c"), "docs/ARCHITECTURE.md", "상태: 설계 확정, 구현 전", "ARCHITECTURE 7절 다섯째 용도 상태"),
+    (("AI-1b",), "docs/ARCHITECTURE.md", "이 설명은 계획이다", "ARCHITECTURE 7절 assist 문장"),
+    (("AI-1b",), "docs/DECISIONS.md", "전화·이메일 모양을 찾는 점검은 구현 갈래 AI-1b 가 새로 만든다", "D-1102 ⑥"),
+    (("AI-1c",), "docs/DECISIONS.md", "(구현 전 — 표시 기록은 계획)", "D-1103 ④"),
+    (("AI-1b",), "docs/DECISIONS.md", "문서의 `assist/` 설명은 계획이다", "D-1108 ⑤"),
+    (("AI-1c",), "docs/PLATFORM_POLICY.md", "구현 전이라 표시 기록은 계획이다", "PLATFORM_POLICY 고지 문장"),
+    (("AI-1b",), "docs/SECURITY.md", "요청서는 구현 전", "SECURITY 참고 글 보관함 줄"),
+    (("AI-1c",), "docs/UI_POST_FLOW.md", "'AI 글쓰기 길'(D-1100–D-1109, 구현 전)", "UI_POST_FLOW AI 없이 동작 줄"),
+)
+
+# 옛 행 — 기준(main a8001c3)의 행 한 줄(줄 끝 제외)의 sha256. 옛 기록은 새 결정이 대체하고 행 글자는 고치지 않는다
+OLD_ROW_SHA256 = {
+    "D-07": "bf4d38afe1837f6b3cf003af71dd04a7b517045b9d15d7633e0104053ae27d0b",
+    "D-15": "9b403e2e505d3bb7575891813cb9b16de0473612f5d0a9389726ab5cbc8a580e",
+    "D-289": "9332f1323793b9b3c256288847f2be2c46fdb6e269eb317c37a5d8395aaa8979",
+}
+
+RECOMMENDED = "총괄 추천 기본값 — 바꾸라는 지시가 없어 그대로"
+PROMPT_SAVE_CHECK = "프롬프트 글도 저장 전에 같은 비밀 모양 점검을 거쳐 걸리면 저장하지 않고 위치만 알린다"
+NOTICE = "무료 AI 서비스는 보낸 내용을 서비스 개선에 쓰거나 사람이 읽을 수 있어요. 개인 정보는 넣지 마세요."
+
+# 승인 경계 문장 — 글자 그대로(행의 ①②③ 번호 칸 하나). 바꾸려면 운영자 승인 근거와 함께 이 값도 고친다
+EQUAL_SEGMENTS = {
+    ("D-1100", "③"): "AI Router·여러 공급자·한도가 끝나면 자동으로 다른 AI 로 바꾸는 구조는 계속 만들지 않는다(D-15 불변 — 키 전환의 좁은 범위는 D-31 그대로 `service/quota.py` 몫)",
+    ("D-1100", "⑨"): (
+        "**이 결정에 들어 있지 않은 것**: 앱이 AI 에게 직접 인터넷으로 부탁하는 길(직접 호출)은 이 결정이 아니라 별도 확인 072(이슈 #323)가 다룬다 — 072 는 만들고 시험하는 데까지(스위치는 꺼진 채)를 승인했고 "
+        "켜기는 새 번호로 따로 묻는다. 그 결정 행은 구현 갈래 AI-2 가 따로 적으며 켜기 전에는 앱에 이 길이 없다. 글 문단을 AI 에게 보여 주는 예외(고른 문단)와 외부 검색어 트렌드 연결은 어느 승인에도 없다 — "
+        "필요해지면 그때 따로 번호 확인 요청으로 묻고, 승인되기 전에는 문서에도 코드에도 약속하지 않는다"
+    ),
+    ("D-1102", "③"): (
+        "**게시 전 글 문장은 어떤 경우에도 요청서에 넣지 않는다.** 글 문단을 보여 주는 예외(고른 문단)는 어느 승인에도 없고, 효과를 잰 뒤 운영자 별도 번호 확인으로만 둔다. "
+        "그때까지 요청서는 글 문장 없이도 부탁할 수 있는 부족한 곳(분량·도입부·소제목 구조·제목 후보)만 다룬다"
+    ),
+    ("D-1105", "②"): "보내기 전 점검을 모두 통과해야 요청서 글이 나온다. 하나라도 걸리면 요청서를 만들지 않고 걸린 **종류와 위치**만 알리며 걸린 값은 되풀이하지 않는다",
+    ("D-1109", "⑪"): "**이 결정에 없는 것**: 켜기(출하 때 켜진 채 내보내기)·앱이 스스로 하는 호출·글 문단을 AI 에게 보여 주는 일 — 확인 071·072 의 승인 범위 밖이므로 승인되기 전에는 약속하지 않는다",
+}
+# 핵심 구절 — 행의 번호 칸 하나 안에 통째로 있어야 하는 말
+PHRASE_PINS = (
+    ("D-1100", "①", "D-18 불변"),
+    ("D-1100", "②", "기본값은 꺼짐이다"),
+    ("D-1100", "⑥", "**앱은 인터넷으로 아무것도 보내지 않는다**(새 접속·새 키·새 스위치 없음, 앱이 쓰는 비용 0"),
+    ("D-1102", "⑥", "**알려진 한계**: 실명·주소는 규칙으로 못 찾는다"),
+    ("D-1102", "⑥", "미리보기에서 사람이 마지막으로 본다"),
+    ("D-1107", "①", "요청서에 없던 숫자·인용·고유명사, 건강 효과 단정, AI 흘림 문구가 본문에 남은 것"),
+    ("D-1107", "①", "금칙 표현, 답 형식을 못 읽은 것"),
+    ("D-1107", "⑤", "Pages 글 검사에만 쓰이고 네이버 글 경로에는 없다"),
+    ("D-1109", "④", "**`보완하기` 를 누를 때만 진행한다.**"),
+    ("D-1109", "④", "체크를 켠 것만으로는 아무것도 준비하거나 부탁하지 않고, 한 번 누르면 한 번뿐이며 몰래 하거나 되풀이하는 일이 없다"),
+    ("D-1109", "④", "`복사` 를 누를 때만 클립보드에 쓰고"),
+    ("D-1109", "④", "**그 사이 앱은 아무것도 보내지 않는다.**"),
+    ("D-1109", "④", "별도 확인 072 가 다루는 길이고 켜기 전에는 앱에 없다 — 이 결정의 흐름은 복사 방식뿐이다"),
+    ("D-1109", "⑦", "화면이 열려 있고 저장하기 전까지는 확실히 된다"),
+    ("D-1109", "⑦", "저장한 뒤에도 되돌리려면 글에 '반영 전 판' 을 남겨야 해서 저장 형식·백업·옛 판 읽기에 영향이 있는데 아직 확인하지 못했다"),
+    ("D-1109", "⑦", "저장 확인창에 '저장하면 되돌릴 수 없어요' 안내를 넣는다"),
+)
+
+# 사용자에게 약속하는 흐름 — AI_REQUEST.md 1절의 비어 있지 않은 줄 전부(닫힌 목록: 줄이 끼어들거나 바뀌면 빨강)
+REQUEST_SECTION_ONE = (
+    "1. 초안 글 바로 아래 `AI 자동 보완` 체크박스를 켠다(처음에는 해제, 켠 상태는 저장 — D-1109). 켜면 곧바로 체크박스 아래에 `프롬프트` 칸과 `보완하기` 단추가 보인다. **체크를 켠 것만으로 앱이 요청서를 준비하거나 무언가를 부탁하는 일은 없다.**",
+    "2. 부탁할 말이 있으면 `프롬프트` 칸에 적는다(300자 이하(총괄 추천 기본값 — 바꾸라는 지시가 없어 그대로), 첫 요청과 `추가 보완` 이 같은 칸). 비워 두면 `자동 — 부족한 곳부터` 로 앱이 고른다.",
+    "3. `보완하기` 를 누른다 — **누를 때만 진행한다.** 앱이 그때 글의 부족한 곳을 규칙으로 재고([`AI_QUALITY.md`](AI_QUALITY.md)) 그 부분만 부탁하는 요청서를 만든다. 재료는 2절의 정해 둔 목록뿐이고 7절의 보내기 전 점검이 돈다. 요청서 미리보기는 접혀 있고 펼쳐 볼 수 있다. 무료 AI 서비스 안내(D-1105)는 접힘 밖 `복사` 단추 옆에 항상 보인다 — 펼치지 않고 `복사` 만 눌러도 안내를 본다.",
+    "4. `복사` 를 누르면 요청서가 클립보드에 들어간다(누를 때만 쓴다). 복사하기 전에 7절의 점검이 다시 돈다.",
+    "5. 사용자가 쓰는 AI 창에 붙여 넣고 답을 받는다 — **이 사이 앱은 아무것도 보내지 않는다.**",
+    "6. 받은 답을 앱의 붙여넣기 칸에 붙여 넣고 `답 읽기` 를 누른다.",
+    "7. 앱이 답을 다시 검사하고(8절) 끝나면 기존 초안 글 카드를 최소화하고 기존 글(왼쪽)과 보완 글(오른쪽)을 좌우로 나란히 보여 준다. 앱이 점검표 전·후 수치로 만든 '이런 부분이 보완됐어요' 요약과 관문 결과가 같이 보인다.",
+    "8. 사람이 `이대로 사용`(관문을 통과한 제안만 — 사람이 눌러야만 글에 들어간다)·`추가 보완`(프롬프트 칸이 다시 열린다 — 글 하나당 최대 3번(총괄 추천 기본값 — 바꾸라는 지시가 없어 그대로))·`되돌리기`(`AI 반영 전으로`) 중에서 고른다.",
+    "- **요청서를 준비하거나 AI 에게 부탁하는 시점은 `보완하기` 와 `추가 보완` 을 누를 때뿐이다.** 초안이 만들어지거나 바뀌었다는 이유로 저절로 준비하는 일은 없다(운영자 정정 2026-12-03, 이슈 #324).",
+    "- **얻는 것**: 새 접속·새 키·새 스위치가 없고, 사용자가 쓰는 어떤 AI 든(무료 채팅 창 포함) 쓸 수 있다. 한도와 약관은 그 서비스의 몫이다.",
+    "- **잃는 것**: 앱 밖 창을 오가는 수고(요청서를 복사해 가고 답을 붙여 넣어 오는 일), AI 가 답의 형식을 지킬지 모른다는 점(형식이 틀릴 수 있다), 앱이 쓰는 AI 의 한도와 비용을 알 수 없다는 점, 복사한 순간부터 내용이 앱 밖에 있다는 점(그래서 보내기 전 점검은 복사하기 전에도 돈다).",
+    "- 앱이 AI 에게 직접 인터넷으로 부탁하는 길(직접 호출)은 이 문서의 흐름이 아니다. 그 길은 별도 확인 072(이슈 #323)가 다루고, 만들고 시험하는 데까지만 승인됐으며 스위치는 꺼진 채다 — 켜기는 새 번호로 따로 묻고 켜기 전에는 앱에 그 길이 없다.",
+)
+REQUEST_TERMS_LINE = "- 복사한 순간부터 내용은 앱 밖에 있다. 무료 AI 서비스는 보낸 내용을 서비스 개선에 쓰거나 사람이 읽을 수 있다 — 이 사실을 접힘 밖 `복사` 단추 옆에 항상 안내하고, 글 문장과 개인 정보를 넣지 않게 설계했다."
+REQUEST_UNDO_START = "- **되돌리기**: `AI 반영 전으로` 는 화면이 열려 있고 저장하기 전까지만 확실하다(메모리 사본"
+REQUEST_SAVE_CONFIRM = '저장 확인창: "저장하면 AI 반영 전으로 되돌릴 수 없어요."'
+ARCH_072_LIMIT = "이 승인(확인 071)에는 앱이 AI 에게 직접 인터넷으로 부탁하는 길이 들어 있지 않다 — 그 길은 별도 확인 072 가 다루며 켜기 전에는 앱에 없다."
+ARCH_SANITISE = "요청서에는 정해 둔 재료만 넣고(보내기 전 점검이 걸리면 요청서를 만들지 않는다 — D-1102·D-1105) **게시 전 글 문장은 어떤 경우에도 넣지 않는다.**"
+ARCH_CORRECTION = (
+    "출력은 '보조 의견(미검증)'(다섯째 용도는 '제안(미검증)')으로 표시하고 **결정·승인·게시에는 쓰지 않는다** — "
+    "글에는 사람이 좌우로 나란히 보고 `이대로 사용` 을 누른 것만 들어가고 반영된 글도 같은 관문·검토·승인을 다시 거친다(D-1101)."
+)
+
+# 절 단위 말 검사 — 이 말이 든 절은 아래 조건을 지켜야 한다
+DIRECT_CALL_OK = ("072", "이 문서의 흐름이 아니다", "이 결정이 아니라", "이 결정에 들어 있지 않은 것")
+AFFIRMATIVE_ON = re.compile(r"켜진 채|켜져 있|이미 켜|지금 켜|나간다|곧 켠|곧 켜|이번에 켠|이번 병합부터")
+NOT_APPROVED_TERMS = re.compile(r"고른 (?:문단|단락)|선택한 (?:문단|단락)|검색어 트렌드|외부 트렌드")
+PROXIMITY = re.compile(r"AI.{0,30}(?:알아서|저절로|곧바로|직후|즉시)|(?:알아서|저절로|곧바로|직후|즉시).{0,30}AI")
+NEGATION = re.compile(r"않|없|못|아니|금지")
+ANTONYMS = (
+    (r"저장한 뒤에도 (?:되돌릴 수 있|언제든)", "저장한 뒤의 되돌리기는 확인하지 못했다(D-1109 ⑦)"),
+    (r"저장해도 .{0,12}되돌릴 수 있", "저장하면 되돌릴 수 없다고 안내한다(AI_REQUEST 9절)"),
+    (r"자동 전환(?:한다|된다|합니다|해요)", "한도가 끝나면 자동으로 다른 AI 로 바꾸는 구조는 만들지 않는다(D-15)"),
+    (r"켜져 있다|이미 켜진|이미 켜져|지금 켜져", "켜기 전에는 앱에 직접 호출 길이 없다(별도 확인 072)"),
+    (r"함께 만들어 둔", "요청서는 `보완하기` 를 누를 때만 만든다(D-1109)"),
+)
+
+# 인용한 이름 가운데 지금 소스에 없어도 되는 것 — 이유가 있는 것만
+PLANNED_FILES = ("content/quality.py", "ui/core/quality_text.py", "assist/request.py", "assist/reply.py")      # 구현 갈래가 만들 파일(문서가 '새로 만든다' 로 적은 것)
+ALLOWED_MISSING_NAMES = {
+    "NullAssistant": "구현 갈래 AI-1b 가 assist/ 와 함께 처음 만든다(ARCHITECTURE 7절)",
+    "naver_life_tips_ko": "클라우드 저장소 pipeline/profiles 의 프로필 이름(앱 소스에 없다 — 2026-12-03 확인)",
+    "parse_labeled_post": "클라우드 저장소의 함수 이름(앱 소스에 없다 — 2026-12-03 확인)",
+    "prompt_extra": "클라우드 저장소 프로필의 칸 이름(앱 소스에 없다 — 2026-12-03 확인)",
+    "title_banned_patterns": "클라우드 저장소 프로필의 칸 이름(앱 소스에 없다 — 2026-12-03 확인)",
+}
+
+
+# ---- 읽기 도우미 ------------------------------------------------------------------------------------------------------------------
+@lru_cache(maxsize=None)
 def read(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
+
+
+@lru_cache(maxsize=None)
+def lines_of(rel):
+    return tuple(read(rel).splitlines())
+
+
+def line_of(rel, needle):
+    """`needle` 이 처음 나오는 줄 번호(없으면 0) — 실패 문장에 파일:줄 을 적으려고 쓴다."""
+    for number, line in enumerate(lines_of(rel), 1):
+        if needle in line:
+            return number
+    return 0
 
 
 def section(text, heading):
@@ -65,26 +221,198 @@ def row(number):
     return decision_rows()[0][number]
 
 
+def row_line(number):
+    return line_of("docs/DECISIONS.md", f"| {number} | ")
+
+
 def status_of(line):
     return line.rsplit(" | ", 1)[1]
 
 
+@lru_cache(maxsize=None)
 def new_rows_text():
     return "\n".join(row(number) for number in NEW_IDS)
 
 
+@lru_cache(maxsize=None)
 def corpus():
     """이 묶음이 새로 쓴 글이 있는 곳 — (이름, 글)."""
-    return [
+    return (
         ("DECISIONS D-1100–D-1109", new_rows_text()),
         ("AI_QUALITY.md", read("docs/AI_QUALITY.md")),
         ("AI_REQUEST.md", read("docs/AI_REQUEST.md")),
         ("ARCHITECTURE.md §7", section(read("docs/ARCHITECTURE.md"), ASSIST_HEADING)),
-    ]
+    )
+
+
+def road_lines(rel):
+    """다른 문서에서 이 길을 말하는 줄들 — [(줄 번호, 줄)]."""
+    return [(number, line) for number, line in enumerate(lines_of(rel), 1) if ROAD.search(line)]
+
+
+def scoped_texts():
+    """새로 쓴 글 전부와 다른 문서 넷의 길 줄 — (이름, 글)."""
+    found = list(corpus())
+    for rel in LIGHT_DOCS:
+        found += [(f"{rel}:{number}", line) for number, line in road_lines(rel)]
+    return found
 
 
 def status_line(text):
     return next(line for line in text.splitlines() if line.startswith("상태:"))
+
+
+def first_paragraph(text):
+    """제목·빈 줄을 건너뛰고 처음 나오는 글 덩어리(빈 줄 앞까지)."""
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines) and (not lines[index].strip() or lines[index].startswith("#")):
+        index += 1
+    block = []
+    while index < len(lines) and lines[index].strip():
+        block.append(lines[index])
+        index += 1
+    return "\n".join(block)
+
+
+def clauses(text):
+    """글을 절로 가른다 — 마침표 뒤 공백·번호 표(①…)·줄바꿈에서 자른다."""
+    return [part.strip() for part in re.split(r"(?<=[.!?])\s+|\s+(?=[①-⑪]\s)|\n", text) if part and part.strip()]
+
+
+@lru_cache(maxsize=None)
+def row_segments(number):
+    """{'①': '① 글…', …} — 행 내용 칸을 ①②③ 순서대로 가른다. 앞 칸에 이미 나온 번호를 가리키는 말('보기 ①'·'D-289 ①'·'D-1102 ⑤')은 순서가 달라서 건너뛴다."""
+    content = row(number).split(" | ")[2]
+    first = re.search(r"\):\s*(①)\s", content)
+    if first is None:
+        return {}
+    marks = [("①", first.start(1))]
+    for mark in CIRCLED[1:]:
+        found = re.compile(r"(?<=\s)" + mark + r"(?=\s)").search(content, marks[-1][1] + 1)
+        if found is None:
+            break
+        marks.append((mark, found.start()))
+    pieces = {}
+    for index, (mark, begin) in enumerate(marks):
+        end = marks[index + 1][1] if index + 1 < len(marks) else len(content)
+        pieces[mark] = content[begin:end].strip()
+    return pieces
+
+
+def segment(number, mark):
+    """행의 ①②③ 번호 칸 하나의 글(번호 글자는 뺀다). 번호 칸이 없으면 그 자리에서 시험이 실패한다."""
+    pieces = row_segments(number)
+    if mark not in pieces:
+        raise AssertionError(f"docs/DECISIONS.md:{row_line(number)} {number} 에 {mark} 칸이 없다 — 행의 ①②③ 번호 칸이 바뀌었다")
+    return pieces[mark][1:].strip()
+
+
+@lru_cache(maxsize=None)
+def quality_table():
+    """AI_QUALITY.md 2절 표 — {번호: (지표, 재는 것, 기준을 읽는 곳, '부족' 판정, 'AI 도움')}."""
+    pattern = re.compile(r"^\| (\d+) \| ([^|]+?) \| ([^|]*?) \| ([^|]*?) \| ([^|]*?) \| ([^|]*?) \|$")
+    found = {}
+    for line in section(read("docs/AI_QUALITY.md"), "## 2. 지표 15개").splitlines():
+        match = pattern.match(line)
+        if match:
+            found[int(match.group(1))] = match.groups()[1:]
+    return found
+
+
+def request_item(number):
+    """AI_REQUEST.md 1절의 '번호. ' 줄."""
+    return next(line for line in lines_of("docs/AI_REQUEST.md") if line.startswith(f"{number}. "))
+
+
+# ---- 갈래가 만들어졌는지(짝 파일·화면 글자) -------------------------------------------------------------------------------------
+def _docstring_ids(tree):
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            body = getattr(node, "body", [])
+            if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
+                found.add(id(body[0].value))
+    return found
+
+
+@lru_cache(maxsize=None)
+def label_in_source(label):
+    """소스에 화면 글자(문자열 상수)로 `label` 이 들어 있는가 — 독스트링·주석은 세지 않는다."""
+    for path in SRC.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        if label not in text:
+            continue
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            continue
+        skipped = _docstring_ids(tree)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and label in node.value and id(node) not in skipped:
+                return True
+    return False
+
+
+def detectable(lane):
+    """만들어졌는지 짝 파일이나 화면 글자로 알 수 있는 갈래인가 — AI-4(관문 강화)는 짝 파일을 두지 않아 알 수 없다(그 갈래가 병합돼도 이 시험은 모른다)."""
+    return lane in LANE_PAIR_FILES or lane == "AI-1c"
+
+
+def built(lane):
+    pair = LANE_PAIR_FILES.get(lane)
+    if pair:
+        return (SRC / pair).is_file()
+    if lane == "AI-1c":
+        return label_in_source(AI_1C_LABEL)
+    return False
+
+
+def uses_leak_patterns(source):
+    """소스가 `LEAK_PATTERNS`(service/gate.py 의 AI 흘림 표)를 가져오거나 쓰는지 — 파이썬 문법 나무로 본다.
+    가져오기(`from … import LEAK_PATTERNS`, 별표 가져오기는 gate 에서만)·이름·`모듈.LEAK_PATTERNS`·문자열 상수 `"LEAK_PATTERNS"` 만 센다. 독스트링·주석·`_LEAK_PATTERNS`·`AI_LEAK_PATTERNS` 같은 다른 이름은 세지 않는다."""
+    tree = ast.parse(source)
+    skipped = _docstring_ids(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if any(alias.name == "LEAK_PATTERNS" for alias in node.names):
+                return True
+            if any(alias.name == "*" for alias in node.names) and (node.module or "").split(".")[-1] == "gate":
+                return True
+        elif isinstance(node, ast.Name) and node.id == "LEAK_PATTERNS":
+            return True
+        elif isinstance(node, ast.Attribute) and node.attr == "LEAK_PATTERNS":
+            return True
+        elif isinstance(node, ast.Constant) and node.value == "LEAK_PATTERNS" and id(node) not in skipped:
+            return True
+    return False
+
+
+def hidden_characters(text):
+    """보이지 않는 제어·서식 글자의 자리 목록 — 탭·줄바꿈만 허용한다."""
+    found = []
+    for number, line in enumerate(text.split("\n"), 1):
+        for column, char in enumerate(line, 1):
+            if char in "\t\r":
+                continue
+            if unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp", "Co"):
+                found.append(f"{number}:{column} U+{ord(char):04X}")
+    return found
+
+
+@lru_cache(maxsize=None)
+def source_tokens():
+    """소스(앱·vendor)에 나오는 모든 이름(영문자·숫자·밑줄 낱말)."""
+    found = set()
+    roots = [SRC] + ([VENDOR] if VENDOR.is_dir() else [])
+    for base in roots:
+        for path in base.rglob("*.py"):
+            found.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", path.read_text(encoding="utf-8", errors="replace")))
+    return found
+
+
+def word_in(name, text):
+    return re.search(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])", text) is not None
 
 
 class DecisionRowsTest(unittest.TestCase):
@@ -103,11 +431,37 @@ class DecisionRowsTest(unittest.TestCase):
                 self.assertIn(APPROVAL, status_of(row(number)))
 
     def test_rows_say_not_built_yet_while_the_assist_package_does_not_exist(self):
-        if (SRC / "assist").is_dir():
-            self.skipTest("assist/ 가 생겼다 — 구현 갈래가 해당 행의 상태 칸을 고쳤는지는 병합 검증에서 본다")
+        """이름은 옛 시험 그대로 두되 건너뛰지 않고 갈래마다 짝 파일을 본다 — 안 만들어진 갈래가 있으면 '구현 전', 모두 만들어졌으면 '구현 전' 이 없어야 하고, 만들어진 갈래는 '구현 전(…)' 괄호에 이름이 없어야 한다."""
         for number in NEW_IDS:
+            lanes = ROW_LANES[number]
+            status = status_of(row(number))
+            place = f"docs/DECISIONS.md:{row_line(number)} {number}"
+            known = [lane for lane in lanes if detectable(lane)]
+            hidden = [lane for lane in lanes if not detectable(lane)]
+            unbuilt = [lane for lane in known if not built(lane)]
+            done = [lane for lane in known if built(lane)]
+            named = re.search(r"구현 전\(([^)]*)\)", status)
             with self.subTest(row=number):
-                self.assertIn("구현 전", status_of(row(number)), "구현이 없는 동안 상태 칸은 '구현 전' 이라고 말해야 한다")
+                if unbuilt:
+                    self.assertIn("구현 전", status, f"{place}: 아직 안 만들어진 갈래 {unbuilt} 가 있는 동안 상태 칸은 '구현 전' 이라고 말한다")
+                elif not hidden:
+                    self.assertNotIn("구현 전", status, f"{place}: 갈래 {list(lanes)} 가 모두 만들어졌다({', '.join(LANE_EVIDENCE[lane] for lane in lanes)}) — 상태 칸의 '구현 전' 을 구현된 사실로 고친다")
+                for lane in done:
+                    if named:
+                        self.assertNotIn(lane, named.group(1), f"{place}: {lane} 는 만들어졌는데({LANE_EVIDENCE[lane]}) '구현 전(…)' 괄호에 아직 이름이 있다 — 그 갈래를 빼고 고친다")
+
+    def test_the_lane_model_matches_the_lanes_the_status_cells_name(self):
+        for number in NEW_IDS:
+            named = re.search(r"구현 전\(([^)]*)\)", status_of(row(number)))
+            in_cell = set(re.findall(r"AI-\d[a-z]?", named.group(1))) if named else set()
+            with self.subTest(row=number):
+                self.assertTrue(in_cell <= set(ROW_LANES[number]), f"docs/DECISIONS.md:{row_line(number)} {number} 의 '구현 전(…)' 이 이 시험의 갈래 표(ROW_LANES)에 없는 갈래 {sorted(in_cell - set(ROW_LANES[number]))} 를 말한다 — 표를 함께 고친다")
+
+    def test_row_segments_split_in_circled_order_for_every_row(self):
+        expected = {"D-1100": 9, "D-1101": 5, "D-1102": 7, "D-1103": 4, "D-1104": 3, "D-1105": 6, "D-1106": 6, "D-1107": 5, "D-1108": 6, "D-1109": 11}
+        for number, count in expected.items():
+            with self.subTest(row=number):
+                self.assertEqual("".join(row_segments(number)), CIRCLED[:count], f"docs/DECISIONS.md:{row_line(number)} {number} 의 ①②③ 번호 칸이 바뀌었다 — 이 시험의 칸 수와 못 박은 칸 번호를 함께 고친다")
 
     def test_rows_obey_the_decision_table_shape_rules(self):
         for number in NEW_IDS:
@@ -149,6 +503,12 @@ class OldRowsStayTest(unittest.TestCase):
         self.assertIn("필요성이 확인되기 전에는 만들지 않는다", d07)
         self.assertIn("AI 본문 다듬기", d289)
 
+    def test_the_three_old_rows_are_byte_identical_to_the_base(self):
+        for number, digest in OLD_ROW_SHA256.items():
+            with self.subTest(row=number):
+                actual = hashlib.sha256(row(number).encode("utf-8")).hexdigest()
+                self.assertEqual(actual, digest, f"docs/DECISIONS.md:{row_line(number)} {number} 행은 옛 기록이라 한 글자도 고치지 않는다(새 결정이 대체한다) — 정말 고쳐야 하면 운영자 승인 근거와 함께 이 시험의 해시도 고친다")
+
     def test_d1100_cites_the_old_rows_and_says_the_later_decision_replaces_them(self):
         text = row("D-1100")
         for needle in ("D-15", "D-07", "D-289", "D-18", "D-31", "이후 결정이 대체한다", "AI Router"):
@@ -162,6 +522,21 @@ class OldRowsStayTest(unittest.TestCase):
             "같은 주제의 글 5개", "나아지지 않으면 멈추고 알린다", "**순서(T3)**", "문서 정정", "독립 검증", "병합은 운영자",
         ):
             self.assertIn(needle, text, needle)
+
+
+class HiddenCharactersTest(unittest.TestCase):
+    """보이지 않는 제어·서식 글자는 점검의 눈을 속인다 — 이 시험 파일과 새 문서·새 행에 없어야 한다(U+0008 이 정규식 끝에 숨어 점검이 죽어 있던 일이 있었다)."""
+
+    def test_the_test_file_the_new_docs_and_the_new_rows_have_no_hidden_characters(self):
+        places = (
+            ("tests/test_ai_writing_docs.py", Path(__file__).read_text(encoding="utf-8")),
+            ("docs/AI_QUALITY.md", read("docs/AI_QUALITY.md")),
+            ("docs/AI_REQUEST.md", read("docs/AI_REQUEST.md")),
+            ("docs/DECISIONS.md D-1100–D-1109", new_rows_text()),
+        )
+        for name, text in places:
+            with self.subTest(place=name):
+                self.assertEqual(hidden_characters(text), [], f"{name} 에 보이지 않는 제어·서식 글자가 있다(줄:칸 U+코드)")
 
 
 class ScreenFlowPinsTest(unittest.TestCase):
@@ -212,11 +587,15 @@ class ScreenFlowPinsTest(unittest.TestCase):
             for phrase in REVOKED:
                 with self.subTest(place=name, phrase=phrase):
                     self.assertNotIn(phrase, text)
-        for rel in ("README.md", "docs/PLATFORM_POLICY.md", "docs/SECURITY.md", "docs/UI_POST_FLOW.md"):
+        for rel in LIGHT_DOCS:
             text = read(rel)
             for phrase in REVOKED_ANYWHERE:
                 with self.subTest(place=rel, phrase=phrase):
                     self.assertNotIn(phrase, text)
+            for number, line in road_lines(rel):
+                for phrase in REVOKED:
+                    with self.subTest(place=f"{rel}:{number}", phrase=phrase):
+                        self.assertNotIn(phrase, line, f"{rel}:{number} 에 정정(이슈 #324)이 폐기한 말이 있다")
 
     def test_the_side_by_side_result_screen_and_its_summary_are_described_in_the_request_and_quality_docs(self):
         request, quality = read("docs/AI_REQUEST.md"), read("docs/AI_QUALITY.md")
@@ -224,6 +603,93 @@ class ScreenFlowPinsTest(unittest.TestCase):
             self.assertIn(needle, request, needle)
         for needle in ("`이런 부분이 보완됐어요` 요약", "AI 의 자기 설명이 아니라 앱이 센 값", "<전 글자 수>자 → <후 글자 수>자"):
             self.assertIn(needle, quality, needle)
+
+    def test_the_free_ai_notice_sits_outside_the_fold_next_to_the_copy_button(self):
+        places = (
+            ("docs/DECISIONS.md D-1105 ⑥", segment("D-1105", "⑥")),
+            ("docs/DECISIONS.md D-1109 ④", segment("D-1109", "④")),
+            ("docs/AI_REQUEST.md 1절 3번", request_item(3)),
+            ("docs/AI_REQUEST.md 10절", next(line for line in lines_of("docs/AI_REQUEST.md") if line.startswith("- 복사한 순간부터 내용은 앱 밖에 있다."))),
+        )
+        for name, text in places:
+            with self.subTest(place=name):
+                self.assertIn("접힘 밖", text, f"{name}: 무료 AI 서비스 안내는 접힘 밖에 둔다(미리보기가 접혀 있어도 `복사` 만 눌러도 안내를 본다)")
+                self.assertIn("`복사` 단추 옆", text, f"{name}: 안내는 `복사` 단추 옆에 둔다")
+        self.assertIn(NOTICE, segment("D-1105", "⑥"))
+        self.assertIn("항상 보인다", segment("D-1105", "⑥"))
+
+    def test_the_user_facts_cell_gets_the_same_personal_information_notice(self):
+        cell = next(line for line in lines_of("docs/AI_REQUEST.md") if line.startswith("| 6 | 사용자가 직접 적은 사실"))
+        self.assertIn("이 칸 옆에도 같은 개인 정보 안내를 붙인다(확인 071)", cell)
+        self.assertIn("사실을 적는 칸 옆에도 같은 '개인 정보는 적지 마세요' 안내를 붙이고(확인 071 본문의 약속)", read("docs/AI_REQUEST.md"))
+
+    def test_prompt_text_is_checked_for_secret_shapes_before_it_is_saved(self):
+        self.assertIn(PROMPT_SAVE_CHECK, segment("D-1109", "②"), "프롬프트 글이 앱 설정에 저장되기 전에 비밀 모양 점검을 거친다는 말이 D-1109 ② 에 있어야 한다")
+        self.assertIn(PROMPT_SAVE_CHECK, section(read("docs/AI_REQUEST.md"), "## 7. 보내기 전 점검 P0–P8"))
+
+    def test_the_two_defaults_are_marked_as_recommended_values_and_stay_consistent(self):
+        marked = (
+            ("docs/DECISIONS.md D-1109 ③", segment("D-1109", "③"), "300자까지(" + RECOMMENDED + ")"),
+            ("docs/DECISIONS.md D-1109 ⑥", segment("D-1109", "⑥"), "글 하나당 최대 3번(" + RECOMMENDED + ")"),
+            ("docs/DECISIONS.md D-1102 ⑤", segment("D-1102", "⑤"), "300자 이하(" + RECOMMENDED + ")"),
+            ("docs/AI_REQUEST.md 1절 2번", request_item(2), "300자 이하(" + RECOMMENDED + ")"),
+            ("docs/AI_REQUEST.md 1절 8번", request_item(8), "글 하나당 최대 3번(" + RECOMMENDED + ")"),
+        )
+        for name, text, needle in marked:
+            with self.subTest(place=name):
+                self.assertIn(needle, text, f"{name}: 운영자가 쓴 숫자가 아니라 총괄 추천 기본값이라는 표시가 숫자 옆에 있어야 한다")
+        for name, text in corpus():
+            with self.subTest(place=name, what="최대 N번"):
+                self.assertLessEqual(set(re.findall(r"최대 (\d+)번", text)), {"3"}, f"{name}: '최대 N번' 이 한 곳만 다르다 — 모든 곳이 같은 숫자여야 한다")
+        limits = set()
+        for _, text in corpus():
+            for clause in clauses(text):
+                if "프롬프트" in clause:
+                    limits.update(re.findall(r"(\d[\d,]*)자(?:까지| 이하|를 넘|을 넘)", clause))
+        self.assertEqual(limits, {"300"}, "프롬프트 글자 수 한도가 문서마다 같아야 한다")
+
+    def test_d1109_dropdown_parenthesis_matches_the_quality_table(self):
+        table = quality_table()
+        useful = sorted(number for number, cells in table.items() if cells[4].startswith(("예", "조건부")))
+        text = segment("D-1109", "③")
+        self.assertEqual(useful, [1, 2, 3, 9, 10, 12, 13], "점검표에서 AI 도움이 '예' 나 '조건부' 인 지표가 바뀌었다 — D-1109 ③ 괄호도 함께 고친다")
+        self.assertIn("인 지표는 " + "·".join(str(number) for number in useful) + " 일곱이고", text)
+        dropdown = {"`분량 채우기`": 1, "`소제목·구조 잡기`": 2, "`도입부 쓰기`": 3, "`제목 후보`": 10}
+        for item, indicator in dropdown.items():
+            self.assertIn(item, text, item)
+            self.assertIn(indicator, useful, f"드롭다운 {item} 의 지표 {indicator} 가 점검표에서 AI 도움 '예·조건부' 가 아니다")
+        self.assertIn("드롭다운 항목 넷은 그중 지표 " + "·".join(str(number) for number in sorted(dropdown.values())) + " 에 해당한다", text)
+        self.assertIn("9·12·13 은 `자동 — 부족한 곳부터` 순서로만 들어간다", text)
+
+    def test_materials_table_cells_stay_inside_the_d1102_allowed_list(self):
+        allowed = {
+            "대상 독자": "대상 독자", "말투 안내": "말투 안내", "글 종류": "글 종류", "주제": "후보 주제", "핵심 키워드와 보조 키워드": "핵심 키워드와 보조 키워드", "시기 신호": "시기 신호",
+            "지금 소제목의 이름": "소제목 **이름**", "분량 목표": "분량 목표", "문단 길이 상한": "문단 길이 상한", "프로필의 금지 표현": "금칙 표현",
+        }
+        allowed_text = segment("D-1102", "①")
+        body = section(read("docs/AI_REQUEST.md"), "## 2. 재료와 순서")
+        cells = {}
+        for line in body.splitlines():
+            match = re.match(r"^\| (\d) \| ([^|]*?) \| ([^|]*?) \|$", line)
+            if match:
+                cells[int(match.group(1))] = match.group(2)
+        for number in (3, 4, 5):
+            _, _, items = cells[number].partition(": ")
+            for item in items.split("·"):
+                cleaned = re.sub(r"\([^)]*\)", "", item.replace("**", "")).strip()
+                with self.subTest(cell=number, item=cleaned):
+                    self.assertIn(cleaned, allowed, f"docs/AI_REQUEST.md 2절 칸 {number} 의 '{cleaned}' 는 D-1102 ① 허용 목록에 없다 — 새 재료는 새 결정으로 먼저 정한다")
+                    self.assertIn(allowed[cleaned], allowed_text, f"D-1102 ① 에 '{allowed[cleaned]}' 가 없다")
+        request = read("docs/AI_REQUEST.md")
+        for word in ("민감 주제 안내", "블로그 종류", "excluded_topics"):
+            self.assertNotIn(word, request, f"docs/AI_REQUEST.md:{line_of('docs/AI_REQUEST.md', word)} '{word}' 는 D-1102 ① 허용 목록의 재료가 아니다")
+
+    def test_architecture_does_not_claim_input_sanitising_or_masking(self):
+        assist = section(read("docs/ARCHITECTURE.md"), ASSIST_HEADING)
+        self.assertIn(ARCH_SANITISE, assist)
+        for name, text in corpus():
+            with self.subTest(place=name):
+                self.assertNotIn("소독·마스킹", text, f"{name}: 요청서 재료를 소독·마스킹한다는 말은 사실이 아니다 — 보내기 전 점검이 걸리면 요청서를 만들지 않는다(D-1105)")
 
 
 class RowSentencesTest(unittest.TestCase):
@@ -265,7 +731,7 @@ class ApprovalLimitsTest(unittest.TestCase):
     """승인 범위 밖(직접 호출·고른 문단·켜기·자동 호출)은 '별도 확인 072·어느 승인에도 없다' 로만 나온다."""
 
     def test_net_names_are_not_in_any_new_text(self):
-        for name, text in corpus():
+        for name, text in scoped_texts():
             for word in NET_NAMES:
                 with self.subTest(place=name, word=word):
                     self.assertNotIn(word, text)
@@ -278,6 +744,16 @@ class ApprovalLimitsTest(unittest.TestCase):
                         self.assertIn("072", line, "직접 호출은 별도 확인 072 의 길로만 이름이 나온다")
                         self.assertTrue(("켜기 전" in line) or ("이 결정이 아니라" in line) or ("이 문서의 흐름이 아니다" in line), "켜기 전에는 앱에 없다·이 흐름이 아니다 를 같이 말한다")
 
+    def test_a_direct_call_clause_never_says_it_is_on_or_that_it_is_this_flow(self):
+        """절 단위 — '직접 호출' 이 든 절 자체가 072·'이 흐름이 아니다' 를 말해야 하고 켜졌다·나간다 같은 말이 없어야 한다(다른 절에 있는 072 로 때우지 못한다)."""
+        for name, text in scoped_texts():
+            for clause in clauses(text):
+                if "직접 호출" not in clause:
+                    continue
+                with self.subTest(place=name, clause=clause[:50]):
+                    self.assertTrue(any(ok in clause for ok in DIRECT_CALL_OK), f"{name}: 직접 호출을 말하는 절이 별도 확인 072·'이 결정이 아니라' 를 같이 말하지 않는다: {clause[:90]}")
+                    self.assertIsNone(AFFIRMATIVE_ON.search(clause), f"{name}: 직접 호출이 켜졌다·나간다고 말하는 절이 있다: {clause[:90]}")
+
     def test_chosen_paragraphs_and_outside_trends_are_only_named_as_not_approved(self):
         for name, text in corpus():
             for line in text.splitlines():
@@ -285,6 +761,55 @@ class ApprovalLimitsTest(unittest.TestCase):
                     with self.subTest(place=name):
                         self.assertIn("어느 승인에도 없", line)
         self.assertIn("외부 검색어 트렌드 연결은 어느 승인에도 없다", row("D-1100"))
+
+    def test_chosen_paragraph_and_trend_clauses_say_no_approval_exists(self):
+        """절 단위 — 고른 문단(단락)·외부 검색어 트렌드를 말하는 절은 그 절 안에서 '어느 승인에도 없' 이라고 말한다(새로 쓴 글에서만 — 다른 문서에는 옛 기능의 '검색어 트렌드' 가 있다)."""
+        for name, text in corpus():
+            for clause in clauses(text):
+                if NOT_APPROVED_TERMS.search(clause):
+                    with self.subTest(place=name, clause=clause[:50]):
+                        self.assertIn("어느 승인에도 없", clause, f"{name}: 고른 문단·외부 트렌드를 말하는 절이 '어느 승인에도 없다' 를 같이 말하지 않는다: {clause[:90]}")
+
+    def test_no_text_ties_the_ai_to_acting_by_itself_or_at_once(self):
+        """'AI' 가까이(30자 안) '알아서·저절로·곧바로·직후·즉시' 가 든 절은 부정(않·없·못·아니·금지)이 같이 있어야 한다 — 앱이 AI 에 저절로 보낸다는 약속을 막는다."""
+        for name, text in scoped_texts():
+            for clause in clauses(text):
+                found = PROXIMITY.search(clause)
+                if found and not NEGATION.search(clause):
+                    with self.subTest(place=name, clause=clause[:50]):
+                        self.fail(f"{name}: 앱이 AI 에게 저절로·곧바로 하는 것처럼 읽히는 절이다(정정 이슈 #324 — 누를 때만 진행한다): {clause[:90]}")
+
+    def test_antonyms_of_the_approved_limits_are_nowhere(self):
+        for name, text in scoped_texts():
+            for pattern, reason in ANTONYMS:
+                with self.subTest(place=name, pattern=pattern):
+                    found = re.search(pattern, text)
+                    self.assertIsNone(found, f"{name}: 승인된 한계를 거꾸로 말한다('{found.group(0) if found else ''}') — {reason}")
+
+    def test_the_word_rules_catch_their_sample_sentences_and_spare_the_denials(self):
+        """말 검사가 소리 없이 죽지 않게 — 걸려야 하는 문장은 걸리고 부정·정상 문장은 지나가는지 본다."""
+        must_flag_direct = ("이번 병합부터 직접 호출은 켜진 채 나간다.", "앱이 AI 에게 직접 호출해 자동으로 보완합니다")
+        for sample in must_flag_direct:
+            self.assertFalse(any(ok in sample for ok in DIRECT_CALL_OK) and AFFIRMATIVE_ON.search(sample) is None, sample)
+        must_flag_proximity = ("초안 생성 직후 앱이 알아서 AI 에 보내 보완한다.", "앱이 글 품질 보완 요청을 AI 서비스에 곧바로 보낸다.", "AI 가 즉시 글을 고친다.")
+        for sample in must_flag_proximity:
+            self.assertIsNotNone(PROXIMITY.search(sample), sample)
+            self.assertIsNone(NEGATION.search(sample), sample)
+        for sample in ("초안이 만들어지거나 바뀌었다는 이유로 저절로 준비하는 일은 없다(운영자 정정 2026-12-03, 이슈 #324).", "AI 에 곧바로 보내지 않는다."):
+            self.assertTrue(PROXIMITY.search(sample) is None or NEGATION.search(sample) is not None, sample)
+        for sample in ("저장한 뒤에도 언제든 되돌릴 수 있다.", "저장해도 계속 되돌릴 수 있어요.", "한도가 끝나면 다른 AI 로 자동 전환한다.", "지금 이미 켜져 있다.", "초안이 만들어지면 앱이 요청서도 함께 만들어 둔다."):
+            self.assertTrue(any(re.search(pattern, sample) for pattern, _ in ANTONYMS), sample)
+        for sample in ("한도 소진 시 자동 전환하는 구조(AI Router)를 두지 않는다", "스위치는 꺼진 채다", "저장하기 전까지는 확실히 된다"):
+            self.assertFalse(any(re.search(pattern, sample) for pattern, _ in ANTONYMS), sample)
+        for sample in ("외부 검색어 트렌드 요약(상승·보합·하락)도 시기 신호 줄에 더한다.", "고른 단락을 AI 에게 보내는 기능을 곧 켠다."):
+            self.assertIsNotNone(NOT_APPROVED_TERMS.search(sample), sample)
+            self.assertNotIn("어느 승인에도 없", sample)
+
+    def test_the_light_docs_still_have_their_road_lines(self):
+        """다른 문서 넷의 길 줄 검사가 빈 손으로 지나가지 않게 — 줄이 사라지면(말이 바뀌어 길 줄로 안 잡히면) 알린다."""
+        for rel, least in (("README.md", 3), ("docs/PLATFORM_POLICY.md", 1), ("docs/SECURITY.md", 1), ("docs/UI_POST_FLOW.md", 1)):
+            with self.subTest(doc=rel):
+                self.assertGreaterEqual(len(road_lines(rel)), least, f"{rel} 에서 'AI 글쓰기 길' 말이 든 줄이 {least}개보다 적다 — 이 시험의 길 줄 찾기(ROAD)와 문서의 말을 함께 맞춘다")
 
     def test_no_text_promises_a_default_on_ship_or_an_auto_call(self):
         flow = row("D-1109")
@@ -306,6 +831,95 @@ class ApprovalLimitsTest(unittest.TestCase):
             self.assertIn(needle, request, needle)
 
 
+class PinnedSentencesTest(unittest.TestCase):
+    """승인 경계 문장과 사용자에게 약속하는 문장 — 글자 그대로 못 박는다(바꾸려면 운영자 승인 근거와 함께 이 시험의 값도 고친다)."""
+
+    def test_the_approval_boundary_segments_are_unchanged(self):
+        for (number, mark), expected in EQUAL_SEGMENTS.items():
+            with self.subTest(row=number, mark=mark):
+                self.assertEqual(segment(number, mark), expected, f"docs/DECISIONS.md:{row_line(number)} {number} {mark} 는 승인 범위의 경계를 정한 문장이라 글자 그대로 둔다 — 바꾸려면 운영자 승인 근거와 함께 이 시험의 값도 고친다")
+
+    def test_key_phrases_of_the_row_segments_are_unchanged(self):
+        for number, mark, phrase in PHRASE_PINS:
+            with self.subTest(row=number, mark=mark, phrase=phrase[:30]):
+                self.assertIn(phrase, segment(number, mark), f"docs/DECISIONS.md:{row_line(number)} {number} {mark} 의 핵심 구절이 바뀌었다: {phrase[:60]}")
+
+    def test_request_doc_section_one_is_unchanged_line_by_line(self):
+        body = section(read("docs/AI_REQUEST.md"), "## 1. 흐름 한눈에")
+        actual = [line for line in body.splitlines()[1:] if line.strip()]
+        self.assertEqual(len(actual), len(REQUEST_SECTION_ONE), f"docs/AI_REQUEST.md 1절의 줄 수가 달라졌다({len(actual)}줄) — 사용자에게 약속하는 흐름이라 줄을 더하거나 빼려면 이 시험의 목록도 함께 고친다")
+        for index, (line, expected) in enumerate(zip(actual, REQUEST_SECTION_ONE), 1):
+            with self.subTest(line=index):
+                self.assertEqual(line, expected, f"docs/AI_REQUEST.md:{line_of('docs/AI_REQUEST.md', expected[:20]) or line_of('docs/AI_REQUEST.md', line[:20])} 1절 {index}번째 줄이 바뀌었다 — 사용자에게 약속하는 흐름이라 글자 그대로 둔다")
+
+    def test_request_doc_pinned_lines_for_terms_undo_and_save_confirm(self):
+        lines = lines_of("docs/AI_REQUEST.md")
+        self.assertEqual(sum(1 for line in lines if line == REQUEST_TERMS_LINE), 1, "AI_REQUEST.md 10절의 약관 안내 줄이 바뀌었다 — 무료 AI 서비스의 약관 사실을 말하는 줄이라 글자 그대로 둔다")
+        self.assertEqual(sum(1 for line in lines if line.startswith(REQUEST_UNDO_START)), 1, "AI_REQUEST.md 8절의 되돌리기 줄 머리가 바뀌었다 — '화면이 열려 있고 저장하기 전까지만 확실하다' 는 약속이다")
+        self.assertEqual(sum(1 for line in lines if REQUEST_SAVE_CONFIRM in line), 1, "AI_REQUEST.md 9절의 저장 확인창 문장이 바뀌었다 — '저장하면 되돌릴 수 없어요' 안내다")
+
+    def test_quality_doc_pinned_phrases(self):
+        text = read("docs/AI_QUALITY.md")
+        for phrase in (
+            "(**Pages 글 검사에만** 쓰이고 네이버 글 경로에는 없다)",
+            "**나아지지 않으면 멈추고 운영자에게 알린다.**",
+            "Pages 글은 `service/gate.py` 의 `LENGTH_MIN`(이유 `LEN_BODY`)이고 Blogger 글에는 분량 검사가 없다(`service/blogger_flow.py` 의 `html_problems` 는 제목·원고 표기·폴더 경로만 본다)",
+            "`content/suggest_score.py` 의 `SEASON_MATCH`·`SEASON_OFF`",
+            "클라우드 쪽 네이버 프로필 `naver_life_tips_ko` 에는 더 많은 패턴(`leak_patterns`, 2026-12-03 에 확인한 개수 16 — 프로필마다 다르다)",
+            "클라우드 쪽 `naver_life_tips_ko` 프로필에는 제목 금칙 표(`title_banned_patterns`, 2026-12-03 에 확인한 개수 14 — 프로필마다 다르다)",
+        ):
+            with self.subTest(phrase=phrase[:40]):
+                self.assertIn(phrase, text, f"docs/AI_QUALITY.md 의 핵심 구절이 바뀌었다: {phrase[:70]}")
+
+    def test_architecture_pinned_sentences(self):
+        assist = section(read("docs/ARCHITECTURE.md"), ASSIST_HEADING)
+        for name, sentence in (("확인 072 한계 문장", ARCH_072_LIMIT), ("재료·게시 전 글 문장 문장", ARCH_SANITISE), ("정정한 출력 문장", ARCH_CORRECTION)):
+            with self.subTest(sentence=name):
+                self.assertIn(sentence, assist, f"docs/ARCHITECTURE.md §7 의 {name} 이 바뀌었다 — 승인 범위를 말하는 문장이라 글자 그대로 둔다")
+
+    def test_readme_first_paragraph_stable_parts(self):
+        paragraph = first_paragraph(read("README.md"))
+        for phrase in ("**AI 없이도 모든 핵심 기능이 동작합니다**", "무료 AI 는 선택 보조이고 기본은 꺼짐", "요청서를 복사해 쓰는 AI 에 붙여 넣는 방식"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, paragraph, f"README.md 첫 문단에 '{phrase}' 가 있어야 한다(상태 문장은 갈래가 병합될 때 고친다)")
+        for clause in clauses(paragraph):
+            if "직접 호출" in clause:
+                self.assertIn("072", clause, "README 첫 문단은 직접 호출을 별도 확인 072 로만 말한다")
+
+
+class StaleStatusSentencesTest(unittest.TestCase):
+    """구현 갈래가 병합돼 짝 파일이 생기면 그 갈래의 '구현 전·계획이다·새로 만든다' 문장이 사실대로 고쳐져야 한다 — 낡은 문장을 문서에서 찾아 파일:줄 로 알린다."""
+
+    def test_each_stale_sentence_is_still_there_while_its_lanes_are_not_built(self):
+        for lanes, rel, sentence, why in STALE_SENTENCES:
+            if any(built(lane) for lane in lanes):
+                continue
+            with self.subTest(file=rel, sentence=sentence[:30]):
+                if sentence not in read(rel):
+                    self.fail(f"{rel}: {why} 의 문장 '{sentence}' 이 없다 — 갈래 {list(lanes)} 는 아직 안 만들어졌으니 문장이 있어야 한다(문서가 먼저 고쳐졌거나 이 시험의 STALE_SENTENCES 가 낡았다)")
+
+    def test_no_stale_sentence_survives_once_a_lane_is_built(self):
+        for lanes, rel, sentence, why in STALE_SENTENCES:
+            done = [lane for lane in lanes if built(lane)]
+            if not done:
+                continue
+            with self.subTest(file=rel, sentence=sentence[:30]):
+                if sentence in read(rel):
+                    self.fail(f"{rel}:{line_of(rel, sentence)}: {why} 의 낡은 문장 '{sentence}' — {', '.join(done)} 가 만들어졌다({', '.join(LANE_EVIDENCE[lane] for lane in done)}) — 구현된 사실로 고친다")
+
+    def test_the_fifth_use_status_clause_exists_in_the_architecture_bullet(self):
+        assist = section(read("docs/ARCHITECTURE.md"), ASSIST_HEADING)
+        bullet = next((line for line in assist.splitlines() if line.startswith("- **다섯째 용도(글 품질 보완) — ")), "")
+        self.assertIn("상태: ", bullet, "docs/ARCHITECTURE.md §7 다섯째 용도 줄에 '상태: …' 가 있어야 한다")
+        self.assertIn("구현 갈래 AI-1", bullet)
+
+    def test_every_stale_sentence_names_a_lane_the_model_knows(self):
+        for lanes, rel, sentence, _ in STALE_SENTENCES:
+            with self.subTest(file=rel, sentence=sentence[:30]):
+                self.assertTrue(set(lanes) <= set(LANE_EVIDENCE), f"{lanes} 중 갈래 모델(LANE_EVIDENCE)에 없는 이름이 있다")
+                self.assertTrue(re.search(STALE_ENDS, sentence) or "구현 전" in sentence or "계획" in sentence, "낡을 문장은 '구현 전·계획이다·새로 만든다' 중 하나를 말해야 한다")
+
+
 class QualityDocTest(unittest.TestCase):
     """AI_QUALITY.md — 지표 15개와 'AI 도움' 구분."""
 
@@ -317,13 +931,7 @@ class QualityDocTest(unittest.TestCase):
     ROW = re.compile(r"^\| (\d+) \| ([^|]+?) \| ([^|]*?) \| ([^|]*?) \| ([^|]*?) \| ([^|]*?) \|$")
 
     def table(self):
-        body = section(read("docs/AI_QUALITY.md"), "## 2. 지표 15개")
-        found = {}
-        for line in body.splitlines():
-            match = self.ROW.match(line)
-            if match:
-                found[int(match.group(1))] = match.groups()[1:]
-        return found
+        return quality_table()
 
     def test_the_table_has_the_fifteen_indicators_in_order_with_the_agreed_names(self):
         found = self.table()
@@ -354,10 +962,13 @@ class QualityDocTest(unittest.TestCase):
         self.assertTrue(found[14][4].startswith("절대 아니오"))
 
     def test_the_status_line_does_not_claim_more_than_the_tree_has(self):
-        line = status_line(read("docs/AI_QUALITY.md"))
-        self.assertTrue(line.startswith("상태: 설계 확정"), line)
-        if not (SRC / "content" / "quality.py").is_file():
-            self.assertIn("구현 전", line, "점검표 계산 모듈(content/quality.py)이 없는 동안 상태 줄은 '구현 전' 이라고 말한다")
+        rel = "docs/AI_QUALITY.md"
+        line = status_line(read(rel))
+        place = f"{rel}:{line_of(rel, line)}"
+        self.assertIsNotNone(re.match(r"^상태: (설계 확정|구현됨)", line), f"{place}: 상태 줄은 '상태: 설계 확정' 이나 '상태: 구현됨' 으로 시작한다: {line}")
+        if not built("AI-1a"):
+            self.assertIn("구현 전", line, f"{place}: 점검표 계산 모듈({LANE_PAIR_FILES['AI-1a']})이 없는 동안 상태 줄은 '구현 전' 이라고 말한다: {line}")
+        # 모듈이 생긴 뒤에는 상태 줄의 글이 자유다(관문 강화 AI-4 는 만들어졌는지 이 시험이 알 수 없다) — 낡은 원문은 STALE_SENTENCES 가 잡는다
         self.assertIn("AI-1a", line)
 
     def test_criteria_numbers_are_read_from_code_and_not_copied_into_the_docs(self):
@@ -446,10 +1057,15 @@ class RequestDocTest(unittest.TestCase):
             self.assertIn(needle, body, needle)
 
     def test_the_status_line_does_not_claim_more_than_the_tree_has(self):
-        line = status_line(read("docs/AI_REQUEST.md"))
-        self.assertTrue(line.startswith("상태: 설계 확정"), line)
-        if not (SRC / "assist" / "request.py").is_file():
-            self.assertIn("구현 전", line, "요청서 모듈(assist/request.py)이 없는 동안 상태 줄은 '구현 전' 이라고 말한다")
+        rel = "docs/AI_REQUEST.md"
+        line = status_line(read(rel))
+        place = f"{rel}:{line_of(rel, line)}"
+        self.assertIsNotNone(re.match(r"^상태: (설계 확정|구현됨)", line), f"{place}: 상태 줄은 '상태: 설계 확정' 이나 '상태: 구현됨' 으로 시작한다: {line}")
+        unbuilt = [lane for lane in ("AI-1b", "AI-1c") if not built(lane)]
+        if unbuilt:
+            self.assertIn("구현 전", line, f"{place}: 아직 안 만들어진 갈래 {unbuilt} 가 있는 동안 상태 줄은 '구현 전' 이라고 말한다: {line}")
+        else:
+            self.assertNotIn("구현 전", line, f"{place}: 요청서 모듈({LANE_PAIR_FILES['AI-1b']})과 화면 글자가 모두 생겼다(AI-1b·AI-1c 병합) — 상태 줄의 '구현 전' 을 구현된 사실로 고친다: {line}")
         self.assertIn("AI-1b", line)
         self.assertIn("AI-1c", line)
 
@@ -466,9 +1082,8 @@ class ArchitectureSectionSevenTest(unittest.TestCase):
         assist = section(read("docs/ARCHITECTURE.md"), ASSIST_HEADING)
         for needle in ("감시 결과 한 줄 요약", "긴 오류 로그의 간단한 설명", "사용자가 확인할 조치 추천", "주간 운영 결과 요약", "기본 꺼짐", "NullAssistant", "ASSIST_UNAVAILABLE", "AI Router", "D-31", "service/quota.py"):
             self.assertIn(needle, assist, needle)
-        for needle in ("⑤ **글 품질 보완(선택, 복사 방식)**", "운영자 확인 071(2026-12-03)", "D-1100–D-1109", "AI_QUALITY.md", "AI_REQUEST.md", "인터넷으로 아무것도 보내지 않는다", "상태: 설계 확정, 구현 전"):
+        for needle in ("⑤ **글 품질 보완(선택, 복사 방식)**", "운영자 확인 071(2026-12-03)", "D-1100–D-1109", "AI_QUALITY.md", "AI_REQUEST.md", "인터넷으로 아무것도 보내지 않는다", "다섯째 용도(글 품질 보완) — 상태: "):
             self.assertIn(needle, assist, needle)
-        self.assertEqual(assist.count("\n## "), 0, "§7 안에 '## ' 소제목을 두지 않는다 — 문서 시험이 절을 이 머리말로 찾는다")
 
     def test_the_two_old_sentences_are_corrected_and_not_left_behind(self):
         assist = section(read("docs/ARCHITECTURE.md"), ASSIST_HEADING)
@@ -495,8 +1110,9 @@ class PolicySentencesTest(unittest.TestCase):
 
     def test_platform_policy_says_how_ai_use_is_marked_and_that_it_is_a_plan(self):
         text = read("docs/PLATFORM_POLICY.md")
-        for needle in ("AI 활용 고지를 붙인다(프로필의 고지문)", "`이대로 사용` 으로 글에 넣은 경우에는 `AI 반영함` 표시가 붙고", "고지문을 끌 수 없다", "D-1103", "표시 기록은 계획이다", "기본값은 지금 그대로 켜짐이다"):
+        for needle in ("AI 활용 고지를 붙인다(프로필의 고지문)", "`이대로 사용` 으로 글에 넣은 경우에는 `AI 반영함` 표시가 붙고", "고지문을 끌 수 없다", "D-1103", "표시 기록은 ", "기본값은 지금 그대로 켜짐이다"):
             self.assertIn(needle, text, needle)
+        self.assertIsNotNone(re.search(r"D-1103 — (구현 전이라 )?표시 기록은 (계획이다|구현됐다|[^.)]{1,20}다)", text), "PLATFORM_POLICY 의 D-1103 문장이 '표시 기록은 …' 으로 상태를 말해야 한다(낡은 문장은 STALE_SENTENCES 가 본다)")
 
     def test_security_backup_sentence_names_the_reference_library_and_the_request_materials(self):
         text = read("docs/SECURITY.md")
@@ -505,12 +1121,15 @@ class PolicySentencesTest(unittest.TestCase):
 
     def test_the_post_flow_doc_keeps_the_ai_free_line_and_describes_the_click_only_road(self):
         text = read("docs/UI_POST_FLOW.md")
-        for needle in ("AI 없이 동작", "'AI 글쓰기 길'(D-1100–D-1109, 구현 전)", "`보완하기` 를 누를 때에만 진행하고", "앱은 인터넷으로 아무것도 보내지 않는다(복사 방식)"):
+        for needle in ("AI 없이 동작", "`보완하기` 를 누를 때에만 진행하고", "앱은 인터넷으로 아무것도 보내지 않는다(복사 방식)"):
             self.assertIn(needle, text, needle)
+        self.assertIsNotNone(re.search(r"'AI 글쓰기 길'\(D-1100–D-1109, (구현 전|구현됨)\)", text), "UI_POST_FLOW 의 'AI 글쓰기 길'(D-1100–D-1109, 구현 전|구현됨) 문장이 있어야 한다")
 
     def test_readme_mentions_the_design_and_lists_both_new_docs(self):
         text = read("README.md")
-        self.assertIn("글 품질 보완은 요청서를 복사해 쓰는 AI 에 붙여 넣는 방식으로 설계가 확정됐고 아직 구현 전입니다", "\n".join(text.splitlines()[:8]), "첫 문단(머리 8줄 안)에 이 문장이 있어야 한다")
+        paragraph = first_paragraph(text)
+        self.assertIn("글 품질 보완은 요청서를 복사해 쓰는 AI 에 붙여 넣는 방식으로", paragraph, "README 첫 문단(제목 다음 첫 글 덩어리)에 이 문장이 있어야 한다")
+        self.assertIn("구현", paragraph, "README 첫 문단이 글 품질 보완의 구현 상태를 말해야 한다(낡은 문장은 STALE_SENTENCES 가 본다)")
         for name in ("AI_QUALITY", "AI_REQUEST"):
             self.assertTrue((ROOT / "docs" / f"{name}.md").is_file())
             self.assertTrue(any(line.startswith(f"| [`docs/{name}.md`](docs/{name}.md) |") for line in text.splitlines()), name)
@@ -526,13 +1145,13 @@ class DocClaimsMatchCodeTest(unittest.TestCase):
         ("content/profiles.py", "forbidden_phrases", "AI_QUALITY"), ("content/profiles.py", "disclosure", "AI_QUALITY"),
         ("content/draft_body.py", "LOW_CHARS", "AI_QUALITY"), ("content/draft_body.py", "HIGH_SPACED", "AI_QUALITY"), ("content/draft_body.py", "USER_ITEMS", "AI_QUALITY"),
         ("service/gate.py", "LENGTH_MIN", "AI_QUALITY"), ("service/gate.py", "LEAK_PATTERNS", "AI_QUALITY"), ("service/gate.py", "title_problems", "AI_QUALITY"),
-        ("service/gate.py", "local_path_problem", "AI_REQUEST"), ("check/profile_options.py", "subheading_count", "AI_QUALITY"),
+        ("service/gate.py", "local_path_problem", "AI_REQUEST"), ("service/blogger_flow.py", "html_problems", "AI_QUALITY"), ("check/profile_options.py", "subheading_count", "AI_QUALITY"),
         ("check/garbage.py", "dup_word", "AI_QUALITY"), ("check/garbage.py", "dup_sentence", "AI_QUALITY"), ("check/garbage.py", "invisible", "AI_REQUEST"),
         ("check/claims.py", "VIOLATIONS", "AI_QUALITY"), ("check/claims.py", "REVIEWS", "AI_QUALITY"), ("check/claims.py", "find_claims", "AI_QUALITY"), ("check/claims.py", "experience_given", "AI_QUALITY"),
         ("content/body_bank.py", "SENSITIVE_WORDS", "AI_QUALITY"), ("topics/safety.py", "STAGE_STOP", "AI_REQUEST"), ("ui/core/drafts.py", "review_health", "AI_QUALITY"),
         ("check/similarity.py", "check_pair", "AI_QUALITY"), ("content/style_stats.py", "DIFF_SENTENCE_LENGTH", "AI_QUALITY"), ("content/style_stats.py", "DIFF_HEADINGS", "AI_QUALITY"),
         ("content/style_stats.py", "DIFF_PER_PARAGRAPH", "AI_QUALITY"), ("content/style_stats.py", "DIFF_QUESTION", "AI_QUALITY"),
-        ("content/suggest.py", "SEASON_MATCH", "AI_QUALITY"), ("content/suggest.py", "SEASON_OFF", "AI_QUALITY"), ("topics/schedule.py", "season_state", "AI_QUALITY"),
+        ("content/suggest_score.py", "SEASON_MATCH", "AI_QUALITY"), ("content/suggest_score.py", "SEASON_OFF", "AI_QUALITY"), ("topics/schedule.py", "season_state", "AI_QUALITY"),
         ("security/scan.py", "scan_secrets", "AI_REQUEST"), ("security/shape.py", "looks_secret", "AI_REQUEST"), ("security/shape.py", "named_secret_spans", "AI_REQUEST"),
         ("content/photo_manifest.py", "personal_number_problem", "AI_REQUEST"), ("render/naver.py", "build_package", "AI_QUALITY"), ("render/naver.py", "ai_assisted", "AI_QUALITY"),
         ("ui/core/draft_rules.py", "UNCHANGED_BELOW", "DECISIONS"),
@@ -543,11 +1162,46 @@ class DocClaimsMatchCodeTest(unittest.TestCase):
         for rel, name, doc in self.NAMES:
             with self.subTest(file=rel, name=name):
                 source = (SRC / rel).read_text(encoding="utf-8")
-                self.assertIsNotNone(re.search(rf"\b{re.escape(name)}\b", source), f"{rel} 에 {name} 이 없다 — 문서의 인용을 함께 고친다")
+                self.assertTrue(word_in(name, source), f"{rel} 에 {name} 이 없다 — 문서의 인용을 함께 고친다")
                 if doc == "DECISIONS":
                     self.assertIn(rel, row("D-1104"))
                 else:
-                    self.assertIn(name, docs[doc], f"{doc}.md 가 {name} 을 더는 적지 않는다 — 이 목록에서 뺀다")
+                    self.assertTrue(word_in(name, docs[doc]), f"{doc}.md 가 {name} 을 더는 적지 않는다 — 이 목록에서 뺀다")
+
+    def test_every_cited_source_path_exists_or_is_a_planned_file(self):
+        """문서가 백틱으로 적은 소스 경로(`x/y.py`)가 있는 파일이어야 한다 — 아직 없는 것은 구현 갈래가 만들 파일(PLANNED_FILES)뿐이다."""
+        texts = (("docs/AI_QUALITY.md", read("docs/AI_QUALITY.md")), ("docs/AI_REQUEST.md", read("docs/AI_REQUEST.md")), ("docs/DECISIONS.md D-1100–D-1109", new_rows_text()))
+        for name, text in texts:
+            for path in sorted(set(re.findall(r"`([a-z0-9_]+(?:/[a-z0-9_]+)+\.py)`", text))):
+                with self.subTest(place=name, path=path):
+                    exists = (SRC / path).is_file() or (ROOT / path).is_file()
+                    self.assertTrue(exists or path in PLANNED_FILES, f"{name}: 인용한 경로 {path} 가 소스 나무에 없다 — 경로를 바로잡거나 구현 갈래가 만들 파일이면 PLANNED_FILES 에 이유와 함께 더한다")
+
+    def test_every_backticked_code_name_exists_in_the_source_or_is_on_the_allowlist(self):
+        """문서가 백틱으로 적은 영문 이름(상수·함수·칸 이름)이 소스 어딘가에 있어야 한다(오타 방지) — 앱 소스에 없는 것은 이유가 있는 것(ALLOWED_MISSING_NAMES)뿐이다."""
+        tokens = source_tokens()
+        texts = (("docs/AI_QUALITY.md", read("docs/AI_QUALITY.md")), ("docs/AI_REQUEST.md", read("docs/AI_REQUEST.md")), ("docs/DECISIONS.md D-1100–D-1109", new_rows_text()))
+        for name, text in texts:
+            for token in sorted(set(re.findall(r"`([A-Za-z_][A-Za-z0-9_]*)(?:\(\))?`", text))):
+                with self.subTest(place=name, name=token):
+                    self.assertTrue(token in tokens or token in ALLOWED_MISSING_NAMES, f"{name}: 인용한 이름 {token} 이 앱·vendor 소스 어디에도 없다 — 오타를 바로잡거나 이유와 함께 ALLOWED_MISSING_NAMES 에 더한다")
+
+    def test_the_blogger_send_check_has_no_length_rule_so_the_doc_sentence_holds(self):
+        """AI_QUALITY 1번 줄은 'Blogger 글에는 분량 검사가 없다' 고 말한다 — Blogger 보내기 직전 검사 소스가 분량 규칙(`LENGTH_MIN`·`run_gates`·`LEN_BODY`)을 쓰면 그 문장이 거짓이 된다."""
+        source = (SRC / "service" / "blogger_flow.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        used = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name):
+                used.add(node.id)
+            elif isinstance(node, ast.Attribute):
+                used.add(node.attr)
+            elif isinstance(node, ast.ImportFrom):
+                used.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str) and "LEN_BODY" in node.value:
+                used.add("LEN_BODY")
+        for name in ("LENGTH_MIN", "run_gates", "LEN_BODY"):
+            self.assertNotIn(name, used, f"service/blogger_flow.py 가 {name} 을 쓴다 — Blogger 글에도 분량 검사가 생겼다. docs/AI_QUALITY.md:{line_of('docs/AI_QUALITY.md', 'Blogger 글에는 분량 검사가 없다')} 의 문장을 사실대로 고친다")
 
     def test_the_two_existing_guard_tests_that_decision_d1108_talks_about_still_exist(self):
         draft_engine = (ROOT / "tests" / "test_service_draft_engine.py").read_text(encoding="utf-8")
@@ -558,11 +1212,43 @@ class DocClaimsMatchCodeTest(unittest.TestCase):
         for needle in ("tests/test_service_draft_engine.py", "tests/test_ui_posts_core.py", "assist/request.py", "AI SDK", "지우거나 이름을 비켜 가지 않는다", "이 묶음(AI-0)은 문서만 바꾸므로"):
             self.assertIn(needle, text, needle)
 
+    def test_the_leak_pattern_finder_sees_uses_and_not_docstrings(self):
+        """AI 흘림 표 검사가 소리 없이 죽지 않게 — 가져오기·이름·`모듈.이름` 은 걸리고 독스트링·주석·다른 이름은 지나가는지 본다(옛 검사는 정규식 끝에 U+0008 이 들어 있어 아무것도 못 잡았다)."""
+        hits = (
+            "from chanceblog_desktop.service.gate import LEAK_PATTERNS\n",
+            "from .gate import LEAK_PATTERNS as table\n",
+            "from . import gate\nvalue = gate.LEAK_PATTERNS\n",
+            "import re\nvalue = LEAK_PATTERNS\n",
+            "value = getattr(gate, 'LEAK_PATTERNS')\n",
+            "from .gate import *\n",
+        )
+        misses = (
+            '"""service/gate.LEAK_PATTERNS 는 Pages 경로뿐이다."""\nvalue = 1\n',
+            "def f():\n    '''LEAK_PATTERNS 를 설명하는 독스트링'''\n    return 1\n",
+            "# LEAK_PATTERNS 주석\nvalue = 1\n",
+            "_LEAK_PATTERNS = ()\nAI_LEAK_PATTERNS = ()\n__all__ = ('AI_LEAK_PATTERNS',)\n",
+            "value = 'LEAK_PATTERNS 가 글자로만 든 문장'\n",
+            "from .other import *\n",
+        )
+        for source in hits:
+            with self.subTest(hit=source.splitlines()[0]):
+                self.assertTrue(uses_leak_patterns(source), source)
+        for source in misses:
+            with self.subTest(miss=source.splitlines()[0]):
+                self.assertFalse(uses_leak_patterns(source), source)
+
     def test_the_gate_leak_patterns_claim_is_true_pages_only_and_not_the_naver_path(self):
-        users = re.compile(r"(?<![A-Za-z_])LEAK_PATTERNS")                  # 밑줄이 붙은 다른 표(topics/notice.py 의 비공개 표)는 다른 것이다
-        gate_users = [path.relative_to(SRC).as_posix() for path in SRC.rglob("*.py") if users.search(path.read_text(encoding="utf-8")) and path.relative_to(SRC).as_posix() != "service/gate.py"]
+        """D-1107 ⑤·AI_QUALITY 6번 줄의 'Pages 글 검사에만 쓰이고 네이버 글 경로에는 없다' — 소스를 문법 나무로 읽어 `LEAK_PATTERNS` 를 가져오거나 쓰는 파일이 gate.py 밖에 없는지 본다."""
+        gate_users = []
+        for path in sorted(SRC.rglob("*.py")):
+            relative = path.relative_to(SRC).as_posix()
+            if relative == "service/gate.py":
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "LEAK_PATTERNS" in text and uses_leak_patterns(text):
+                gate_users.append(relative)
         naver = (SRC / "render" / "naver.py").read_text(encoding="utf-8")
-        self.assertIsNone(users.search(naver), "네이버 경로에도 AI 흘림 검사가 생겼다 — D-1107 ⑤ 와 AI_QUALITY 의 6번 줄·4절 문장을 사실대로 고친다")
+        self.assertFalse(uses_leak_patterns(naver), "네이버 경로에도 AI 흘림 검사가 생겼다 — D-1107 ⑤ 와 AI_QUALITY 의 6번 줄·4절 문장을 사실대로 고친다")
         self.assertEqual(gate_users, [], f"LEAK_PATTERNS 를 쓰는 곳이 늘었다: {gate_users} — D-1107 ⑤ 의 'Pages 글 검사에만' 문장을 사실대로 고친다")
 
 
