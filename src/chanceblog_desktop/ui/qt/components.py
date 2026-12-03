@@ -178,9 +178,17 @@ def IconButton(icon_name, accessible, focus_key=None):
     return button
 
 
+class _NavQtButton(QPushButton):
+    """사이드바 메뉴 단추 — 선택 표시(눌림)는 코드(`render`·`_sync_nav_checks`)만 켜고 끈다. 눌러도 Qt 가 눌림을 뒤집지 않는다: 눌림 단추는 누를 때마다 눌림이 뒤집혀 지금 보는 메뉴를 다시 누르면
+    선택 표시가 꺼졌다(NAV, D-1050 — 점검에서 8개 메뉴 모두 확인). 선택 표시는 늘 지금 화면과 같다."""
+
+    def nextCheckState(self):
+        pass
+
+
 def NavButton(text, icon_name, accessible):
     c = theme.colors()
-    button = QPushButton("  " + text)                                       # 아이콘과 글자 사이 간격(스타일시트로는 못 정해 앞에 공백을 둔다)
+    button = _NavQtButton("  " + text)                                      # 아이콘과 글자 사이 간격(스타일시트로는 못 정해 앞에 공백을 둔다)
     button.setAutoDefault(True)
     button.setProperty("nav", True)
     button.setCheckable(True)

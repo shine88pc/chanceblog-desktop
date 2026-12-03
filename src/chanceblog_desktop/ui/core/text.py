@@ -201,6 +201,10 @@ from .blogger_text import BLOGGER_T  # noqa: E402
 
 T.update(BLOGGER_T)                                                  # 설정의 Blogger 연결 구역·글 상세의 'Blogger 초안' 카드(UI1C-BLOGGER, 결정 D-935에서 D-940)의 문구도 새 파일(`blogger_text.py`)에 따로 두고 합친다
 
+from .nav_text import NAV_T  # noqa: E402
+
+T.update(NAV_T)                                                      # 공통 이동 규칙(NAV, 결정 D-1050 이후)의 문구도 새 파일(`nav_text.py`)에 따로 두고 합친다
+
 FORBIDDEN = ("상위노출", "노출 확률", "검색 1위", "수익 보장", "수익보장", "보장")      # 화면 글에 쓰지 않는 표현(시험이 확인)
 
 

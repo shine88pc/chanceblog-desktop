@@ -127,6 +127,7 @@ def broken_text(problem):
 
 class BackupController:
     restore_gate = None                                      # 복원이 바꾸는 파일에 쓰는 다른 일이 도는 중이면 참을 돌려주는 함수 — `AppState` 가 이어 준다(F030: 그런 일이 도는 동안은 복원을 시작하지 않는다)
+    posts_changed = None                                     # 복원(또는 멈춘 복원 되돌리기)을 **시작했을 때와 끝났을 때** 부르는 함수 — 글 보관함이 통째로 바뀐다. `AppState` 가 이어 준다(글 검토의 쓰기 세대 번호를 올려, 복원 전에 따로 둔 옛 검토 결과가 되살아나지 않게 한다 — NAV D-1054). 지금 백업(만들기)은 읽기만 해서 부르지 않고, 시작이 거절되면(확인 없음·이미 도는 중·다른 저장이 도는 중 …) 부르지 않는다
 
     def __init__(self, provider, runner):
         self.provider, self.runner = provider, runner
@@ -201,6 +202,8 @@ class BackupController:
         self.notice = None
         self.reload_wanted = False
         self.write_count += 1
+        if kind == "restore":
+            self._restore_began()                                # 글 보관함을 통째로 바꾸기 시작한다 — 시작 전에 따로 둔 검토 결과는 이 순간부터 돌아오지 못한다(고침 라운드 3, 검증 S S3-1)
         return "started", job
 
     def start_create(self, **callbacks):
@@ -288,11 +291,25 @@ class BackupController:
             number = 0.0                                         # 숫자가 아닌 값(NaN·무한대)은 0 으로 — 막대가 깨지지 않게
         self.progress = (min(max(number, 0.0), 1.0), _shown(text, 80) if isinstance(text, str) else "")
 
+    def _restore_began(self):
+        """복원(또는 멈춘 복원 되돌리기)이 **시작됐다** — 작업이 실제로 시작된 때만 온다(거절된 시작은 오지 않는다). 글 보관함의 본문을 바꾸는 쓰기는 시작과 끝에 글 검토의 쓰기 세대 번호를 올린다(NAV D-1054, 고침 라운드 3·검증 S S3-1).
+        끝날 때만 올리면 번호는 결과를 받을 때에야 오르므로, 복원이 도는 동안(그리고 작업은 끝났지만 결과를 아직 넣지 못한 틈에) 누른 `이어서 보기` 가 번호가 아직 같다고 옛 검토 결과를 되돌렸고, 그 결과는 번호가 올라도 남아 승인이 열렸다.
+        시작에서 올리면 시작 전에 따로 둔 결과는 도는 동안도 틈에도 번호가 달라 돌아오지 못한다. 복원이 도는 동안에는 새 검토를 시작할 수 없어(`save_gate`) 그 사이 새로 따로 둘 결과도 없다."""
+        if self.posts_changed is not None:
+            self.posts_changed()
+
+    def _restore_ended(self):
+        """복원이 끝났다 — 성공이든 실패든(실패·취소여도 일부 파일은 이미 바뀌었을 수 있다) 글 검토가 그 전에 받아 둔 결과를 믿지 않게 알린다(`posts_changed`). 시작에서 이미 올렸어도 끝에서 한 번 더 올린다 —
+        복원이 도는 동안 시작한 글 읽기(바뀌는 중인 보관함을 읽었다)가 끝난 뒤 낡은 것으로 버려지게 한다."""
+        if self.posts_changed is not None:
+            self.posts_changed()
+
     def apply_write_ok(self, result):
         """백업·복원이 끝났다 — 결과 안내를 정하고 목록을 다시 읽게 한다."""
         self.pending = None
         files = tuple(getattr(result, "files", ()))
         if getattr(result, "action", "") == "restored":
+            self._restore_ended()                                # 일반 복원과 '안전 사본으로 되돌리기' 둘 다 이 길이다
             if result.status == "partial":
                 text = T["backup_ok_restored_partial"]
             else:
@@ -311,6 +328,8 @@ class BackupController:
         """쓰기가 실패했다 — 문장은 종류별로 정해진 쉬운 말뿐이다. 키 모양이 발견됐으면 위치(유형 포함)를 줄로 붙인다. 되돌리지 못한 것이 있으면 그 이름을 붙인다."""
         work, self.pending = self.pending or {"kind": "", "name": ""}, None
         kind = failure.kind if isinstance(failure, BackupFailure) else "other"
+        if kind == "restore" or work.get("kind") == "restore":
+            self._restore_ended()                                # 복원이 실패·취소로 끝나도 일부 파일은 바뀌었을 수 있다
         lines, left, unstarted = (), (), False
         if isinstance(failure, BackupFailure):
             left = tuple(_shown(line, 240) for line in failure.notes) if kind == "restore" else ()
@@ -331,6 +350,8 @@ class BackupController:
 
     def apply_unexpected(self, error):
         """화면 스레드의 슬롯에서 예상하지 못한 예외가 났다 — 쉬운 문장만(예외 이름도 화면에 두지 않는다)."""
+        if (self.pending or {}).get("kind") == "restore":
+            self._restore_ended()
         self.pending = None
         self.notice = ("error", T["backup_fail_other"], ())
         return type(error).__name__

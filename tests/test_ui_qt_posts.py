@@ -908,6 +908,12 @@ class PostsQtApproveTest(Base):
         window, provider, project_id = self.reviewed()
         window.go("home")
         window.go("posts")
+        self.wait_for(lambda: not window.state.posts.loading, 10)
+        self.settle(4)
+        # 의도적 갱신(NAV, 결정 D-1050): 다른 메뉴에 갔다 글 검토로 돌아오면 지난 상세를 저절로 되살리지 않고 **목록부터** 보인다(운영자 실사용 지적 — 점검 U-05). 방금 보던 글은 목록 위 `이어서 보기` 한 줄로 이어서 보고,
+        # 그 길로 열면 받아 둔 검토 결과·고른 플랫폼이 그대로다 — 아래 단언(결과가 그대로 있다·승인이 켜져 있다)은 하나도 고치지 않았고, 앞의 두 줄(목록부터·한 줄 누르기)만 더했다(강화).
+        self.assertEqual((window.state.posts.view()["mode"], window.state.posts.open_id), ("list", None))
+        self.ui(window).resume.activated.emit()
         self.wait_for(lambda: window.state.posts.detail_state == "normal" and not window.state.posts.loading, 10)
         self.settle(8)
         self.assertEqual(window.state.posts.review.project_id, project_id, "이 앱을 연 동안 받은 결과는 그대로 있다")
