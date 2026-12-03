@@ -1,0 +1,1047 @@
+"""글 품질 점검표 — 글 하나가 **무엇이 모자란가**를 AI 없이 규칙만으로 잰다(AI-1a, 결정 D-1117, 정본 문서 `docs/AI_QUALITY.md`·설계서 B 절).
+
+순수 계산이다 — 접속·파일·시계·무작위·전역 상태가 없고 AI 를 부르지 않는다(오늘 날짜도 인자로 받는다). 결과에는 **글 문장이 한 글자도 담기지 않는다**(칸마다 숫자·짧은 이름·코드뿐 — 시험이 타입과 CANARY 문장으로 확인한다).
+화면·요청서·AI 호출·스위치는 이 모듈의 일이 아니다. 이 모듈은 '무엇이 부족한가'만 안다 — 점검 결과를 요청서 재료로 바꾸고 '자동' 일 때 보완 항목을 고르는 이음은 AI-1c 의 몫이다.
+
+**지표 15개**(번호는 설계서 B 표와 같다): 1 분량 · 2 구조 · 3 도입부 · 4 되풀이 · 5 글 모양 깨짐 · 6 AI 흘림 · 7 지어내지 않기 · 8 건강·금융·법률 단정 · 9 비슷함·중복 · 10 제목 · 11 말투 일관성 · 12 시기 맞음 ·
+13 사용자 사실 반영 · 14 비밀·개인 정보 · 15 AI 활용 표시. 지표마다 `MetricResult` 하나(상태·단계·재지 못한 이유·잰 값·기준 값·알림)이고 15개가 `QualityReport` 에 번호 순으로 들어간다.
+상태는 `충분`(`STATE_OK`) · `부족`(`STATE_LACKING` — 단계 `경고`/`권장`) · `참고 신호`(`STATE_HINT` — 어림 규칙이 걸렸다, 막지 않는다) · `재지 못함`(`STATE_UNKNOWN` — 재료가 없거나 이 종류의 글에 규칙이 없다, **이유 코드**와 함께, 지어내서 '충분' 으로 채우지 않는다) ·
+`해당 없음`(`STATE_NA`) 다섯이다. `AI 도움` 표지는 아래 `AI_HELP` 표 하나가 정본이다(`MetricResult.ai_help` 는 그 표를 읽는다).
+
+**기준 숫자를 복제하지 않는다**(D-1106): 분량·소제목 수·문단 길이·제목 길이·금칙·표 크기는 프로필(`NaverProfile`)·게이트·검사 모듈의 상수를 **읽는다**(`quality_rules.profile_value`·`draft_body.LOW_CHARS`·`garbage.KINDS`·`style_stats.MIN_SENTENCES` …).
+이 모듈이 새로 정하는 숫자는 `INTRO_TABLE`(도입부 어림 규칙)·`SHORTFALL_ORDER`(보완 순서)·몇 가지 상한(`MAX_OTHER_POSTS`·`MAX_PARAGRAPHS_COMPARED`·`MAX_USER_SENTENCES`) 뿐이고 모두 한 곳에 표로 있다.
+기준을 읽은 곳은 결과의 `basis`(이름·값)에 남는다 — 이름은 '프로필의 어느 칸/어느 상수'다.
+
+**글 읽기**: 본문은 마크다운(`#` 소제목·`-`/`1.` 목록·`>` 인용·코드 블록)이거나 규칙 초안처럼 소제목이 한 줄뿐인 평문이다. 소제목(`#` 줄)이 하나라도 있으면 마크다운으로 읽고, 없으면 평문으로 읽어 '한 줄뿐이고 제목 길이 이하이며 마침표로 끝나지 않는 문단'을 소제목으로
+어림한다(이 어림은 결과의 알림 `HEADINGS_ESTIMATED` 로 알린다). Pages·Blogger 글은 늘 마크다운이다.
+
+**종류**(`KIND_NAVER`·`KIND_PAGES`·`KIND_BLOGGER`)별 차이: 네이버는 프로필(없으면 `NaverProfile` 기본값)의 기준을 읽는다. Pages·Blogger 는 프로필이 없으므로 분량 기준(`Materials.length_min`·`length_max`)·문단 길이(`paragraph_max_chars`)를 부르는 쪽이 준다 —
+주지 않으면 분량은 `재지 못함(NO_CRITERION)`·구조(2)는 규칙이 없어 `재지 못함(NO_RULE)`·도입부의 '너무 긺' 규칙은 건너뛴다(알림 `PARAGRAPH_LIMIT_SKIPPED`). 제목 길이는 `Materials.title_max_chars`, 없으면 글 모델의 제목 상한(`content.model.MAX_TITLE`)이다.
+
+**큰 글·병적 입력**: 글이 `garbage.MAX_SCAN_CHARS`(10만 자)를 넘으면 분량(1)만 재고 나머지는 `재지 못함(TOO_LONG)` 이다. AI 흘림 표(6)는 `quality_rules` 의 큰 입력 가드를 그대로 따른다 — 글을 `REPLY_LIMIT_MAX` 자씩 줄 경계에서 나눠 걸고,
+`MAX_WHITESPACE_RUN` 자를 넘게 이어진 공백은 줄바꿈 둘로 접어 읽는다(AI 의 답을 막는 AI-4 와 달리 점검표는 글을 막지 않으므로 읽기를 계속한다). 비슷함(9)은 문단이 `MAX_PARAGRAPHS_COMPARED` 개를 넘는 글을 견주지 않는다
+(`check/similarity` 의 문단 모양 견주기가 문단 수에 제곱이라). 이 한계 안에서 시간은 글 길이에 선형이다(시험이 병적 입력으로 잰다).
+
+계약(AI-1b·AI-1c 가 부르는 것) — 이 파일 맨 아래 `__all__` 과 같다:
+  `assess(title, body, *, kind=KIND_NAVER, profile=None, materials=None)` → `QualityReport`. 글(str)이 아니거나 `kind`·재료 모양이 틀리면 ValueError(고정 문구, 입력한 글은 담지 않는다). 글 내용 때문에 예외가 나지 않는다.
+  `compare(before, after)` → `Comparison`(지표마다 나아짐·그대로·나빠짐·새로 생김·비교 못함 + 숫자 변화). '이런 부분이 보완됐어요' 문장의 **유일한 재료**다(AI 의 자기 설명을 쓰지 않는다).
+  `shortfall_order(report, *, include_hints=False)` → 번호 튜플 — AI 도움이 예·조건부이고 상태가 `부족` 인 지표를 단계(경고 먼저)·`SHORTFALL_ORDER` 순으로. `mode_availability(report)` → `ModeAvailability` 다섯(자동·분량·구조·도입부·제목)의 쓸 수 있음·이유.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date
+from typing import NamedTuple
+
+from ..check import claims as _claims
+from ..check import garbage as _garbage
+from ..check import similarity as _similarity
+from . import body_bank as _bank
+from . import draft_body as _draft
+from . import quality_rules as _rules
+from . import style_stats as _style
+from .model import MAX_TITLE
+from .photo_manifest import personal_number_problem
+
+# ---- 종류·상태·단계·AI 도움 ------------------------------------------------------------------------------------------------------
+KIND_NAVER, KIND_PAGES, KIND_BLOGGER = "naver", "pages", "blogger"
+KINDS = (KIND_NAVER, KIND_PAGES, KIND_BLOGGER)
+
+STATE_OK = "ok"                      # 충분
+STATE_LACKING = "lacking"            # 부족
+STATE_HINT = "hint"                  # 참고 신호
+STATE_UNKNOWN = "unknown"            # 재지 못함
+STATE_NA = "na"                      # 해당 없음
+STATES = (STATE_OK, STATE_LACKING, STATE_HINT, STATE_UNKNOWN, STATE_NA)
+LEVEL_NONE = ""                      # 부족이 아니면 단계가 없다
+LEVEL_WARN = "warn"                  # 경고 — 이 블로그·이 글의 기준을 어겼다
+LEVEL_ADVISE = "advise"              # 권장 — 기준은 지켰지만 권장에 못 미친다
+LEVELS = (LEVEL_NONE, LEVEL_WARN, LEVEL_ADVISE)
+
+AI_YES, AI_CONDITIONAL, AI_NO, AI_NA = "yes", "conditional", "no", "na"          # 예 / 조건부 / 아니오 / 해당 없음
+AI_VALUES = (AI_YES, AI_CONDITIONAL, AI_NO, AI_NA)
+
+LENGTH, STRUCTURE, INTRO, REPEAT, SHAPE, AI_LEAK, NO_INVENT, ADVICE, SIMILAR, TITLE, VOICE, SEASON, USER_FACTS, PRIVACY, AI_NOTICE = range(1, 16)
+METRICS = tuple(range(1, 16))
+METRIC_KEYS = {LENGTH: "length", STRUCTURE: "structure", INTRO: "intro", REPEAT: "repeat", SHAPE: "shape", AI_LEAK: "ai_leak", NO_INVENT: "no_invent", ADVICE: "advice", SIMILAR: "similar", TITLE: "title",
+               VOICE: "voice", SEASON: "season", USER_FACTS: "user_facts", PRIVACY: "privacy", AI_NOTICE: "ai_notice"}
+# 'AI 도움' 표 — **이 표가 정본이다**(결정 D-1106 ④⑤·`docs/AI_QUALITY.md` §2·§3). 설계서 B 표는 4·11 을 '조건부'로 적었으나 AI-0 가 글 문장을 못 보내는 이번 범위에서 '아니오'로 확정했다(D-1117 에 적음).
+AI_HELP = {LENGTH: AI_CONDITIONAL, STRUCTURE: AI_YES, INTRO: AI_YES, REPEAT: AI_NO, SHAPE: AI_NO, AI_LEAK: AI_NA, NO_INVENT: AI_NO, ADVICE: AI_NO, SIMILAR: AI_CONDITIONAL, TITLE: AI_YES, VOICE: AI_NO,
+           SEASON: AI_CONDITIONAL, USER_FACTS: AI_YES, PRIVACY: AI_NO, AI_NOTICE: AI_NA}
+
+# ---- 재지 못한 이유 코드 · 알림 코드 · 신호 코드 ---------------------------------------------------------------------------------------
+REASON_EMPTY = "EMPTY"                          # 글(또는 제목)이 비었다
+REASON_TOO_LONG = "TOO_LONG"                    # 글이 읽을 수 있는 길이를 넘었다
+REASON_NO_CRITERION = "NO_CRITERION"            # 이 종류의 글에는 분량 기준이 주어지지 않았다
+REASON_NO_RULE = "NO_RULE"                      # 이 종류의 글에는 이 규칙이 없다(구조)
+REASON_NO_PARAGRAPH = "NO_PARAGRAPH"            # 첫 문단을 찾지 못했다(소제목·목록뿐인 글)
+REASON_NO_OTHER_POSTS = "NO_OTHER_POSTS"        # 견줄 다른 글 목록이 없다
+REASON_NO_OWN_STYLES = "NO_OWN_STYLES"          # 내 글의 말투 숫자가 없다
+REASON_OWN_STYLES_FEW = "OWN_STYLES_FEW"        # 범위를 낼 만큼의 내 글(짧지 않은 글 둘 이상)이 없다
+REASON_POST_SHORT = "POST_SHORT"                # 이 글이 짧아 말투 숫자가 흔들린다
+REASON_NO_SEASON_INFO = "NO_SEASON_INFO"        # 후보의 계절 정보가 주어지지 않았다
+REASON_NO_TODAY = "NO_TODAY"                    # 오늘 날짜가 주어지지 않았다
+REASON_NO_USER_FACTS = "NO_USER_FACTS"          # 사용자가 넣은 문장이 없다
+REASON_NO_SLOT = "NO_SLOT"                      # AI 반영 여부를 남기는 칸이 아직 없다
+REASONS = (REASON_EMPTY, REASON_TOO_LONG, REASON_NO_CRITERION, REASON_NO_RULE, REASON_NO_PARAGRAPH, REASON_NO_OTHER_POSTS, REASON_NO_OWN_STYLES, REASON_OWN_STYLES_FEW, REASON_POST_SHORT,
+           REASON_NO_SEASON_INFO, REASON_NO_TODAY, REASON_NO_USER_FACTS, REASON_NO_SLOT)
+
+NOTE_HEADINGS_ESTIMATED = "HEADINGS_ESTIMATED"          # 소제목 표시(`#`)가 없어 한 줄짜리 문단으로 소제목 수를 어림했다
+NOTE_DEFAULT_PROFILE = "DEFAULT_PROFILE"                # 프로필이 없어 `NaverProfile` 의 기본 기준을 읽었다
+NOTE_KEYWORD_SKIPPED = "KEYWORD_RULE_SKIPPED"           # 핵심 키워드가 없어 키워드 규칙은 건너뛰었다
+NOTE_PARAGRAPH_LIMIT_SKIPPED = "PARAGRAPH_LIMIT_SKIPPED"          # 문단 길이 기준이 없어 '너무 긺' 규칙은 건너뛰었다
+NOTE_LIMIT_PERSONAL = "LIMIT_PHONE_EMAIL_NAME_ADDRESS"            # 알려진 한계 — 전화·이메일·실명·주소를 찾는 점검은 아직 없다(보내기 전 점검은 AI-1b)
+NOTE_LOCAL_PATH_UNCHECKED = "LOCAL_PATH_UNCHECKED"      # 이 PC 의 폴더 경로는 부르는 쪽이 알려 주지 않아 보지 않았다
+NOTE_STOP_STAGE_UNCHECKED = "STOP_STAGE_UNCHECKED"      # 주제 안전 판정의 '중지' 단계는 이 층에서 부를 수 없어 보지 않았다
+NOTE_CONSULT_DENIAL_UNCHECKED = "CONSULT_DENIAL_UNCHECKED"        # '상담 부정' 표현을 찾는 낱말 표가 없어 보지 않았다
+NOTE_PROMISE_UNCHECKED = "TITLE_PROMISE_UNCHECKED"      # 제목의 약속과 본문의 일치는 재지 않는다
+NOTE_PREPARING_UNCHECKED = "SEASON_PREPARING_UNCHECKED"           # '준비 시기'(철 직전)는 보지 않는다 — 달 포함 여부만 본다
+NOTE_OTHERS_TRIMMED = "OTHER_POSTS_TRIMMED"             # 다른 글이 너무 많아 최근 글만 견줬다
+NOTE_OTHERS_SKIPPED = "OTHER_POSTS_SKIPPED"             # 문단이 너무 많은 글은 견주지 않았다
+NOTE_FACTS_TRIMMED = "USER_SENTENCES_TRIMMED"           # 사용자 문장이 너무 많아 일부만 견줬다
+NOTE_TITLE_NOT_SCANNED = "TITLE_TABLE_SKIPPED"          # 제목이 너무 길어 금칙 표는 걸지 않았다
+NOTES = (NOTE_HEADINGS_ESTIMATED, NOTE_DEFAULT_PROFILE, NOTE_KEYWORD_SKIPPED, NOTE_PARAGRAPH_LIMIT_SKIPPED, NOTE_LIMIT_PERSONAL, NOTE_LOCAL_PATH_UNCHECKED, NOTE_STOP_STAGE_UNCHECKED, NOTE_CONSULT_DENIAL_UNCHECKED,
+         NOTE_PROMISE_UNCHECKED, NOTE_PREPARING_UNCHECKED, NOTE_OTHERS_TRIMMED, NOTE_OTHERS_SKIPPED, NOTE_FACTS_TRIMMED, NOTE_TITLE_NOT_SCANNED)
+
+# 신호 — 어느 하위 규칙이 걸렸나(걸린 순서가 아니라 규칙 순서)
+SIG_LENGTH_LOW, SIG_LENGTH_HIGH, SIG_LENGTH_TARGET = "length_low", "length_high", "length_target"
+SIG_INTRO_SHORT, SIG_INTRO_LONG, SIG_KEYWORD_MISSING, SIG_CLICHE = "intro_short", "intro_long", "keyword_missing", "cliche"
+SIG_TITLE_LONG, SIG_TITLE_BAN, SIG_TITLE_FORBIDDEN = "title_long", "title_ban", "title_forbidden"
+SIG_SIMILAR_HIGH, SIG_SIMILAR_WARN = "similar_high", "similar_warn"
+SIG_SEASON_OFF = "season_off"
+SIG_FACT_MISSING = "fact_missing"
+SIG_SECRET, SIG_PERSONAL_NUMBER, SIG_LOCAL_PATH = "secret", "personal_number", "local_path"
+VOICE_ITEMS = ("sentence_length", "per_paragraph", "headings", "endings", "question", "list")      # 말투 여섯 항목(`content/style_stats.py` 의 여섯 가지 — 문장 끝은 네 부류를 한 항목으로)
+
+# ---- 새로 정하는 표와 상한(D-1117) ----------------------------------------------------------------------------------------------------
+class IntroTable(NamedTuple):
+    min_chars: int                   # 첫 문단(공백 포함)이 이보다 짧으면 '너무 짧다' — 규칙 초안의 첫 문단은 66자 이상이라 걸리지 않는다
+    keyword_sentences: int           # 핵심 키워드가 들어 있어야 하는 앞 문장 수
+    cliches: tuple                   # (번호, 상투구) — 상투구는 `claims.flat` 모양(띄어쓰기·기호 없음·소문자)이다. 앱이 새로 만든 어림 표다(앱·클라우드 모두 측정이 없다 — 설계서 B 3행)
+
+
+INTRO_TABLE = IntroTable(
+    50, 2,
+    ((1, "안녕하세요"), (2, "여러분"), (3, "에대해알아보"), (4, "알아볼까요"), (5, "알아봅시다"), (6, "소개해드리"), (7, "이번포스팅"), (8, "많은분들이궁금"), (9, "궁금해하시는"),
+     (10, "시작해볼까요"), (11, "시작해보겠"), (12, "함께알아"), (13, "한번알아보"), (14, "방문해주셔서"), (15, "찾아주셔서"), (16, "이웃님")),
+)
+# 보완 순서 — 자동 모드('부족한 곳부터')가 이 순서로 고른다. 근거(D-1117): ① 사용자가 직접 적은 사실(13)이 빠졌으면 나머지 보완이 그 위에 쌓이므로 먼저 ② 틀(2) → 도입부(3) → 분량(1): 소제목이 정해져야 그 아래를 채우고,
+# 분량은 도입부·구조가 글자 수를 바꾼 뒤에 목표를 맞추는 일이다 ③ 비슷함(9)은 소제목·각도를 바꾸는 일이라 틀이 정해진 뒤 ④ 제목(10)은 본문이 정해진 뒤 본문과 맞게 ⑤ 시기 문장(12)은 맨 끝. 표에 없는 지표는 AI 도움이 '아니오'·'해당 없음' 이다.
+SHORTFALL_ORDER = (USER_FACTS, STRUCTURE, INTRO, LENGTH, SIMILAR, TITLE, SEASON)
+MAX_OTHER_POSTS = 200                # 견주는 다른 글의 수 — 넘으면 날짜가 최근인 글부터(입력 순서와 상관없이 같은 글들)
+MAX_PARAGRAPHS_COMPARED = 1000       # 문단이 이보다 많은 글은 비슷함을 견주지 않는다 — `check/similarity` 의 문단 모양 견주기가 문단 수에 제곱이다
+MAX_USER_SENTENCES = 200             # 견주는 사용자 문장의 수 — 넘는 문장은 견주지 않는다(정렬한 차례로 앞 200개 — 입력 순서와 상관없이 같다)
+LEAK_RULES_MARKDOWN_OK = (15, 16)    # 마크다운 글에서는 정상 서식인 AI 흘림 표 줄(`**` 굵게·`#` 제목 줄) — 평문 글(네이버 초안)에서만 흘림으로 센다
+
+# 보완 방식 드롭다운 — 항목 키와 그 항목이 가리키는 지표
+MODE_AUTO, MODE_LENGTH, MODE_STRUCTURE, MODE_INTRO, MODE_TITLE = "auto", "length", "structure", "intro", "title"
+MODES = (MODE_AUTO, MODE_LENGTH, MODE_STRUCTURE, MODE_INTRO, MODE_TITLE)
+MODE_METRIC = {MODE_LENGTH: LENGTH, MODE_STRUCTURE: STRUCTURE, MODE_INTRO: INTRO, MODE_TITLE: TITLE}
+MODE_REASON_NONE, MODE_REASON_NO_SHORTFALL, MODE_REASON_UNMEASURED, MODE_REASON_NOT_APPLICABLE = "", "NO_SHORTFALL", "UNMEASURED", "NOT_APPLICABLE"
+MODE_REASONS = (MODE_REASON_NONE, MODE_REASON_NO_SHORTFALL, MODE_REASON_UNMEASURED, MODE_REASON_NOT_APPLICABLE)
+
+CHANGE_IMPROVED, CHANGE_SAME, CHANGE_WORSE, CHANGE_NEW, CHANGE_UNKNOWN = "improved", "same", "worse", "new", "unknown"          # 나아짐 / 그대로 / 나빠짐 / 새로 생김 / 비교 못함
+CHANGES = (CHANGE_IMPROVED, CHANGE_SAME, CHANGE_WORSE, CHANGE_NEW, CHANGE_UNKNOWN)
+
+
+# ---- 결과 자료형 ---------------------------------------------------------------------------------------------------------------------
+class Value(NamedTuple):
+    """잰 값·기준 값 하나 — 이름은 짧은 코드(`chars`·`profile.min_chars` …), 값은 정수나 짧은 이름뿐이다(글 문장 없음)."""
+    name: str
+    value: object
+
+
+def _valid_value(item):
+    return isinstance(item, Value) and isinstance(item.name, str) and (isinstance(item.value, str) and len(item.value) <= 40 or isinstance(item.value, int) and not isinstance(item.value, bool))
+
+
+@dataclass(frozen=True)
+class MetricResult:
+    metric: int                      # 1~15
+    state: str                       # STATES
+    level: str = LEVEL_NONE          # 부족이면 `LEVEL_WARN`·`LEVEL_ADVISE`, 아니면 ''
+    reason: str = ""                 # 재지 못함이면 REASONS 중 하나, 아니면 ''
+    gap: int = 0                     # 충분과의 거리(0 = 충분) — 걸린 곳의 수·모자란 글자 수 같은 정수. 전·후 비교가 이것으로 나아짐을 가른다
+    signals: tuple = ()              # 걸린 하위 규칙의 코드(규칙 순서)
+    measured: tuple = ()             # `Value` 들 — 잰 값
+    basis: tuple = ()                # `Value` 들 — 기준을 읽은 곳과 그 값
+    notes: tuple = ()                # 알림 코드(NOTES) — 알려진 한계·건너뛴 규칙
+
+    def __post_init__(self):
+        ok = (self.metric in METRICS and self.state in STATES and self.level in LEVELS and (self.level == LEVEL_NONE) == (self.state != STATE_LACKING) and (self.reason in REASONS) == (self.state == STATE_UNKNOWN)
+              and isinstance(self.gap, int) and not isinstance(self.gap, bool) and self.gap >= 0 and all(isinstance(code, str) for code in (*self.signals, *self.notes))
+              and all(_valid_value(item) for item in (*self.measured, *self.basis)) and all(code in NOTES for code in self.notes))
+        if not ok:
+            raise ValueError("점검 결과의 칸 모양이 올바르지 않다")
+
+    @property
+    def key(self):
+        return METRIC_KEYS[self.metric]
+
+    @property
+    def ai_help(self):
+        return AI_HELP[self.metric]
+
+    def measure(self, name, default=None):
+        """잰 값 하나(없으면 `default`)."""
+        return next((item.value for item in self.measured if item.name == name), default)
+
+    def basis_value(self, name, default=None):
+        return next((item.value for item in self.basis if item.name == name), default)
+
+
+@dataclass(frozen=True)
+class QualityReport:
+    kind: str
+    results: tuple                   # MetricResult 15개 — 번호 순
+
+    def __post_init__(self):
+        if self.kind not in KINDS or tuple(getattr(item, "metric", 0) for item in self.results) != METRICS or not all(isinstance(item, MetricResult) for item in self.results):
+            raise ValueError("점검표는 종류 하나와 번호 순 지표 15개여야 한다")
+
+    def result(self, metric):
+        if metric not in METRICS:
+            raise ValueError("지표 번호는 1~15 여야 한다")
+        return self.results[metric - 1]
+
+    def with_state(self, state):
+        """그 상태인 지표의 번호들(번호 순)."""
+        return tuple(item.metric for item in self.results if item.state == state)
+
+
+class Delta(NamedTuple):
+    name: str
+    before: int
+    after: int
+
+
+class MetricChange(NamedTuple):
+    metric: int
+    kind: str                        # CHANGES
+    before_state: str
+    after_state: str
+    deltas: tuple                    # `Delta` 들 — 전·후 둘 다 있는 정수 값 가운데 달라진 것(잰 값 순서)
+
+
+@dataclass(frozen=True)
+class Comparison:
+    changes: tuple                   # MetricChange 15개 — 번호 순
+
+    def of_kind(self, kind):
+        return tuple(item for item in self.changes if item.kind == kind)
+
+    def change(self, metric):
+        if metric not in METRICS:
+            raise ValueError("지표 번호는 1~15 여야 한다")
+        return self.changes[metric - 1]
+
+
+class ModeAvailability(NamedTuple):
+    mode: str                        # MODES
+    metric: object                   # 항목이 가리키는 지표 번호(자동은 None)
+    available: bool
+    reason: str                      # MODE_REASONS — 쓸 수 있으면 ''
+    order: tuple                     # 쓸 수 있으면 고를 지표 번호들(자동은 `shortfall_order`, 나머지는 (지표,)), 아니면 ()
+
+
+@dataclass(frozen=True)
+class Materials:
+    """선택 재료 — 모두 없어도 된다(없으면 그 재료가 필요한 지표는 `재지 못함` 이유 코드로 남는다). 목록 칸에 글 하나(`str`)를 주면 하나짜리 목록으로 본다(낱말을 글자 하나씩 읽는 실수 방지)."""
+    must_include: tuple = ()                 # 사용자가 '반드시 넣을 문장'으로 입력한 문장들 → 13, 그리고 7 의 사용자 문장 예외
+    user_sentences: tuple = ()               # 사용자가 선택 입력에 적은 모든 문장 → 7 의 예외(`experience_given` 일 때만)
+    experience_given: bool = False           # 사용자가 '실제 경험'을 입력했다 — `check/claims.find_claims` 의 같은 이름 인자
+    core_keywords: tuple = ()                # 핵심 키워드들 → 3
+    own_styles: tuple = ()                   # 내 글들의 말투 숫자 — `style_stats.StyleStats` 들 → 11
+    other_posts: tuple = ()                  # 견줄 다른 글들 — `check/similarity.Comparable` 들 → 9
+    similarity_thresholds: object = None     # `similarity.Thresholds`(없으면 기본값) → 9
+    season_months: object = None             # 후보의 계절 달(1~12 의 정수 튜플). None 이면 정보가 없음, () 이면 사계절 글이라 시기를 따지지 않음 → 12
+    today: object = None                     # 오늘 날짜(`datetime.date` 또는 'YYYY-MM-DD') — 시계를 읽지 않으므로 부르는 쪽이 준다 → 12
+    local_path_found: object = None          # 글에 이 PC 폴더 경로가 있나(True/False) — `service/gate.local_path_problem` 으로 부르는 쪽이 재서 준다(이 층은 서비스를 가져올 수 없다) → 14
+    length_min: object = None                # Pages·Blogger 분량 하한(공백 뺀 글자 수 — 서비스의 `gate.LENGTH_MIN[언어]`) → 1
+    length_max: object = None                # Pages·Blogger 분량 상한(없어도 된다) → 1
+    chars: object = None                     # Pages·Blogger 글의 읽는 글자 수 — 서비스의 `gate.readable_chars` 값(없으면 이 모듈이 어림해 센다) → 1
+    paragraph_max_chars: object = None       # Pages·Blogger 문단 길이 기준 → 3 의 '너무 긺'
+    title_max_chars: object = None           # Pages·Blogger 제목 길이 기준(없으면 `content.model.MAX_TITLE`) → 10
+
+
+# ---- 입력 다듬기(모양 틀림은 글을 보기 전에 ValueError) -------------------------------------------------------------------------------
+def _is_int(value, low=1):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= low
+
+
+def _listing(value, name):
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        return (value,)
+    if isinstance(value, (bytes, bytearray)) or not isinstance(value, Iterable):
+        raise ValueError(f"{name} 는 글이나 목록이어야 한다")
+    return tuple(value)
+
+
+def _texts(value, name):
+    items = _listing(value, name)
+    if not all(isinstance(item, str) for item in items):
+        raise ValueError(f"{name} 의 항목은 글이어야 한다")
+    return items
+
+
+def _optional_int(value, name):
+    if value is not None and not _is_int(value):
+        raise ValueError(f"{name} 는 1 이상의 정수나 None 이어야 한다")
+    return value
+
+
+class _Given(NamedTuple):
+    must: tuple
+    users: tuple
+    experience: bool
+    keywords: tuple
+    styles: tuple
+    others: tuple
+    thresholds: object
+    months: object
+    today: object
+    local_path: object
+    length_min: object
+    length_max: object
+    chars: object
+    paragraph_max: object
+    title_max: object
+
+
+def _given(materials):
+    if materials is None:
+        materials = Materials()
+    if not isinstance(materials, Materials):
+        raise ValueError("재료는 Materials 여야 한다")
+    styles = _listing(materials.own_styles, "own_styles")
+    if not all(isinstance(item, _style.StyleStats) for item in styles):
+        raise ValueError("own_styles 의 항목은 StyleStats 여야 한다")
+    others = _listing(materials.other_posts, "other_posts")
+    if not all(isinstance(item, _similarity.Comparable) for item in others):
+        raise ValueError("other_posts 의 항목은 Comparable 이어야 한다")
+    thresholds = materials.similarity_thresholds
+    if thresholds is not None and not isinstance(thresholds, _similarity.Thresholds):
+        raise ValueError("similarity_thresholds 는 Thresholds 여야 한다")
+    months = materials.season_months
+    if months is not None:
+        months = _listing(months, "season_months")
+        if not all(_is_int(item) and item <= 12 for item in months):
+            raise ValueError("season_months 의 항목은 1~12 의 정수여야 한다")
+        months = tuple(sorted(set(months)))
+    today = materials.today
+    if isinstance(today, str):
+        try:
+            today = date.fromisoformat(today)
+        except ValueError:
+            raise ValueError("today 는 날짜(YYYY-MM-DD)여야 한다") from None
+    elif today is not None and not isinstance(today, date):
+        raise ValueError("today 는 날짜(YYYY-MM-DD)여야 한다")
+    if not isinstance(materials.experience_given, bool):
+        raise ValueError("experience_given 은 참/거짓이어야 한다")
+    if materials.local_path_found is not None and not isinstance(materials.local_path_found, bool):
+        raise ValueError("local_path_found 는 참/거짓이나 None 이어야 한다")
+    return _Given(_texts(materials.must_include, "must_include"), _texts(materials.user_sentences, "user_sentences"), materials.experience_given, _texts(materials.core_keywords, "core_keywords"), styles, others,
+                  thresholds, months, today, materials.local_path_found, _optional_int(materials.length_min, "length_min"), _optional_int(materials.length_max, "length_max"), _optional_int(materials.chars, "chars"),
+                  _optional_int(materials.paragraph_max_chars, "paragraph_max_chars"), _optional_int(materials.title_max_chars, "title_max_chars"))
+
+
+# ---- 본문 읽기(마크다운·평문) --------------------------------------------------------------------------------------------------------
+_ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")          # `render/markdown.py` 와 같은 모양 — 어느 단계든 소제목 하나
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*$")
+_RULE = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
+_QUOTE = re.compile(r"^ {0,3}>[ ]?")
+_BULLET = re.compile(r"^ *(?:[-*+•ㆍ▪○●□■▶✔])[ \t]+\S")
+_ORDERED_FIRST = re.compile(r"^ *1[.)][ \t]+\S")                                    # 번호 목록은 1 로 시작할 때만 목록이다('2026. 10. 30' 같은 글이 목록이 되지 않게)
+_ORDERED = re.compile(r"^ *\d{1,9}[.)][ \t]+\S")
+_MARK = re.compile(r"^ *(?:[-*+•ㆍ▪○●□■▶✔]|\d{1,9}[.)])[ \t]+")
+_DECLARATIVE_END = re.compile(r"[.!。！…][\"'”’」』)\]]*$")                       # 평서문·감탄문으로 끝남 — 평문에서 소제목이 아니라 문단으로 본다
+_INVISIBLE = _garbage._INVISIBLE
+
+
+class _Block(NamedTuple):
+    kind: str                        # heading · paragraph · list · quote · fence
+    text: str                        # 줄을 한 칸으로 이은 글(목록·인용은 표시를 뗀 글)
+    lines: int
+
+
+def _item(line):
+    return bool(_BULLET.match(line) or _ORDERED.match(line))
+
+
+def _starts_block(line):
+    return bool(_FENCE.match(line) or _ATX.match(line) or _RULE.match(line) or _QUOTE.match(line) or _BULLET.match(line) or _ORDERED_FIRST.match(line))
+
+
+def _squeeze(parts):
+    return " ".join(" ".join(parts).split())
+
+
+def _blocks(text):
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    out, size, i = [], len(lines), 0
+    markdown = False
+    while i < size:
+        line = lines[i]
+        if not line.strip():
+            i += 1
+            continue
+        fence = _FENCE.match(line)
+        if fence:
+            char, width = fence.group(1)[0], len(fence.group(1))
+            j, body = i + 1, []
+            while j < size and not (set(lines[j].strip()) == {char} and len(lines[j].strip()) >= width):
+                body.append(lines[j])
+                j += 1
+            if body:
+                out.append(_Block("fence", _squeeze(body), len(body)))
+            i = j + 1
+            continue
+        if _RULE.match(line):
+            i += 1
+            continue
+        atx = _ATX.match(line)
+        if atx:
+            content = (atx.group(2) or "").strip()
+            if content:
+                out.append(_Block("heading", content, 1))
+                markdown = True
+            i += 1
+            continue
+        if _QUOTE.match(line):
+            j, inner = i, []
+            while j < size and _QUOTE.match(lines[j]):
+                inner.append(_QUOTE.sub("", lines[j], count=1))
+                j += 1
+            out.append(_Block("quote", _squeeze(inner), len(inner)))
+            i = j
+            continue
+        if _BULLET.match(line) or _ORDERED_FIRST.match(line):
+            j, region = i, []
+            while j < size:
+                row = lines[j]
+                if not row.strip():
+                    k = j
+                    while k < size and not lines[k].strip():
+                        k += 1
+                    if k < size and (_item(lines[k]) or lines[k].startswith("  ")) and not _RULE.match(lines[k]):
+                        j = k
+                        continue
+                    break
+                if (_item(row) or row.startswith("  ")) and not (_RULE.match(row) and not row.startswith("  ")):
+                    region.append(_MARK.sub("", row, count=1))
+                    j += 1
+                    continue
+                break
+            out.append(_Block("list", _squeeze(region), len(region)))
+            i = j
+            continue
+        j, paragraph = i + 1, [line]
+        while j < size and lines[j].strip() and not _starts_block(lines[j]):
+            paragraph.append(lines[j])
+            j += 1
+        out.append(_Block("paragraph", _squeeze(paragraph), len(paragraph)))
+        i = j
+    return out, markdown
+
+
+def _plain_headings(blocks, limit):
+    """평문(소제목 표시 없음)의 소제목 어림 — 한 줄뿐이고 `limit`(제목 길이 상한) 이하이며 평서문 끝으로 끝나지 않는 문단."""
+    return [_Block("heading", item.text, 1) if item.kind == "paragraph" and item.lines == 1 and len(item.text) <= limit and not _DECLARATIVE_END.search(item.text) else item for item in blocks]
+
+
+def _chars(text):
+    return len("".join(_INVISIBLE.sub("", text).split()))
+
+
+# ---- 한 번의 점검이 함께 쓰는 것 ---------------------------------------------------------------------------------------------------
+def _value(name, value):
+    return Value(name, int(value) if isinstance(value, bool) else value)
+
+
+def _result(metric, state, level=LEVEL_NONE, *, gap=0, signals=(), measured=(), basis=(), notes=()):
+    return MetricResult(metric, state, level, "", gap, tuple(signals), tuple(measured), tuple(basis), tuple(notes))
+
+
+def _unknown(metric, reason, *, measured=(), basis=(), notes=()):
+    return MetricResult(metric, STATE_UNKNOWN, LEVEL_NONE, reason, 0, (), tuple(measured), tuple(basis), tuple(notes))
+
+
+class _Context:
+    def __init__(self, title, body, kind, profile, given):
+        self.title, self.body, self.kind, self.profile, self.given = title, body, kind, profile, given
+        self.too_long = len(body) > _garbage.MAX_SCAN_CHARS
+        self.empty = not self.too_long and not _INVISIBLE.sub("", body).strip()
+        self.title_empty = not _INVISIBLE.sub("", title).strip() if len(title) <= _garbage.MAX_SCAN_CHARS else False
+        self.limit = int(self.profile_number("max_title_chars")) if kind == KIND_NAVER else (given.title_max or MAX_TITLE)
+        self._cache = {}
+        self.blocks, self.markdown, self.estimated = (), False, False
+        if not self.too_long and not self.empty:
+            blocks, markdown = _blocks(body)
+            if not markdown:
+                guessed = _plain_headings(blocks, _rules.profile_value(profile, "max_title_chars"))
+                self.estimated = any(old.kind != new.kind for old, new in zip(blocks, guessed))
+                blocks = guessed
+            self.blocks, self.markdown = blocks, markdown
+
+    def profile_number(self, name):
+        return _rules.profile_value(self.profile, name)
+
+    @property
+    def markdown_like(self):
+        return self.kind != KIND_NAVER or self.markdown
+
+    def once(self, key, make):
+        if key not in self._cache:
+            self._cache[key] = make()
+        return self._cache[key]
+
+    @property
+    def headings(self):
+        return [item for item in self.blocks if item.kind == "heading"]
+
+    @property
+    def paragraphs(self):
+        return [item for item in self.blocks if item.kind == "paragraph"]
+
+    @property
+    def visible_chars(self):
+        return sum(_chars(item.text) for item in self.blocks)
+
+    def report(self):
+        return self.once("garbage", lambda: _garbage.scan(self.title, self.body))
+
+    def default_notes(self, *notes):
+        return tuple(notes) + ((NOTE_DEFAULT_PROFILE,) if self.profile is None and self.kind == KIND_NAVER else ())
+
+
+# ---- 지표 1 분량 ---------------------------------------------------------------------------------------------------------------------
+def _m_length(ctx):
+    if ctx.empty:
+        return _unknown(LENGTH, REASON_EMPTY)
+    given = ctx.given
+    if ctx.kind == KIND_NAVER:
+        low, high = int(ctx.profile_number("min_chars")), int(ctx.profile_number("max_chars"))
+        target = min(_draft.LOW_CHARS, high)                  # 권장 하한은 프로필 상한을 넘지 않는다(상한이 목표보다 작은 블로그에서 서로 어긋나지 않게)
+        chars = ctx.visible_chars if not ctx.too_long else _chars(ctx.body)
+        basis = (Value("profile.min_chars", low), Value("profile.max_chars", high), Value("draft_body.LOW_CHARS", target))
+        signals = ([SIG_LENGTH_LOW] if chars < low else []) + ([SIG_LENGTH_HIGH] if chars > high else []) + ([SIG_LENGTH_TARGET] if chars < target else [])
+        floor = max(low, target)
+        gap = max(floor - chars, 0) + max(chars - high, 0)
+        level = LEVEL_WARN if chars < low or chars > high else LEVEL_ADVISE if chars < target else LEVEL_NONE
+        return _result(LENGTH, STATE_LACKING if level else STATE_OK, level, gap=gap, signals=signals, measured=(Value("chars", chars),), basis=basis, notes=ctx.default_notes())
+    low, high = given.length_min, given.length_max
+    if low is None and high is None:
+        return _unknown(LENGTH, REASON_NO_CRITERION)
+    chars = given.chars if given.chars is not None else (ctx.visible_chars if not ctx.too_long else _chars(ctx.body))
+    basis = tuple(Value(name, number) for name, number in (("length_min", low), ("length_max", high)) if number is not None)
+    signals = ([SIG_LENGTH_LOW] if low is not None and chars < low else []) + ([SIG_LENGTH_HIGH] if high is not None and chars > high else [])
+    gap = (max(low - chars, 0) if low is not None else 0) + (max(chars - high, 0) if high is not None else 0)
+    return _result(LENGTH, STATE_LACKING if signals else STATE_OK, LEVEL_WARN if signals else LEVEL_NONE, gap=gap, signals=signals, measured=(Value("chars", chars),), basis=basis)
+
+
+# ---- 지표 2 구조 ---------------------------------------------------------------------------------------------------------------------
+def _m_structure(ctx):
+    if ctx.kind != KIND_NAVER:
+        return _unknown(STRUCTURE, REASON_NO_RULE)
+    if ctx.empty:
+        return _unknown(STRUCTURE, REASON_EMPTY)
+    if ctx.too_long:
+        return _unknown(STRUCTURE, REASON_TOO_LONG)
+    lengths = [len(item.text) for item in ctx.paragraphs]
+    has_list = any(item.kind == "list" for item in ctx.blocks)
+    needed = bool(getattr(ctx.profile, "require_list", False))
+    problems = _rules.structure_problems(len(ctx.headings), lengths, has_list, ctx.profile, require_list=needed)
+    signals = tuple(dict.fromkeys(problem.kind for problem in problems))
+    measured = (Value("headings", len(ctx.headings)), Value("paragraphs", len(lengths)), Value("longest_paragraph", max(lengths, default=0)), Value("lists", int(has_list)))
+    basis = (Value("profile.subheading_min", ctx.profile_number("subheading_min")), Value("profile.subheading_max", ctx.profile_number("subheading_max")),
+             Value("profile.paragraph_max_chars", ctx.profile_number("paragraph_max_chars")), Value("profile.require_list", int(needed)))
+    notes = ctx.default_notes(*((NOTE_HEADINGS_ESTIMATED,) if ctx.estimated else ()))
+    return _result(STRUCTURE, STATE_LACKING if problems else STATE_OK, LEVEL_WARN if problems else LEVEL_NONE, gap=len(problems), signals=signals, measured=measured, basis=basis, notes=notes)
+
+
+# ---- 지표 3 도입부 -------------------------------------------------------------------------------------------------------------------
+def _head_sentences(ctx):
+    found = []
+    for item in ctx.paragraphs:
+        found += _claims.split_sentences(item.text)
+        if len(found) >= INTRO_TABLE.keyword_sentences:
+            break
+    return found[:INTRO_TABLE.keyword_sentences]
+
+
+def _m_intro(ctx):
+    if ctx.empty:
+        return _unknown(INTRO, REASON_EMPTY)
+    if ctx.too_long:
+        return _unknown(INTRO, REASON_TOO_LONG)
+    paragraphs = ctx.paragraphs
+    if not paragraphs:
+        return _unknown(INTRO, REASON_NO_PARAGRAPH)
+    first = paragraphs[0].text
+    size = len(first)
+    signals, notes, measured = [], [], [Value("first_chars", size)]
+    basis = [Value("intro.min_chars", INTRO_TABLE.min_chars), Value("intro.keyword_sentences", INTRO_TABLE.keyword_sentences), Value("intro.cliche_entries", len(INTRO_TABLE.cliches))]
+    if size < INTRO_TABLE.min_chars:
+        signals.append(SIG_INTRO_SHORT)
+    limit = int(ctx.profile_number("paragraph_max_chars")) if ctx.kind == KIND_NAVER else ctx.given.paragraph_max
+    if limit is None:
+        notes.append(NOTE_PARAGRAPH_LIMIT_SKIPPED)
+    else:
+        basis.append(Value("paragraph_max_chars", limit))
+        if size > limit:
+            signals.append(SIG_INTRO_LONG)
+    wanted = [key for key in (_claims.flat(word) for word in ctx.given.keywords) if key]
+    if wanted:
+        head = _claims.flat(" ".join(_head_sentences(ctx)))
+        present = any(key in head for key in wanted)
+        measured.append(Value("keyword_in_head", int(present)))
+        if not present:
+            signals.append(SIG_KEYWORD_MISSING)
+    else:
+        notes.append(NOTE_KEYWORD_SKIPPED)
+    flat_first = _claims.flat(first)
+    cliches = [number for number, phrase in INTRO_TABLE.cliches if phrase in flat_first]
+    measured.append(Value("cliche_hits", len(cliches)))
+    if cliches:
+        signals.append(SIG_CLICHE)
+    return _result(INTRO, STATE_HINT if signals else STATE_OK, gap=len(signals), signals=signals, measured=measured, basis=basis, notes=ctx.default_notes(*notes))
+
+
+# ---- 지표 4 되풀이 · 5 글 모양 깨짐(한 번의 `garbage.scan`) ---------------------------------------------------------------------------------
+_REPEAT_KINDS = ("dup_word", "dup_sentence")
+_SHAPE_KINDS = tuple(kind for kind in _garbage.KINDS if kind not in _REPEAT_KINDS)
+
+
+def _scan_metric(ctx, metric, kinds, level):
+    if ctx.empty:
+        return _unknown(metric, REASON_EMPTY)
+    if ctx.too_long:
+        return _unknown(metric, REASON_TOO_LONG)
+    report = ctx.report()
+    if report.skipped:
+        return _unknown(metric, REASON_TOO_LONG)
+    counts = {kind: sum(1 for item in report.findings if item.kind == kind) for kind in kinds}
+    total = sum(counts.values())
+    return _result(metric, STATE_LACKING if total else STATE_OK, level if total else LEVEL_NONE, gap=total, signals=[kind for kind in kinds if counts[kind]],
+                   measured=tuple(Value(kind, counts[kind]) for kind in kinds), basis=(Value("garbage.kinds", len(kinds)),))
+
+
+def _m_repeat(ctx):
+    return _scan_metric(ctx, REPEAT, _REPEAT_KINDS, LEVEL_ADVISE)
+
+
+def _m_shape(ctx):
+    return _scan_metric(ctx, SHAPE, _SHAPE_KINDS, LEVEL_WARN)
+
+
+# ---- 지표 6 AI 흘림 ------------------------------------------------------------------------------------------------------------------
+_LONG_WHITESPACE = re.compile(r"\s{%d,}" % (_rules.MAX_WHITESPACE_RUN + 1))
+
+
+def _pieces(text, size):
+    """글을 줄 경계에서 `size` 자 이하 조각으로 — 한 줄이 `size` 보다 길면 그 줄을 자른다(표를 거는 함수의 길이 가드 안에서 읽으려고)."""
+    piece, used = [], 0
+    for line in text.split("\n"):
+        while len(line) > size:
+            if piece:
+                yield "\n".join(piece)
+                piece, used = [], 0
+            yield line[:size]
+            line = line[size:]
+        if used + len(line) + 1 > size and piece:
+            yield "\n".join(piece)
+            piece, used = [], 0
+        piece.append(line)
+        used += len(line) + 1
+    if piece:
+        yield "\n".join(piece)
+
+
+def _leak_count(text, markdown_like):
+    total, hit_rules = 0, []
+    for piece in _pieces(text, _rules.REPLY_LIMIT_MAX):
+        folded = _LONG_WHITESPACE.sub("\n\n", _rules.normalize_for_rules(piece))
+        for hit in _rules.leak_hits(folded):
+            if markdown_like and hit.rule in LEAK_RULES_MARKDOWN_OK:
+                continue
+            total += 1
+            hit_rules.append(hit.rule)
+    return total, hit_rules
+
+
+def _m_ai_leak(ctx):
+    if ctx.empty:
+        return _unknown(AI_LEAK, REASON_EMPTY)
+    if ctx.too_long:
+        return _unknown(AI_LEAK, REASON_TOO_LONG)
+    body_total, rules = _leak_count(ctx.body, ctx.markdown_like)
+    title_total, title_rules = _leak_count(ctx.title, ctx.markdown_like) if len(ctx.title) <= _rules.REPLY_LIMIT_MAX else (0, [])
+    total = body_total + title_total
+    numbers = sorted(set(rules) | set(title_rules))
+    return _result(AI_LEAK, STATE_LACKING if total else STATE_OK, LEVEL_WARN if total else LEVEL_NONE, gap=total, signals=[f"leak-{number:02d}" for number in numbers],
+                   measured=(Value("leak_hits", total),), basis=(Value("quality_rules.AI_LEAK_RULES", len(_rules.AI_LEAK_RULES)),))
+
+
+# ---- 지표 7 지어내지 않기 --------------------------------------------------------------------------------------------------------------
+def _claims_of(text, given):
+    sentences = _claims.split_sentences(text)
+    users = tuple((*given.users, *given.must)) if given.experience else ()
+    return _claims.find_claims(sentences, experience_given=given.experience, user_sentences=users)
+
+
+def _m_no_invent(ctx):
+    if ctx.empty:
+        return _unknown(NO_INVENT, REASON_EMPTY)
+    if ctx.too_long:
+        return _unknown(NO_INVENT, REASON_TOO_LONG)
+    seen = set()
+    violations, reviews, categories = 0, 0, set()
+    for unit, text in enumerate((ctx.body, ctx.title)):
+        for claim in _claims_of(text, ctx.given):
+            key = (unit, claim.position, claim.category, claim.word)
+            if key in seen:
+                continue
+            seen.add(key)
+            categories.add(claim.category)
+            if _claims.is_violation(claim.category):
+                violations += 1
+            else:
+                reviews += 1
+    order = (*_claims.VIOLATIONS, *_claims.REVIEWS)
+    signals = [category for category in order if category in categories]
+    measured = (Value("violations", violations), Value("reviews", reviews))
+    basis = (Value("claims.VIOLATIONS", len(_claims.VIOLATIONS)), Value("claims.REVIEWS", len(_claims.REVIEWS)), Value("experience_given", int(ctx.given.experience)))
+    if violations:
+        return _result(NO_INVENT, STATE_LACKING, LEVEL_WARN, gap=violations, signals=signals, measured=measured, basis=basis)
+    return _result(NO_INVENT, STATE_HINT if reviews else STATE_OK, gap=reviews, signals=signals, measured=measured, basis=basis)
+
+
+# ---- 지표 8 건강·금융·법률 단정 --------------------------------------------------------------------------------------------------------
+def _m_advice(ctx):
+    if ctx.empty:
+        return _unknown(ADVICE, REASON_EMPTY)
+    if ctx.too_long:
+        return _unknown(ADVICE, REASON_TOO_LONG)
+    flagged, sensitive, domains = 0, 0, set()
+    for unit in (*_claims.split_sentences(ctx.body), *_claims.split_sentences(ctx.title)):
+        domain = _bank.sensitive_kind([unit])
+        if not domain:
+            continue
+        sensitive += 1
+        if _bank.assertion_hits([unit]):
+            flagged += 1
+            domains.add(domain)
+    basis = (Value("body_bank.SENSITIVE_WORDS", sum(len(words) for words in _bank.SENSITIVE_WORDS.values())), Value("body_bank.ASSERTION_WORDS", len(_bank.ASSERTION_WORDS)))
+    return _result(ADVICE, STATE_LACKING if flagged else STATE_OK, LEVEL_WARN if flagged else LEVEL_NONE, gap=flagged, signals=[name for name in _bank.SENSITIVE_WORDS if name in domains],
+                   measured=(Value("flagged_sentences", flagged), Value("sensitive_sentences", sensitive)), basis=basis, notes=(NOTE_STOP_STAGE_UNCHECKED, NOTE_CONSULT_DENIAL_UNCHECKED))
+
+
+# ---- 지표 9 비슷함·중복 ------------------------------------------------------------------------------------------------------------------
+def _comparable_key(item):
+    return (item.date, item.title, len(item.body), tuple(item.tags), tuple(item.images), item.intro, item.body)
+
+
+_PARAGRAPH_SPLIT = re.compile(r"\n\s*\n")
+
+
+def _paragraph_count(body):
+    return sum(1 for part in _PARAGRAPH_SPLIT.split(body) if part.strip())
+
+
+def _permille(value):
+    return int(round(value * 1000))
+
+
+def _m_similar(ctx):
+    given = ctx.given
+    if not given.others:
+        return _unknown(SIMILAR, REASON_NO_OTHER_POSTS)
+    if ctx.empty:
+        return _unknown(SIMILAR, REASON_EMPTY)
+    if ctx.too_long:
+        return _unknown(SIMILAR, REASON_TOO_LONG)
+    thresholds = given.thresholds or _similarity.Thresholds()
+    notes = []
+    if _paragraph_count(ctx.body) > MAX_PARAGRAPHS_COMPARED:
+        return _unknown(SIMILAR, REASON_TOO_LONG)
+    others = sorted(given.others, key=_comparable_key)
+    if len(others) > MAX_OTHER_POSTS:
+        others = others[-MAX_OTHER_POSTS:]
+        notes.append(NOTE_OTHERS_TRIMMED)
+    me = _similarity.Comparable(ctx.title, ctx.body)
+    rank, best, compared, skipped = 0, {"overall": 0.0, "body": 0.0, "title": 0.0, "intro": 0.0}, 0, 0
+    for other in others:
+        if _paragraph_count(other.body) > MAX_PARAGRAPHS_COMPARED:
+            skipped += 1
+            continue
+        report = _similarity.compare(me, other, thresholds)
+        compared += 1
+        best = {name: max(best[name], getattr(report, name)) for name in best}
+        rank = max(rank, {"ok": 0, "warn": 1, "high": 2}[report.level])
+    if skipped:
+        notes.append(NOTE_OTHERS_SKIPPED)
+    if not compared:
+        return _unknown(SIMILAR, REASON_NO_OTHER_POSTS, notes=notes)
+    measured = (Value("overall_permille", _permille(best["overall"])), Value("body_permille", _permille(best["body"])), Value("title_permille", _permille(best["title"])),
+                Value("intro_permille", _permille(best["intro"])), Value("compared", compared), Value("skipped", skipped))
+    basis = tuple(Value(f"similarity.Thresholds.{name}", _permille(getattr(thresholds, name))) for name in ("high_overall", "high_body", "high_title", "high_intro", "warn_overall", "warn_body", "warn_title", "warn_intro"))
+    if not rank:
+        return _result(SIMILAR, STATE_OK, measured=measured, basis=basis, notes=notes)
+    return _result(SIMILAR, STATE_LACKING, LEVEL_WARN if rank == 2 else LEVEL_ADVISE, gap=max(_permille(best["overall"]), 1), signals=[SIG_SIMILAR_HIGH if rank == 2 else SIG_SIMILAR_WARN],
+                   measured=measured, basis=basis, notes=notes)
+
+
+# ---- 지표 10 제목 --------------------------------------------------------------------------------------------------------------------
+def _m_title(ctx):
+    if ctx.title_empty:
+        return _unknown(TITLE, REASON_EMPTY)
+    title = " ".join(ctx.title.split())
+    size, limit = len(title), ctx.limit
+    signals, ban, forbidden, notes = [], 0, 0, []
+    if size > limit:
+        signals.append(SIG_TITLE_LONG)
+    phrases = getattr(ctx.profile, "forbidden_phrases", ()) if ctx.profile is not None else ()
+    if size <= _rules.reply_limit(_rules.KIND_TITLE, None, ctx.profile):
+        for hit in _rules.title_ban_hits(title, phrases):
+            if hit.table == _rules.TABLE_TITLE:
+                ban += 1
+            else:
+                forbidden += 1
+    else:
+        notes.append(NOTE_TITLE_NOT_SCANNED)
+    if ban:
+        signals.append(SIG_TITLE_BAN)
+    if forbidden:
+        signals.append(SIG_TITLE_FORBIDDEN)
+    gap = max(size - limit, 0) + ban + forbidden
+    basis = (Value("profile.max_title_chars" if ctx.kind == KIND_NAVER else "title_max_chars", limit), Value("quality_rules.TITLE_BAN_RULES", len(_rules.TITLE_BAN_RULES)),
+             Value("profile.forbidden_phrases", len(_rules.accepted_phrases(phrases))))
+    notes.append(NOTE_PROMISE_UNCHECKED)
+    return _result(TITLE, STATE_LACKING if signals else STATE_OK, LEVEL_WARN if signals else LEVEL_NONE, gap=gap, signals=signals,
+                   measured=(Value("title_chars", size), Value("ban_hits", ban), Value("forbidden_hits", forbidden)), basis=basis, notes=ctx.default_notes(*notes))
+
+
+# ---- 지표 11 말투 일관성 -----------------------------------------------------------------------------------------------------------------
+def _voice_values(stats):
+    return {"sentence_length": _style.value(stats, "sentence_length"), "per_paragraph": _style.value(stats, "per_paragraph"), "headings": _style.value(stats, "headings"),
+            "endings": tuple(_style.value(stats, name) for name in ("end_formal", "end_polite", "end_plain", "end_other")) if stats.sentences else None,
+            "question": _style.value(stats, "question"), "list": _style.value(stats, "list")}
+
+
+def _out_of_range(mine, others):
+    if mine is None or any(value is None for value in others):
+        return None
+    if isinstance(mine, tuple):
+        return any(not min(item[index] for item in others) <= mine[index] <= max(item[index] for item in others) for index in range(len(mine)))
+    return not min(others) <= mine <= max(others)
+
+
+def _m_voice(ctx):
+    given = ctx.given
+    if not given.styles:
+        return _unknown(VOICE, REASON_NO_OWN_STYLES)
+    usable = [stats for stats in given.styles if not stats.no_sentences and not stats.short]
+    if len(usable) < 2:
+        return _unknown(VOICE, REASON_OWN_STYLES_FEW)
+    if ctx.empty:
+        return _unknown(VOICE, REASON_EMPTY)
+    if ctx.too_long:
+        return _unknown(VOICE, REASON_TOO_LONG)
+    mine = _style.analyze(ctx.body, "md" if ctx.markdown_like else "txt")
+    if mine.no_sentences or mine.short:
+        return _unknown(VOICE, REASON_POST_SHORT)
+    mine_values = _voice_values(mine)
+    others = [_voice_values(stats) for stats in usable]
+    outside, compared = [], 0
+    for name in VOICE_ITEMS:
+        verdict = _out_of_range(mine_values[name], [item[name] for item in others])
+        if verdict is None:
+            continue
+        compared += 1
+        if verdict:
+            outside.append(name)
+    basis = (Value("style_stats.MIN_SENTENCES", _style.MIN_SENTENCES), Value("style_stats.MIN_CHARS", _style.MIN_CHARS), Value("own_posts_used", len(usable)))
+    measured = (Value("items_compared", compared), Value("items_outside", len(outside)))
+    if not compared:
+        return _unknown(VOICE, REASON_OWN_STYLES_FEW, measured=measured, basis=basis)
+    return _result(VOICE, STATE_HINT if outside else STATE_OK, gap=len(outside), signals=outside, measured=measured, basis=basis)
+
+
+# ---- 지표 12 시기 맞음 ------------------------------------------------------------------------------------------------------------------
+def _m_season(ctx):
+    months, today = ctx.given.months, ctx.given.today
+    if months is None:
+        return _unknown(SEASON, REASON_NO_SEASON_INFO)
+    if not months:
+        return _result(SEASON, STATE_NA)
+    if today is None:
+        return _unknown(SEASON, REASON_NO_TODAY)
+    inside = today.month in months
+    basis = (Value("candidate.seasonality", ",".join(str(month) for month in months)), Value("candidate.seasonality_months", len(months)))
+    return _result(SEASON, STATE_OK if inside else STATE_LACKING, LEVEL_NONE if inside else LEVEL_ADVISE, gap=0 if inside else 1, signals=() if inside else (SIG_SEASON_OFF,),
+                   measured=(Value("today_month", today.month), Value("in_season", int(inside))), basis=basis, notes=(NOTE_PREPARING_UNCHECKED,))
+
+
+# ---- 지표 13 사용자 사실 반영 ------------------------------------------------------------------------------------------------------------
+def _m_user_facts(ctx):
+    wanted = sorted({key for key in (_claims.flat(text) for text in ctx.given.must) if key})
+    if not wanted:
+        return _unknown(USER_FACTS, REASON_NO_USER_FACTS)
+    if ctx.empty:
+        return _unknown(USER_FACTS, REASON_EMPTY)
+    if ctx.too_long:
+        return _unknown(USER_FACTS, REASON_TOO_LONG)
+    notes = []
+    if len(wanted) > MAX_USER_SENTENCES:
+        wanted = wanted[:MAX_USER_SENTENCES]
+        notes.append(NOTE_FACTS_TRIMMED)
+    flat_body = _claims.flat(ctx.body)
+    missing = sum(1 for key in wanted if key not in flat_body)
+    return _result(USER_FACTS, STATE_LACKING if missing else STATE_OK, LEVEL_WARN if missing else LEVEL_NONE, gap=missing, signals=(SIG_FACT_MISSING,) if missing else (),
+                   measured=(Value("given", len(wanted)), Value("included", len(wanted) - missing), Value("missing", missing)), basis=(Value("claims.flat", 1),), notes=notes)
+
+
+# ---- 지표 14 비밀·개인 정보 --------------------------------------------------------------------------------------------------------------
+def _secret_spans(text):
+    from ..security import scan, shape                                    # 늦게 가져온다 — 보안 패키지는 가져올 때 vendor/ 를 먼저 올린다(`content/draft_body.py` 와 같다)
+    exact = len(scan.scan_secrets(text))
+    named = len(shape.named_secret_spans(text))
+    return exact + named + (1 if shape.looks_secret(text) else 0)
+
+
+def _m_privacy(ctx):
+    if ctx.empty:
+        return _unknown(PRIVACY, REASON_EMPTY)
+    if ctx.too_long:
+        return _unknown(PRIVACY, REASON_TOO_LONG)
+    secrets = _secret_spans(ctx.body) + (_secret_spans(ctx.title) if ctx.title else 0)
+    personal = int(personal_number_problem(ctx.body) is not None or personal_number_problem(ctx.title) is not None)
+    path = ctx.given.local_path
+    signals = ([SIG_SECRET] if secrets else []) + ([SIG_PERSONAL_NUMBER] if personal else []) + ([SIG_LOCAL_PATH] if path else [])
+    total = secrets + personal + (1 if path else 0)
+    measured = [Value("secret_findings", secrets), Value("personal_numbers", personal)]
+    notes = [NOTE_LIMIT_PERSONAL]
+    if path is None:
+        notes.append(NOTE_LOCAL_PATH_UNCHECKED)
+    else:
+        measured.append(Value("local_path", int(path)))
+    return _result(PRIVACY, STATE_LACKING if total else STATE_OK, LEVEL_WARN if total else LEVEL_NONE, gap=total, signals=signals, measured=measured, basis=(Value("security.detectors", 4),), notes=notes)
+
+
+# ---- 지표 15 AI 활용 표시 ---------------------------------------------------------------------------------------------------------------
+def _m_ai_notice(_ctx):
+    return _unknown(AI_NOTICE, REASON_NO_SLOT)
+
+
+_BUILDERS = (_m_length, _m_structure, _m_intro, _m_repeat, _m_shape, _m_ai_leak, _m_no_invent, _m_advice, _m_similar, _m_title, _m_voice, _m_season, _m_user_facts, _m_privacy, _m_ai_notice)
+
+
+def assess(title, body, *, kind=KIND_NAVER, profile=None, materials=None):
+    """글 하나의 점검표 — 지표 15개 각각의 상태. 계약은 이 파일 맨 위 설명."""
+    if kind not in KINDS:
+        raise ValueError("kind 는 KIND_NAVER·KIND_PAGES·KIND_BLOGGER 중 하나여야 한다")
+    if not isinstance(title, str) or not isinstance(body, str):
+        raise ValueError("제목과 본문은 글(str)이어야 한다")
+    given = _given(materials)
+    ctx = _Context(title, body, kind, profile, given)
+    return QualityReport(kind, tuple(build(ctx) for build in _BUILDERS))
+
+
+# ---- 전·후 비교 ----------------------------------------------------------------------------------------------------------------------
+def _rank(result):
+    if result.state == STATE_LACKING:
+        return 3 if result.level == LEVEL_WARN else 2
+    return 1 if result.state == STATE_HINT else 0
+
+
+def _deltas(before, after):
+    found = []
+    for item in before.measured:
+        if isinstance(item.value, int):
+            other = after.measure(item.name)
+            if isinstance(other, int) and other != item.value:
+                found.append(Delta(item.name, item.value, other))
+    return tuple(found)
+
+
+def _change(before, after):
+    kind = CHANGE_UNKNOWN
+    if before.state == STATE_NA and after.state == STATE_NA:
+        kind = CHANGE_SAME
+    elif before.state in (STATE_OK, STATE_LACKING, STATE_HINT) and after.state in (STATE_OK, STATE_LACKING, STATE_HINT):
+        before_rank, after_rank = _rank(before), _rank(after)
+        if after_rank < before_rank or (after_rank == before_rank and after.gap < before.gap):
+            kind = CHANGE_IMPROVED
+        elif after_rank > before_rank:
+            kind = CHANGE_NEW if before_rank == 0 else CHANGE_WORSE
+        elif after.gap > before.gap:
+            kind = CHANGE_WORSE
+        else:
+            kind = CHANGE_SAME
+    deltas = _deltas(before, after) if kind != CHANGE_UNKNOWN else ()
+    return MetricChange(before.metric, kind, before.state, after.state, deltas)
+
+
+def compare(before, after):
+    """보완 전·후 점검표를 지표마다 견준다 — `나아짐`(상태가 나아지거나 같은 상태에서 `gap` 이 줄었다)·`그대로`·`나빠짐`(이미 문제였는데 더 나빠졌다)·`새로 생김`(충분했는데 문제가 생겼다)·
+    `비교 못함`(어느 쪽이든 재지 못했거나 해당 없음). 숫자 변화는 `deltas`(전→후). 점검표가 아니거나 종류가 다르면 ValueError."""
+    if not isinstance(before, QualityReport) or not isinstance(after, QualityReport):
+        raise ValueError("비교하는 것은 점검표(QualityReport)여야 한다")
+    if before.kind != after.kind:
+        raise ValueError("종류가 다른 점검표는 견줄 수 없다")
+    return Comparison(tuple(_change(old, new) for old, new in zip(before.results, after.results)))
+
+
+# ---- '부족한 곳부터' 순서 · 드롭다운 항목 -----------------------------------------------------------------------------------------------
+def _results_of(report):
+    if isinstance(report, QualityReport):
+        return report.results
+    items = tuple(report) if isinstance(report, Iterable) and not isinstance(report, (str, bytes)) else ()
+    if not items or not all(isinstance(item, MetricResult) for item in items) or len({item.metric for item in items}) != len(items):
+        raise ValueError("점검표나 지표 결과들(번호가 겹치지 않게)이어야 한다")
+    return items
+
+
+def shortfall_order(report, *, include_hints=False):
+    """AI 도움이 예·조건부이고 상태가 `부족`(`include_hints` 면 `참고 신호` 포함)인 지표의 번호를 고를 차례로 — 단계가 경고인 것이 먼저이고, 같은 단계끼리는 `SHORTFALL_ORDER` 순서다.
+    같은 입력이면 늘 같은 차례이고 입력 순서를 섞어도 같다."""
+    wanted = (STATE_LACKING, STATE_HINT) if include_hints else (STATE_LACKING,)
+    found = [item for item in _results_of(report) if item.state in wanted and AI_HELP[item.metric] in (AI_YES, AI_CONDITIONAL)]
+    found.sort(key=lambda item: (0 if item.level == LEVEL_WARN else 1, SHORTFALL_ORDER.index(item.metric)))
+    return tuple(item.metric for item in found)
+
+
+def mode_availability(report):
+    """`보완 방식` 드롭다운 다섯 항목(자동·분량 채우기·소제목·구조 잡기·도입부 쓰기·제목 후보)의 쓸 수 있음과 이유 — 부족이 없으면 회색+이유(K-1 3번). 도입부 항목은 참고 신호도 쓸 수 있다."""
+    results = {item.metric: item for item in _results_of(report)}
+    found = []
+    order = shortfall_order(tuple(results.values()))
+    candidates = [metric for metric in SHORTFALL_ORDER if metric in results]
+    measured = any(results[metric].state in (STATE_OK, STATE_LACKING, STATE_HINT) for metric in candidates)
+    found.append(ModeAvailability(MODE_AUTO, None, bool(order), MODE_REASON_NONE if order else (MODE_REASON_NO_SHORTFALL if measured else MODE_REASON_UNMEASURED), order))
+    for mode in MODES[1:]:
+        metric = MODE_METRIC[mode]
+        item = results.get(metric)
+        if item is None:
+            raise ValueError("점검표에 이 항목의 지표가 없다")
+        if AI_HELP[metric] not in (AI_YES, AI_CONDITIONAL):
+            found.append(ModeAvailability(mode, metric, False, MODE_REASON_NOT_APPLICABLE, ()))
+        elif item.state == STATE_LACKING or (item.state == STATE_HINT and mode == MODE_INTRO):
+            found.append(ModeAvailability(mode, metric, True, MODE_REASON_NONE, (metric,)))
+        elif item.state in (STATE_UNKNOWN,):
+            found.append(ModeAvailability(mode, metric, False, MODE_REASON_UNMEASURED, ()))
+        else:
+            found.append(ModeAvailability(mode, metric, False, MODE_REASON_NO_SHORTFALL, ()))
+    return tuple(found)
+
+
+__all__ = [
+    "AI_CONDITIONAL", "AI_HELP", "AI_NA", "AI_NO", "AI_VALUES", "AI_YES", "CHANGES", "CHANGE_IMPROVED", "CHANGE_NEW", "CHANGE_SAME", "CHANGE_UNKNOWN", "CHANGE_WORSE", "Comparison", "Delta", "INTRO_TABLE", "IntroTable",
+    "KINDS", "KIND_BLOGGER", "KIND_NAVER", "KIND_PAGES", "LEAK_RULES_MARKDOWN_OK", "LEVELS", "LEVEL_ADVISE", "LEVEL_NONE", "LEVEL_WARN", "MAX_OTHER_POSTS", "MAX_PARAGRAPHS_COMPARED", "MAX_USER_SENTENCES", "METRICS",
+    "METRIC_KEYS", "MODES", "MODE_AUTO", "MODE_INTRO", "MODE_LENGTH", "MODE_METRIC", "MODE_REASONS", "MODE_STRUCTURE", "MODE_TITLE", "Materials", "MetricChange", "MetricResult", "ModeAvailability", "NOTES", "QualityReport",
+    "REASONS", "SHORTFALL_ORDER", "STATES", "STATE_HINT", "STATE_LACKING", "STATE_NA", "STATE_OK", "STATE_UNKNOWN", "VOICE_ITEMS", "Value", "assess", "compare", "mode_availability", "shortfall_order",
+]
