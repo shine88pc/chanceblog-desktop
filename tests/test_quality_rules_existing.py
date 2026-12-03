@@ -13,6 +13,8 @@
   6) 위 세 곳이 하는 숫자 아닌 말도 코드와 맞는다 — `accepted_phrases` 는 버린 까닭을 알려 주지 않고 경고도 내지 않는다(설명의 '왜 버렸는지까지는 알려 주지 않는다'·행의 '알 수 없고'),
      행(D-1116 ①)은 '버린 수를 알리는' 새 공개 이름만 없다고 적고(`leak_scan`·`MAX_FORBIDDEN_PHRASE_CHARS` 같은 새 공개 이름은 있다) 상수 주석의 비용 말은 '수 초에서 십수 초'다.
 """
+import contextlib
+import io
 import json
 import re
 import sys
@@ -218,13 +220,15 @@ class PhraseCapSentenceTest(unittest.TestCase):
                 self.assertEqual((type(kept), kept), (tuple, ("가나다",)))                          # 까닭이 달라도 같은 모양·같은 값 — 까닭을 담을 자리가 없다
 
     def test_a_dropped_phrase_raises_no_warning_and_changes_no_return_shape(self):
-        # T7 — 위 시험의 '신호 없이(예외·경고·바뀐 반환 모양 없이)' 가운데 경고를 실제로 모아 본다: 버린 까닭이 여럿이어도 경고가 하나도 없다
+        # T7 — 위 시험의 '신호 없이(예외·경고·바뀐 반환 모양 없이)' 가운데 경고를 실제로 모아 본다: 버린 까닭이 여럿이어도 경고가 하나도 없다(표준 출력·표준 오류·로그도 모아 본다 — Q4-3)
         limit = qr.MAX_FORBIDDEN_PHRASE_CHARS
         listed = ("가나다", "a" * (limit - 1) + "ﬁ", "라마바", "a" * (limit - 1) + "…", "가\n나", 5, None, "  ", "가나다")
-        with warnings.catch_warnings(record=True) as caught:
+        out, err = io.StringIO(), io.StringIO()
+        with warnings.catch_warnings(record=True) as caught, contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), self.assertNoLogs(level="DEBUG"):
             warnings.simplefilter("always")
             kept = qr.accepted_phrases(listed)
         self.assertEqual(([str(item.message) for item in caught], type(kept), kept), ([], tuple, ("가나다", "라마바")))
+        self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))                               # 경고만이 아니라 표준 출력·표준 오류도 비어 있고 로그도 없다(위 `assertNoLogs`)
 
     def test_the_decision_row_says_only_the_dropped_count_has_no_new_public_name_and_the_constant_comment_gives_the_measured_range(self):
         # S3-1 — 행 ① 의 '새 공개 이름은 만들지 않았다' 는 너무 넓었다(이 갈래는 `leak_scan`·`MAX_FORBIDDEN_PHRASE_CHARS` 같은 새 공개 이름을 만들었다) — 만들지 않은 것은 '버린 수를 알리는' 이름이다.
@@ -237,6 +241,15 @@ class PhraseCapSentenceTest(unittest.TestCase):
         self.assertEqual(counting, [])                                                               # 버린 수를 알리는 공개 이름은 정말 없다 — 생기면 이 시험과 행 ① 을 함께 고친다
         self.assertIn("긴 표현 200개를 한 줄에 걸면 수 초에서 십수 초가 걸려서 둔다", places["상수 주석"])
         self.assertNotIn("수십 초", places["상수 주석"])
+
+
+class DocumentedRuleLineCountsTest(unittest.TestCase):
+    """문서가 말하는 표 줄 수가 표와 같다 — `docs/PLATFORM_POLICY.md` 의 'AI 흘림 N줄과 제목 금칙 M줄'(Q4-2: 숫자가 문서에만 있어 표가 바뀌어도 모르던 문장)."""
+
+    def test_platform_policy_counts_the_leak_and_title_ban_lines_the_tables_have(self):
+        policy = (ROOT / "docs" / "PLATFORM_POLICY.md").read_text(encoding="utf-8")
+        said = re.findall(r"AI 흘림 (\d+)줄과 제목 금칙 (\d+)줄", policy)
+        self.assertEqual(said, [(str(len(qr.AI_LEAK_RULES)), str(len(qr.TITLE_BAN_RULES)))], "docs/PLATFORM_POLICY.md 의 'AI 흘림 N줄과 제목 금칙 M줄' 이 표(`AI_LEAK_RULES`·`TITLE_BAN_RULES`)의 줄 수와 다르다 — 표를 고쳤다면 문장도 함께 고친다")
 
 
 if __name__ == "__main__":

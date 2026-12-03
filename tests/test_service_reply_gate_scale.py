@@ -2,8 +2,8 @@
 
 지키는 것:
   1) 읽을 수 있는 길이(`reply_limit`) 끝까지 찬 병적 입력 — 줄바꿈·공백 연속·`# `·`제목 ` 반복·대괄호 열림·'AI '/'다음은 ' 반복·NFKC 비용이 큰 글자·긴 숫자·키 모양·경로 모양 반복 …(48 가지)을
-     본문으로, 제목 한도 끝까지 찬 것을 제목으로 — 모두 넉넉한 상한 안에 끝나고 결과가 판정 자료형이다. 상한 `LIMIT_SECONDS = 8.0` 은 느린 PC(시험이 3–6배 느린 때)에서도 흔들리지 않게 실제 측정(개발 PC 1만 2천 자:
-     가장 느린 것 0.55초, 검증 PC 최악 0.96초, 나머지 약 0.1초 안팎 — 이 PC 에서 0.03~0.13초)의 8~15배로 잡은 **안전망**일 뿐이다 — 가드를 떼어도 최악 모양이 상한 안에 들어 시간만으로는 잡지 못한다. 가드가 빠지는 것은
+     본문으로, 제목 한도 끝까지 찬 것을 제목으로 — 모두 넉넉한 상한 안에 끝나고 결과가 판정 자료형이다. 상한 `LIMIT_SECONDS = 8.0` 은 실제 측정(개발 PC 1만 2천 자:
+     가장 느린 것 0.55초, 검증 PC 최악 0.96초, 나머지 약 0.1초 안팎 — 이 PC 에서 0.03~0.13초)의 8~15배로 잡은 **안전망**일 뿐이다. 시간은 CPU 시간으로 재므로(아래 7)) 다른 프로세스에 밀려 굶는 PC 에서 벽시계가 100배 넘게 부풀어도 이 칸은 그대로다 — 가드를 떼어도 최악 모양이 상한 안에 들어 시간만으로는 잡지 못한다. 가드가 빠지는 것은
      아래 2)의 이유 코드 시험(`InputGuardsTest`·`QuadraticShapesAreRefusedBeforeTheRegexTest`)이 잡는다.
   2) 표의 줄 머리 정규식 둘(`(?m)^\\s*…`)이 제곱 시간이 되는 모양(길게 이어진 줄바꿈·공백)은 **정규식을 돌리기 전에** 막힌다 — 시간이 아니라 결과의 이유 코드로 지킨다(느린 PC 에서도 흔들리지 않는다).
   3) 가드(공백·줄바꿈 연속 200자)가 허락하는 가장 나쁜 모양(200자 연속이 되풀이되는 글)도 상한 안이다.
@@ -172,6 +172,13 @@ class ExplanationsDoNotOverstateTest(unittest.TestCase):
             with self.subTest(explanation=name):
                 self.assertNotIn(linear, text)
                 self.assertIn("다시 잰다", text)
+
+    def test_this_explanation_says_the_clock_is_cpu_time_not_a_slow_pc_factor_of_the_wall_clock(self):
+        # Q4-7 — 시간 칸이 CPU 시간으로 재게 된 뒤에는 '시험이 3–6배 느린 PC' 같은 벽시계 말이 사실과 맞지 않는다(굶는 PC 에서 벽시계는 100배 넘게 부풀지만 CPU 시간은 그대로다 — 머리 설명 7))
+        text = globals()["__doc__"]
+        self.assertNotIn("3–6배 느린", text)
+        self.assertIn("시간은 CPU 시간으로 재므로", text)
+        self.assertIn("벽시계가 100배 넘게 부풀어도", text)
 
 
 class OverTheLimitTest(unittest.TestCase):

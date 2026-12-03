@@ -13,6 +13,9 @@
   9) 승인 경계 문장과 사용자에게 약속하는 문장은 글자 그대로 못 박는다 — 바꾸려면 근거(운영자 승인)와 함께 이 시험의 값도 고친다.
   10) 관문 강화(AI-4)가 병합된 사실이 문서와 맞는다 — 문서가 '관문 함수 구현됨' 이라고 하는 곳에는 두 모듈과 공개 이름이 있고, '어느 화면·흐름에도 연결되지 않았다' 고 하는 곳에는 `reply_gate` 를 쓰는 소스가 없다(문법 나무로 센다).
       AI-1b·AI-1c(·AI-2b)가 병합돼 연결 코드가 생기면 이 시험이 빨개져 고칠 문장을 파일:줄 로 알려 준다(AI-0 시험은 AI-4 를 몰랐다 — Ai4GateFactsTest 가 그 틈을 메운다).
+  11) 확정 행은 글자를 고치지 않고 새 행이 덮는다 — D-1107 ⑤ 는 M160 의 확정 원문 그대로이고, 그 말 가운데 AI-4 가 하지 않은 일('네이버 경로에도 … 거는 일')은 D-1116 ⑦ 이 같은 글자를 따와 덮는다.
+      관문 함수를 현재형으로 말하는 곳에는 '어느 화면·흐름에도 연결되지 않았다'(AI_QUALITY 4절 6·10번 줄 — 같은 칸)와 호출 조건(AI_REQUEST 8절의 `grounded_numbers` — 소스 문법 나무로 확인)이 붙어 있다.
+      연결 주장 찾기는 '연결되어 있다·적용되어 있다' 도 안다(메타 시험이 거짓 약속·정직한 문장 표본으로 본다).
 """
 import ast
 import hashlib
@@ -395,7 +398,8 @@ def uses_leak_patterns(source):
 def source_references(source, module, names=()):
     """소스가 `module`(파일 이름 하나 — 예 `reply_gate`)을 가져오거나 `names` 를 쓰는 자리 — [(줄, 종류)]. 파이썬 문법 나무로 본다.
     가져오기(`from … import module`·`from .module import …`·`import a.b.module`·`from x import 이름`)·이름·`모듈.이름`·문자열 상수(`importlib.import_module('a.module')`·`getattr(m, '이름')`)를 센다.
-    독스트링·주석·`module_like` 처럼 이름이 비슷한 다른 낱말은 세지 않는다."""
+    독스트링·주석·`module_like` 처럼 이름이 비슷한 다른 낱말은 세지 않는다.
+    알려진 한계 — 정적 훑기라 계산해 만든 이름(f-문자열·문자열 더하기)은 못 본다."""
     tree = ast.parse(source)
     skipped = _docstring_ids(tree)
     found = set()
@@ -1345,7 +1349,6 @@ IMPLEMENTED_CLAIMS = (
     ("docs/AI_QUALITY.md", "AI-4 가 표와 관문 함수까지 구현했다(D-1116)"),
     ("docs/AI_QUALITY.md", "**구현됨 — 어느 화면·흐름에도 연결되지 않았다(D-1116).**"),
     ("docs/AI_REQUEST.md", "로 구현·시험됐지만(D-1116)"),
-    ("docs/DECISIONS.md", "구현 갈래 AI-4 가 만들고 시험했다(그 결정 행은 D-1116)"),
     ("docs/DECISIONS.md", "구현 갈래 AI-4 의 관문 함수는 구현·시험됐지만(D-1116)"),
     ("docs/PLATFORM_POLICY.md", "관문 함수는 구현·시험된 단계이고"),
 )
@@ -1354,10 +1357,10 @@ NOT_CONNECTED_CLAIMS = (
     ("docs/AI_QUALITY.md", "구현·시험됐지만 어느 화면·흐름에도 연결되지 않았다(D-1116)"),
     ("docs/AI_QUALITY.md", "그러나 이 함수는 아직 어느 화면·흐름에도 연결되지 않았고 부르는 코드가 없다"),
     ("docs/AI_QUALITY.md", "관문 함수는 어느 화면·흐름에도 연결되지 않았다"),
+    ("docs/AI_QUALITY.md", "관문 함수는 아직 어느 화면·흐름에도 연결되지 않았다"),
     ("docs/AI_QUALITY.md", "**구현됨 — 어느 화면·흐름에도 연결되지 않았다(D-1116).**"),
     ("docs/AI_REQUEST.md", "구현·시험됐지만 어느 화면·흐름에도 연결되지 않았다)"),
     ("docs/AI_REQUEST.md", "구현·시험됐지만(D-1116) 어느 화면·흐름에도 연결되지 않았다"),
-    ("docs/DECISIONS.md", "그러나 이 함수는 어느 화면·흐름에도 연결되지 않았다"),
     ("docs/DECISIONS.md", "구현·시험됐지만(D-1116) 어느 화면·흐름에도 연결되지 않았다"),
     ("docs/PLATFORM_POLICY.md", "아직 어느 화면·흐름에도 연결되지 않았다"),
 )
@@ -1366,10 +1369,12 @@ FALSE_AI4_SENTENCES = (
     ("docs/AI_QUALITY.md", "큰 입력에서 선형 시간", "AI-4 시험 칸의 옛 말 — 관문의 비용은 길이에 비례하지 않는다(D-1116 ④·규모 시험)"),
     ("docs/AI_QUALITY.md", "벤더 재고정과 앱 쪽 표(AI 흘림·제목 금칙·구조)를 네이버 경로에도 건다", "AI-4 옛 계획 문장 — 벤더 재고정은 필요 없고 네이버 글 경로에는 걸지 않았다(D-1116 ③·④)"),
     ("docs/AI_QUALITY.md", "AI 의 답을 원래 글과 최근 글에 견주는 연결 | AI-4 |", "AI-4 가 하지 않은 일을 AI-4 의 몫으로 적은 옛 칸"),
-    ("docs/DECISIONS.md", "구조 관문을 거는 일과 프로필 데이터를 앱이 소유하는 일은 구현 갈래 AI-4 가 하며 그 결정 행은 그 갈래가 적는다", "D-1107 ⑤ 의 옛 약속 — AI-4 가 만들었고 결정 행은 D-1116 이다"),
+    # D-1107 ⑤ 의 옛 약속('네이버 경로에도 … 거는 일은 AI-4 가 하며')은 확정 원문이라 ⑤ 에 그대로 있다 — 못은 Ai4GateFactsTest 의 test_the_confirmed_d1107_fifth_… 와 test_d1116_overrides_… 가 맡는다
 )
 GATE_LINE = re.compile(r"check_ai_reply|reply_gate|관문 함수")
-CONNECTED_CLAIM = re.compile(r"연결(?:됐|되었|된다|돼|됨)|적용(?:된다|됐|되었|됨)|(?:화면|흐름)에서 (?:쓰|부르|불리)|이미 (?:쓰이|걸려|부르)")
+# 이 찾기는 '연결됐다·적용된다' 꼴로 거짓 약속을 하는 절만 본다. 관문 함수가 하는 일을 현재형으로 말하는 사실 문장('…합쳐 건다')은 못 찾는다 — 거기에 '연결되지 않았다' 한정어가 '빠진' 것은
+# 칸마다 못 박는다(Ai4GateFactsTest 의 test_the_quality_rows_…). '되어 있다' 는 낱말 틈이라 메웠다. 아직 모르는 꼴: 연결됩니다·연결된 상태·이어져 있다(문서가 한다체라 지금은 없다)
+CONNECTED_CLAIM = re.compile(r"연결(?:됐|되었|된다|돼|됨|되어)|적용(?:된다|됐|되었|됨|되어)|(?:화면|흐름)에서 (?:쓰|부르|불리)|이미 (?:쓰이|걸려|부르)")
 
 
 def claim_text(rel):
@@ -1403,8 +1408,47 @@ def connected_claims_without_negation(text):
     return [clause for clause in clauses(text) if CONNECTED_CLAIM.search(clause) and not NEGATION.search(clause)]
 
 
+# ---- 확정 행은 글자를 고치지 않고 새 행이 덮는다 · 관문 함수를 현재형으로 말하는 칸에 한정어와 호출 조건이 붙어 있다(AI-4 E 커밋) ----------------------
+# D-1107 ⑤ — M160(확정 때)의 글 그대로다. 첫 문장은 지금도 사실이고, 둘째 문장의 '네이버 경로에도 … 거는 일' 은 구현 갈래 AI-4 가 하지 않았다 — 그 말은 D-1116 ⑦ 이 덮는다
+D1107_FIFTH_CONFIRMED = (
+    "지금 앱의 AI 흘림 검사(`service/gate.py` 의 `LEAK_PATTERNS`)는 Pages 글 검사에만 쓰이고 네이버 글 경로에는 없다. "
+    "네이버 경로에도 AI 흘림·제목 금칙·구조 관문을 거는 일과 프로필 데이터를 앱이 소유하는 일은 구현 갈래 AI-4 가 하며 그 결정 행은 그 갈래가 적는다"
+)
+NAVER_PROMISE = "네이버 경로에도 AI 흘림·제목 금칙·구조 관문을 거는 일"                 # ⑤ 가 AI-4 의 일로 적었지만 하지 않은 말 — D-1116 ⑦ 이 같은 글자로 따와 덮는다
+D1116_OVERRIDE_HEAD = "⑦ D-1107 ⑤ 를 덮는다"
+D1116_OVERRIDE_PARTS = (NAVER_PROMISE, "이 갈래가 하지 않았다", "이 행이 덮으며", "새 결정으로 정한다")
+# AI_QUALITY 4절에서 '지금 어디에 있나' 칸이 관문 함수가 표를 건다고 현재형으로 말하는 줄 — (줄 머리, 같은 칸에 붙어 있어야 하는 말)
+QUALITY_GATE_ROWS = (
+    ("| 6 AI 흘림 | ", "이 표는 관문 함수(`check_ai_reply`) 안에서만 쓰이고 관문 함수는 어느 화면·흐름에도 연결되지 않았다"),
+    ("| 10 제목 | ", "제목 글에 이 표와 사용자의 `forbidden_phrases` 를 합쳐 건다. 관문 함수는 아직 어느 화면·흐름에도 연결되지 않았다"),
+)
+NUMBER_CONDITION = "요청서에 없던 숫자는 부르는 쪽이 `grounded_numbers`(요청서 재료에 있던 숫자)를 줄 때만 본다"
+
+
+def number_gate_is_conditional(source):
+    """`check_ai_reply` 의 숫자 관문(`_number_findings`)이 `grounded_numbers` 를 줄 때만 도는지 — 인자 기본값이 None 이고, 그 인자에서 옮겨 담은 이름이 `is not None` 일 때만 `_number_findings` 를 부른다(문법 나무로 본다)."""
+    function = next((node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == "check_ai_reply"), None)
+    if function is None:
+        return False
+    defaults = dict(zip((arg.arg for arg in function.args.kwonlyargs), function.args.kw_defaults))
+    default = defaults.get("grounded_numbers")
+    if not (isinstance(default, ast.Constant) and default.value is None):
+        return False
+    derived = {"grounded_numbers"}                                           # 그 인자에서 옮겨 담은 이름들(`grounded = grounded_numbers …`)
+    for node in ast.walk(function):
+        if isinstance(node, ast.Assign) and any(isinstance(name, ast.Name) and name.id == "grounded_numbers" for name in ast.walk(node.value)):
+            derived.update(target.id for target in node.targets if isinstance(target, ast.Name))
+    for node in ast.walk(function):
+        test = node.test if isinstance(node, ast.If) else None
+        if (isinstance(test, ast.Compare) and isinstance(test.left, ast.Name) and test.left.id in derived and [type(op) for op in test.ops] == [ast.IsNot]
+                and isinstance(test.comparators[0], ast.Constant) and test.comparators[0].value is None
+                and any(isinstance(inner, ast.Call) and isinstance(inner.func, ast.Name) and inner.func.id == "_number_findings" for statement in node.body for inner in ast.walk(statement))):
+            return True
+    return False
+
+
 class Ai4GateFactsTest(unittest.TestCase):
-    """관문 강화(AI-4)가 병합된 나무에서 문서가 관문 함수에 대해 하는 말이 소스와 맞는다 — 구현됨·어느 화면·흐름에도 연결 안 됨·표는 관문 함수에서만 쓰임·답 하나만 본다.
+    """관문 강화(AI-4)가 병합된 나무에서 문서가 관문 함수에 대해 하는 말이 소스와 맞는다 — 구현됨·어느 화면·흐름에도 연결 안 됨·표는 관문 함수에서만 쓰임·답 하나만 본다·숫자 검사는 `grounded_numbers` 를 줄 때만 돈다. 확정 행 D-1107 의 ⑤ 는 확정 원문 그대로이고 D-1116 ⑦ 이 덮는다.
     AI-1b·AI-1c(·AI-2b)가 병합돼 연결 코드가 생기면 이 시험이 빨개져 고칠 문장을 파일:줄 로 알려 준다(AI-0 시험은 AI-4 를 몰랐다 — 이 시험이 그 틈을 메운다)."""
 
     PUBLIC = {
@@ -1460,6 +1504,7 @@ class Ai4GateFactsTest(unittest.TestCase):
         )
         misses = (
             '"""service/reply_gate.check_ai_reply 를 설명하는 독스트링."""\nvalue = 1\n',
+            '"""reply_gate"""\nvalue = 1\n',                                                       # 이름뿐인 독스트링 — 독스트링 건너뛰기 가드(`id(node) not in skipped`)가 없으면 문자열 길로 센다
             "def f():\n    '''reply_gate 설명'''\n    return 1\n",
             "# reply_gate 주석\nvalue = 1\n",
             "value = 'reply_gate 가 글자로만 든 긴 문장'\n",
@@ -1501,10 +1546,14 @@ class Ai4GateFactsTest(unittest.TestCase):
                 self.assertEqual(connected_claims_without_negation(text), [], f"{place}: 관문 함수를 '연결됐다·적용된다' 고 부정 없이 말하는 절이 있다 — 연결 코드가 없는 동안 그렇게 쓰지 않는다(AI-1b·AI-1c·AI-2b 병합 뒤에는 이 시험의 NOT_CONNECTED_CLAIMS 와 함께 고친다)")
 
     def test_the_connected_claim_finder_catches_false_promises_and_lets_honest_sentences_pass(self):
-        bad = ("관문 함수는 이미 화면에 연결됐다.", "이 함수가 AI 의 답에 적용된다.", "관문이 결과에 적용됐다.", "관문 함수는 흐름에서 쓰인다.")
+        bad = (
+            "관문 함수는 이미 화면에 연결됐다.", "이 함수가 AI 의 답에 적용된다.", "관문이 결과에 적용됐다.", "관문 함수는 흐름에서 쓰인다.",
+            "관문 함수는 AI 글쓰기 화면에 연결되어 있다.", "이 함수는 AI 의 답에 적용되어 있다.",
+        )
         good = (
             "관문 함수는 아직 어느 화면·흐름에도 연결되지 않았다.", "연결은 뒤따르는 구현 갈래가 한다.", "AI 의 답에 관문을 건다고 말하는 문장은 연결되기 전까지 계획이다.",
             "(예외는 8절의 관문 함수 하나뿐이다 — 구현·시험됐지만 어느 화면·흐름에도 연결되지 않았다)", "글에 잇는 일은 아직 없다.",
+            "관문 함수는 어느 화면에도 연결되어 있지 않다.",
         )
         for text in bad:
             with self.subTest(bad=text):
@@ -1529,6 +1578,62 @@ class Ai4GateFactsTest(unittest.TestCase):
         self.assertEqual(where_to_fix([("docs/AI_QUALITY.md", "이 문장은 문서에 없다 — 시험용 가짜 문장")]), ["docs/AI_QUALITY.md:?"])
         for pointer in where_to_fix(NOT_CONNECTED_CLAIMS):
             self.assertIsNotNone(re.match(r"^docs/[A-Z_]+\.md:\d+$", pointer), pointer)
+
+    def test_the_confirmed_d1107_fifth_segment_is_the_m160_text_word_for_word(self):
+        """확정 행(D-1107)의 결정 칸은 고치지 않는다 — 표 머리 규칙 '바꾸려면 새 행으로 덮는다(지우지 않는다)'. 구현 상황은 상태 칸과 D-1116 ⑦ 이 말하고, ⑤ 는 M160 의 확정 원문 그대로다."""
+        self.assertIn("바꾸려면 새 행으로 덮는다(지우지 않는다)", read("docs/DECISIONS.md"))
+        self.assertEqual(segment("D-1107", "⑤"), D1107_FIFTH_CONFIRMED, f"docs/DECISIONS.md:{row_line('D-1107')} D-1107 ⑤ 가 확정 원문(M160)과 다르다 — 확정 행의 결정 칸은 고치지 않고 새 행(D-1116 ⑦)이 덮는다. 구현 상황은 상태 칸에만 적는다")
+
+    def test_d1116_overrides_the_naver_promise_of_d1107_fifth_in_its_own_row(self):
+        """⑤ 가 AI-4 의 일로 적은 '네이버 경로에도 … 거는 일' 은 하지 않았다 — D-1116 이 같은 글자로 따와 '이 갈래가 하지 않았다·이 행이 덮으며' 라고 적는다(새 행 번호 없이 그 행 안에서)."""
+        self.assertIn(NAVER_PROMISE, segment("D-1107", "⑤"), "D-1107 ⑤ 에서 덮을 말(NAVER_PROMISE)이 사라졌다 — 이 시험의 값도 확정 원문과 맞춘다")
+        text = row("D-1116")
+        where = f"docs/DECISIONS.md:{row_line('D-1116')} D-1116"
+        self.assertEqual(read("docs/DECISIONS.md").count(D1116_OVERRIDE_HEAD), 1, f"'{D1116_OVERRIDE_HEAD}' 칸은 D-1116 에 한 번만 있어야 한다 — 확정 행 D-1107 ⑤ 를 새 번호 없이 D-1116 이 덮는다")
+        decision = text.split(" | ")[2]                                           # 결정 칸(상태 칸이 아니라)
+        self.assertIn(D1116_OVERRIDE_HEAD, decision, f"{where}: 덮는 말은 결정 칸에 있어야 한다")
+        piece = decision[decision.index(D1116_OVERRIDE_HEAD):]
+        for part in D1116_OVERRIDE_PARTS:
+            with self.subTest(part=part):
+                self.assertIn(part, piece, f"{where} ⑦: '{part}' 이 없다 — ⑤ 의 '네이버 경로에도 … 거는 일' 이 하지 않은 일임을 같은 글자로 따와 적어야 한다")
+
+    def test_the_quality_rows_that_say_what_the_gate_does_with_a_table_say_in_the_same_cell_that_it_is_not_connected(self):
+        """AI_QUALITY 4절 6번·10번 줄 — 표를 관문 함수가 건다고 현재형으로 말하는 '지금 어디에 있나' 칸에는 같은 칸에 '어느 화면·흐름에도 연결되지 않았다' 가 붙어 있다. 이 한정어가 빠지면 문장은 사실이어도 연결된 것처럼 읽힌다
+        (연결 주장을 찾는 탐지기는 한정어가 '빠진' 것을 보지 못해서 칸마다 못 박는다)."""
+        for head, sentence in QUALITY_GATE_ROWS:
+            with self.subTest(row=head.strip(" |")):
+                found = [(number, line) for number, line in enumerate(lines_of("docs/AI_QUALITY.md"), 1) if line.startswith(head)]
+                self.assertEqual(len(found), 1, f"docs/AI_QUALITY.md 에 '{head.strip()}' 줄이 정확히 하나여야 한다({len(found)}개)")
+                number, line = found[0]
+                cell = line.split(" | ")[1]
+                self.assertIn("`check_ai_reply`", cell)
+                self.assertIn(sentence, cell, f"docs/AI_QUALITY.md:{number} {head.strip(' |')} 줄의 '지금 어디에 있나' 칸에 '…{sentence[-24:]}' 이 없다 — 관문 함수를 현재형으로 말하는 칸에는 연결 안 됨 한정어를 같은 칸에 붙인다")
+
+    def test_the_request_doc_says_the_number_check_runs_only_when_grounded_numbers_is_given_and_the_source_agrees(self):
+        """AI_REQUEST 8절 '다시 검사' 줄 — 요청서에 없던 숫자는 부르는 쪽이 `grounded_numbers` 를 줄 때만 본다(주지 않으면 숫자 관문을 건너뛴다). 소스는 기본값 None 이고 None 이 아닐 때만 숫자 관문을 부른다
+        — 호출해서 본 시험은 tests/test_service_reply_gate.py 의 BlockedByNumbersTest."""
+        number = line_of("docs/AI_REQUEST.md", "- **다시 검사**")
+        self.assertGreater(number, 0, "docs/AI_REQUEST.md 8절에 '다시 검사' 줄이 없다")
+        line = lines_of("docs/AI_REQUEST.md")[number - 1]
+        self.assertIn(NUMBER_CONDITION, line, f"docs/AI_REQUEST.md:{number}: 요청서에 없던 숫자 검사는 `grounded_numbers` 를 줄 때만 켜진다 — 그 조건 문장이 빠졌다(소스: service/reply_gate.py 의 check_ai_reply)")
+        source = (SRC / "service" / "reply_gate.py").read_text(encoding="utf-8")
+        self.assertTrue(number_gate_is_conditional(source), f"docs/AI_REQUEST.md:{number}: '`grounded_numbers` 를 줄 때만 본다' 고 말하는데 service/reply_gate.py 의 숫자 관문이 그 조건(기본값 None·None 이 아닐 때만)이 아니다 — 문장을 사실대로 고친다")
+        self.assertIn("def test_the_number_gate_is_off_unless_numbers_are_given", read("tests/test_service_reply_gate.py"), "숫자 관문이 꺼져 있다는 것을 호출로 본 시험이 사라졌다(tests/test_service_reply_gate.py)")
+
+    def test_the_number_gate_condition_finder_is_not_dead(self):
+        """숫자 관문 조건을 찾는 문법 나무 검사가 소리 없이 늘 참(또는 늘 거짓)이 되지 않게 — 조건이 맞는 모양과 틀린 모양 여섯을 본다."""
+        head = "def check_ai_reply(reply, *, grounded_numbers=None):\n"
+        samples = (
+            ("조건이 맞다", head + "    grounded = grounded_numbers\n    if grounded is not None:\n        found = _number_findings(reply, grounded)\n", True),
+            ("늘 켜져 있다", head + "    found = _number_findings(reply, grounded_numbers)\n", False),
+            ("기본값이 없다", "def check_ai_reply(reply, *, grounded_numbers):\n    if grounded_numbers is not None:\n        found = _number_findings(reply, grounded_numbers)\n", False),
+            ("기본값이 빈 묶음이다", "def check_ai_reply(reply, *, grounded_numbers=()):\n    if grounded_numbers is not None:\n        found = _number_findings(reply, grounded_numbers)\n", False),
+            ("다른 인자로 거른다", head + "    if reply is not None:\n        found = _number_findings(reply, grounded_numbers)\n", False),
+            ("다른 함수다", "def other(reply, *, grounded_numbers=None):\n    if grounded_numbers is not None:\n        found = _number_findings(reply, grounded_numbers)\n", False),
+        )
+        for name, source, expected in samples:
+            with self.subTest(sample=name):
+                self.assertEqual(number_gate_is_conditional(source), expected, source)
 
 
 if __name__ == "__main__":
