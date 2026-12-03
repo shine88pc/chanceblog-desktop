@@ -516,6 +516,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
         self.show_dialog(T["sample_dialog_title"], {"settings": T["conn_sample_dialog_body"], "blogs": T["blogs_sample_dialog_body"], "seed": T["seeds_sample_dialog_body"], "topics": T["cand_sample_dialog_body"], "posts": T["post_sample_dialog_body"], "history": T["hist_sample_dialog_body"], "drafts": T["drf_sample_dialog_body"]}.get(screen, T["sample_dialog_body"]))
 
     def escape(self):
+        if self.post_edit_escape():                                               # 글 검토에서 글을 고치는 중이면 Esc 는 `취소` 와 같다(고친 곳이 있으면 세 갈래 확인창 — POSTEDIT, D-1060). 확인창·대화가 떠 있으면 아래의 창 닫기가 먼저다
+            return
         if self.dialog.is_open:
             if self.post_pages_form is not None:                                  # 글 검토의 Pages 값 대화는 Esc 가 `취소` 와 같다
                 self.post_pages_cancel()
@@ -571,7 +573,11 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
     def go(self, key, force=False):
         """화면을 옮긴다. 초안 작성 화면에서 고친 내용이 사라지는 이동이면 확인창이 먼저다(처음 포커스는 취소 — `그래도 이동` 을 눌러야 `force` 로 옮긴다). 고친 곳이 없으면 바로 옮기고 초안은 메모리에서 지운다.
         **지금 보는 메뉴를 다시 누르면 그 메뉴의 첫 화면으로 간다**(NAV, D-1050 — `_go_root`). 그때도 가면 사라지는 입력(고친 초안·열린 Seed 서랍·열린 블로그 폼)이 있으면 확인창이 먼저고(`root_guard`),
-        사이드바의 선택 표시는 어느 길로 끝나든 늘 지금 화면과 같다(맨 끝의 `_sync_nav_checks` 와, 그리다 예외가 나도 부르는 `_marks_follow_screen`)."""
+        사이드바의 선택 표시는 어느 길로 끝나든 늘 지금 화면과 같다(맨 끝의 `_sync_nav_checks` 와, 그리다 예외가 나도 부르는 `_marks_follow_screen`).
+        글 고치기 저장이 도는 중이면(POSTEDIT, D-1065) 어느 메뉴도 — 같은 메뉴도 — 옮기지 않고 안내만 한다(끝난 뒤 다시 누른다. 확인창의 `저장` 으로 시작한 저장은 끝나면 스스로 이어서 옮긴다)."""
+        if not force and self.state.page == "posts" and self.state.posts.pending_edit():
+            self.notify(T["post_busy"])
+            return                                                                    # 선택 표시는 `_marks_follow_screen` 이 이 길에서도 지금 화면에 맞춘다
         if not force:
             self._photos_flush()                                                  # 떠나기 질문이 사진 정리 창을 치우기 전에 치는 중인 글을 넘긴다(취소해도 글이 남게 — 검증 S U-10)
         dialog = None if force else self.state.leave_guard(key)
@@ -1723,7 +1729,9 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
 
     # ---- 저장한 초안(D-361) — 저장·목록·열기·지우기는 사용자가 눌렀을 때만 시작하는 작업이다(한 번에 하나, 작업 스레드). 서비스·보관함·파일은 컨트롤러와 공급자가 맡는다(이 함수들은 직접 부르지 않는다) ----
     def drf_save_shortcut(self):
-        """Ctrl+S — 초안 작성 화면에 초안이 열려 있고 확인창이 없을 때만 저장한다(그 밖의 화면·상태에서는 아무 일도 하지 않는다)."""
+        """Ctrl+S — 초안 작성 화면에 초안이 열려 있고 확인창이 없을 때만 저장한다(그 밖의 화면·상태에서는 아무 일도 하지 않는다). 글 검토에서 글을 고치는 중이면 그 글을 저장한다(POSTEDIT, D-1060 — `post_edit_shortcut`)."""
+        if self.post_edit_shortcut():
+            return
         if self.state.page == "drafts" and not self.dialog.is_open and self._drafts_screen() is not None:
             self.drf_save()
 
@@ -1836,6 +1844,9 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
 
     def _show_leave_choices(self, dialog, after):
         """떠나기·앱 닫기 앞의 세 갈래 확인창 — `저장`(처음 포커스) / `저장 안 하고 나가기`(위험 단추) / `계속 고치기`(취소·Esc 와 같다)."""
+        if dialog.get("posts_edit"):                                              # 글 검토에서 고치던 글이 저장되지 않았다 — 같은 세 갈래이지만 저장·버리기가 글 고치기의 것이다(POSTEDIT, D-1060)
+            self._post_edit_leave_choices(dialog, after)
+            return
         controller = self.state.drafts
         handlers = {"save": lambda: self.drf_save(after=after), "discard": lambda: self._continue_after(after), "stay": None}
         self.show_choice_dialog(dialog["title"], dialog["body"], [(choice["key"], choice["text"], choice["kind"], handlers[choice["key"]]) for choice in dialog["choices"]], first=dialog["first"],

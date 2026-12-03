@@ -94,14 +94,28 @@ class DocumentFacts1bTest(unittest.TestCase):
         self.doc = DOC.read_text(encoding="utf-8")
 
     def test_the_adapter_calls_exactly_fifteen_service_functions_as_the_document_says(self):
-        """어댑터 소스에서 서비스 모듈 별칭의 함수 호출을 세어 문서의 '열다섯' 과 견준다(허용 목록을 못박는 시험과 별개로 문서의 숫자가 코드와 같은지 본다)."""
+        """어댑터 소스에서 서비스 모듈 별칭의 함수 호출을 세어 문서의 '열다섯' 과 견준다(허용 목록을 못박는 시험과 별개로 문서의 숫자가 코드와 같은지 본다).
+        의도적 갱신(POSTEDIT, D-1060): '열다섯' 은 1b 가 마무리한 모음이고 글 고치기가 둘 — 쓰기 하나(`edit_project`)·순수 계산 하나(`readable_chars`) — 을 더해 지금은 열일곱이다. 이 시험은 1b 의 열다섯이 **그대로 있고**
+        더해진 것이 정확히 그 둘뿐임을 못박는다(열일곱의 문서 문장은 아래 시험이 따로 본다)."""
         import test_ui_posts_core as core
-        uses = {item for item in core.PostsSourceRulesTest.SERVICE_USES if not item.endswith(".SUBJECT")}
-        self.assertEqual(len(uses), 15)
+        constants = (".SUBJECT", ".MAX_TEXT_CHARS", ".LENGTH_MIN")                        # 함수가 아닌 상수 — 붙여 넣은 글 거절 문장의 항목 이름·글자 수 한도·언어별 최소 글자 수
+        uses = {item for item in core.PostsSourceRulesTest.SERVICE_USES if not item.endswith(constants)}
+        added = {"project_service.edit_project", "gate_service.readable_chars"}
+        self.assertTrue(added <= uses)
+        self.assertEqual(len(uses - added), 15)
         self.assertIn("열다섯", self.doc)
         tree = ast.parse((ROOT / "src" / "chanceblog_desktop" / "ui" / "posts_adapter.py").read_text(encoding="utf-8"))
         called = {f"{node.func.value.id}.{node.func.attr}" for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)}
         self.assertEqual(sorted(item for item in called if item.split(".")[0].endswith(("_service", "own_posts"))), sorted(uses))
+
+    def test_the_adapter_calls_seventeen_service_functions_after_post_editing_as_the_document_says(self):
+        """글 고치기(POSTEDIT, D-1060) 뒤의 숫자 — 어댑터가 부르는 서비스 함수는 열일곱(읽기 아홉·쓰기 여덟)이고 문서가 그렇게 말한다."""
+        import test_ui_posts_core as core
+        constants = (".SUBJECT", ".MAX_TEXT_CHARS", ".LENGTH_MIN")
+        uses = {item for item in core.PostsSourceRulesTest.SERVICE_USES if not item.endswith(constants)}
+        self.assertEqual(len(uses), 17)
+        self.assertIn("부르는 서비스 함수는 **열일곱**이다(읽기 아홉·쓰기 여덟", self.doc)          # 글 고치기 10-8절의 문장 — 숫자만이 아니라 문장째 견준다
+        self.assertIn("열일곱", (ROOT / "src" / "chanceblog_desktop" / "ui" / "posts_adapter.py").read_text(encoding="utf-8"))
 
     def test_the_new_service_code_is_six_small_functions_as_the_document_says(self):
         self.assertIn("작은 함수 여섯", self.doc)
