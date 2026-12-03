@@ -2,6 +2,7 @@
 
 이 화면이 **글 저장소에 쓰는 일은 사용자가 눌렀을 때뿐이고 넷**이다 — 가져오기(`import_post`)·검토 시작(`review_post`)·승인(`approve_post`)·승인 취소(`revoke_post`). 그 앞의 파일 읽기(`read_import_file`)는 읽기뿐이다.
 글 흐름 1b(D-642)가 쓰기 둘을 더한다 — 복사 표시(`mark_copied`)·발행 주소 기록(`record_published`) — 그래서 여섯이다. 읽기도 둘 늘었다: `load_history`(발행 기록)·`load_work_log`(작업 로그).
+글 고치기(POSTEDIT, D-1060)가 쓰기 하나(`edit_post` — 일곱)와 읽기 하나(`load_source` — 원고를 글 그대로 읽는다)를 더하고, 분량 줄이 글을 칠 때마다 부르는 순수 계산 하나(`measure_body`)를 더한다.
 읽기(`load_posts`·`load_post`)는 파일도 폴더도 만들지 않는다. 모든 메서드는 **작업 스레드**에서 불린다(화면 스레드가 아니다). PySide6 도 파일도 서비스도 모른다.
 글(제목·본문)은 값 객체의 `repr` 에 나오지 않는다(오류·로그에 글이 새지 않게).
 """
@@ -110,6 +111,7 @@ class PostDetail:
     sample: bool = False
     epoch: object = None                                     # 읽기 세대 번호(`PostsData.epoch` 와 같다)
     packages: tuple = field(default=(), repr=False)          # NaverPackageInfo — 복사 준비됨·복사함인 네이버 블로그마다 하나(글 흐름 1b)
+    other_statuses: tuple = ()                               # ((플랫폼, 상태), …) — 이 화면의 칩 셋 밖의 플랫폼(Blogger 영문·한글)의 상태. 글 고치기가 '이미 밖으로 나간 글인가' 를 가를 때 함께 본다(POSTEDIT, D-1060)
 
     def platform(self, key):
         return next((item for item in self.platforms if item.platform == key), None)
@@ -212,11 +214,53 @@ class RecordRequest:
 
 
 @dataclass(frozen=True)
+class PostSource:
+    """글 고치기가 읽은 원고(POSTEDIT, D-1060) — 제목과 본문(Markdown)·읽은 판. 칸에 채우려고 **글 그대로** 담는다(가리지 않는다 — 가린 글을 고치면 글이 망가진다). `repr` 에 글이 나오지 않는다."""
+    project_id: str
+    title: str = field(default="", repr=False)
+    body: str = field(default="", repr=False)
+    revision: int = 1
+    sample: bool = False
+    epoch: object = None                                     # 읽기 세대 번호(`PostsData.epoch` 와 같다)
+
+
+@dataclass(frozen=True)
+class EditRequest:
+    """`저장`(글 고치기) — 고치기를 시작할 때 읽은 판(`revision`)과 칸의 제목·본문. 판이 달라졌으면(그 사이 다른 곳에서 고쳤다) 저장하지 않는다. 글은 `repr` 에 나오지 않는다."""
+    project_id: str
+    revision: int
+    title: str = field(default="", repr=False)
+    body: str = field(default="", repr=False)
+
+
+@dataclass(frozen=True)
+class EditResult:
+    """글 고치기를 저장한 결과 — 판이 올랐나, 어느 플랫폼의 상태가 '글 만듦' 으로 돌아갔나(`reset`: ((플랫폼 열쇠, 돌아가기 전 상태), …))."""
+    changed: bool = True
+    before: int = 1
+    after: int = 1
+    reset: tuple = ()
+
+
+@dataclass(frozen=True)
+class BodyMeasure:
+    """본문 분량 잰 값 — `chars` 는 서비스 관문(`LEN_BODY`)이 세는 '읽는 글자' 수(출처 목록 앞의 글에서 이미지·링크 표시·태그·서식 기호·공백·눈에 안 보이는 글자를 뺀 것)이고, 글이 한도(`limit`)보다 길면 세지 않고 None 이다.
+    `minimums` 는 Pages 가 언어마다 요구하는 최소 글자 수 — ((언어, 글자 수), …). 이 값들은 모두 **공급자가 서비스에서 가져온 것**이고 화면 층에는 숫자가 없다(화면이 기준을 복제하지 않는다)."""
+    chars: object = None
+    minimums: tuple = ()
+    limit: int = 0
+
+    def minimum(self, lang):
+        return dict(self.minimums).get(lang)
+
+
+@dataclass(frozen=True)
 class PostOutcome:
-    kind: str                                                # imported · reviewed · approved · revoked · copied · uncopied · recorded · file
+    kind: str                                                # imported · reviewed · approved · revoked · copied · uncopied · recorded · edited · file
     detail: object = None                                    # PostDetail — 일을 마친 뒤의 글 모습
     review: object = None                                    # ReviewReport (reviewed)
     file: object = None                                      # ImportFile (file)
+    edit: object = None                                      # EditResult (edited — 글 고치기를 저장했다, POSTEDIT D-1060)
 
 
 class PostsProvider:
@@ -260,6 +304,20 @@ class PostsProvider:
         """글 흐름 1b — 작업 로그(`post_history.WorkLogData`)를 읽는다(읽기뿐)."""
         raise NotImplementedError
 
+    def load_source(self, project_id, progress, cancelled):
+        """글 고치기(POSTEDIT, D-1060) — 글의 제목·본문 원고(`PostSource`)를 글 그대로 읽는다(읽기뿐 — 파일도 폴더도 만들지 않는다). 글 고치기와 `복제해서 새 글로 가져오기` 가 쓴다."""
+        raise NotImplementedError
 
-__all__ = ["ApproveRequest", "CopiedRequest", "ImportFile", "ImportRequest", "NaverPackageInfo", "PAGES", "PLATFORMS", "PagesValues", "PlatformStatus", "PostDetail", "PostFailure", "PostOutcome", "PostPreview",
-           "PostRow", "PostsData", "PostsProvider", "PreviewBlock", "RecordRequest", "ReviewReport", "ReviewRequest", "RevokeRequest", "SimilarityInfo"]
+    def edit_post(self, request, progress, cancelled):
+        """글 고치기(POSTEDIT, D-1060) — `EditRequest` 를 받아 서비스가 제목·본문을 고쳐 저장한다(쓰기, 글 저장소 한 곳). 판이 오르고 검토·승인한 플랫폼은 '글 만듦' 으로 돌아간다(서비스 규칙 그대로)."""
+        raise NotImplementedError
+
+    def measure_body(self, markdown):
+        """글 고치기의 분량 줄(POSTEDIT, D-1060) — 본문의 읽는 글자 수와 Pages 의 언어별 최소 글자 수(`BodyMeasure`). **작업 스레드가 아니라 화면 스레드에서 글을 칠 때마다 불리는 순수 계산**이다
+        (파일·접속·저장소가 없다). 규칙은 서비스의 것이고 화면 층에는 복제하지 않는다.
+        화면 스레드 규칙(`tests/test_ui_thread_rules.py`)의 유일한 예외다 — 표 `PURE_PROVIDER_CALLS` 에 이 이름 하나만 있고, 구현의 몸통이 세는 함수와 기준표만 부름을 시험이 못박는다."""
+        raise NotImplementedError
+
+
+__all__ = ["ApproveRequest", "BodyMeasure", "CopiedRequest", "EditRequest", "EditResult", "ImportFile", "ImportRequest", "NaverPackageInfo", "PAGES", "PLATFORMS", "PagesValues", "PlatformStatus", "PostDetail", "PostFailure", "PostOutcome",
+           "PostPreview", "PostRow", "PostSource", "PostsData", "PostsProvider", "PreviewBlock", "RecordRequest", "ReviewReport", "ReviewRequest", "RevokeRequest", "SimilarityInfo"]

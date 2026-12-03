@@ -1822,8 +1822,8 @@ class SourceRulesTest(unittest.TestCase):
 
     def test_classification_basis_only_the_review_services_set_a_rendering_and_only_the_command_line_edits_a_post(self):
         """S3-4(고침 라운드 3) — D-1054 분류표의 근거를 소스 읽기로 못박는다. 저장된 렌더링을 바꾸는 호출(`set_rendered`)은 검토 서비스 둘(`service/review.py` 검토 시작·`service/blogger_review.py` Blogger 칸)과 메모리 가짜 공급자(`ui/core/post_fake.py`)뿐이고,
-        글의 제목·본문·판 번호를 바꾸는 호출(`edit_project` 가 `project.edit` 을 부른다)은 명령줄(`service/cli.py`)과 같은 가짜 공급자뿐이다 — 이 앱의 화면이 부르는 글 고치기 저장은 아직 없다(POSTEDIT 이 병합될 때 생긴다).
-        그래서 지금 글 보관함의 글을 바꾸는데 결과가 글 검토 칸으로 들어오지 않는 쓰기는 복원·멈춘 복원 되돌리기뿐이고, 그 둘만 쓰기 세대 번호를 시작과 끝에 올린다.
+        글의 제목·본문·판 번호를 바꾸는 호출(`edit_project` 가 `project.edit` 을 부른다)은 명령줄(`service/cli.py`)·이 앱 화면의 글 고치기 저장(`ui/posts_adapter.py` — POSTEDIT 이 병합되며 생겼다)·같은 가짜 공급자뿐이다.
+        글 보관함의 글을 바꾸는데 결과가 글 검토 칸으로 들어오지 않는 쓰기는 복원·멈춘 복원 되돌리기뿐이고, 그 둘과 글 고치기 저장이 쓰기 세대 번호를 시작과 끝에 올린다 — 글 고치기 저장은 결과가 글 검토 칸의 컨트롤러로 들어와 `post_rewrite_running` 에 이을 것이 없다(결정 D-1069 ③, 시험 `test_ui_posts_nav_core.PostEditEpochTest`). 이 시험은 호출하는 **파일**만 보므로 같은 파일 안의 둘째 호출은 `test_ui_posts_nav_core.PostEditNavSourceTest` 가 잡는다.
         새 호출이 생기면 이 시험이 빨개진다 — 그 쓰기가 글을 바꾸는지, 결과가 글 검토 칸으로 들어오는지를 의식적으로 정하고(바꾸는데 안 들어오면 복원처럼 시작과 끝에 번호를 올리고 `AppState.post_rewrite_running` 에 잇는다) 결정 D-1054 의 분류표와 이 목록을 고친다."""
         source = UI_DIR.parent
         found = {"set_rendered": set(), "edit_project": set(), "project.edit": set()}
@@ -1840,7 +1840,7 @@ class SourceRulesTest(unittest.TestCase):
                     found["project.edit"].add(relative)
         advice = " — 새 쓰기가 생겼다: 글을 바꾸는지·결과가 글 검토 칸으로 들어오는지 정하고 쓰기 세대 번호(시작과 끝)와 D-1054 분류표를 고친다"
         self.assertEqual(found["set_rendered"], {"service/review.py", "service/blogger_review.py", "ui/core/post_fake.py"}, "저장된 렌더링을 바꾸는 곳" + advice)
-        self.assertEqual(found["edit_project"], {"service/cli.py"}, "글 고치기(`edit_project`)를 부르는 곳" + advice)
+        self.assertEqual(found["edit_project"], {"service/cli.py", "ui/posts_adapter.py"}, "글 고치기(`edit_project`)를 부르는 곳 — 명령줄과 이 앱 화면의 글 고치기 저장(POSTEDIT, 결정 D-1069 ③)" + advice)
         self.assertEqual(found["project.edit"], {"service/projects.py", "ui/core/post_fake.py"}, "`project.edit` 을 부르는 곳" + advice)
 
 

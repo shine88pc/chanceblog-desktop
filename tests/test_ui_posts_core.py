@@ -1124,8 +1124,10 @@ class PostsReviewCoreTest(unittest.TestCase):
         review_pages(controller)
         section = next(item for item in controller.view()["detail"]["review"]["panel"]["result"]["sections"] if item["key"] == "gates")
         self.assertEqual(section["badge"], {"tone": "danger", "text": T["post_badge_block"]})
-        self.assertIn(T["post_gate_len_body"], section["lines"])
-        self.assertIn(T["post_gate_raw_html"], section["lines"])
+        self.assertIn(rules.gate_sentence_fixed("LEN_BODY", "post_fix_edit"), section["lines"])             # 의도적 갱신(POSTEDIT, D-1062): 안내 문장 끝에 '어떻게 고치나'(`post_fix_edit` — 이 글 고치기)가 붙는다. 문장 전체가 정확히 같음을 견준다
+        self.assertIn(rules.gate_sentence_fixed("RAW_HTML", "post_fix_edit"), section["lines"])
+        self.assertTrue(all(line.endswith(T["post_fix_edit"]) for line in section["lines"][1:]), "글을 고쳐야 풀리는 막힘의 안내는 모두 '이 글 고치기' 로 끝난다")
+        self.assertNotIn("가져와", " ".join(section["lines"]), "고칠 길이 생겼으니 '다시 가져와 주세요' 라고 하지 않는다")
         self.assertEqual(section["lines"][0], T["post_gate_blocked"].format(n=2))
         self.assertTrue(any("LEN_BODY" in line for line in section["details"]), "원래 사유는 접힌 자세히에만 있다")
         self.assertFalse(any("LEN_BODY" in line for line in section["lines"]), "보이는 줄에는 코드가 없다")
@@ -1139,7 +1141,7 @@ class PostsReviewCoreTest(unittest.TestCase):
         review_pages(controller)
         health = next(item for item in controller.view()["detail"]["review"]["panel"]["result"]["sections"] if item["key"] == "health")
         self.assertEqual(health["badge"]["text"], T["post_badge_block"])
-        self.assertEqual(health["lines"][0], T["post_health_stop"])
+        self.assertEqual(health["lines"][0], rules.with_fix(T["post_health_stop"], "post_fix_edit"))         # 의도적 갱신(POSTEDIT, D-1062): 끝에 '이 글 고치기' 안내가 붙는다
         self.assertTrue(health["lines"][1].startswith(T["post_health_places"]), "걸린 문장의 앞부분을 보인다")
         self.assertEqual(controller.approval(), (False, "post_approve_why_blocked"))
         self.assertIsNone(controller.approve_dialog(), "막힌 글은 확인창도 뜨지 않는다")
@@ -1857,7 +1859,7 @@ class PostsSourceRulesTest(unittest.TestCase):
 
     def test_the_adapter_calls_exactly_these_service_functions_and_nothing_else(self):
         tree = self.parse(UI_DIR / "posts_adapter.py")
-        service_aliases = {"own_posts", "project_service", "review_service", "history_service", "profile_service", "worklog_service"}          # 의도적 갱신(글 흐름 1b, D-647): 서비스 모듈 별칭 셋이 늘었다
+        service_aliases = {"own_posts", "project_service", "review_service", "history_service", "profile_service", "worklog_service", "gate_service"}          # 의도적 갱신(글 흐름 1b, D-647): 서비스 모듈 별칭 셋이 늘었다 · 글 고치기(POSTEDIT, D-1060): 하나 더 — 관문 모듈은 분량 줄의 순수 계산 하나(`readable_chars`)뿐이다
         calls = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and node.func.value.id in service_aliases:
@@ -1865,20 +1867,24 @@ class PostsSourceRulesTest(unittest.TestCase):
         self.assertEqual(calls, {"own_posts.read_own_files", "own_posts.check_pasted_text", "project_service.list_projects", "project_service.show_project", "project_service.new_project",
                                  "project_service.import_html", "review_service.request_review", "review_service.grant_approval", "review_service.revoke_approval",
                                  "review_service.read_naver_package", "review_service.mark_naver_copied", "review_service.record_naver_published", "history_service.list_history",
-                                 "worklog_service.read_work_log", "profile_service.profile_keys"})              # 의도적 갱신(글 흐름 1b, D-647): 아홉에서 열다섯 — 여섯을 더했고 정확히 같음을 못박는 방식은 그대로다
+                                 "worklog_service.read_work_log", "profile_service.profile_keys",
+                                 "project_service.edit_project", "gate_service.readable_chars"})              # 의도적 갱신(글 흐름 1b, D-647): 아홉에서 열다섯 — 여섯을 더했고 정확히 같음을 못박는 방식은 그대로다 · 글 고치기(POSTEDIT, D-1060): 열일곱 — 쓰기 하나(`edit_project`)와 순수 계산 하나(`readable_chars`)를 더했다
         imported = {alias.name if isinstance(node, ast.Import) else f"{node.module}.{alias.name}" for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) for alias in node.names}
-        for banned in ("pages_flow", "naver_flow", "external", "capabilities", "gitrepo", "gate", "backup_flow", "doctor"):
+        for banned in ("pages_flow", "naver_flow", "external", "capabilities", "gitrepo", "backup_flow", "doctor"):          # 의도적 갱신(POSTEDIT, D-1060): 금지 목록에서 `gate` 를 뺐다 — 아래 둘이 대신 못박는다
             self.assertFalse([name for name in imported if name.endswith(banned) or f".{banned}." in name], banned)
+        self.assertEqual(sorted(name for name in imported if name.endswith(".gate") or ".gate." in name), ["service.gate"], "관문 모듈은 `from ..service import gate as gate_service` 한 줄로만 가져온다")
+        self.assertEqual(sorted(item for item in self.SERVICE_USES if item.startswith("gate_service.")), ["gate_service.LENGTH_MIN", "gate_service.readable_chars"], "관문 모듈에서 쓰는 것은 분량 줄의 순수 계산(`readable_chars`)과 그 기준표(`LENGTH_MIN`)뿐이다 — `run_gates`·`require_gates` 같은 관문은 부르지 않는다")
         self.assertEqual(self.service_problems((UI_DIR / "posts_adapter.py").read_text(encoding="utf-8")), [], "아래 강화된 검사도 통과한다(가져오기·별칭·속성·컨텍스트 호출을 모두 따라간다)")
 
     # ---- 강화(독립 검증 S 권고-1·2): 서비스를 부르는 길을 가져오기·별칭·속성까지 따라가고, Qt 의 파일 쓰기 도구도 막는다 ------------------------------------------------------------------
     SERVICE_IMPORTS = {"own_posts": "chanceblog_desktop.service.own_posts", "project_service": "chanceblog_desktop.service.projects", "review_service": "chanceblog_desktop.service.review",
                        "make_context": "chanceblog_desktop.service.context.make_context", "PagesParams": "chanceblog_desktop.service.previews.PagesParams",
-                       "history_service": "chanceblog_desktop.service.history", "profile_service": "chanceblog_desktop.service.naver_profiles", "worklog_service": "chanceblog_desktop.service.worklog"}          # 의도적 갱신(글 흐름 1b, D-647): 서비스 모듈 셋(발행 기록·프로필 합쳐 읽기·작업 로그)이 늘었다
+                       "history_service": "chanceblog_desktop.service.history", "profile_service": "chanceblog_desktop.service.naver_profiles", "worklog_service": "chanceblog_desktop.service.worklog",
+                       "gate_service": "chanceblog_desktop.service.gate"}          # 의도적 갱신(글 흐름 1b, D-647): 서비스 모듈 셋(발행 기록·프로필 합쳐 읽기·작업 로그)이 늘었다 · 글 고치기(POSTEDIT, D-1060): 관문 모듈 하나(분량 줄의 순수 계산만)
     SERVICE_USES = {"own_posts.read_own_files", "own_posts.check_pasted_text", "own_posts.SUBJECT", "project_service.list_projects", "project_service.show_project", "project_service.new_project",
                     "project_service.import_html", "review_service.request_review", "review_service.grant_approval", "review_service.revoke_approval",
                     "review_service.read_naver_package", "review_service.mark_naver_copied", "review_service.record_naver_published", "history_service.list_history", "worklog_service.read_work_log",
-                    "profile_service.profile_keys"}      # 함수 열다섯 + 상수 하나(`SUBJECT` — 붙여 넣은 글 거절 문장의 항목 이름) — 1a 에서는 함수 아홉이었다(글 흐름 1b, D-647)
+                    "profile_service.profile_keys", "project_service.edit_project", "gate_service.readable_chars", "gate_service.LENGTH_MIN", "own_posts.MAX_TEXT_CHARS"}      # 함수 열일곱 + 상수 셋(`SUBJECT` — 붙여 넣은 글 거절 문장의 항목 이름 · `MAX_TEXT_CHARS`·`LENGTH_MIN` — 고친 글의 글자 수 한도와 Pages 언어별 최소 글자 수, 글 고치기가 서비스의 값을 그대로 가져온다) — 1a 에서는 함수 아홉이었다(글 흐름 1b, D-647 → 글 고치기, D-1060)
     CTX_USES = {"ctx.reading_only"}                                               # 의도적 강화(글 흐름 1b, D-648): 어댑터가 설정 파일을 직접 읽던 `ctx.settings.naver_profile_dicts` 가 없어졌다 — 프로필은 서비스 함수(`profile_keys`)가 합쳐 읽는다
     DYNAMIC_NAMES = {"getattr", "setattr", "delattr", "vars", "globals", "locals", "__import__", "importlib", "import_module", "eval", "exec", "compile", "modules", "__dict__", "__globals__", "__builtins__"}
     QT_FILE_NAMES = {"QFile", "QSaveFile", "QTemporaryFile", "QTemporaryDir", "QTextStream", "QDataStream", "QDir", "QStandardPaths", "QIODevice", "QIODeviceBase", "QLockFile", "QSettings",
@@ -1915,7 +1921,7 @@ class PostsSourceRulesTest(unittest.TestCase):
                         pairs.append((alias.asname or alias.name, target))
         if sorted(pairs) != sorted(self.SERVICE_IMPORTS.items()):
             problems.append(f"서비스에서 가져오는 이름이 허용 목록과 다르다: {sorted(set(pairs) ^ set(self.SERVICE_IMPORTS.items()))}")
-        module_names = {local for local, target in pairs if target in {self.SERVICE_IMPORTS[name] for name in ("own_posts", "project_service", "review_service", "history_service", "profile_service", "worklog_service")}}
+        module_names = {local for local, target in pairs if target in {self.SERVICE_IMPORTS[name] for name in ("own_posts", "project_service", "review_service", "history_service", "profile_service", "worklog_service", "gate_service")}}
         used = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Name) and node.id in module_names and isinstance(node.ctx, ast.Load):
