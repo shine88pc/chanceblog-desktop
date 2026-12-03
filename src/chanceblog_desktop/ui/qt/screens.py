@@ -407,7 +407,8 @@ def _drafts_builder(shell):
 
 def _posts_builder(shell):
     from .post_screen import posts_screen                                       # 늦게 가져온다 — 글 검토 화면 파일이 이 파일의 머리 도우미(`page_head`)를 쓴다(서로 가져오지 않게)
-    return posts_screen(shell, shell.state.posts_view())
+    from .nav_parts import add_resume_row
+    return add_resume_row(shell, posts_screen(shell, shell.state.posts_view()))      # 다른 메뉴에 갔다 돌아왔으면 목록 머리 아래에 `이어서 보기` 한 줄(NAV, D-1050) — 화면 함수는 그대로 두고 한 줄만 끼운다
 
 
 def _history_builder(shell):

@@ -27,6 +27,7 @@ from .seeds import FakeSeedsProvider
 from .seeds_view import SeedsController
 from .jobs import JobFailure, JobRunner
 from .keys_view import KeysController
+from . import nav_root
 from .notify import ToastPolicy
 from .photo_ocr_panel import OcrPanel
 from .photo_ocr_view import OcrBoard
@@ -147,6 +148,7 @@ class AppState:
         self.version = version                                       # 앱이 이미 읽어 둔 버전(`VersionInfo`) — 설정 화면의 '정보' 묶음이 보인다. 이 순수 상태는 파일을 읽지 않는다(못 받으면 '개발 버전')
         self.toasts = ToastPolicy()
         self.page = "home"
+        self.resume = None                                           # 글 검토를 떠날 때 열려 있던 글(`nav_root.ResumePost`) — 돌아오면 목록부터 보이고 목록 위 한 줄로 이어서 본다(NAV, D-1050)
         self.list_state = "loading"
         self.data = None
         self.failure = None
@@ -190,6 +192,7 @@ class AppState:
         paired_posts = getattr(self.provider, "posts_provider", None)
         self.posts_provider = posts if posts is not None else (paired_posts() if paired_posts else FakePostsProvider())
         self.posts = PostsController(self.posts_provider, self.runner)
+        self.posts.detail_closed = self._drop_resume                 # 글 상세를 일부러 닫으면 '이어서 보기' 한 줄을 거둔다(NAV, 검증 S F1)
         # Blogger 연결 구역·'Blogger 초안' 카드(UI1C-BLOGGER, D-935에서 D-940) — 공급자는 주입값 → 홈 공급자의 짝(`blogger_provider`) → 가짜 순서로 정한다(진짜 앱에는 짝이 있어 가짜가 붙지 않는다 — 시험이 지킨다, D-940).
         # 짝을 만드는 것만으로는 아무것도 읽지 않고(파일·접속 0) 읽기·쓰기는 스위치가 열려 있고 사용자가 눌렀을 때만 시작한다
         paired_blogger = getattr(self.provider, "blogger_provider", None)
@@ -211,6 +214,7 @@ class AppState:
             controller.save_gate = self.save_blocked
         if self.backups is not None:
             self.backups.restore_gate = self.writers_busy
+            self.backups.posts_changed = self._posts_epoch_up                       # 복원·되돌리기는 시작할 때와 끝날 때 글 쓰기 세대 번호를 올린다(Pages 쓰기는 끝날 때만 — NAV 고침 라운드 2·3, D-1054)
 
         # 글자 읽기(선택 기능, D-513) — 짝 공급자(`ui/ocr_provider.py`)는 `LOCAL_OCR` 가 켜졌고 추가 도구가 확인을 통과했을 때만 만들어진다. 없으면(기본·시험) 컨트롤러도 화면 규칙도 만들지 않아 사진 정리 창은 지금과 같다
         paired_ocr = getattr(self.provider, "ocr_provider", None)
@@ -238,26 +242,81 @@ class AppState:
         return self.backups is not None and self.backups.restoring
 
     def _posts_epoch_up(self):
-        """Pages 쓰기가 끝났다 — 그 전에 시작한 글 목록·글 읽기는 쓰기 전 모습이라 받지 않는다(글 흐름 컨트롤러의 세대 번호를 올린다)."""
+        """Pages 쓰기가 끝났거나 백업 복원(멈춘 복원 되돌리기 포함)이 시작했거나 끝났다 — 그 전에 시작한 글 목록·글 읽기는 쓰기 전 모습이라 받지 않고, 떠난 사이 따로 둔 검토 결과도 되돌리지 않는다(글 흐름 컨트롤러의 세대 번호를 올린다, NAV D-1054).
+        원칙: 글 보관함의 본문을 바꾸는 쓰기(지금은 복원)는 시작과 끝에 올린다 — 도는 동안·결과를 넣기 전의 틈에 누른 `이어서 보기` 도 시작 전에 따로 둔 결과를 되돌리지 못한다(고침 라운드 3, 검증 S S3-1)."""
         self.posts.epoch += 1
+
+    def post_rewrite_running(self):
+        """글 보관함의 글을 통째로 바꾸는 쓰기(백업 복원·멈춘 복원 되돌리기)가 **시작해서 결과를 받기 전**인가(NAV 고침 라운드 3, 검증 S 의 '떠남이 시작보다 늦은' 변형) — `BackupController.pending` 의 종류가 `restore` 인 동안이다.
+        쓰기 세대 번호는 시작에서 올라 시작 전에 따로 둔 검토는 이미 거절되지만, **시작한 뒤에** 따로 둔 검토(열린 글과 검토가 화면에 남은 채 컨트롤러가 복원을 시작하고 그 뒤에 떠난 장면 — 복원은 설정 화면의 확인창을 거쳐서만 시작돼
+        이 앱의 화면에서는 닿지 않는다)는 번호가 시작 뒤의 값이라 도는 중에 돌아오면 번호가 같다. 그 결과를 되돌리면 복원이 끝나 번호가 올라도 이미 들어온 검토를 버리는 곳이 없다 — `nav_root.resume_open` 은 이 질의가 참인 동안
+        검토를 되돌리지 않고 한 줄로 알린다(복원이 끝나면 끝의 번호 올림으로 어차피 거절될 결과를 앞당겨 거절할 뿐이다).
+        '도는 중' 을 작업이 아니라 **결과를 받을 때까지**로 본다(`BackupController.restoring`·`busy` 는 쓰지 않는다): 작업은 끝나면 곧바로 '안 도는 중' 이 되는데(`jobs.Job._finish`) 결과를 받아 번호를 올리는 일(화면 스레드의 슬롯)은 그 뒤다 — 그 틈에는 둘 다 거짓이다.
+        지금 백업(만들기)은 세지 않는다(글 보관함을 바꾸지 않는다). 글 컨트롤러 쓰기가 도는 중에는 예전처럼 되돌린다(끝난 결과가 같은 컨트롤러로 들어와 열린 글의 검토를 갈아 끼우거나 버린다). Pages 쓰기가 도는 중에도 예전처럼 되돌린다(낡은 검토가 남지만 글 내용·판은 같다 — 시험이 못박는다).
+        본문을 바꾸는데 결과가 검토 칸으로 들어오지 않는 새 쓰기가 생기면 이 질의 한 곳에 이어 준다."""
+        backups = self.backups
+        return backups is not None and (backups.pending or {}).get("kind") == "restore"
+
+    def _drop_resume(self):
+        """글 상세를 닫았다(`목록으로`·Esc·같은 메뉴 다시 누르기·글이 없어졌다·예상 못 한 오류) — 일부러 열고 닫은 뒤에는 따로 둔 글이 있어도 낡은 `이어서 보기` 한 줄을 거둔다(NAV, 검증 S F1).
+        메뉴를 떠나며 따로 두는 길(`nav_root.park_post`)은 상세를 닫은 **뒤에** 새 한 줄을 둔다 — 그 한 줄은 이 신호가 지우지 않는다."""
+        self.resume = None
 
     def writers_busy(self):
         """복원이 바꾸는 파일(글 보관함·주제 보관함·채널 프로필·Seed)에 쓰는 일이 도는 중인가 — 그런 일이 도는 동안은 복원을 시작하지 않는다(`BackupController.restore_gate`). 저장한 초안은 목록·열기도 같은 작업 이름이라 함께 센다(잠깐이라 조심하는 쪽이다)."""
         return bool(self.blogs.busy or self.seeds.busy or self.candidates.busy or self.drafts.store_busy or self.posts.busy or self.pages.busy or self.blogger.busy)
 
     def nav(self, key, force=False):
-        """화면을 옮긴다. 초안 작성 화면을 떠날 때 고친 내용이 있으면 `force`(확인창에서 `그래도 이동` 을 눌렀다)가 아니면 옮기지 않는다 — 그리고 떠나면 초안은 메모리에서 지운다(저장하지 않는다)."""
+        """화면을 옮긴다. 초안 작성 화면을 떠날 때 고친 내용이 있으면 `force`(확인창에서 `그래도 이동` 을 눌렀다)가 아니면 옮기지 않는다 — 그리고 떠나면 초안은 메모리에서 지운다(저장하지 않는다).
+        **지금 보는 메뉴를 다시 누른 것(`nav_kind` 가 `same`)은 옮기는 일이 아니라 늘 False 다** — 그 메뉴의 첫 화면으로 가는 길은 `to_root` 가 따로 맡는다(NAV, D-1050). 글 검토를 떠날 때는 열려 있던 글을 따로 두고 상세를 닫는다."""
         if key not in {item[0] for item in NAV} or key == self.page:
             return False
         if self.page == "drafts":
             if self.drafts.has_unsaved() and not force:
                 return False
             self.drafts.leave()
+        if self.page == "posts":
+            nav_root.park_post(self)                                 # 글 검토를 떠난다 — 열려 있던 글은 따로 두고 상세는 닫는다(돌아오면 목록부터 보이고 목록 위 한 줄로 이어서 본다, NAV D-1050)
         self.page = key
         self.drawer_id = None
         self.seeds.close_drawer()                                    # Seed 서랍은 다른 화면으로 가면 닫는다(고친 값·새로 쓰던 값은 지우지 않는다)
         self.candidates.hide_detail()                                # 주제 후보의 서랍도 닫는다(고른 후보는 그대로 — 돌아오면 같은 카드가 골라져 있다)
         return True
+
+    # ---- 같은 메뉴를 다시 누르기(NAV, D-1050) — `nav` 의 약속(옮겼나)은 그대로 두고 같은 화면 신호·첫 화면 규칙은 아래가 맡는다 ----
+    def nav_kind(self, key):
+        """사이드바 메뉴를 눌렀을 때 무슨 일이 되나 — `move`(다른 화면으로) · `same`(지금 보는 메뉴를 다시 눌렀다: 그 메뉴의 첫 화면으로) · `unknown`(없는 메뉴). 이 함수는 아무것도 바꾸지 않는다."""
+        if key not in nav_root.RESETS:
+            return "unknown"
+        return "same" if key == self.page else "move"
+
+    def root_guard(self, key):
+        """지금 보는 메뉴를 다시 눌러 첫 화면으로 가려 할 때, 가면 사라지는 입력(고친 초안·열린 Seed 서랍·열린 블로그 폼)이 있으면 확인창의 글(없으면 None) — 화면 틀이 `to_root` 보다 먼저 부른다.
+        다른 메뉴로 가는 질문(`leave_guard`)과 따로다: Seed·블로그 입력은 다른 메뉴로 가면 컨트롤러에 남지만 첫 화면으로 가며 서랍·폼을 닫을 때는 버릴 수 있어 묻는다."""
+        if self.nav_kind(key) != "same":
+            return None
+        return nav_root.root_dialog(self, key)
+
+    def to_root(self, key=None, force=False):
+        """지금 보는 메뉴의 첫 화면으로 간다 → 갔으면 True. 가면 사라지는 입력이 있는데 `force`(확인창에서 `저장 안 하고 나가기` 를 눌렀거나 방금 저장했다)가 아니면 가지 않는다(False) — 그리고 `force` 로 가면 눈앞의 서랍·폼·초안의 입력은 버려진다.
+        초안을 만드는 중(`nav_root.surface_busy`)에도 `force` 가 아니면 가지 않는다 — 같은 메뉴를 다시 눌렀다고 만들기를 끊지 않는다.
+        지금 화면이 아닌 메뉴·모르는 메뉴는 False. 메뉴마다 첫 화면은 `nav_root.RESETS` 가 정한다."""
+        key = key or self.page
+        if self.nav_kind(key) != "same":
+            return False
+        if not force and nav_root.surface_unsaved(self, key):         # 확인창의 글을 만들지 않고 입력만 본다(글을 만들면 '확인창을 보였다' 표시가 남는다)
+            return False
+        if not force and nav_root.surface_busy(self, key):            # 초안을 만드는 중에 같은 메뉴를 다시 눌렀다 — 만들기를 끊지 않고 그대로 둔다(검증 S F4)
+            return False
+        return nav_root.reset_to_root(self, key)
+
+    def resume_view(self):
+        """글 검토 목록 위 `이어서 보기` 한 줄의 뷰모델(없으면 None) — 다른 메뉴에 갔다 돌아왔고 방금 보던 글이 목록에 아직 있을 때만(`nav_root.resume_view`)."""
+        return nav_root.resume_view(self)
+
+    def resume_open(self, **callbacks):
+        """글 검토 목록 위 `이어서 보기` 를 눌렀다 — 방금 보던 글을 열고 받아 둔 검토 결과·고른 플랫폼을 되돌린다 → `(상태, 작업)`(`nav_root.resume_open`)."""
+        return nav_root.resume_open(self, **callbacks)
 
     # ---- 불러오기(작업 스레드) ----
     @property
