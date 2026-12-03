@@ -919,7 +919,7 @@ class PostsController:
         self.notice = ("error", T["post_fail_other"])
 
     # ---- 뷰모델 ----
-    def _row_view(self, row):
+    def _row_view(self, row, opened=None):
         meta = T["post_row_meta"].format(revision=row.revision, when=rules.when_text(row.updated_at) or "-")
         title = rules.shown(row.title, rules.TITLE_SHOWN) or T["post_untitled"]
         if row.error:
@@ -927,7 +927,7 @@ class PostsController:
                     "open": None, "focus_key": f"post:row:{row.project_id}"}
         lines = [T["post_platform_line"].format(name=rules.platform_text(key), status=rules.status_text(status)) for key, status in row.statuses if status != st.NOT_STARTED]
         lines = lines or [T["post_row_none"]]
-        next_line = flow_rules.row_phrase(row.statuses)                                   # 상태 줄 옆의 '다음 할 일: …' 한 구절(표 `flow_rules.ROWS` 에서 — 칩이 있는 플랫폼의 상태만 센다)
+        next_line = flow_rules.row_phrase(row.statuses, opened)                           # 상태 줄 옆의 '다음 할 일: …' 한 구절(표 `flow_rules.ROWS` 에서 — 칩이 있는 플랫폼의 상태만 세고, 스위치가 닫힌 일은 '꺼짐' 이라고 말한다)
         return {"id": row.project_id, "title": title, "meta": meta, "status_lines": lines, "next_line": next_line, "unreadable": False,
                 "a11y": T["post_row_open_a11y"].format(title=title, meta=meta + ". " + " · ".join(lines) + (". " + next_line if next_line else "")),
                 "open": {"text": T["post_row_open"], "a11y": T["post_row_open_a11y"].format(title=title, meta=meta)}, "focus_key": f"post:row:{row.project_id}"}
@@ -935,7 +935,8 @@ class PostsController:
     def _list_view(self):
         rows = list(self.data.rows) if self.data is not None else []
         shown_rows = rows[:self.limit]
-        return {"count": T["post_count"].format(n=len(rows)) if rows else "", "rows": [self._row_view(row) for row in shown_rows], "a11y": T["post_list_a11y"],
+        opened = read_open_state()                                                         # 줄마다 읽지 않고 한 번 — 같은 순간의 열림으로 모든 줄을 만든다
+        return {"count": T["post_count"].format(n=len(rows)) if rows else "", "rows": [self._row_view(row, opened) for row in shown_rows], "a11y": T["post_list_a11y"],
                 "more": {"text": T["post_more"], "a11y": T["post_more_a11y"]} if len(rows) > len(shown_rows) else None,
                 "empty": {"title": T["post_empty_title"], "desc": T["post_empty_desc"], "button": T["post_import"]}}
 
@@ -998,7 +999,8 @@ class PostsController:
         if not mine:
             lost = state.status == st.REVIEW_REQUIRED
             first = state.status in (st.NOT_STARTED, st.DRAFT_GENERATED)                                # 첫 검토만 단추 글이 '검토 시작' 이다 — 그 뒤로는 '다시 검토'(안내가 실제 단추 글과 같게)
-            return {"state": "lost" if lost else "none", "text": T["post_res_lost"] if lost else T["post_res_none"] if first else T["flow_res_none_again"], "sections": [], "title": T["post_res_title"], "a11y": T["post_res_a11y"]}
+            later = state.status not in rules.REVIEWABLE                                                # 검토 단추가 없는 상태(올림·병합·공개·복사함·직접 발행함·옛 기록) — 없는 단추를 부르지 않는 문장(FLOW: 화면에 없는 '다시 검토' 를 누르라고 하던 틈)
+            return {"state": "lost" if lost else "none", "text": T["post_res_lost"] if lost else T["post_res_none"] if first else T["flow_res_none_later"] if later else T["flow_res_none_again"], "sections": [], "title": T["post_res_title"], "a11y": T["post_res_a11y"]}
         stale = review.revision != detail.revision
         return {"state": "stale" if stale else "ready", "text": T["post_res_stale"] if stale else T["post_res_for"].format(name=rules.platform_text(self.platform), revision=review.revision),
                 "sections": [] if stale else self._sections(review), "title": T["post_res_title"], "a11y": T["post_res_a11y"]}

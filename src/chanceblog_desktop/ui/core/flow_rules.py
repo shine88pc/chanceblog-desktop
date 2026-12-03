@@ -68,7 +68,8 @@ def stage_items(family, status):
         state = "done" if index < row.done else "now" if index == row.done else "todo"
         outside = key in OUTSIDE
         a11y = T["flow_stage_done_a11y"] if state == "done" else T["flow_stage_out_a11y"] if outside else T["flow_stage_now_a11y"] if state == "now" else T["flow_stage_todo_a11y"]
-        items.append({"key": key, "text": text, "state": state, "outside": outside, "a11y": a11y.format(stage=text)})
+        mark = T["flow_mark_done"] if state == "done" else T["flow_mark_now"] if state == "now" else T["flow_mark_todo"]
+        items.append({"key": key, "text": text, "state": state, "mark": mark, "outside": outside, "a11y": a11y.format(stage=text)})
         if state == "now":
             now_text = text
     return items, now_text
@@ -111,6 +112,8 @@ ACTIONS = {
     "copy_all": Action("package", "all", "call", "post_copy", ("all",)), "record": Action("package", "record", "call", "post_record", ()),
     "bg_review": Action("card", "review", "goto", "bg:review", ()), "bg_approve": Action("card", "approve", "goto", "bg:approve", ()), "bg_save": Action("card", "save", "goto", "bg:save", ()),
 }
+CALL_TARGETS = frozenset(action.target for action in ACTIONS.values() if action.mode == "call")      # 고정 줄 단추가 부를 수 있는 셸 메서드 이름 — 화면 층은 이 목록 밖의 이름을 부르지 않는다(확정·시작 쪽 메서드는 하나도 없다)
+GOTO_KEYS = frozenset(action.target for action in ACTIONS.values() if action.mode == "goto")         # 고정 줄 단추가 데려갈 수 있는 단추의 포커스 열쇠(Blogger 카드 안의 `bg:*`)
 
 Ctx = namedtuple("Ctx", "review blocks fix profile push site connected reading limit package draft")
 CTX_REVIEW = ("none", "lost", "stale", "running", "ready")           # 검토 결과의 모습(검토 카드의 `result.state` 와 같은 낱말) — Blogger 카드는 `running`·`stale`·`none`·`ready` 로 줄여 쓴다
@@ -187,22 +190,28 @@ def step_text(step):
 
 
 # ---- 글 목록 카드의 '다음 할 일' 구절 ------------------------------------------------------------------------------------------------------
-def row_phrase(statuses):
-    """목록 줄의 ((플랫폼, 상태), …) → 카드에 보일 한 줄(`다음 할 일: 병합 확인`) 또는 ''.
+_ROW_GATES = {(PAGES, st.APPROVED): "pages_push", (PAGES, st.COMMITTED): "pages_push", (PAGES, st.MERGE_PENDING): "pages_push", (PAGES, st.PUSHED): "pages_site"}      # 그 일을 하는 스위치 — 닫혀 있으면 구절은 '꺼짐'(목록 카드가 없는 단추를 약속하지 않는다)
+
+
+def row_phrase(statuses, opened=None):
+    """목록 줄의 ((플랫폼, 상태), …) → 카드에 보일 한 줄(`다음 할 일: 병합 확인`) 또는 ''. `opened` 는 열림 값(`pages_push`·`pages_site` 속성) — 주면 그 일의 스위치가 닫힌 플랫폼은 할 일로 세지 않고 '꺼짐' 이라고 말한다.
     상태가 시작 전이 아닌 플랫폼만 센다(모두 시작 전이면 '검토 시작'). 먼저 나온 일이 있는 플랫폼의 구절을 보이고, 그 밖에도 할 일이 남은 플랫폼이 있으면 `외 n곳` 을 붙인다. 모두 끝났으면 '할 일 없음'."""
     entries = []
     for platform, status in statuses or ():
         family = family_of(platform)
         row = ROWS.get((family, status))
         if row is not None and row.phrase and family in LISTED:
-            entries.append((status, row))
+            gate = _ROW_GATES.get((family, status))
+            closed = opened is not None and gate is not None and not getattr(opened, gate, False)
+            entries.append((status, "flow_row_off" if closed else row.phrase))
     if not entries:
         return ""
     started = [item for item in entries if item[0] != st.NOT_STARTED] or entries[:1]
-    pending = [row for status, row in started if row.phrase != "flow_row_done"]
+    pending = [phrase for _status, phrase in started if phrase not in ("flow_row_done", "flow_row_off")]
     if not pending:
-        return T["flow_row_next"].format(phrase=T["flow_row_done"])
-    first = T[pending[0].phrase]
+        quiet = "flow_row_off" if any(phrase == "flow_row_off" for _status, phrase in started) else "flow_row_done"
+        return T["flow_row_next"].format(phrase=T[quiet])
+    first = T[pending[0]]
     return T["flow_row_next_more"].format(phrase=first, n=len(pending) - 1) if len(pending) > 1 else T["flow_row_next"].format(phrase=first)
 
 
@@ -246,7 +255,7 @@ _R, _AP, _CO, _MP, _PU, _PB, _FA, _RC, _CC, _PM, _DS = (st.REVIEW_REQUIRED, st.A
                                                          st.PUBLISHED_MANUAL, st.DRAFT_SAVED)
 CLAIMS = {
     # 글 검토(알림·검토 카드)
-    "post_done_review": _any(_in(PAGES, _R), _in(NAVER, _R)),
+    "post_done_review": _any(_in(PAGES, _R), _in(NAVER, _R)), "flow_notice_review_blocked": _any(_in(PAGES, _R), _in(NAVER, _R)),
     "post_done_approved": _any(_in(PAGES, _AP, forbids=("pages_push",)), _in(NAVER, _RC)),
     "post_done_approved_open": _in(PAGES, _AP, needs=("pages_push",)),
     "post_done_approved_similarity": _in(NAVER, _RC),
@@ -264,6 +273,10 @@ CLAIMS = {
     "pg_done_abandoned": _in(PAGES, _FA), "pg_done_legacy": _in(PAGES, _FA), "pg_deploy_stopped": _in(PAGES, _PU, _PB),
     "pg_plan_working": _in(PAGES, _AP), "pg_pub_working": _in(PAGES, _AP), "pg_merge_working": _in(PAGES, _MP), "pg_details_working": _in(PAGES, _MP), "pg_deploy_start": _in(PAGES, _PU),
     "flow_working_abandon": _in(PAGES, _MP), "flow_working_legacy": _in(PAGES, _CO),
+    # 검토 카드의 고정 안내(`_AFTER`) — 상태·월드마다 그 상태에서 참인 문장 하나
+    "flow_after_committed": _in(PAGES, _CO, needs=("pages_push",)), "flow_after_merge_pending": _in(PAGES, _MP, needs=("pages_push",)), "flow_after_pushed": _in(PAGES, _PU, needs=("pages_site",)),
+    "flow_after_off": _in(PAGES, _CO, _MP, forbids=("pages_push",)), "flow_after_pushed_off": _in(PAGES, _PU, forbids=("pages_site",)), "flow_after_published": _in(PAGES, _PB),
+    "flow_after_failed": _any(_in(PAGES, _FA), _in(NAVER, _FA)), "post_review_after_done": _in(NAVER, _PM),
     # Blogger 카드
     "bg_p_none": _in(BLOGGER, st.NOT_STARTED, st.DRAFT_GENERATED), "bg_p_review": _in(BLOGGER, _R), "bg_p_approved": _in(BLOGGER, _AP), "bg_p_saved": _in(BLOGGER, _DS), "bg_p_failed": _in(BLOGGER, _FA), "bg_p_direct": _in(BLOGGER, _PM),
     "bg_review_done": _in(BLOGGER, _R), "bg_approve_done": _in(BLOGGER, _AP), "bg_revoke_done": _in(BLOGGER, _R), "bg_revoke_still": _in(BLOGGER, _AP), "bg_saved_done": _in(BLOGGER, _DS),

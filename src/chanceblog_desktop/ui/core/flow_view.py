@@ -88,6 +88,20 @@ class FlowGuide:
             return None
         return {**notice, "text": text}
 
+    def _review_blocked(self):
+        """검토 카드가 보여 주는 결과(지금 글·플랫폼·판의 것 — `_result_view` 의 `mine` 과 같은 조건)에 막힘이 있나."""
+        posts, detail = self.app.posts, self.app.posts.detail
+        review = posts.review
+        if review is None or detail is None or review.project_id != detail.project_id or review.platform != posts.platform or review.revision != detail.revision:
+            return False
+        return bool(rules.review_blocks(review))
+
+    def _honest_review(self, notice):
+        """'검사를 마쳤어요. 결과를 읽은 뒤 승인할 수 있어요' 는 막힘이 있는 결과 앞에서 다른 문장이 된다 — 고정 줄·검토 카드가 '막힌 항목이 있어요' 를 말하는데 윗 알림만 승인할 수 있다고 하던 틈."""
+        if notice["text"] == T["post_done_review"] and self._review_blocked():
+            return {"level": "warning", "text": T["flow_notice_review_blocked"]}
+        return notice
+
     def guard_pages(self, notice, status):
         return self.guard(notice, fr.PAGES, status)
 
@@ -116,7 +130,7 @@ class FlowGuide:
         for notice, fam, stat in candidates:
             checked = self.guard(notice, fam, stat)
             if checked is not None:
-                return checked
+                return self._honest_review(checked)
         return None
 
     # ---- 고정 줄 -----------------------------------------------------------------------------------------------------------------------

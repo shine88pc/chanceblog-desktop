@@ -122,6 +122,18 @@ class TableCoverageTest(unittest.TestCase):
         self.assertEqual(fr.stage_items(PAGES, "NOPE"), ([], ""))
         self.assertEqual(fr.stage_items("nope", st.APPROVED), ([], ""))
 
+    def test_every_stage_carries_a_mark_that_differs_by_state_so_color_is_never_the_only_cue(self):
+        """끝남·지금·아직은 색이 아니라 **글자 모양**(✓ ● ○)으로도 갈린다 — 모양은 셋이 서로 다르고 글자(낱말)가 아니다."""
+        marks = {"done": T["flow_mark_done"], "now": T["flow_mark_now"], "todo": T["flow_mark_todo"]}
+        self.assertEqual(len(set(marks.values())), 3)
+        for mark in marks.values():
+            self.assertEqual(len(mark), 1)
+            self.assertFalse(mark.isalnum(), mark)
+        for (family, status) in fr.ROWS:
+            items, _now = fr.stage_items(family, status)
+            for item in items:
+                self.assertEqual(item["mark"], marks[item["state"]], (family, status, item["key"]))
+
     def test_a_stage_that_happens_outside_the_app_reads_that_way_to_a_screen_reader(self):
         items, _ = fr.stage_items(BLOGGER, st.DRAFT_SAVED)
         self.assertEqual(items[-1]["a11y"], "공개(앱 밖), 앱 밖에서 직접 해요", "지금 단계가 앱 밖일 때 '지금 단계예요' 라고만 하면 앱이 해 주는 것처럼 들린다")
@@ -140,6 +152,14 @@ class StepTableTest(unittest.TestCase):
                 self.assertTrue(not action or action in fr.ACTIONS, action)
         self.assertIn(fr.EDITING, fr.STEPS)
         self.assertEqual(fr.STEPS[fr.EDITING][1], "", "글을 고치는 동안은 단추가 없다(고치기 카드의 저장·취소가 다음 일이다)")
+
+    def test_the_bar_may_call_only_the_listed_shell_methods_and_none_of_them_starts_or_confirms_a_write(self):
+        """고정 줄 단추가 부를 수 있는 이름은 표(`ACTIONS`)에서 나온 것뿐이다 — 화면 층은 이 목록 밖을 부르지 않는다. 쓰기를 시작하는 메서드(`start_*`)나 확인창을 건너뛰는 메서드(`*_confirmed`)는 하나도 없다(새 쓰기 길 0)."""
+        self.assertEqual(fr.CALL_TARGETS, {"post_review", "post_approve", "post_approve_similarity", "post_edit_open", "pages_publish", "pages_merge_check", "pages_deploy", "pages_legacy", "pages_go_settings", "post_copy", "post_record"})
+        self.assertEqual(fr.GOTO_KEYS, {"bg:review", "bg:approve", "bg:save"})
+        for target in fr.CALL_TARGETS:
+            self.assertFalse(target.startswith("start_") or target.endswith("_confirmed") or "_start" in target, target)
+        self.assertEqual(fr.CALL_TARGETS | fr.GOTO_KEYS, {action.target for action in fr.ACTIONS.values()}, "표에 없는 이름이 허용 목록에 있거나 그 반대다")
 
     def test_every_step_of_a_state_list_exists_and_every_step_is_listed_for_some_state(self):
         listed = set()
@@ -279,6 +299,37 @@ class RowPhraseTest(unittest.TestCase):
             self.assertEqual(line, f"다음 할 일: {T[row.phrase]}")
             self.assertLessEqual(len(line), 24, "카드 한 줄에 들어가는 짧은 구절")
 
+    class Open:
+        def __init__(self, push, site):
+            self.pages_push, self.pages_site = push, site
+
+    def test_a_closed_switch_makes_the_phrase_say_the_feature_is_off_instead_of_promising_a_button(self):
+        """목록 카드가 'GitHub 에 올리기' 를 약속하는데 상세의 고정 줄은 '꺼져 있어요' 라고 하던 틈 — 스위치가 닫힌 플랫폼은 할 일로 세지 않는다."""
+        off = T["flow_row_next"].format(phrase=T["flow_row_off"])
+        closed, push_only, site_only, opened = self.Open(False, False), self.Open(True, False), self.Open(False, True), self.Open(True, True)
+        gates = {st.APPROVED: "push", st.COMMITTED: "push", st.MERGE_PENDING: "push", st.PUSHED: "site"}
+        for status, gate in gates.items():
+            on = {"push": (push_only, opened), "site": (site_only, opened)}[gate]
+            for world in (closed, push_only, site_only, opened):
+                line = fr.row_phrase([("github_pages", status)], world)
+                if world in on:
+                    self.assertEqual(line, fr.row_phrase([("github_pages", status)]), (status, "스위치가 열려 있으면 원래 구절"))
+                else:
+                    self.assertEqual(line, off, (status, "스위치가 닫혀 있으면 꺼짐"))
+        for status in (st.NOT_STARTED, st.DRAFT_GENERATED, st.REVIEW_REQUIRED, st.PUBLISHED, st.PUBLISH_FAILED):
+            self.assertEqual(fr.row_phrase([("github_pages", status)], closed), fr.row_phrase([("github_pages", status)]), (status, "스위치와 상관없는 상태는 그대로"))
+        for status in (st.READY_TO_COPY, st.COPY_COMPLETED, st.PUBLISHED_MANUAL):
+            self.assertEqual(fr.row_phrase([("naver_a", status)], closed), fr.row_phrase([("naver_a", status)]), (status, "네이버는 스위치와 상관없다"))
+
+    def test_a_platform_that_is_off_is_not_counted_as_more_work_and_off_beats_done_but_never_real_work(self):
+        closed = self.Open(False, False)
+        off = T["flow_row_next"].format(phrase=T["flow_row_off"])
+        self.assertEqual(fr.row_phrase([("github_pages", st.MERGE_PENDING), ("naver_a", st.COPY_COMPLETED)], closed), "다음 할 일: 발행 주소 기록", "꺼진 쪽은 세지 않고 할 수 있는 일만 보인다")
+        self.assertEqual(fr.row_phrase([("github_pages", st.APPROVED), ("naver_a", st.PUBLISHED_MANUAL)], closed), off, "끝난 것과 꺼진 것만 있으면 '꺼짐'")
+        self.assertEqual(fr.row_phrase([("github_pages", st.APPROVED), ("naver_a", st.READY_TO_COPY), ("naver_b", st.COPY_COMPLETED)], closed), "다음 할 일: 복사해서 붙여 넣기 외 1곳")
+        self.assertEqual(fr.row_phrase([("github_pages", st.APPROVED), ("naver_a", st.READY_TO_COPY)], self.Open(True, True)), "다음 할 일: GitHub 에 올리기 외 1곳", "열려 있으면 둘 다 센다")
+        self.assertLessEqual(len(off), 24)
+
 
 class AfterTextTest(unittest.TestCase):
     class Open:
@@ -401,6 +452,26 @@ class ClaimsTest(unittest.TestCase):
         self.assertNotIn(f"‘{T['pg_btn_deploy']}’", T["flow_notice_merge_done_off"], "단추가 없는 월드의 문장은 그 단추를 누르라고 하지 않는다")
         self.assertIn(f"‘{T['pg_btn_deploy']}’", T["pg_merge_done"], "단추가 있는 월드의 문장은 그 단추 이름이 실제 글자와 같다")
 
+    def test_the_card_notes_and_the_blocked_review_notice_are_true_only_where_they_belong(self):
+        """검토 카드 안의 고정 안내(`_AFTER`)와 '막힌 항목이 있어요' 알림도 문장 표에 있다 — 통합 시험(`test_ui_flow_view.py`)이 모든 상태·월드에서 이 문장들이 어긋나지 않음을 본다."""
+        ok, open_, closed, push_only, site_only = fr.claim_ok, self.WORLDS["open"], self.WORLDS["closed"], self.WORLDS["push_only"], self.WORLDS["site_only"]
+        for text, family, status, true_in, false_in in (
+                (T["flow_after_committed"], PAGES, st.COMMITTED, (open_, push_only), (closed, site_only)), (T["flow_after_merge_pending"], PAGES, st.MERGE_PENDING, (open_, push_only), (closed, site_only)),
+                (T["flow_after_pushed"], PAGES, st.PUSHED, (open_, site_only), (closed, push_only)), (T["flow_after_pushed_off"], PAGES, st.PUSHED, (closed, push_only), (open_, site_only)),
+                (T["flow_after_off"], PAGES, st.MERGE_PENDING, (closed, site_only), (open_, push_only)), (T["flow_after_off"], PAGES, st.COMMITTED, (closed, site_only), (open_, push_only)),
+                (T["flow_after_published"], PAGES, st.PUBLISHED, (open_, closed), ()), (T["flow_after_failed"], PAGES, st.PUBLISH_FAILED, (open_, closed), ()),
+                (T["flow_after_failed"], NAVER, st.PUBLISH_FAILED, (open_, closed), ()), (T["post_review_after_done"], NAVER, st.PUBLISHED_MANUAL, (open_, closed), ()),
+                (T["flow_notice_review_blocked"], PAGES, st.REVIEW_REQUIRED, (open_, closed), ()), (T["flow_notice_review_blocked"], NAVER, st.REVIEW_REQUIRED, (open_, closed), ())):
+            for world in true_in:
+                self.assertTrue(ok(text, family, status, world), (text, family, status))
+            for world in false_in:
+                self.assertFalse(ok(text, family, status, world), (text, family, status))
+        for text, family, status in ((T["flow_after_published"], NAVER, st.PUBLISHED_MANUAL), (T["flow_after_published"], PAGES, st.PUSHED), (T["flow_after_failed"], PAGES, st.MERGE_PENDING),
+                                     (T["post_review_after_done"], PAGES, st.PUBLISHED), (T["flow_notice_review_blocked"], PAGES, st.APPROVED), (T["flow_after_committed"], NAVER, st.READY_TO_COPY)):
+            for world in self.WORLDS.values():
+                self.assertFalse(ok(text, family, status, world), (text, family, status))
+        self.assertEqual(fr.claim_key(T["flow_notice_review_blocked"]), "flow_notice_review_blocked")
+
     def test_every_status_claiming_sentence_is_true_in_at_least_one_state_and_false_in_another_except_the_retired_one(self):
         for key, claim in fr.CLAIMS.items():
             truths = {claim(family, status, world) for family, status in ALL_STATES for world in self.WORLDS.values()}
@@ -450,11 +521,13 @@ class FlowTextRulesTest(unittest.TestCase):
         self.assertEqual({name for _l, name, _s, _c in string.Formatter().parse(T["flow_row_next"]) if name}, {"phrase"})
         self.assertEqual({name for _l, name, _s, _c in string.Formatter().parse(T["flow_stages_a11y"]) if name}, {"channel"})
 
+    NOT_TEXT = frozenset({"flow_bar", "flow_stage", "flow_state"})                   # 글이 아니라 이름인 것들 — 셸의 속성 이름(`flow_bar`)과 단계 배지에 다는 Qt 속성 이름(`flow_stage`·`flow_state`). 죽은 글 검사는 그대로다
+
     def test_every_text_is_used_somewhere_other_than_its_own_file_and_every_flow_key_the_sources_name_exists(self):
         used_text = "\n".join(path.read_text(encoding="utf-8") for path in UI.rglob("*.py") if path.name != "flow_text.py")
         named = set(re.findall(r'["\'](flow_[a-z0-9_]+)["\']', used_text))
         keys = set(flow_text.FLOW_T)
-        self.assertEqual(sorted(named - keys), [], "소스가 부르는데 문구표에 없는 글")
+        self.assertEqual(sorted(named - keys - self.NOT_TEXT), [], "소스가 부르는데 문구표에 없는 글")
         self.assertEqual(sorted(keys - named), [], "죽은 글")
 
     def test_the_sentences_are_easy_korean_and_short_enough_for_a_one_line_bar_that_wraps(self):
