@@ -5,7 +5,7 @@
 그 시험에 이 어댑터를 더하는 변경은 그 시험을 고치는 일이라 이 갈래는 손대지 않고, 같은 감시기로 같은 일을 하는 시험을 이 파일에 따로 둔다. 기존 시험은 하나도 약하게 하지 않았다.
 지키는 것:
   1) 공개 동작의 이름(소스에서 읽은 것)이 이 파일의 표와 같다 — 어댑터에 새 동작이 생기면 표에도 넣어야 한다(빨개진다).
-  2) 올바른 입력과 틀린 입력을 섞어 모든 공개 동작(가져오기·파일 읽기·검토·승인·승인 취소·복사 표시·발행 주소 기록·목록·상세·발행 기록·작업 로그)을 앱이 쓰는 기본 부품(`make_context`)과
+  2) 올바른 입력과 틀린 입력을 섞어 모든 공개 동작(가져오기·파일 읽기·검토·승인·승인 취소·복사 표시·발행 주소 기록·목록·상세·발행 기록·작업 로그·원고 읽기·글 고쳐 저장)을 앱이 쓰는 기본 부품(`make_context`)과
      임시 데이터 폴더로 돌리는 동안 소켓·HTTP·하위 프로세스·`os` 실행·브라우저 호출이 **0번**이다(허용 목록 없음). 네이버 A·B 한 길이 끝(직접 발행함)까지 실제로 돈다 — 앞 줄에서 끝나
      아무것도 보지 않은 채 초록이 되지 않게.
   3) 데이터 폴더 밖의 파일은 한 바이트도 바뀌지 않는다.
@@ -30,7 +30,7 @@ from chanceblog_desktop.ui.core import posts  # noqa: E402
 PROGRESS, CANCELLED = (lambda *args, **kwargs: None), (lambda: False)
 A, B = posts.NAVER_A, posts.NAVER_B
 GOOD_URL = "https://blog.naver.com/exampleaaa/223000000001"
-EXPECTED_METHODS = {"load_posts", "load_post", "read_import_file", "import_post", "review_post", "approve_post", "revoke_post", "mark_copied", "record_published", "load_history", "load_work_log"}
+EXPECTED_METHODS = {"load_posts", "load_post", "read_import_file", "import_post", "review_post", "approve_post", "revoke_post", "mark_copied", "record_published", "load_history", "load_work_log", "load_source", "edit_post"}          # 의도적 갱신(POSTEDIT, D-1060): 열한 개에서 열세 개 — 글 고치기가 원고 읽기(`load_source`)와 고쳐 저장(`edit_post`)을 더했다
 
 
 class PostsProviderOutsideZeroTest(unittest.TestCase):
@@ -102,9 +102,18 @@ class PostsProviderOutsideZeroTest(unittest.TestCase):
                 call("load_post", lambda: provider.load_post(project_id, PROGRESS, CANCELLED))
                 call("load_history", lambda: provider.load_history(PROGRESS, CANCELLED))
                 call("load_work_log", lambda: provider.load_work_log(PROGRESS, CANCELLED))
+                call("load_source:missing", lambda: provider.load_source("없는 글", PROGRESS, CANCELLED))
+                source = call("load_source:ok", lambda: provider.load_source(project_id, PROGRESS, CANCELLED))
+                call("edit_post:locked", lambda: provider.edit_post(posts.EditRequest(project_id, source.revision if source else 1, "고친 제목", ss.ko_text() + chr(10) * 2 + "더"), PROGRESS, CANCELLED))          # 직접 발행한 글 — 고치지 않고 거절한다
+                second = call("import_post:second", lambda: provider.import_post(posts.ImportRequest("markdown", "고칠 글", ss.ko_text()), PROGRESS, CANCELLED))
+                second_id = second.detail.project_id if second is not None else "없는 글"
+                call("edit_post:empty", lambda: provider.edit_post(posts.EditRequest(second_id, 1, "", ""), PROGRESS, CANCELLED))
+                call("edit_post:stale", lambda: provider.edit_post(posts.EditRequest(second_id, 9, "고친 제목", ss.ko_text() + chr(10) * 2 + "더"), PROGRESS, CANCELLED))
+                call("edit_post:ok", lambda: provider.edit_post(posts.EditRequest(second_id, 1, "고친 제목", ss.ko_text() + chr(10) * 2 + "더"), PROGRESS, CANCELLED))
+                provider.measure_body(ss.ko_text())                                              # 분량 줄의 순수 계산 — 같은 감시기 아래에서 불러도 바깥 호출이 없다
             self.assertEqual(wire.calls, [], f"바깥으로 나가는 호출이 일어났다(종류 {wire.kinds()})")
             self.assertEqual(problems, [])
-            self.assertEqual({label.split(":")[0] for label in called}, EXPECTED_METHODS, "공개 동작 열한 개가 모두 한 번 이상 돌았다")
+            self.assertEqual({label.split(":")[0] for label in called}, EXPECTED_METHODS, "공개 동작 열세 개가 모두 한 번 이상 돌았다")
             self.assertEqual((ss.status_of(ctx, project_id, "naver_a"), ss.status_of(ctx, project_id, "naver_b")), (st.PUBLISHED_MANUAL, st.PUBLISHED_MANUAL),
                              "A·B 한 길이 직접 발행함까지 실제로 돌았다(앞 줄에서 끝나 아무것도 보지 않은 채 초록이 되지 않게)")
             outside_after = {path: payload for path, payload in ss.tree_snapshot(tmp).items() if not path.startswith("data/")}

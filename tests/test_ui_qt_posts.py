@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import service_support as support  # noqa: E402
 
 from chanceblog_desktop.ui import posts_adapter  # noqa: E402
-from chanceblog_desktop.ui.core import app_state, post_fake, posts, services, text  # noqa: E402
+from chanceblog_desktop.ui.core import app_state, post_fake, post_rules, posts, services, text  # noqa: E402
 
 HAVE = importlib.util.find_spec("PySide6") is not None
 if HAVE:
@@ -727,8 +727,8 @@ class PostsQtReviewTest(Base):
         gates = [frame for frame in review.findChildren(QWidget) if frame.property("post_part") == "section:gates"][0]
         self.assertEqual(gates.badge.text(), T["post_badge_block"])
         lines = self.shown_labels(gates)
-        self.assertIn(T["post_gate_len_body"], lines)
-        self.assertIn(T["post_gate_raw_html"], lines)
+        self.assertIn(post_rules.gate_sentence_fixed("LEN_BODY", "post_fix_edit"), lines)                 # 의도적 갱신(POSTEDIT, D-1062): 안내 문장 끝에 '이 글 고치기' 안내가 붙는다(문장 전체가 정확히 같음을 견준다)
+        self.assertIn(post_rules.gate_sentence_fixed("RAW_HTML", "post_fix_edit"), lines)
         self.assertFalse([line for line in lines if "LEN_BODY" in line], "보이는 줄에는 코드가 없다")
         approve = review.buttons["approve"]
         self.assertFalse(approve.isEnabled())

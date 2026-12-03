@@ -16,15 +16,22 @@ from ...render.markdown import html_to_markdown
 from . import post_rules as rules
 from .jobs import JobCancelled
 from .post_history import BEFORE_REVIEWED, HistoryData, HistoryEntry, LogEntry, WorkLogData
-from .posts import (KINDS, NAVER_PLATFORMS, PAGES, PLATFORMS, NaverPackageInfo, PlatformStatus, PostDetail, PostFailure, PostOutcome, PostRow, PostsData, PostsProvider, ReviewReport, SimilarityInfo)
+from .posts import (KINDS, NAVER_PLATFORMS, PAGES, PLATFORMS, BodyMeasure, EditResult, NaverPackageInfo, PlatformStatus, PostDetail, PostFailure, PostOutcome, PostRow, PostSource, PostsData, PostsProvider, ReviewReport,
+                    SimilarityInfo)
 from .text import T
 
 SCENARIOS = ("normal", "empty", "error", "many", "partial", "offline")
 BASE = datetime(2026, 11, 2, 1, 30, 12, tzinfo=timezone.utc)         # 예시의 '처음 시각' — 쓰기마다 1초씩 늦어진다(시계를 읽지 않는다)
 LENGTH_MIN = {"ko": 1000, "en": 1500}                               # 서비스 관문의 본문 분량 기준(시험이 같은지 견준다)
+MEASURE_LIMIT = 100_000                                             # 고친 글의 글자 수 한도 — 서비스의 붙여 넣은 글 한도(`own_posts.MAX_TEXT_CHARS`)와 같다(시험이 견준다)
+OTHER_KEYS = ("blogger_en", "blogger_ko")                           # 이 화면의 칩 셋 밖의 플랫폼 — 글 고치기가 '밖으로 나간 글인가' 를 볼 때 함께 본다
 SENTENCE = "에너지 절약은 작은 습관에서 시작되며 매일 조금씩 실천하면 생활비와 환경 모두에 도움이 됩니다. "
 _HTML = re.compile(r"<(/?[A-Za-z][A-Za-z0-9-]{0,40})(?=[\s/>])[^<>]{0,2000}>|<[!?]")
 _PATH = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]", re.IGNORECASE)
+_SOURCES_HEADING = re.compile(r"(?im)^##\s*(?:출처|참고 자료|sources)\s*$")                    # 아래 네 줄은 서비스 관문의 '읽는 글자' 계산(`service/gate.py` 의 `readable_chars`)을 흉내 낸 것이다 — 시험이 여러 글로 같은 값을 내는지 견준다
+_IMAGE = re.compile(r"!\[[^\]\[]{0,2000}\]\([^)\n]{0,300}\)")
+_LINK = re.compile(r"\[([^\]\[]{1,2000})\]\([^)\n]{0,300}\)")
+_TAG_OR_MARK = re.compile(r"<[^<>]{1,2000}>|[`*_>#|\x7e]")
 EXAMPLE_HISTORY = (HistoryEntry("exh00001", "예시 — 겨울 난방비 줄이는 방법", "naver_a", st.PUBLISHED_MANUAL, 2, "2026-10-21T01:00:00Z", "https://blog.naver.com/exampleid/100000000001", "2026-10-21T03:20:00Z"),
                    HistoryEntry("exh00002", "예시 — 장바구니 물가 살펴보기", "naver_b", st.READY_TO_COPY, 1, "2026-11-10T06:40:00Z"),
                    HistoryEntry("exh00003", "예시 — 에너지 절약 습관", "github_pages", st.APPROVED, 3, "2026-11-12T09:15:00Z"))       # 발행 기록 화면의 예시 줄 — 글 검토의 예시 글과 이어져 있지 않다(예시 화면에서 화면이 비어 보이지 않게)
@@ -38,10 +45,19 @@ def sample_text(chars=1500):
     return "\n\n".join(paragraphs)
 
 
+def fake_readable_chars(markdown):
+    """서비스 관문이 세는 '읽는 글자' 의 흉내 — 출처 목록 앞의 글에서 이미지·링크 표시·태그·서식 기호를 걷고 눈에 안 보이는 글자와 공백을 뺀 글자 수. 가짜 관문과 분량 줄(`measure_body`)이 같은 이 함수를 쓴다."""
+    story = _SOURCES_HEADING.split(markdown, maxsplit=1)[0]
+    readable = _IMAGE.sub(" ", story)
+    readable = _LINK.sub(r"\1", readable)
+    readable = _TAG_OR_MARK.sub(" ", readable)
+    return len(re.sub(r"\s+", "", rules.without_invisible(readable)))
+
+
 def fake_gates(markdown, lang):
     """서비스 관문의 흉내 — 본문 분량(`LEN_BODY`)·HTML 태그(`RAW_HTML`)·이 PC 의 폴더 경로(`LOCAL_PATH`) → (사유 줄들, 참고 줄들). 줄 모양은 서비스와 같은 `[코드] 설명` 이다."""
     reasons = []
-    readable = len(re.sub(r"\s+", "", re.sub(r"[`*_>#|\x7e-]", " ", markdown)))
+    readable = fake_readable_chars(markdown)
     if readable < LENGTH_MIN.get(lang, 1000):
         reasons.append(f"[LEN_BODY] 본문 {readable}자 (최소 {LENGTH_MIN.get(lang, 1000)}자)")
     if _HTML.search(markdown):
@@ -140,13 +156,16 @@ class FakePostsProvider(PostsProvider):
         blocked = tuple(kind for kind, text in (("title", title), ("body", body), ("tags", tags), ("all", every)) if rules.copy_blocked(text))
         return NaverPackageInfo(platform, title, body, tags, every, len("".join(body.split())), body.count("\n\n") + 1, len(project.assets), "", (), ("- [ ] 미리보기에서 제목과 본문을 처음부터 끝까지 읽습니다",), blocked, True)
 
+    def _platforms(self, project):
+        variants = project.variants
+        return tuple(PlatformStatus(key, variants[key].status, variants[key].rendered_revision, bool(variants[key].rendered), variants[key].error_code or "", variants[key].published_url or "", variants[key].published_at or "")
+                     for key in PLATFORMS)
+
     def _detail(self, project):
         variants = project.variants
-        platforms = tuple(PlatformStatus(key, variants[key].status, variants[key].rendered_revision, bool(variants[key].rendered), variants[key].error_code or "", variants[key].published_url or "", variants[key].published_at or "")
-                          for key in PLATFORMS)
         packages = tuple(self._package(project, key) for key in NAVER_PLATFORMS if variants[key].status in rules.COPYABLE)
-        return PostDetail(project.project_id, project.title, project.revision, project.created_at, project.updated_at, platforms,
-                          rules.build_preview(project.source_content, refs=len(project.references), assets=len(project.assets)), True, None, packages)
+        return PostDetail(project.project_id, project.title, project.revision, project.created_at, project.updated_at, self._platforms(project),
+                          rules.build_preview(project.source_content, refs=len(project.references), assets=len(project.assets)), True, None, packages, tuple((key, variants[key].status) for key in OTHER_KEYS))
 
     def _project(self, project_id):
         project = self.projects.get(project_id)
@@ -263,6 +282,43 @@ class FakePostsProvider(PostsProvider):
             raise PostFailure(T["post_fail_state"], code="STATUS_TRANSITION_INVALID", kind="state") from None
         return PostOutcome("revoked", self._detail(project))
 
+    # ---- 글 고치기(POSTEDIT, D-1060): 원고 읽기·분량 재기·고쳐 저장 ----
+    def load_source(self, project_id, progress, cancelled):
+        self._enter("load_source", cancelled)
+        project = self._project(project_id)
+        return PostSource(project.project_id, project.title, project.source_content, project.revision, True)
+
+    def measure_body(self, markdown):
+        """분량 줄의 순수 계산 — 서비스와 같은 값(시험이 견준다). 한도(`MEASURE_LIMIT`)보다 긴 글은 세지 않는다."""
+        text = markdown if isinstance(markdown, str) else ""
+        return BodyMeasure(None if len(text) > MEASURE_LIMIT else fake_readable_chars(text), tuple(LENGTH_MIN.items()), MEASURE_LIMIT)
+
+    def edit_post(self, request, progress, cancelled):
+        """글을 고쳐 저장한다 — 실제 어댑터(`ServicePostsProvider.edit_post`)와 같은 차례로 거절한다: 읽은 판이 달라졌으면(STALE) → 밖으로 나간 글이면(STATUS) → 받을 수 없는 글이면(입력) → 키·토큰 모양이면(SECRET).
+        고치는 규칙은 `ContentProject.edit` 이 심판이다(판이 오르고 검토·승인한 플랫폼은 '글 만듦')."""
+        self._enter("edit_post", cancelled)
+        project = self._project(request.project_id)
+        if project.revision != request.revision:
+            raise PostFailure(T["post_fail_edit_stale"], code="STALE", kind="stale")
+        light = PostDetail(project.project_id, project.title, project.revision, project.created_at, project.updated_at, self._platforms(project), None, True, None, (), tuple((key, project.variants[key].status) for key in OTHER_KEYS))
+        if not rules.edit_state(light)["allowed"]:
+            raise PostFailure(T["post_fail_edit_locked"], code="STATUS_TRANSITION_INVALID", kind="state")
+        title, body = request.title.strip(), request.body
+        if not isinstance(body, str) or not body.strip() or chr(0) in body or len(body) > MEASURE_LIMIT:
+            raise PostFailure(T["post_fail_edit_text"].format(why=T["post_edit_why_empty"]), code="CONTENT_INVALID", kind="input")
+        spots = rules.secret_spots(title, body, project.references, project.assets)
+        if spots:
+            raise PostFailure(T["post_fail_secret"].format(where=f"{spots[0][0]} {spots[0][1]}번째 줄", kinds=spots[0][2]), code="SECRET_SHAPE_FOUND", kind="secret")
+        if not title:
+            raise PostFailure(T["post_fail_input"].format(field=T["post_im_title_label"]), code="CONTENT_INVALID", kind="input")
+        before = {name: item.status for name, item in project.variants.items()}
+        try:
+            changed = project.edit(title=title, source_content=body, now=self._next_stamp())
+        except AppError:
+            raise PostFailure(T["post_fail_input_plain"], code="CONTENT_INVALID", kind="input") from None
+        reset = tuple((name, before[name]) for name, item in project.variants.items() if item.status != before[name])
+        return PostOutcome("edited", self._detail(project), edit=EditResult(changed, request.revision, project.revision, reset))
+
     # ---- 글 흐름 1b: 복사 표시·발행 주소 기록·발행 기록·작업 로그 ----
     def _naver_project(self, project_id, platform, wanted):
         """네이버 블로그 하나의 변형이 `wanted` 상태일 때만 글을 돌려준다(아니면 상태 실패) — 서비스의 한 칸 이동 규칙을 흉내 낸다."""
@@ -305,4 +361,4 @@ class FakePostsProvider(PostsProvider):
         return WorkLogData(lines, 1 if lines else 0, 0, 0, True)
 
 
-__all__ = ["FakePostsProvider", "SCENARIOS", "fake_gates", "sample_text"]
+__all__ = ["FakePostsProvider", "SCENARIOS", "fake_gates", "fake_readable_chars", "sample_text"]

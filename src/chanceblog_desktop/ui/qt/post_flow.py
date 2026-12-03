@@ -1,6 +1,7 @@
 """글 검토 화면(글 흐름 1a, 결정 D-620 이후)의 앱 틀 쪽 동작 — `AppShell` 에 섞어 쓰는 묶음(`PostFlowMixin`). 눌림을 컨트롤러(`PostsController`)로 넘기고 작업 스레드의 결과를 받아 화면·대화상자를 다시 그린다.
 읽기(목록·글·파일)는 작업 스레드에서 돌고 쓰기(가져오기·검토 시작·승인·승인 취소)는 사용자가 단추를 눌렀을 때만 시작하는 작업 하나다 — 규칙(승인 조건·확인창·낡은 결과·입력 보존·복원 중 막기)은 모두 core 에 있고 여기에는 없다.
 입력 대화상자 둘(가져오기·Pages 검토 값)은 앱 틀의 `dialog` 에 얹는다. 어느 길로든(취소·Esc·성공·다른 대화상자로 바뀜) 닫히면 정리 훅이 칸의 글을 비운다. 앱을 닫을 때 가져오기 칸에 입력이 있으면 같은 대화상자 안에서 확인 줄이 먼저다.
+글 고치기(POSTEDIT, D-1060)는 대화상자가 아니라 글 상세 안의 편집 모드다(`post_edit_parts.py`) — 이 파일이 `글 고치기`·`저장`·`취소`·`처음 상태로`·세 갈래 확인창(저장 / 저장 안 하고 나가기 / 계속 고치기)·Esc·Ctrl+S 의 눌림을 컨트롤러로 넘긴다.
 이 파일에는 파일을 만지는 호출·네트워크·하위 프로세스·표준 출력이 없다 — 서비스는 어댑터(`ui/posts_adapter.py`)만 부른다.
 """
 from __future__ import annotations
@@ -11,6 +12,7 @@ from ..core import posts_view as pv
 from ..core.app_state import report_unexpected
 from ..core.posts import PAGES
 from ..core.text import T
+from .post_edit_parts import apply_status
 from .post_package_parts import RecordDialog
 from .post_parts import DIALOG_WIDTH, ImportDialog, PagesDialog
 from .workers import JobBridge
@@ -26,8 +28,10 @@ class PostFlowMixin:
         self.post_import_form = None                                                  # 열려 있는 '글 가져오기' 대화의 안쪽 부품(없으면 None)
         self.post_pages_form = None                                                   # 열려 있는 'Pages 검토 값' 대화의 안쪽 부품(없으면 None)
         self.post_record_form = None                                                  # 열려 있는 '발행 주소 기록' 대화의 안쪽 부품(없으면 None — 글 흐름 1b)
+        self._post_edit_after = None                                                  # 글 고치기 저장이 끝난 뒤 이어서 할 일(확인창에서 `저장` 을 골랐을 때 — 나가기·목록으로·앱 닫기)
         for name, loaded, failed, cancelled in (("posts_bridge", self._on_posts_loaded, self._on_posts_failed, self._on_posts_cancelled),
                                                 ("post_detail_bridge", self._on_post_detail_loaded, self._on_post_detail_failed, self._on_post_detail_cancelled),
+                                                ("post_source_bridge", self._on_post_source_loaded, self._on_post_source_failed, self._on_post_source_cancelled),
                                                 ("post_file_bridge", self._on_post_file_loaded, self._on_post_file_failed, self._on_post_file_cancelled),
                                                 ("posts_write_bridge", self._on_posts_written, self._on_posts_write_failed, self._on_posts_write_cancelled)):
             bridge = JobBridge(self)
@@ -45,6 +49,8 @@ class PostFlowMixin:
 
     def _posts_opened(self):
         """글 검토 화면을 열 때마다 목록(과 열어 둔 글)을 읽는다(읽기만 — 파일도 폴더도 만들지 않는다). 쓰는 중이면 읽지 않는다."""
+        if self.state.posts.edit_mode and not self.state.posts.pending_edit():
+            self.state.posts.edit_reset()                                             # 다른 화면에 갔다 왔다 — 고치던 칸은 이미 없다(떠날 때 고친 곳이 있으면 확인창이 먼저였다)
         self.state.posts.start_load(**self.posts_bridge.callbacks())
         if self.state.posts.open_id is not None:
             self.state.posts.reload_detail(**self.post_detail_bridge.callbacks())
@@ -67,7 +73,16 @@ class PostFlowMixin:
             self.notify(T["load_busy"])
 
     def post_close(self):
-        closed = self.state.posts.close_post()
+        posts = self.state.posts
+        if posts.edit_mode:                                                           # 글을 고치는 중이다 — 고친 곳이 있으면 세 갈래 확인창이 먼저고, 없으면 편집 모드를 그만두고 목록으로 간다
+            result = posts.request_cancel_edit()
+            if result == "ask":
+                self._post_edit_ask("leave", ("list", None))
+                return
+            if result == "busy":
+                self.notify(T["post_busy"])
+                return
+        closed = posts.close_post()
         self.render()
         if closed:
             self._restore_focus("post:row:" + closed)
@@ -79,6 +94,9 @@ class PostFlowMixin:
 
     def post_platform(self, key):
         if self.state.posts.select_platform(key):
+            if self.state.posts.edit_mode == "editing" and self._post_edit_card() is not None:
+                self._post_edit_chips()                                               # 칩 표시와 분량 줄만 그 자리에서 바꾼다 — 화면을 다시 그리면 칸의 커서·되돌리기 기록이 사라진다
+                return
             self.render()
             self._restore_focus("post:platform:" + key)
 
@@ -213,6 +231,12 @@ class PostFlowMixin:
         """창 닫기(X·Alt+F4)가 왔다 — 가져오기 칸에 입력이 있으면 닫지 않고 같은 대화 안에서 버릴지 먼저 묻는다 → 막았으면 True. 입력이 없으면 False(그대로 닫는다).
         가져오는 중이면 닫지 않고 한 줄로 알린다(쓰기는 끝난 뒤에 다시 닫는다)."""
         posts = self.state.posts
+        if posts.edit_dirty:                                                          # 고치던 글이 저장되지 않았다 — 창 닫기도 세 갈래 확인창이 먼저다(POSTEDIT, D-1060)
+            if posts.pending_edit():
+                self.notify(T["post_busy"])
+                return True
+            self._post_edit_ask("close", ("close", None))
+            return True
         if not posts.has_unsaved():
             return False
         form = self._post_import_live()
@@ -226,6 +250,222 @@ class PostFlowMixin:
         form.refresh()
         form.focus_confirm()
         return True
+
+    # ---- 글 고치기(POSTEDIT, D-1060) — 글 상세 안의 편집 모드. 원고는 작업 스레드가 글 그대로 읽고, 칸의 글은 컨트롤러가 받아 둔다 ----
+    def _post_edit_card(self):
+        """지금 그려진 편집 카드 부품(없으면 None) — 글 검토 화면이고 고치는 중일 때만이다."""
+        page = self.screen_widget
+        ui = getattr(page, "posts_ui", None) if self.state.page == "posts" else None
+        frame = getattr(ui, "editor", None)
+        return getattr(frame, "edit_card", None) if frame is not None and getattr(frame.edit_card, "title_input", None) is not None else None
+
+    def _post_edit_chips(self):
+        """고치는 동안 칩을 눌렀다 — 칩의 눌림 표시와 분량 줄(고른 플랫폼 기준)만 바꾼다."""
+        ui = getattr(self.screen_widget, "posts_ui", None)
+        review = getattr(ui, "review", None)
+        for key, chip in getattr(review, "chips", {}).items():
+            chip.setChecked(key == self.state.posts.platform)
+        apply_status(self._post_edit_card(), self.state.posts.edit_view())
+
+    def post_edit_open(self, where="body_start"):
+        """`글 고치기`·`이 글 고치기` — 고칠 글의 원고(제목·본문)를 작업 스레드에서 글 그대로 읽고, 다 읽으면 미리보기 자리에 편집 카드가 들어온다(`where`: 처음 포커스 — 분량이 모자라 열었으면 본문 끝)."""
+        status, _job = self.state.posts.start_edit(where, **self.post_source_bridge.callbacks())
+        if status == "started":
+            self.render()
+        elif status == "locked":
+            self.notify(T["post_fail_edit_locked"])
+        elif status == "busy":
+            self.notify(T["post_busy"])
+        return status
+
+    def post_copy_new(self):
+        """`복제해서 새 글로 가져오기` — 원고를 읽어 제목·본문이 채워진 글 가져오기 대화를 연다(같은 제목의 글이 있으면 대화 안에 한 줄 알린다 — 막지는 않는다)."""
+        if self.dialog.is_open:
+            return None
+        status, _job = self.state.posts.start_edit("body_start", True, **self.post_source_bridge.callbacks())
+        if status == "started":
+            self.render()
+        elif status == "busy":
+            self.notify(T["post_busy"])
+        return status
+
+    def post_edit_changed(self, title, body):
+        """칸의 글이 바뀌었다 — 컨트롤러가 글을 받아 두고, 분량 줄·고친 정도·단추의 켜짐만 그 자리에서 바꾼다(화면을 다시 그리지 않는다)."""
+        posts = self.state.posts
+        if posts.edit_text_changed(title, body):
+            apply_status(self._post_edit_card(), posts.edit_view())
+
+    def post_edit_reset(self):
+        """`처음 상태로` — 칸을 읽은 그대로의 글로 되돌린다(제목 칸·본문 칸 각각에서 Ctrl+Z 한 번으로 그 칸의 방금 고친 글로 다시 돌아갈 수 있다 — 두 칸 모두 한 번의 편집으로 바꾼다)."""
+        posts = self.state.posts
+        original = posts.edit_reset_text()
+        card = self._post_edit_card()
+        if original is None or card is None:
+            return None
+        card.replace_text(*original)
+        apply_status(card, posts.edit_view())
+        card.focus_for("body_start")
+        return original
+
+    def post_edit_cancel(self):
+        """`취소` — 고친 곳이 없으면 편집 모드만 그만두고, 있으면 세 갈래 확인창(저장 / 저장 안 하고 나가기 / 계속 고치기)이 먼저다."""
+        result = self.state.posts.request_cancel_edit()
+        if result == "closed":
+            self.render()
+            self._restore_focus("post:edit-open")
+        elif result == "ask":
+            self._post_edit_ask("cancel", ("cancel", None))
+        elif result == "busy":
+            self.notify(T["post_busy"])
+        return result
+
+    def post_edit_escape(self):
+        """Esc — 글을 고치는 중이고 확인창·대화가 떠 있지 않으면 `취소` 와 같다(고친 곳이 있으면 세 갈래 확인창) → 처리했으면 True. 확인창이 떠 있으면 그 창의 Esc 가 먼저다(`계속 고치기`)."""
+        if self.dialog.is_open or self.state.page != "posts" or not self.state.posts.edit_mode:
+            return False
+        self.post_edit_cancel()
+        return True
+
+    def post_edit_shortcut(self):
+        """Ctrl+S — 글을 고치는 중이면 저장한다 → 처리했으면 True(확인창이 떠 있으면 아무 일도 하지 않는다)."""
+        if self.state.page != "posts" or self.state.posts.edit_mode != "editing":
+            return False
+        if not self.dialog.is_open:
+            self.post_edit_save()
+        return True
+
+    def post_edit_save(self, after=None, by_choice=False):
+        """`저장`(Ctrl+S) — 칸의 글을 이때 한 번 읽어 컨트롤러에 넘긴다. **저장하면 '글 만듦' 으로 돌아가는 플랫폼이 있으면 확인창이 먼저**다(`by_choice` — 세 갈래 확인창의 `저장` 은 그 글에 같은 말이 이미 있어 다시 묻지 않는다).
+        `after` 는 저장이 끝난 뒤 이어서 할 일이다. 저장하지 못하면 고친 글은 칸에 그대로 있고 이유가 편집 카드 안에 보인다. **저장이 끝나지 않았으면 안내만 한다**(`PostsController.edit_save_unfinished` — 일감이 도는 중이거나 일감은 끝났지만 결과를 아직 못 받은 틈):
+        저장 확인창을 또 띄우지도, 도는 저장의 `after` 를 덮지도, 둘째 저장을 시작하지도 않는다. 이 막은 `저장`·Ctrl+S·세 갈래 확인창의 `저장` 만 닫는다 — 메뉴·Esc·창 닫기가 보는 `pending_edit()` 는 그 틈에 거짓이다(10-9 의 한계)."""
+        posts = self.state.posts
+        if posts.edit_mode != "editing":
+            return None
+        if posts.edit_save_unfinished():                                              # 저장이 이미 도는 중이거나 일감은 끝났지만 결과를 아직 못 받은 틈이다(S2-1·S3-1) — 같은 저장 확인창을 또 띄우면 저장이 끝난 뒤에도 그 낡은 창이 남아 `저장` 이 엉뚱한 말을 하고, 틈에서 둘째 저장이 시작되면 첫 저장의 이어서 할 일이 지워진다. 안내만 하고 아무것도 시작하지 않는다
+            self.notify(T["post_busy"])
+            return "busy"
+        if self.dialog.is_open and not by_choice:                                     # 다른 확인창이 떠 있다 — 접근성 동작으로 가려진 `저장` 이 눌려도 그 창이 먼저다(저장 확인을 건너뛰고 저장하지 않는다)
+            return "dialog-open"
+        card = self._post_edit_card()
+        if card is None:
+            return self._post_edit_no_card(after)
+        title, body = card.title_text(), card.body_text()
+        if self.state.save_blocked():
+            self._notify_restoring()
+            return "restoring"
+        posts.edit_text_changed(title, body)
+        if not posts.edit_dirty:
+            self.notify(T["post_edit_why_clean"])
+            return "unchanged"
+        dialog = posts.edit_save_dialog()
+        if dialog is not None and not by_choice:
+            self.show_dialog(dialog["title"], dialog["body"], ok=dialog["ok"], cancel=dialog["cancel"], on_ok=lambda: self._post_edit_start_save(after), safe_focus=True, on_cancel=posts.discard_edit_confirm)
+            return "asked"
+        return self._post_edit_start_save(after)
+
+    def _post_edit_no_card(self, after):
+        """고치던 글을 칸에서 읽을 수 없다(화면에 편집 카드가 없다 — 글 읽기가 실패해 오류 카드가 보이는 중이다) — **저장하지 못하는 `저장` 은 이유를 한 줄로 말한다**. 고친 글은 컨트롤러에 그대로 있고 글을 다시 읽으면
+        칸이 돌아온다. 이어서 하려던 일(`after` — 나가기·닫기)은 하지 않았다고 같은 알림이 말한다(말없이 버리지 않는다)."""
+        self.state.posts.discard_edit_leave()
+        self.notify(T["post_edit_no_card"].format(retry=T["post_retry"]) + (T["post_edit_no_card_after"] if after is not None else ""))
+        return "no-card"
+
+    def _post_edit_start_save(self, after):
+        posts = self.state.posts
+        if posts.edit_mode != "editing":                                              # 확인창이 떠 있는 사이 고치기가 끝났다(저장됨·버림·글이 없어짐) — 낡은 확인창의 `저장` 은 말없이 끝난다. '카드가 없다' 는 문장(R-3)은 고치는 중인데 카드만 화면에 없을 때의 말이다
+            return None
+        card = self._post_edit_card()
+        if card is None:
+            return self._post_edit_no_card(after)
+        self._post_edit_after = after
+        status, _job = posts.start_edit_save(card.title_text(), card.body_text(), **self.posts_write_bridge.callbacks())
+        if status == "started":
+            self.render()
+        else:
+            self._post_edit_after = None
+            if status == "restoring":
+                self._notify_restoring()
+            elif status == "busy":
+                self.notify(T["post_busy"])
+            elif status == "invalid":
+                apply_status(card, posts.edit_view())
+            elif status == "unchanged":
+                self.notify(T["post_edit_why_clean"])
+        return status
+
+    def _post_edit_ask(self, kind, after):
+        """고친 곳이 저장되지 않았다 — 세 갈래 확인창(처음 포커스는 `저장`, Esc 는 `계속 고치기`)."""
+        dialog = self.state.posts.edit_leave_dialog(kind)
+        if dialog is not None:
+            self._post_edit_leave_choices(dialog, after)
+
+    def _post_edit_leave_choices(self, dialog, after):
+        """세 갈래 확인창 — `저장`(저장한 뒤 `after` 를 이어 한다) / `저장 안 하고 나가기`(고친 글을 버리고 `after` 를 이어 한다) / `계속 고치기`(그대로 둔다). 메뉴로 떠나려 할 때(`go`)·앱을 닫을 때·`취소`·`목록으로` 가 함께 쓴다."""
+        posts = self.state.posts
+        handlers = {"save": lambda: self.post_edit_save(after=after, by_choice=True), "discard": lambda: self._post_edit_discard_then(after), "stay": None}
+        self.show_choice_dialog(dialog["title"], dialog["body"], [(choice["key"], choice["text"], choice["kind"], handlers[choice["key"]]) for choice in dialog["choices"]], first=dialog["first"], on_cancel=posts.discard_edit_leave)
+
+    def _post_edit_discard_then(self, after):
+        self.state.posts.edit_discard()
+        if after[0] == "cancel":
+            self.render()
+            self._restore_focus("post:edit-open")
+        else:
+            self._post_edit_continue(after)
+
+    def _post_edit_continue(self, after):
+        """고친 곳을 저장했거나 버린 뒤 하려던 일 — 화면 옮기기·목록으로·앱 닫기."""
+        kind, payload = after
+        if kind == "leave" and payload is not None:
+            payload()                                                                 # `go` 가 만들어 둔 이동 함수(`go(key, force=True)`)
+        elif kind == "list":
+            self.post_close()
+        elif kind == "close":
+            self.close()
+
+    # ---- 원고를 읽은 결과 받기 ----
+    def _on_post_source_loaded(self, source):
+        self._guarded(self._show_post_source_loaded, source, recover=self._recover_posts)
+
+    def _on_post_source_failed(self, failure):
+        self._guarded(self._show_post_source_failed, failure, recover=self._recover_posts)
+
+    def _on_post_source_cancelled(self):
+        self._guarded(self._show_post_source_failed, None, recover=self._recover_posts)
+
+    def _show_post_source_loaded(self, source):
+        kind, found = self.state.posts.apply_source(source)
+        if kind == "edit":
+            self._render_posts()
+            card = self._post_edit_card()
+            if card is not None:
+                if self.state.posts.edit_adopt_readback(card.title_text(), card.body_text()):       # 칸이 글을 조금 바꿔 돌려주면(줄 구분 글자·공백 글자·맨 앞 보이지 않는 글자) 칸의 글이 '고친 곳' 의 기준이다 — 안 쳤는데 고친 곳이 있다고 하지 않는다
+                    apply_status(card, self.state.posts.edit_view())
+                card.focus_for(self.state.posts.edit_focus)
+        elif kind == "copy":
+            self._post_open_copy(found)
+
+    def _show_post_source_failed(self, failure):
+        result = self.state.posts.apply_source_failed(failure)
+        if result == "gone":
+            self.state.posts.start_load(**self.posts_bridge.callbacks())              # 글이 사라졌다 — 목록을 다시 읽는다
+        if result != "ignored":
+            self._render_posts()
+
+    def _post_open_copy(self, source):
+        """읽은 원고로 글 가져오기 대화를 연다 — 제목·본문이 미리 채워져 있고 같은 제목의 글이 있으면 대화 안에 한 줄 알린다. 열 수 없으면(다른 대화·쓰는 중) 안내만 한다."""
+        posts = self.state.posts
+        self._render_posts()
+        if self.dialog.is_open or not posts.open_copy():
+            self.notify(T["post_busy"])
+            return None
+        form = ImportDialog(self, posts)
+        self.post_import_form = form
+        self._post_present(form, T["post_im_title"], self._post_import_discard)
+        form.fill(source.title, source.body)
+        form.refresh()
+        form.focus_start()
+        return form
 
     # ---- 읽은 파일·쓰기 결과 받기 ----
     def _on_post_file_loaded(self, outcome):
@@ -286,6 +526,8 @@ class PostFlowMixin:
             self.notify(T["post_fail_state"])
         elif status == "busy":
             self.notify(T["post_busy"])
+        elif status == "editing":
+            self.notify(T["post_edit_busy"])
 
     def _post_pages_discard(self):
         """Pages 값 대화가 닫히거나 바뀔 때(어느 길로든) — 칸의 값을 한 번 읽어 컨트롤러에 맡기고(이 앱을 연 동안만 기억한다 — 키 모양이 든 값은 기억하지 않는다) 칸을 비운다. 여러 번 불러도 같다."""
@@ -515,9 +757,14 @@ class PostFlowMixin:
         if todo.get("reload_list"):
             self.state.posts.start_load(**self.posts_bridge.callbacks())
         self._render_posts()
-        self._restore_focus({"imported": "post:back", "reviewed": "post:approve", "approved": "post:revoke", "revoked": "post:review", "copied": "post:record", "uncopied": "post:copied", "recorded": "post:copy:url"}.get(outcome.kind, ""))
+        self._restore_focus({"imported": "post:back", "reviewed": "post:approve", "approved": "post:revoke", "revoked": "post:review", "copied": "post:record", "uncopied": "post:copied", "recorded": "post:copy:url", "edited": "post:review"}.get(outcome.kind, ""))
+        if outcome.kind == "edited":
+            after, self._post_edit_after = self._post_edit_after, None                # 확인창에서 `저장` 을 골랐다면 저장이 끝난 뒤 이어서 나간다·닫는다
+            if after is not None:
+                self._post_edit_continue(after)
 
     def _show_posts_write_failed(self, failure):
+        self._post_edit_after = None                                                  # 저장하지 못했다 — 나가려던 일은 그만두고 고친 글은 칸에 그대로 둔다
         todo = self.state.posts.apply_write_failed(failure)
         for form in (self._post_import_live(), self._post_pages_live(), self._post_record_live()):
             if form is not None:
