@@ -92,8 +92,9 @@ class Base(unittest.TestCase):
         self.addCleanup(release.set)
         return release, started
 
-    def make(self, provider, size=(1366, 768)):
-        window = shell_module.AppShell(services.FakeHomeProvider(), posts=provider, file_picker=lambda parent, title, filters: "C:/예시 폴더/내 글.md", autoload=False)
+    def make(self, provider, size=(1366, 768), **shell_kwargs):
+        """창 하나를 만들어 글 검토로 간다. `shell_kwargs` 는 앱 틀에 그대로 넘긴다(예: 이동 규칙과 만나는 시험의 `seeds=` — 기본 시험은 아무것도 넘기지 않는다)."""
+        window = shell_module.AppShell(services.FakeHomeProvider(), posts=provider, file_picker=lambda parent, title, filters: "C:/예시 폴더/내 글.md", autoload=False, **shell_kwargs)
         window.resize(*size)
         window.show()
         self.addCleanup(window.close)

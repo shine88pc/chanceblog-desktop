@@ -8,10 +8,12 @@
   3) 저장이 실패하면 움직이지 않고 이유가 카드 안에 남으며, 그 뒤의 평범한 저장이 옛 '나가려던 일' 을 이어 하지 않는다. 저장이 도는 중에는 어느 메뉴를 눌러도 확인창 없이 안내만 한다.
   4) 고친 곳이 없던 편집 모드는 묻지 않고 함께 닫힌다. Esc: 고치는 중이면 `취소` 와 같고(고친 곳이 있으면 세 갈래), 고치지 않는 글 상세는 목록으로 간다 — 서로 부딪치지 않는다.
   5) **운영자 경로를 화면으로 끝까지**(실제 서비스): 주제 후보·초안 작성을 둘러본 뒤 글 가져오기 → 검토 시작 → 막힘 → 이 글 고치기 → 저장 안 한 채 다른 메뉴·같은 메뉴 → 확인 → 계속 고치기 / 버리기 / 저장 → 이어서 보기 → 다시 검토 → 승인할 수 있다.
+  6) **NAV 의 '쓰기가 끝난 뒤' 규칙과 만나는 곳**(`PostEditNavLeaveQtTest` 의 마지막 둘): Seed 확인창 `저장` 이 시작한 쓰기가 글을 고치는 동안 끝나도 고치는 카드를 끌어내지 않는다 · 떠난 사이 끝난 검토의 두 문장이 고치는 카드 위에 남지 않는다.
 """
 import importlib.util
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -25,7 +27,7 @@ from test_ui_qt_posts_edit import LONG, NL, OPERATOR_BODY, RAW_FIELDS, SHORT, Ba
 
 from chanceblog_desktop.content import status as st  # noqa: E402
 from chanceblog_desktop.ui import posts_adapter  # noqa: E402
-from chanceblog_desktop.ui.core import post_fake, posts, text  # noqa: E402
+from chanceblog_desktop.ui.core import post_fake, posts, seeds, text  # noqa: E402
 
 HAVE = importlib.util.find_spec("PySide6") is not None
 if HAVE:
@@ -33,6 +35,7 @@ if HAVE:
     from PySide6.QtGui import QTextCursor
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QAbstractButton, QWidget
+    from chanceblog_desktop.ui.qt import blog_parts
     from chanceblog_desktop.ui.qt import components as UI
 
 T = text.T
@@ -41,10 +44,27 @@ T = text.T
 class Base(EditBase):
     """글 고치기 시험의 부품(`test_ui_qt_posts_edit.Base`)에 이동 규칙을 누르는 도구를 더한 것 — 창을 만들면 시험이 끝날 때 고치던 글을 먼저 버려 창 닫기가 다시 묻지 않게 한다."""
 
-    def make(self, provider, size=(1366, 768)):
-        window = super().make(provider, size)
+    def make(self, provider, size=(1366, 768), **shell_kwargs):
+        window = super().make(provider, size, **shell_kwargs)
         self.addCleanup(lambda: (window.state.posts.edit_discard(), window.state.drafts.leave()))        # 나중에 등록한 것이 먼저 돈다 — 창 닫기(`window.close`)보다 앞이다
         return window
+
+    def hold_function(self, provider, name):
+        """공급자의 함수 `name` 을 시험이 쥔 문(`gate`)을 열어 줄 때까지 붙잡아 '도는 중' 을 만든다 — 이동 규칙(NAV)의 Qt 시험 `hold` 와 같다(Seed 가짜 공급자에는 글 공급자의 `hold_calls` 가 붙잡는 `_enter` 가 없다).
+        시간(`delay`)이 아니라 문이라 PC 부하와 상관없고, 문을 안 열어도 40초 뒤에는 스스로 풀려 일꾼이 남지 않는다. 시험이 끝날 때는(실패해도) 문을 열고 원래 함수를 되돌린다 — 이 등록이 창 닫기보다 나중이라 먼저 돈다."""
+        gate = threading.Event()
+        original = getattr(provider, name)
+
+        def held(*args, **kwargs):
+            gate.wait(40)
+            return original(*args, **kwargs)
+        setattr(provider, name, held)
+        self.addCleanup(lambda: (gate.set(), setattr(provider, name, original)))
+        return gate
+
+    def notices(self, window):
+        """화면에 보이는 안내 띠(`NoticeBar`)의 글 — 글 목록 위·글 상세 위에 같은 띠가 쓰인다."""
+        return [bar.text.plain_text() for bar in window.screen_widget.findChildren(blog_parts.NoticeBar)]
 
     def idle(self, window, seconds=15):
         state = window.state
@@ -210,7 +230,8 @@ class PostEditNavAskQtTest(Base):
 
 
 class PostEditNavLeaveQtTest(Base):
-    """묻고 난 뒤 — 버리고 가기·저장하고 가기·저장 실패·저장 중."""
+    """묻고 난 뒤 — 버리고 가기·저장하고 가기·저장 실패·저장 중. 그리고 NAV(297cb9d)의 '쓰기가 끝난 뒤' 규칙과 만나는 둘: 확인창 `저장` 으로 시작한 Seed 쓰기의 이어서 할 일이 고치는 카드를 끌어내지 않는다 ·
+    떠난 사이 끝난 검토의 두 문장(`navroot_review_away`·`navroot_resume_changed`)이 고치는 카드 위에 남지 않고 저장이 승인을 열지 않는다."""
 
     def test_discarding_through_another_menu_parks_the_post_in_read_form_and_nothing_of_the_edit_comes_back(self):
         for key in ("home", "topics", "history", "settings"):
@@ -325,6 +346,102 @@ class PostEditNavLeaveQtTest(Base):
         release.set()
         self.wait_write(window)
         self.assertEqual((provider.projects[project_id].revision, window.state.posts.edit_mode, window.state.page), (2, "", "posts"), "저장은 끝까지 끝난다")
+
+    def test_a_seed_dialog_save_that_ends_while_the_edit_card_is_open_never_pulls_you_back_to_seed_or_throws_the_edit_away(self):
+        """NAV(297cb9d)의 접점 — Seed 서랍의 세 갈래 확인창 `저장` 은 쓰기가 끝나면 '이어서 할 일'(`_nav_continue`)로 그 메뉴의 첫 화면으로 간다. 쓰기가 도는 동안 글 검토로 가서 글을 고치는 중이라면 끝났다고 끌려가면 안 된다:
+        끌려가는 이동은 `go(…, force=True)` 라 고친 글을 묻지 않고 버린다. 가드는 '이어서 할 일의 메뉴가 지금 보는 화면일 때만' 이고, 고치는 카드가 그 화면을 대신해도(글 검토 화면의 다른 입력) 지켜져야 한다 — 이동 규칙의 시험은 초안 작성만 본다."""
+        seed_provider = seeds.FakeSeedsProvider()
+        provider = post_fake.FakePostsProvider("empty")
+        project_id = provider.add_post("고칠 글", LONG)
+        window = self.make(provider, seeds=seed_provider)
+        gate = self.hold_function(seed_provider, "edit_seed")                                       # Seed 쓰기가 도는 동안을 문으로 붙잡는다 — 시간이 아니라 문이라 PC 부하와 상관없다
+        try:
+            self.visit(window, "seed")
+            window.seed_open("EX001")
+            self.settle(6)
+            window.seed_edit("reason", "고친 이유 시험")
+            self.settle(4)
+            self.assertTrue(window.state.seeds.surface_unsaved(), "서랍에 저장하지 않은 입력이 있다")
+            self.press(window, "seed", mouse=True)                                                  # 같은 메뉴를 다시 눌렀다 — 입력이 사라지니 세 갈래 확인창이 먼저다
+            self.assertEqual(self.choices(window), [T["navroot_choice_save"], T["navroot_choice_discard"], T["navroot_choice_stay"]])
+            self.dialog_key(window, "save").click()
+            self.settle(4)
+            self.wait_for(lambda: window.state.seeds.busy)
+            self.assertIsNotNone(window._nav_after, "확인창 `저장` 이 끝난 뒤에 할 일을 쥐고 있다")
+            window.nav_buttons["posts"].click()                                                     # 쓰기가 도는 동안 글 검토로 간다(묻는 것이 없는 이동)
+            self.wait_for(lambda: window.state.page == "posts" and window.state.posts.state != "loading" and not window.state.posts.loading)
+            self.settle(6)
+            self.assertTrue(window.state.seeds.busy, "Seed 쓰기는 아직 돌고 있다")
+            self.open_post(window, project_id)
+            card = self.start_edit(window)
+            self.type_more(window)
+            typed = card.body_text()
+            self.assertTrue(window.state.posts.edit_dirty)
+            gate.set()                                                                              # 이제 Seed 쓰기가 끝난다
+            self.wait_for(lambda: not window.state.seeds.busy and window.state.seeds.pending is None, 20)
+            self.wait_for(lambda: window._nav_after is None, 20)                                    # 이어서 할 일이 한 번 돌았다(한 차례 미룬 호출까지) — 가든 안 가든 쥐고 있던 것은 놓는다
+            self.settle(10)
+            posts_ = window.state.posts
+            self.assertEqual((window.state.page, posts_.open_id, posts_.edit_mode, posts_.edit_dirty, window.dialog.is_open, self.marks(window)), ("posts", project_id, "editing", True, False, ["posts"]),
+                             "(화면, 글, 고치는 중, 고친 곳이 있나, 확인창, 선택 표시) — 쓰기가 끝났다고 Seed 관리로 끌려가거나 고친 글이 확인 없이 버려지면 안 된다")
+            self.assertIs(window._post_edit_card(), card, "화면을 다시 그리지 않았다 — 칸의 커서·되돌리기 기록이 그대로다")
+            self.assertEqual(card.body_text(), typed)
+            self.assertEqual(provider.projects[project_id].revision, 1, "고치던 글은 저장되지 않았고 버려지지도 않았다")
+            self.assertIn("edit", " ".join(seed_provider.calls), "Seed 저장은 그대로 끝났다")
+            self.assertEqual((window.state.seeds.is_dirty("EX001"), window.state.seeds.notice), (False, ("ok", T["seeds_saved"])))
+            self.assertTrue(window.post_edit_shortcut(), "고치던 카드는 그 뒤에도 평범하게 저장된다")
+            self.wait_write(window)
+            self.assertEqual((provider.projects[project_id].revision, window.state.page, window.state.posts.edit_mode), (2, "posts", ""))
+        finally:
+            gate.set()
+            self.wait_for(lambda: not window.state.seeds.busy, 20)
+
+    def test_the_resume_sentence_after_a_result_that_ended_while_away_does_not_stay_over_the_edit_card_and_the_save_never_opens_the_approval(self):
+        """NAV(297cb9d)가 더한 두 문장과 글 고치기가 만나는 곳을 화면으로 — 다시 검토가 도는 중에 떠났다 오면 그 결과는 받지 않고(`navroot_review_away`) `이어서 보기` 는 옛 결과를 되돌리지 않은 이유를 한 줄로 말한다(`navroot_resume_changed`).
+        그 글을 바로 고치면 한 줄은 카드 위에 남지 않고, 저장해도 승인은 열리지 않는다 — 승인하려면 다시 검토한다. (순수 시험 `PostEditNavArrivalTest` 의 첫 시험과 같은 길을 실제 창으로 간다.)"""
+        window, provider, project_id = self.with_post(LONG, title="검토 뒤 고칠 글")
+        self.pages_review(window)                                                                    # 처음 검토 — 승인할 수 있다
+        self.assertTrue(window.state.posts.approval()[0])
+        buttons = self.buttons(window.screen_widget)
+        buttons[T["post_review_again"] if T["post_review_again"] in buttons else T["post_review_start"]].click()          # 다시 검토 — 값 대화에서 시작하되 도는 동안을 신호로 붙잡는다
+        self.settle()
+        form = window.post_pages_form
+        self.assertIsNotNone(form)
+        for name, value in RAW_FIELDS.items():
+            form.inputs[name].setText(value)
+        release, started = self.hold_calls(provider, "review_post")
+        form.start_button.click()
+        self.wait_for(lambda: window.state.posts.busy)
+        self.wait_for(started.is_set)
+        window.nav_buttons["home"].click()                                                          # 검토가 도는 중에 떠난다 — 글과 그때의 결과는 따로 둔다
+        self.settle(6)
+        self.assertEqual((window.state.page, window.state.resume.project_id, window.state.posts.busy), ("home", project_id, True))
+        release.set()                                                                               # 떠난 사이 검토가 끝난다
+        self.wait_write(window)
+        self.assertEqual((window.state.posts.review, window.state.posts.notice), (None, ("info", T["navroot_review_away"])), "열린 글이 없을 때 도착한 결과는 받아 두지 않고 한 줄로 알린다")
+        self.visit(window, "posts")
+        self.assertIn(T["navroot_review_away"], self.notices(window), "목록에서 왜 결과가 없는지 한 줄로 알린다")
+        self.press_resume_line(window)
+        self.check_read_form(window, project_id, 1)
+        self.assertIn(T["navroot_resume_changed"], self.notices(window), "왜 옛 결과를 가져오지 않았는지 한 줄로 말한다")
+        approve = self.buttons(window.screen_widget).get(T["post_approve"])
+        self.assertTrue(approve is None or not approve.isEnabled(), "옛 결과로 승인을 열지 않는다")
+        self.assertEqual(window.state.posts.approval(), (False, "post_res_lost"))
+        card = self.start_edit(window)
+        self.assertEqual(card.body_text(), LONG)
+        self.assertEqual([item for item in (T["navroot_resume_changed"], T["navroot_review_away"]) if item in self.notices(window)], [], "고치기를 시작하면 지난 안내는 거둔다 — 카드 위에 남지 않는다")
+        self.type_more(window, "한 줄 더. ")
+        card.save_button.click()
+        self.settle(6)
+        self.assertTrue(window.dialog.is_open, "검토 중이던 Pages 가 되돌아가므로 저장 확인창이 먼저다")
+        self.dialog_buttons(window)[T["post_edit_save_ok"]].click()
+        self.wait_write(window)
+        posts_ = window.state.posts
+        self.assertEqual((posts_.detail.revision, posts_.review, posts_.approve_asked, posts_.detail.platform(posts.PAGES).status), (2, None, None, st.DRAFT_GENERATED))
+        self.assertEqual(posts_.approval(), (False, "post_approve_why_none"))
+        self.assertNotIn(T["post_approve"], self.buttons(window.screen_widget), "승인하기 단추가 되살아나지 않았다")
+        self.assertNotIn("approve_post", provider.calls, "승인은 한 번도 시작되지 않았다")
+        self.assertEqual(self.marks(window), ["posts"])
 
 
 class PostEditNavPressQtTest(Base):
