@@ -460,8 +460,8 @@ def _action_bar(shell, vm, ui):
     ui.actions = {}
     for item, button in zip(vm["buttons"], bar.buttons, strict=True):
         bar.set_enabled(item["key"], item["enabled"], item["tip"])
-        if item["key"] == "save":
-            button.setAccessibleName(item["a11y"])                               # 읽는 이름은 단축키까지(`초안 저장하기(Ctrl+S)`) — 보이는 글자는 `저장`
+        if item["key"] in ("save", "bridge"):
+            button.setAccessibleName(item["a11y"])                               # 읽는 이름이 보이는 글자와 다른 단추 — `저장`(`초안 저장하기(Ctrl+S)`)·`글 검토로 보내기`(`초안을 글 검토로 보내기`, BRIDGE D-1070)
         if item["key"] not in ("open", "save", "bridge"):                         # 복사 단추 묶음(복사했어요 표시를 쓰는 것)만 — `글 검토로 보내기`(BRIDGE, D-1070)는 복사가 아니라 이동이다
             button.setProperty("base_text", item["a11y"])
             ui.copy[item["key"]] = button
