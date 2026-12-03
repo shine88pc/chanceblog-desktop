@@ -15,6 +15,7 @@
      144개 모양 가운데 CPU 시간이 가장 큰 것(`U+0F73`)도 0.6초 안팎이었다). `check_ai_reply` 는 잠자기도 입출력도 없는 순수 계산이라 CPU 시간이 곧 일의 양이다.
      한계: CPU 시간은 잠자기·입출력 기다림을 못 잰다 — 이 함수에는 그런 것이 없어 지금은 문제가 아니고, 생기면 이 시간 칸으로는 그 멈춤을 못 잡는다. 윈도의 CPU 시간 눈금은 약 16밀리초라 짧은 호출은 0.0 으로 읽히기도 하지만 한도 비교에는 문제가 없다.
 """
+import inspect
 import sys
 import time
 import unittest
@@ -62,6 +63,9 @@ def timed(reply, **kw):
 
 class PathologicalInputsTest(unittest.TestCase):
     def test_every_shape_at_the_body_limit_finishes_fast_with_a_verdict(self):
+        source = inspect.getsource(timed)                                       # 머리 설명 7) — 시간 칸은 CPU 시간이다. 벽시계(perf_counter)로 되돌리면 느린 PC 에서 일이 늘지 않았는데도 거짓으로 빨개진다
+        self.assertIn("process_time", source, "timed() 가 CPU 시간(time.process_time)으로 재지 않는다 — 머리 설명 7)")
+        self.assertNotIn("perf_counter", source, "timed() 가 벽시계(perf_counter)로 돌아갔다 — 머리 설명 7)")
         for name, reply in shapes(BODY).items():
             with self.subTest(shape=name):
                 self.assertLessEqual(len(reply), BODY)

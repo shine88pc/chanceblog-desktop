@@ -283,8 +283,8 @@ def first_paragraph(text):
 
 
 def clauses(text):
-    """글을 절로 가른다 — 마침표 뒤 공백·번호 표(①…)·줄바꿈에서 자른다."""
-    return [part.strip() for part in re.split(r"(?<=[.!?])\s+|\s+(?=[①-⑪]\s)|\n", text) if part and part.strip()]
+    """글을 절로 가른다 — 마침표 뒤 공백·번호 표(①…)·표 칸 경계(` | `)·줄바꿈에서 자른다. 표 칸 경계를 자르지 않으면 한 칸의 거짓 약속이 같은 줄 다른 칸의 '없다' 에 가려진다."""
+    return [part.strip() for part in re.split(r"(?<=[.!?])\s+|\s+(?=[①-⑪]\s)|\s+\|\s+|\n", text) if part and part.strip()]
 
 
 @lru_cache(maxsize=None)
@@ -1417,6 +1417,7 @@ D1107_FIFTH_CONFIRMED = (
 NAVER_PROMISE = "네이버 경로에도 AI 흘림·제목 금칙·구조 관문을 거는 일"                 # ⑤ 가 AI-4 의 일로 적었지만 하지 않은 말 — D-1116 ⑦ 이 같은 글자로 따와 덮는다
 D1116_OVERRIDE_HEAD = "⑦ D-1107 ⑤ 를 덮는다"
 D1116_OVERRIDE_PARTS = (NAVER_PROMISE, "이 갈래가 하지 않았다", "이 행이 덮으며", "새 결정으로 정한다")
+D1107_STATUS_NOTE = "⑤ 의 네이버 경로 약속은 D-1116 ⑦ 이 덮는다"              # D-1107 상태 칸에 붙인 말 — 결정 칸은 고치지 않으므로 읽는 이를 D-1116 으로 보내는 길은 상태 칸에 둔다
 # AI_QUALITY 4절에서 '지금 어디에 있나' 칸이 관문 함수가 표를 건다고 현재형으로 말하는 줄 — (줄 머리, 같은 칸에 붙어 있어야 하는 말)
 QUALITY_GATE_ROWS = (
     ("| 6 AI 흘림 | ", "이 표는 관문 함수(`check_ai_reply`) 안에서만 쓰이고 관문 함수는 어느 화면·흐름에도 연결되지 않았다"),
@@ -1549,11 +1550,12 @@ class Ai4GateFactsTest(unittest.TestCase):
         bad = (
             "관문 함수는 이미 화면에 연결됐다.", "이 함수가 AI 의 답에 적용된다.", "관문이 결과에 적용됐다.", "관문 함수는 흐름에서 쓰인다.",
             "관문 함수는 AI 글쓰기 화면에 연결되어 있다.", "이 함수는 AI 의 답에 적용되어 있다.",
+            "| 관문 함수는 AI 글쓰기 화면에 연결되어 있다 | 이 칸의 시험은 없다 |",      # 표 칸 — 다른 칸의 '없다' 가 같은 줄의 거짓 약속을 가리지 못한다
         )
         good = (
             "관문 함수는 아직 어느 화면·흐름에도 연결되지 않았다.", "연결은 뒤따르는 구현 갈래가 한다.", "AI 의 답에 관문을 건다고 말하는 문장은 연결되기 전까지 계획이다.",
             "(예외는 8절의 관문 함수 하나뿐이다 — 구현·시험됐지만 어느 화면·흐름에도 연결되지 않았다)", "글에 잇는 일은 아직 없다.",
-            "관문 함수는 어느 화면에도 연결되어 있지 않다.",
+            "관문 함수는 어느 화면에도 연결되어 있지 않다.", "| 관문 함수는 어느 화면에도 연결되어 있지 않다 | 이 칸의 시험은 있다 |",
         )
         for text in bad:
             with self.subTest(bad=text):
@@ -1583,10 +1585,14 @@ class Ai4GateFactsTest(unittest.TestCase):
         """확정 행(D-1107)의 결정 칸은 고치지 않는다 — 표 머리 규칙 '바꾸려면 새 행으로 덮는다(지우지 않는다)'. 구현 상황은 상태 칸과 D-1116 ⑦ 이 말하고, ⑤ 는 M160 의 확정 원문 그대로다."""
         self.assertIn("바꾸려면 새 행으로 덮는다(지우지 않는다)", read("docs/DECISIONS.md"))
         self.assertEqual(segment("D-1107", "⑤"), D1107_FIFTH_CONFIRMED, f"docs/DECISIONS.md:{row_line('D-1107')} D-1107 ⑤ 가 확정 원문(M160)과 다르다 — 확정 행의 결정 칸은 고치지 않고 새 행(D-1116 ⑦)이 덮는다. 구현 상황은 상태 칸에만 적는다")
+        promise = D1107_FIFTH_CONFIRMED.split(". ", 1)[1]                      # ⑤ 의 둘째 문장 — 하지 않은 일을 AI-4 의 몫으로 적은 옛 약속(통째)
+        times = read("docs/DECISIONS.md").count(promise)
+        self.assertEqual(times, 1, f"docs/DECISIONS.md: D-1107 ⑤ 의 옛 약속 문장이 {times}번 나온다 — D-1107 ⑤ 안에 정확히 한 번이어야 한다. 다른 칸(D-1116 ⑥ 같은 곳)이 그 문장을 되풀이하면 약속이 다시 생긴 것처럼 읽힌다 — 덮는 말은 NAVER_PROMISE 만 따와 적는다")
 
     def test_d1116_overrides_the_naver_promise_of_d1107_fifth_in_its_own_row(self):
         """⑤ 가 AI-4 의 일로 적은 '네이버 경로에도 … 거는 일' 은 하지 않았다 — D-1116 이 같은 글자로 따와 '이 갈래가 하지 않았다·이 행이 덮으며' 라고 적는다(새 행 번호 없이 그 행 안에서)."""
         self.assertIn(NAVER_PROMISE, segment("D-1107", "⑤"), "D-1107 ⑤ 에서 덮을 말(NAVER_PROMISE)이 사라졌다 — 이 시험의 값도 확정 원문과 맞춘다")
+        self.assertIn(D1107_STATUS_NOTE, status_of(row("D-1107")), f"docs/DECISIONS.md:{row_line('D-1107')} D-1107 상태 칸에 '{D1107_STATUS_NOTE}' 가 없다 — 확정 행의 결정 칸은 고치지 않으므로 읽는 이를 D-1116 ⑦ 로 보내는 말은 상태 칸에 둔다")
         text = row("D-1116")
         where = f"docs/DECISIONS.md:{row_line('D-1116')} D-1116"
         self.assertEqual(read("docs/DECISIONS.md").count(D1116_OVERRIDE_HEAD), 1, f"'{D1116_OVERRIDE_HEAD}' 칸은 D-1116 에 한 번만 있어야 한다 — 확정 행 D-1107 ⑤ 를 새 번호 없이 D-1116 이 덮는다")
