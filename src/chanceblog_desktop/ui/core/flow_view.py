@@ -77,9 +77,11 @@ class FlowGuide:
 
     # ---- 알림의 정직 -------------------------------------------------------------------------------------------------------------------
     def guard(self, notice, family, status):
-        """알림 사전 `{"level", "text"}`(또는 None) → 지금 (가족, 상태)·월드에서 참인 알림(아니면 None). 단추를 부르는 문장은 그 단추가 없는 월드에서 다른 문장으로 바뀐다."""
+        """알림 사전 `{"level", "text"}`(또는 None) → 지금 (가족, 상태)·월드에서 참인 알림(아니면 None). 단추를 부르는 문장은 그 단추가 없는 월드에서 다른 문장으로 바뀐다. **실패(`error`) 알림은 그대로 둔다.**"""
         if not notice or not notice.get("text"):
             return None
+        if notice.get("level") == "error":
+            return notice                          # 실패·거절을 알리는 글은 상태를 말하는 문장이 아니다 — 어떤 상태·월드에서도 가리지 않는다(숨으면 사용자는 아무 말도 못 듣는다)
         world = self.world()
         text = fr.notice_text(notice["text"], world)
         if not fr.claim_ok(text, family, status, world):

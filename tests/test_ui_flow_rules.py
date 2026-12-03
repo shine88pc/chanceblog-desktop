@@ -345,14 +345,21 @@ class ClaimsTest(unittest.TestCase):
                     for world in self.WORLDS.values():
                         self.assertEqual({fr.CLAIMS[key](family, status, world) for key in keys}, {fr.CLAIMS[keys[0]](family, status, world)}, keys)
 
-    def test_a_fixed_text_is_found_by_its_own_words_and_a_longer_text_that_starts_with_it_too(self):
+    def test_a_table_text_is_found_as_the_whole_sentence_and_a_text_that_merely_starts_with_it_is_not(self):
+        # 처음에는 '같거나 표의 글로 시작하면' 그 문장이었다(접두어 일치) — 참인 실패·거절 알림이 가려질 수 있어 글 전체가 같을 때만으로 바꿨다(자세한 짝·소스 훑기는 `test_ui_flow_claims.py`).
         for key in fr.CLAIMS:
-            found = fr.claim_key(T[key].split("{", 1)[0] or T[key])
+            if "{" in T[key]:
+                continue
+            found = fr.claim_key(T[key])
             self.assertIsNotNone(found, key)
-        self.assertEqual(fr.claim_key(T["bg_saved_done"] + " 참고할 일이 있어요."), fr.claim_key(T["bg_saved_done"]))
+            self.assertEqual(T[found], T[key], key)
+            self.assertIsNone(fr.claim_key(T[key] + " 덧붙인 말이에요."), f"{key}: 표의 글로 시작만 하는 글은 그 문장이 아니다")
+        self.assertEqual(fr.claim_key(T["bg_saved_done"] + " " + T["bg_saved_notes"]), fr.claim_key(T["bg_saved_done"]), "저장 알림 뒤에 정해 둔 덧붙임이 붙은 글은 그 저장 문장이다")
+        self.assertIsNone(fr.claim_key(T["bg_saved_done"] + " 참고할 일이 있어요."), "정해 두지 않은 덧붙임은 받지 않는다")
         self.assertIsNone(fr.claim_key(""))
         self.assertIsNone(fr.claim_key(None))
         self.assertIsNone(fr.claim_key("올리지 못했어요. 인터넷 연결을 확인해 주세요."), "상태를 말하지 않는 글은 표에 없다")
+        self.assertIsNone(fr.claim_key(T["pg_fail_merge_limit"]), "병합 한도 실패 알림은 '병합을 기다리는 글이 이미 …' 안내가 아니다(접두어 일치가 이 알림을 가렸다)")
 
     def test_the_hand_written_truth_table_for_the_notices_the_old_screen_left_stale(self):
         open_, closed = self.WORLDS["open"], self.WORLDS["closed"]

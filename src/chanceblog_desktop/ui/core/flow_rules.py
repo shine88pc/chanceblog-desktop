@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import re
 from collections import namedtuple
 
 from ...content import status as st
@@ -269,18 +270,32 @@ CLAIMS = {
 }
 RETIRED = ("post_review_after_note",)                                                  # 상태별 문장으로 바뀌어 더는 화면에 쓰지 않는 글 — 시험이 어느 상태·월드에서도 보이지 않음을 확인한다
 REWRITE = {"pg_merge_done": ("pages_site", "flow_notice_merge_done_off")}              # (알림 열쇠) → (필요한 스위치, 닫혔을 때 대신 낼 열쇠) — 단추를 부르는 문장은 그 단추가 없는 월드에서 다른 문장이 된다
-_BY_TEXT = None
+EXTENSIONS = {"bg_saved_done": ("bg_saved_adopted", "bg_saved_unverified", "bg_saved_notes")}   # 컨트롤러가 뒤에 문장을 이어 붙이는 표의 글(`blogger_view.apply_write_ok` — 이 순서, 사이는 빈칸 하나) — 덧붙임을 받는 유일한 문장
+SLOT_SHAPE = {"n": r"\d+", "url": r"\S+"}                                                          # 끼우는 자리의 모양 — 정해 둔 모양만 맞고 나머지는 한 줄 안의 아무 글
+_MATCHERS = None
+
+
+def _pattern(text):
+    """표의 글 → 정규식 조각: 글자는 그대로, `{이름}` 자리는 그 모양(`SLOT_SHAPE`)."""
+    parts = re.split(r"\{([a-z_]+)\}", text)
+    return "".join(re.escape(part) if index % 2 == 0 else SLOT_SHAPE.get(part, r"[^\n]+?") for index, part in enumerate(parts))
+
+
+def _matchers():
+    global _MATCHERS
+    if _MATCHERS is None:
+        ordered = sorted((key for key in CLAIMS if key in T), key=lambda key: key not in EXTENSIONS)            # 덧붙임을 받는 열쇠를 먼저 — 글이 같은 짝이 있어도 같은 글은 늘 같은 열쇠로 분류된다
+        _MATCHERS = [(re.compile(_pattern(T[key]) + "".join(f"(?: {_pattern(T[extra])})?" for extra in EXTENSIONS.get(key, ()))), key) for key in ordered]
+    return _MATCHERS
 
 
 def claim_key(text):
-    """알림·안내 글 → 표에 있는 문장 열쇠(없으면 None). 글이 같거나 표의 글로 **시작**하면(`bg_saved_done` 뒤에 붙는 덧붙임) 그 열쇠 — 가장 긴 것이 이긴다. 값을 끼우는 글(`{url}` …)은 끼우는 자리 앞까지가 같으면 된다."""
-    global _BY_TEXT
-    if _BY_TEXT is None:
-        _BY_TEXT = sorted(((T[key].split("{", 1)[0], key) for key in CLAIMS if key in T and len(T[key].split("{", 1)[0]) >= 6), key=lambda item: -len(item[0]))
+    """알림·안내 글 → 표에 있는 문장 열쇠(없으면 None). **글 전체**가 표의 글과 같을 때만 그 열쇠다 — 끼우는 자리(`{n}`·`{url}`)는 그 모양대로, 뒤에 덧붙는 글은 `EXTENSIONS` 의 것만.
+    표의 글로 '시작' 만 하는 다른 글은 그 문장으로 오해받지 않는다(총괄 점검 — 접두어 일치는 참인 실패·거절 알림을 상태 문장으로 분류해 가릴 수 있었다: 병합 한도 실패가 '병합을 기다리는 글이 이미 …' 안내로 읽혔다)."""
     if not isinstance(text, str) or not text:
         return None
-    for head, key in _BY_TEXT:
-        if text == T[key] or text.startswith(head):
+    for matcher, key in _matchers():
+        if matcher.fullmatch(text):
             return key
     return None
 
@@ -300,5 +315,5 @@ def notice_text(text, opened):
     return text
 
 
-__all__ = ["ACTIONS", "CLAIMS", "CTX_REVIEW", "Ctx", "FINISHED", "LISTED", "NAVER", "OUTSIDE", "PAGES", "BLOGGER", "REWRITE", "RETIRED", "ROWS", "STAGES", "STAGE_TEXT", "STEPS", "STEP_OF", "TONES", "after_text", "claim_key",
+__all__ = ["ACTIONS", "CLAIMS", "CTX_REVIEW", "Ctx", "FINISHED", "LISTED", "NAVER", "OUTSIDE", "PAGES", "BLOGGER", "EXTENSIONS", "REWRITE", "RETIRED", "ROWS", "SLOT_SHAPE", "STAGES", "STAGE_TEXT", "STEPS", "STEP_OF", "TONES", "after_text", "claim_key",
            "claim_ok", "family_of", "notice_text", "row_of", "row_phrase", "stage_items", "step_for", "step_text"]
