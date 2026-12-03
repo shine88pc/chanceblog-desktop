@@ -30,7 +30,8 @@ from test_ui_drafts_core import CATALOG, GENERIC, target_of  # noqa: E402
 
 from chanceblog_desktop import capabilities  # noqa: E402
 from chanceblog_desktop.content import status as st  # noqa: E402
-from chanceblog_desktop.ui.core import app_state, candidate_rules as crules, drafts, nav_root, nav_text, post_fake, services, text  # noqa: E402
+from chanceblog_desktop.ui.core import app_state, backups, candidate_rules as crules, drafts, nav_root, nav_text, post_fake, services, text  # noqa: E402
+from chanceblog_desktop.ui.core.pages import PagesOutcome  # noqa: E402
 from chanceblog_desktop.ui.core.posts import PAGES, ReviewReport  # noqa: E402
 
 UI_DIR = ROOT / "src" / "chanceblog_desktop" / "ui"
@@ -126,6 +127,20 @@ def press_resume(state):
         job.join(10)
         state.posts.apply_detail(results["ok"])
     return status
+
+
+BACKUP_NAME = backups.sample_rows()[0].name                                      # 가짜 공급자의 첫 백업 — 복원할 수 있는 줄
+
+
+def run_backup(state, starter):
+    """설정의 백업 쓰기 하나(`starter` 는 컨트롤러의 `start_create`·`start_restore`·`start_revert` 를 부르는 함수)를 진짜 작업 스레드에서 돌려 끝난 결과를 컨트롤러에 넘긴다(화면이 시그널로 하는 일) → `("ok", 결과)` 또는 `("err", 실패)`."""
+    results = []
+    status, job = starter(on_done=lambda result, _payload: results.append(("ok", result)), on_error=lambda failure, _payload: results.append(("err", failure)))
+    assert status == "started", status
+    job.join(10)
+    kind, value = results[0]
+    (state.backups.apply_write_ok if kind == "ok" else state.backups.apply_write_failed)(value)
+    return kind, value
 
 
 class RootRuleTableTest(unittest.TestCase):
@@ -465,6 +480,66 @@ class ProtectionTest(unittest.TestCase):
             self.assertFalse(state.blogs.surface_unsaved())
             self.assertFalse(state.blogs.to_root(), "저장하는 중에는 아무것도 하지 않는다")
 
+    def blog_save_in_the_gap(self, conflict=False):
+        """블로그 저장을 시작해 작업은 끝났지만 결과는 아직 화면 상태에 넣지 않은 틈(화면 슬롯이 돌기 전)을 만든다 → (화면 상태, 결과 칸)."""
+        state = loaded_state()
+        at(state, "blogs")
+        state.blogs.edit("intro", "저장 전 소개")
+        if conflict:
+            state.blogs.provider.revision += 1                               # 다른 곳에서 먼저 바뀐 것처럼 — 저장이 거절된다
+        results = {}
+        status, job = state.blogs.start_save(on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
+        self.assertEqual(status, "started")
+        job.join(10)
+        self.assertEqual((state.blogs.busy, state.blogs.pending is not None), (False, True), "작업은 끝났고 결과는 아직 화면 상태에 없다")
+        return state, results
+
+    def test_the_gap_after_a_blog_save_ended_and_before_its_result_is_applied_counts_as_still_saving(self):
+        """검증 S F15 — 그 틈에 같은 메뉴를 다시 누르면 입력이 남은 것으로 보여 확인창이 떴고, 결과가 들어와도(저장했어요) 열린 확인창이 '저장하지 않은 블로그 정보가 있어요' 로 남았다(입력 손실은 없었다).
+        틈은 쓰는 중과 같게 본다 — 묻지도 가지도 않고, 결과가 들어온 뒤에는 버릴 입력이 없으니 묻지 않고 간다."""
+        state, results = self.blog_save_in_the_gap()
+        self.assertTrue(state.blogs.is_dirty("naver_a"), "결과가 아직 안 들어와 입력은 저장 전 모습이다")
+        self.assertFalse(state.blogs.surface_unsaved())
+        self.assertIsNone(state.root_guard("blogs"), "틈에는 확인창이 없다")
+        self.assertFalse(state.blogs.to_root(), "결과가 들어오기를 기다린다 — 폼을 건드리지 않는다")
+        state.to_root("blogs")                                               # 화면 틀이 부르는 길도 같다
+        self.assertTrue(state.blogs.is_dirty("naver_a"), "입력도 그대로다")
+        state.blogs.apply_write_ok(results["ok"])                            # 화면 슬롯이 결과를 넣었다
+        self.assertEqual((state.blogs.pending, state.blogs.notice[0], state.blogs.has_unsaved()), (None, "ok", False))
+        self.assertIsNone(state.root_guard("blogs"), "저장됐으니 버릴 입력이 없다")
+        self.assertTrue(state.to_root("blogs"))
+
+    def test_when_the_blog_save_in_the_gap_fails_the_input_is_still_there_and_the_confirm_comes_back_with_a_true_sentence(self):
+        state, results = self.blog_save_in_the_gap(conflict=True)
+        self.assertIsNone(state.root_guard("blogs"), "틈에는 확인창이 없다")
+        self.assertFalse(state.blogs.to_root())
+        state.to_root("blogs")
+        self.assertTrue(state.blogs.is_dirty("naver_a"), "틈에 눌러도 입력은 그대로다")
+        state.blogs.apply_write_failed(results["failed"])                    # 저장이 거절됐다 — 입력은 그대로 남는다
+        self.assertEqual((state.blogs.pending, state.blogs.has_unsaved(), state.blogs.surface_unsaved()), (None, True, True))
+        dialog = state.root_guard("blogs")
+        self.assertIsNotNone(dialog, "이제는 정말 저장하지 못한 입력이 있다 — 다시 누르면 묻는다")
+        self.assertEqual(dialog["title"], T["navroot_blogs_title"])
+        self.assertFalse(state.to_root("blogs"))
+        self.assertTrue(state.blogs.is_dirty("naver_a"), "입력은 그대로다")
+
+    def test_the_same_gap_after_a_seed_save_ended_counts_as_still_saving_and_the_input_is_never_lost(self):
+        state = loaded_state()
+        at(state, "seed")
+        state.seeds.open_detail("EX001")
+        state.seeds.edit("reason", "고친 이유")
+        results = {}
+        status, job = state.seeds.start_save(on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
+        self.assertEqual(status, "started")
+        job.join(10)
+        self.assertEqual((state.seeds.busy, state.seeds.pending is not None), (False, True), "작업은 끝났고 결과는 아직 화면 상태에 없다")
+        self.assertTrue(state.seeds.is_dirty("EX001"))
+        self.assertFalse(state.seeds.surface_unsaved())
+        self.assertIsNone(state.root_guard("seed"), "틈에는 확인창이 없다")
+        state.seeds.apply_write_ok(results["ok"])                            # 화면 슬롯이 결과를 넣었다
+        self.assertEqual((state.seeds.pending, state.seeds.has_unsaved()), (None, False), "저장됐다")
+        self.assertIsNone(state.root_guard("seed"), "버릴 입력이 없다")
+
     def test_the_blog_first_screen_keeps_a_save_notice_when_nothing_was_thrown_away(self):
         state = loaded_state()
         at(state, "blogs")
@@ -708,7 +783,7 @@ class ResumeStaleTest(unittest.TestCase):
         self.fresh()
 
     def fresh(self):
-        self.state = loaded_state(posts=self.provider)
+        self.state = loaded_state(posts=self.provider, backups=backups.FakeBackupsProvider("interrupted"))      # 설정의 백업 컨트롤러가 있고 멈춘 복원 장면이라 복원도 되돌리기도 할 수 있다
         at(self.state, "posts")
         self.pid = first_post_id(self.state)
         self.assertEqual(open_post(self.state.posts, self.pid), "ok")
@@ -821,6 +896,72 @@ class ResumeStaleTest(unittest.TestCase):
         self.assertEqual(posts.epoch, start + 3, "화면 슬롯의 예상 못한 오류")
         self.state.pages.posts_changed()
         self.assertEqual(posts.epoch, start + 4, "Pages 쓰기 끝남")
+        controller = self.state.backups
+        controller.apply_loaded(controller.provider.load_backups(SAFE, NEVER))
+        self.assertEqual(run_backup(self.state, controller.start_create)[0], "ok")
+        self.assertEqual(posts.epoch, start + 4, "지금 백업(만들기)은 글 보관함을 바꾸지 않는다 — 읽기처럼 오르지 않는다")
+        self.assertEqual(run_backup(self.state, lambda **callbacks: controller.start_revert(confirmed=True, **callbacks))[0], "ok")
+        self.assertEqual(posts.epoch, start + 5, "멈춘 복원 되돌리기 끝남(고침 라운드 2 — 백업 복원은 이 앱 안의 쓰기다)")
+        self.assertEqual(run_backup(self.state, lambda **callbacks: controller.start_restore(BACKUP_NAME, confirmed=True, **callbacks))[0], "ok")
+        self.assertEqual(posts.epoch, start + 6, "복원 끝남")
+
+    def test_a_restore_or_a_revert_that_ends_while_you_are_away_also_keeps_the_old_result_from_coming_back(self):
+        """고침 라운드 2 F13 — 떠난 사이 설정에서 백업을 복원(또는 멈춘 복원을 되돌리기)하면 글 보관함이 통째로 바뀐다. 돌아와 `이어서 보기` 를 눌러도 옛 검토 결과는 되살아나지 않고 승인도 열리지 않는다."""
+        for label, start in (("복원", lambda controller, **callbacks: controller.start_restore(BACKUP_NAME, confirmed=True, **callbacks)),
+                             ("멈춘 복원 되돌리기", lambda controller, **callbacks: controller.start_revert(confirmed=True, **callbacks))):
+            with self.subTest(end=label):
+                self.fresh()
+                review_now(self.state, RAW_A)
+                self.assertTrue(self.approvable(), "처음 검토(A)는 승인할 수 있다")
+                self.assertTrue(self.state.nav("home"))                          # 떠난다 — 열린 글과 그때의 결과는 따로 둔다
+                controller = self.state.backups
+                controller.apply_loaded(controller.provider.load_backups(SAFE, NEVER))
+                before = self.state.posts.epoch
+                self.assertEqual(run_backup(self.state, lambda **callbacks: start(controller, **callbacks))[0], "ok")
+                self.assertEqual(self.state.posts.epoch, before + 1)
+                at(self.state, "posts")
+                self.assertIsNotNone(self.state.resume_view())
+                self.assertEqual(press_resume(self.state), "started")
+                posts = self.state.posts
+                self.assertIsNone(posts.review, "옛 결과(A)를 되돌리지 않는다")
+                self.assertEqual(posts.approval(), (False, "post_res_lost"))
+                self.assertIsNone(posts.approve_dialog(), "승인 확인창도 뜨지 않는다")
+                self.assertEqual(posts.start_approve()[0], "refused")
+                self.assertEqual(posts.notice, ("info", T["navroot_resume_changed"]), "왜 결과를 가져오지 않았는지 한 줄로 말한다")
+
+    def test_a_restore_that_fails_or_stops_also_raises_the_write_counter_but_a_backup_that_fails_does_not(self):
+        """복원이 실패·취소·예상 못 한 오류로 끝나도 일부 파일은 이미 바뀌었을 수 있어 세대 번호가 오른다. 지금 백업(만들기)은 어느 길로 끝나도 글 보관함을 바꾸지 않아 오르지 않는다. 연결은 `AppState` 가 한다(Pages 와 같은 모양)."""
+        posts, controller = self.state.posts, self.state.backups
+        self.assertEqual(controller.posts_changed.__func__, app_state.AppState._posts_epoch_up)
+        controller.apply_loaded(controller.provider.load_backups(SAFE, NEVER))
+        controller.provider.restore_failure = "restore"
+        start = posts.epoch
+        kind, failure = run_backup(self.state, lambda **callbacks: controller.start_restore(BACKUP_NAME, confirmed=True, **callbacks))
+        self.assertEqual((kind, failure.kind), ("err", "restore"))
+        self.assertEqual(posts.epoch, start + 1, "복원 실패")
+        controller.pending = {"kind": "restore", "name": BACKUP_NAME}
+        controller.apply_write_failed(None)                                      # 취소 — 셸이 `_show_backups_write_failed(None)` 로 넘기는 길
+        self.assertEqual(posts.epoch, start + 2, "복원 취소")
+        controller.pending = {"kind": "restore", "name": BACKUP_NAME}
+        controller.apply_unexpected(RuntimeError("예상 못 한 오류"))
+        self.assertEqual(posts.epoch, start + 3, "복원 슬롯의 예상 못 한 오류")
+        for label, end in (("만들기 실패·취소", lambda: controller.apply_write_failed(None)), ("만들기 슬롯의 예상 못 한 오류", lambda: controller.apply_unexpected(RuntimeError("예상 못 한 오류")))):
+            controller.pending = {"kind": "create", "name": ""}
+            end()
+            self.assertEqual(posts.epoch, start + 3, label)
+
+    def test_every_way_a_pages_write_can_end_raises_the_write_counter_by_one(self):
+        """Q F13 — 'GitHub 에 글 올리기'(Pages) 쓰기가 성공·실패·취소·예상 못 한 오류 어느 길로 끝나도 세대 번호가 하나 오른다(`PagesController._finish()` 한 곳이 네 길을 지나며 `AppState` 가 이어 둔 후크를 부른다).
+        앞의 시험은 후크를 직접 불렀다 — 이 시험은 컨트롤러의 끝내는 길을 지난다."""
+        pages = self.state.pages
+        ends = (("성공", lambda: pages.apply_write_ok(PagesOutcome("access_ok"))), ("실패", lambda: pages.apply_write_failed(None)),
+                ("취소", pages.apply_write_cancelled), ("예상 못 한 오류", lambda: pages.apply_write_unexpected(RuntimeError("예상 못 한 오류"))))
+        for label, end in ends:
+            with self.subTest(end=label):
+                pages.pending = {"kind": "connect"}                              # 쓰기가 도는 중이었다
+                before = self.state.posts.epoch
+                end()
+                self.assertEqual(self.state.posts.epoch, before + 1)
 
     def test_the_comeback_with_no_write_in_between_still_brings_the_result_back_even_after_reads(self):
         """R1 — 의도한 이어 보기는 그대로다: 그 사이 쓰기가 없으면(읽기뿐) 받아 둔 결과가 그대로 돌아와 승인할 수 있다."""

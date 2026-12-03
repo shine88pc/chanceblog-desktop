@@ -88,7 +88,7 @@ class PostsController:
         self.notice = None                                   # (수준, 글) — 마지막 동작의 결과
         self.pending = None                                  # 돌고 있는 쓰기: {"kind", …}
         self.approve_asked = None                            # 확인창을 보인 승인 (글 번호, 플랫폼, 판) — 이것과 같은 승인만 시작한다
-        self.epoch = 0                                       # 쓰기가 끝날 때마다 오른다 — 그 전에 시작한 읽기의 결과는 낡은 것이라 받지 않는다
+        self.epoch = 0                                       # 쓰기가 끝날 때마다 오른다 — 그 전에 시작한 읽기의 결과는 낡은 것이라 받지 않는다. 새 쓰기(글 고치기 저장 포함)는 끝날 때 올려야 이어서 보기 방어가 선다(`nav_root.py`·D-1054)
         # 대화상자
         self.import_open = False
         self.import_kind = "markdown"

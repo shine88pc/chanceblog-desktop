@@ -302,8 +302,8 @@ class SeedsController:
     # ---- 같은 메뉴를 다시 눌러 첫 화면으로 갈 때(NAV, D-1050) — 눈앞의 서랍 하나만 본다 ----
     def surface_unsaved(self):
         """지금 열려 있는 서랍에 저장하지 않은 입력이 있나 — 첫 화면으로 가며 서랍을 닫을 때의 질문이다. 서랍이 닫혀 있으면(닫은 채 남아 있는 입력은 눈에 안 보인다) 없고, 쓰는 중이면 없다(저장이 끝나기를 기다린다).
-        앱 닫기 질문(`has_unsaved`)은 닫힌 서랍의 입력까지 세지만 이 질문은 눈앞의 서랍만 센다."""
-        if self.drawer is None or self.data is None or self.busy:
+        쓰기 작업은 끝났는데 결과를 아직 화면 상태에 넣지 못한 틈(`pending` 이 남은 때)도 쓰는 중과 같다(검증 S F15). 앱 닫기 질문(`has_unsaved`)은 닫힌 서랍의 입력까지 세지만 이 질문은 눈앞의 서랍만 센다."""
+        if self.drawer is None or self.data is None or self.busy or self.pending is not None:
             return False
         if self.drawer[0] == "new":
             return self.new_dirty()

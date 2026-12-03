@@ -127,6 +127,7 @@ def broken_text(problem):
 
 class BackupController:
     restore_gate = None                                      # 복원이 바꾸는 파일에 쓰는 다른 일이 도는 중이면 참을 돌려주는 함수 — `AppState` 가 이어 준다(F030: 그런 일이 도는 동안은 복원을 시작하지 않는다)
+    posts_changed = None                                     # 복원(또는 멈춘 복원 되돌리기)이 끝났을 때 부르는 함수 — 글 보관함이 통째로 바뀌었을 수 있다. `AppState` 가 이어 준다(글 검토의 쓰기 세대 번호를 올려, 복원 전에 따로 둔 옛 검토 결과가 되살아나지 않게 한다 — NAV D-1054). 지금 백업(만들기)은 읽기만 해서 부르지 않는다
 
     def __init__(self, provider, runner):
         self.provider, self.runner = provider, runner
@@ -288,11 +289,17 @@ class BackupController:
             number = 0.0                                         # 숫자가 아닌 값(NaN·무한대)은 0 으로 — 막대가 깨지지 않게
         self.progress = (min(max(number, 0.0), 1.0), _shown(text, 80) if isinstance(text, str) else "")
 
+    def _restore_ended(self):
+        """복원이 끝났다 — 성공이든 실패든(실패·취소여도 일부 파일은 이미 바뀌었을 수 있다) 글 검토가 그 전에 받아 둔 결과를 믿지 않게 알린다(`posts_changed`)."""
+        if self.posts_changed is not None:
+            self.posts_changed()
+
     def apply_write_ok(self, result):
         """백업·복원이 끝났다 — 결과 안내를 정하고 목록을 다시 읽게 한다."""
         self.pending = None
         files = tuple(getattr(result, "files", ()))
         if getattr(result, "action", "") == "restored":
+            self._restore_ended()                                # 일반 복원과 '안전 사본으로 되돌리기' 둘 다 이 길이다
             if result.status == "partial":
                 text = T["backup_ok_restored_partial"]
             else:
@@ -311,6 +318,8 @@ class BackupController:
         """쓰기가 실패했다 — 문장은 종류별로 정해진 쉬운 말뿐이다. 키 모양이 발견됐으면 위치(유형 포함)를 줄로 붙인다. 되돌리지 못한 것이 있으면 그 이름을 붙인다."""
         work, self.pending = self.pending or {"kind": "", "name": ""}, None
         kind = failure.kind if isinstance(failure, BackupFailure) else "other"
+        if kind == "restore" or work.get("kind") == "restore":
+            self._restore_ended()                                # 복원이 실패·취소로 끝나도 일부 파일은 바뀌었을 수 있다
         lines, left, unstarted = (), (), False
         if isinstance(failure, BackupFailure):
             left = tuple(_shown(line, 240) for line in failure.notes) if kind == "restore" else ()
@@ -331,6 +340,8 @@ class BackupController:
 
     def apply_unexpected(self, error):
         """화면 스레드의 슬롯에서 예상하지 못한 예외가 났다 — 쉬운 문장만(예외 이름도 화면에 두지 않는다)."""
+        if (self.pending or {}).get("kind") == "restore":
+            self._restore_ended()
         self.pending = None
         self.notice = ("error", T["backup_fail_other"], ())
         return type(error).__name__

@@ -214,6 +214,7 @@ class AppState:
             controller.save_gate = self.save_blocked
         if self.backups is not None:
             self.backups.restore_gate = self.writers_busy
+            self.backups.posts_changed = self._posts_epoch_up                       # 복원·되돌리기가 끝나도 Pages 쓰기처럼 글 쓰기 세대 번호를 올린다(NAV 고침 라운드 2, D-1054)
 
         # 글자 읽기(선택 기능, D-513) — 짝 공급자(`ui/ocr_provider.py`)는 `LOCAL_OCR` 가 켜졌고 추가 도구가 확인을 통과했을 때만 만들어진다. 없으면(기본·시험) 컨트롤러도 화면 규칙도 만들지 않아 사진 정리 창은 지금과 같다
         paired_ocr = getattr(self.provider, "ocr_provider", None)
@@ -241,7 +242,7 @@ class AppState:
         return self.backups is not None and self.backups.restoring
 
     def _posts_epoch_up(self):
-        """Pages 쓰기가 끝났다 — 그 전에 시작한 글 목록·글 읽기는 쓰기 전 모습이라 받지 않는다(글 흐름 컨트롤러의 세대 번호를 올린다)."""
+        """Pages 쓰기나 백업 복원(멈춘 복원 되돌리기 포함)이 끝났다 — 그 전에 시작한 글 목록·글 읽기는 쓰기 전 모습이라 받지 않고, 떠난 사이 따로 둔 검토 결과도 되돌리지 않는다(글 흐름 컨트롤러의 세대 번호를 올린다, NAV D-1054)."""
         self.posts.epoch += 1
 
     def _drop_resume(self):

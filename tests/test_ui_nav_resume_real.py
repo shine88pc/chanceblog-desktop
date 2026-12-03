@@ -8,6 +8,10 @@
   3) R1 — 그 사이 쓰기가 없었으면 받아 둔 결과가 그대로 돌아와 승인까지 이어진다.
   4) 서비스의 정직한 길 — B 의 값으로 승인을 요청하면 거절된다(`REVIEW_BLOCKED`). 되돌아온 사람은 '다시 검토' 로 막힌 문구를 고쳐 승인한다.
   5) (알려진 한계 D-1056) 서비스만 보면 요청에 실린 값으로 재검사한다 — 이 시험이 빨개지면 서비스가 렌더링 신원을 대조하게 됐다는 뜻이니 D-1056 을 '했다' 로 고친다(화면 쪽 방어는 그대로 둔다).
+  6) F13(고침 라운드 2) — 떠난 사이 설정에서 백업을 복원하면(컨트롤러 길: 확인 → 작업 스레드 → 결과 적용) 쓰기 세대 번호가 올라 돌아온 `이어서 보기` 가 옛 결과(A)를 되돌리지 않는다. 검증 S 가 재현한 7단계
+     (막힌 단정이 든 보관함 B 로 백업 → 고친 값 A 로 다시 검토 → 떠남 → 복원 → 돌아와 이어서 보기 → 승인 시도)를 그대로 옮겼다. 복원이 B 를 되살려도 저장 상태는 검토 중 그대로고 서비스에는 승인 요청이 가지 않는다.
+  7) 멈춘 복원을 안전 사본으로 되돌려도(`revert_interrupted`, 같은 action `restored`) 같다 — 어댑터가 돌려주는 결과의 action 이 컨트롤러의 후크와 맞물리는지 못박는다.
+  8) 측정(고침 라운드 2, 검증 S 권장) — Blogger 카드 쓰기는 글 검토가 다루는 칸(Pages·네이버)을 바꾸지 않는다(Blogger 칸만 DRAFT_SAVED 로). 그래서 쓰기 세대 번호를 올리지 않아도 따로 둔 결과의 승인은 같은 저장 렌더링에 붙는다.
 가짜 비밀·실제 글은 없고, 글은 서비스 시험 도우미가 만든 한글 원고다.
 """
 import functools
@@ -20,11 +24,13 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import blogger_flow_support as bfs  # noqa: E402
 import service_support as ss  # noqa: E402
 from test_ui_nav_core import OPEN_WORLD, SAFE, NEVER, at, open_post, press_resume, review_now, start_review, finish, world  # noqa: E402
 
 from chanceblog_desktop.content import status as st  # noqa: E402
-from chanceblog_desktop.ui import posts_adapter  # noqa: E402
+from chanceblog_desktop.service import backup_flow as bf  # noqa: E402
+from chanceblog_desktop.ui import backups_adapter, posts_adapter  # noqa: E402
 from chanceblog_desktop.ui.core import app_state, posts, services, text  # noqa: E402
 
 T = text.T
@@ -59,7 +65,8 @@ class RealResumeTest(unittest.TestCase):
         self.ctx = ss.make_ctx(self.tmp.name, repo="")
         self.provider = posts_adapter.ServicePostsProvider(context_factory=lambda data_dir=None: self.ctx)
         self.pid = self.provider.import_post(posts.ImportRequest("markdown", "에너지 절약 습관", ss.ko_text()), SAFE, NEVER).detail.project_id
-        self.state = app_state.AppState(services.FakeHomeProvider(), posts=self.provider)
+        self.backups = backups_adapter.ServiceBackupsProvider(context_factory=lambda data_dir=None: self.ctx)      # 진짜 백업 어댑터(같은 임시 데이터 폴더) — 설정의 백업 컨트롤러가 쓴다
+        self.state = app_state.AppState(services.FakeHomeProvider(), posts=self.provider, backups=self.backups)
         self.state.posts.apply_loaded(self.provider.load_posts(SAFE, NEVER))
         at(self.state, "posts")
         self.assertEqual(open_post(self.state.posts, self.pid), "ok")
@@ -95,6 +102,20 @@ class RealResumeTest(unittest.TestCase):
         job.join(10)
         self.assertIn("ok", results, results)
         return self.state.posts.apply_write_ok(results["ok"])
+
+    def load_backups_now(self):
+        """설정 화면이 목록을 읽어 컨트롤러에 넣는 일."""
+        self.state.backups.apply_loaded(self.backups.load_backups(SAFE, NEVER))
+
+    def backup_write_now(self, starter):
+        """설정의 백업 쓰기(복원·되돌리기)를 컨트롤러 길 그대로 돌린다 — 시작 → 작업 스레드 → 끝난 결과를 컨트롤러에 넣는다(화면이 시그널로 하는 일) → 결과."""
+        results = {}
+        status, job = starter(on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
+        self.assertEqual(status, "started")
+        job.join(30)
+        self.assertIn("ok", results, results)
+        self.state.backups.apply_write_ok(results["ok"])
+        return results["ok"]
 
     def assert_no_approval_goes_out(self):
         """화면 상태로는 승인을 시작할 수 없고 서비스에는 승인 요청이 가지 않는다."""
@@ -187,6 +208,106 @@ class RealResumeTest(unittest.TestCase):
         outcome = self.provider.approve_post(posts.ApproveRequest(self.pid, posts.PAGES, revision, pages=values_of(RAW_A)), SAFE, NEVER)
         self.assertEqual((outcome.kind, self.status()), ("approved", st.APPROVED))
         self.assertIn(CLAIM, self.rendering(), "승인된 저장 렌더링에 B 의 단정이 남는다 — 이것이 서비스 쪽에 아직 없는 대조다")
+
+    @in_worlds
+    def test_f13_a_backup_restore_that_ends_while_you_are_away_never_brings_the_old_result_back_and_no_approval_request_goes_out(self):
+        """검증 S 가 재현한 7단계 — 복원이 쓰기 세대 번호를 올리지 않던 때는 저장 렌더링에 막힌 단정이 든 채 서비스가 승인했다(기준 main 에도 있던 구멍). 복원은 이 앱 안의 쓰기라 NAV 의 약속(D-1054)에 든다."""
+        review_now(self.state, RAW_B)                                       # 1) 막힌 문구가 든 값으로 검토 — 저장된 렌더링은 B
+        self.assertIn(CLAIM, self.rendering())
+        made = self.backups.create_backup(SAFE, NEVER)                      # 2) 진짜 백업 서비스로 전체 백업(B 가 든 보관함)
+        self.assertEqual((made.action, made.status), ("created", "complete"))
+        review_now(self.state, RAW_A)                                       # 3) 막힘을 고친 값(A)으로 다시 검토 — 승인할 수 있는 결과, 저장은 A
+        self.assertTrue(self.state.posts.approval()[0], "다시 검토한 A 는 승인할 수 있다")
+        self.assertNotIn(CLAIM, self.rendering())
+        self.assertTrue(self.state.nav("home"))                             # 4) 다른 메뉴로 간다 — 받아 둔 결과를 따로 둔다
+        self.load_backups_now()
+        before = self.state.posts.epoch
+        restored = self.backup_write_now(lambda **callbacks: self.state.backups.start_restore(made.name, confirmed=True, **callbacks))      # 5) 설정의 백업 복원
+        self.assertEqual((restored.action, restored.status), ("restored", "complete"))
+        self.assertIn(CLAIM, self.rendering(), "복원이 보관함을 B 가 든 때로 되돌렸다")
+        self.assertEqual(self.state.posts.epoch, before + 1, "복원 끝남이 쓰기 세대 번호를 올렸다")
+        at(self.state, "posts")                                             # 6) 글 검토로 돌아온다
+        self.assertIsNotNone(self.state.resume_view())
+        self.assertEqual(press_resume(self.state), "started")
+        self.assertEqual(self.state.posts.notice, ("info", T["navroot_resume_changed"]), "왜 결과를 가져오지 않았는지 한 줄로 말한다")
+        self.assertEqual(self.state.posts.approval(), (False, "post_res_lost"))          # 7) 승인은 열리지 않고 서비스에도 가지 않는다
+        self.assert_no_approval_goes_out()
+        self.assertEqual(self.refused_by_the_service(RAW_B), "REVIEW_BLOCKED", "서비스도 B 의 값으로는 승인하지 않는다")
+
+    @in_worlds
+    def test_f13_a_revert_of_a_stopped_restore_that_ends_while_you_are_away_also_never_brings_the_old_result_back(self):
+        """같은 action `restored` 로 끝나는 두 번째 길 — 복원이 중간에 멈춘 흔적을 안전 사본으로 되돌린다(어댑터 시험이 멈춘 복원을 만드는 방법과 같다). 되돌린 보관함이 따로 둔 결과와 같은 내용일 수도 있지만 앱은 그것을 알 수 없어 다시 검토를 요구한다."""
+        review_now(self.state, RAW_B)
+        made = self.backups.create_backup(SAFE, NEVER)
+        review_now(self.state, RAW_A)
+        self.assertTrue(self.state.posts.approval()[0])
+        self.assertTrue(self.state.nav("home"))
+        self.ctx.clock.advance(seconds=30)
+        with mock.patch.object(bf, "_apply", side_effect=KeyboardInterrupt()), mock.patch.object(bf, "_roll_back", return_value=("설정은 돌리지 못했어요",)):
+            with self.assertRaises(KeyboardInterrupt):
+                bf.restore_full_backup(self.ctx, made.name, confirmed=True)          # 복원이 중간에 멈췄다(되돌리기 흔적이 남는다)
+        self.ctx.clock.advance(seconds=30)
+        self.load_backups_now()
+        self.assertTrue(self.state.backups.can_revert(), "멈춘 복원의 되돌리기를 할 수 있다")
+        before = self.state.posts.epoch
+        reverted = self.backup_write_now(lambda **callbacks: self.state.backups.start_revert(confirmed=True, **callbacks))
+        self.assertEqual(reverted.action, "restored", "되돌리기도 복원과 같은 action 으로 끝난다 — 컨트롤러의 후크가 이 이름에 기댄다")
+        self.assertEqual(self.state.posts.epoch, before + 1, "되돌리기 끝남이 쓰기 세대 번호를 올렸다")
+        at(self.state, "posts")
+        self.assertIsNotNone(self.state.resume_view())
+        self.assertEqual(press_resume(self.state), "started")
+        self.assertEqual(self.state.posts.notice, ("info", T["navroot_resume_changed"]))
+        self.assertEqual(self.state.posts.approval(), (False, "post_res_lost"))
+        self.assert_no_approval_goes_out()
+
+
+class BloggerCardWriteResumeTest(bfs.FlowCase):
+    """측정(고침 라운드 2, 검증 S 권장 '`Blogger` 카드 쓰기도 쓰기 세대 번호를 올려야 하나') — 진짜 서비스·가짜 구글·임시 보관함으로 돌린 결과: Blogger 카드 쓰기(`blogger_flow.save_draft`)는 Blogger 칸만 DRAFT_SAVED 로 옮기고
+    글 검토가 다루는 칸(Pages·네이버)의 상태·저장 렌더링·글 판 번호는 그대로다. 그래서 떠난 사이 Blogger 쓰기가 끝나도 따로 둔 결과(A)는 저장된 렌더링과 여전히 맞고, 되돌려 승인해도 막힌 단정이 새로 들어가지 않는다 — 번호를 올리지 않는 것이 맞다.
+    이 시험이 빨개지면 Blogger 쓰기가 글 검토의 칸을 건드리게 됐다는 뜻이다 — D-1054 ⑥(나)를 고치고 Blogger 컨트롤러에도 쓰기 끝남 후크를 단다."""
+    SLOT = "blogger_en"
+
+    def cells(self, pid):
+        with self.ctx.store() as store:
+            project = store.load(pid)
+        pages, blog = project.variant(posts.PAGES), project.variant(self.SLOT)
+        return {"revision": project.revision, "pages": (pages.status, pages.rendered_revision, pages.rendered), "blogger": (blog.status, blog.rendered_revision)}
+
+    def test_a_blogger_card_write_while_you_are_away_touches_only_the_blogger_cell_so_the_parked_result_still_matches_what_is_stored(self):
+        provider = posts_adapter.ServicePostsProvider(context_factory=lambda data_dir=None: self.ctx)
+        pid = self.approve(self.SLOT, title="에너지 절약 습관", markdown=ss.ko_text())      # 글을 만들고 Blogger 영문 칸을 승인까지 해 둔다(서비스 시험의 도우미)
+        state = app_state.AppState(services.FakeHomeProvider(), posts=provider)
+        state.posts.apply_loaded(provider.load_posts(SAFE, NEVER))
+        at(state, "posts")
+        self.assertEqual(open_post(state.posts, pid), "ok")
+        review_now(state, RAW_A)                                                         # Pages 검토(A) — 승인할 수 있는 결과
+        review = state.posts.review
+        self.assertTrue(state.posts.approval()[0])
+        self.assertTrue(state.nav("home"))                                               # 떠난다 — 결과를 따로 둔다
+        before, epoch = self.cells(pid), state.posts.epoch
+        self.login(self.SLOT)
+        self.assertEqual(self.save(pid, self.SLOT).post_id, "1001")                       # 진짜 Blogger 카드 쓰기 — 가짜 구글에 초안으로 올라간다
+        after = self.cells(pid)
+        self.assertEqual(before["blogger"], (st.APPROVED, 1), "쓰기 전에는 승인된 Blogger 칸")
+        self.assertEqual(after["blogger"], (st.DRAFT_SAVED, 1), "Blogger 칸만 초안 저장됨으로 갔다")
+        self.assertEqual({key: after[key] for key in ("revision", "pages")}, {key: before[key] for key in ("revision", "pages")}, "Pages 칸의 상태·저장 렌더링과 글 판 번호는 그대로다")
+        self.assertEqual(state.posts.epoch, epoch)
+        at(state, "posts")
+        self.assertEqual(press_resume(state), "started")
+        self.assertIs(state.posts.review, review, "바뀐 칸이 없으니 따로 둔 결과가 그대로 돌아온다")
+        self.assertTrue(state.posts.approval()[0])
+        self.assertIsNone(state.posts.notice)
+        self.assertIsNotNone(state.posts.approve_dialog(), "승인 확인창이 뜬다")
+        results = {}
+        status, job = state.posts.start_approve(on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
+        self.assertEqual(status, "started")
+        job.join(10)
+        self.assertIn("ok", results, results)
+        state.posts.apply_write_ok(results["ok"])
+        final = self.cells(pid)
+        self.assertEqual((final["pages"][0], final["pages"][2]), (st.APPROVED, before["pages"][2]), "승인은 따로 둔 결과가 본 저장 렌더링에 붙었다")
+        self.assertNotIn(CLAIM, final["pages"][2])
+        self.assertEqual(final["blogger"], after["blogger"])
 
 
 if __name__ == "__main__":

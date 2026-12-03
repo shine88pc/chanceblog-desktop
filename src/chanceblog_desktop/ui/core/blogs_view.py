@@ -162,9 +162,10 @@ class BlogsController:
     # ---- 같은 메뉴를 다시 눌러 첫 화면으로 갈 때(NAV, D-1050) — 눈앞의 폼 하나만 본다 ----
     def surface_unsaved(self):
         """지금 폼에 열려 있는 슬롯에 저장하지 않은 입력이 있나 — 첫 화면으로 가며 폼을 닫을 때의 질문이다. 종류 고르기가 열려 있으면(폼이 눈에 안 보인다) 없고, 미리 넣은 제안 별명만 있는 새 블로그 폼도 없다(사용자가 친 것이 아니다).
-        쓰는 중이면 없다(저장이 끝나기를 기다린다). 앱 닫기 질문(`has_unsaved`)은 카드 모두를 세지만 이 질문은 눈앞의 폼 하나만 센다."""
+        쓰는 중이면 없다(저장이 끝나기를 기다린다) — 쓰기 작업은 끝났는데 결과를 아직 화면 상태에 넣지 못한 틈(`pending` 이 남은 때)도 쓰는 중과 같다(검증 S F15: 그 틈에 묻고 나면 결과가 들어와도 낡은 확인창이 남았다).
+        앱 닫기 질문(`has_unsaved`)은 카드 모두를 세지만 이 질문은 눈앞의 폼 하나만 센다."""
         key = self.selected
-        if self.data is None or self.state != "normal" or self.busy or key is None or key not in self.listed_keys() or self.picker_shown():
+        if self.data is None or self.state != "normal" or self.busy or self.pending is not None or key is None or key not in self.listed_keys() or self.picker_shown():
             return False
         names = set(self.dirty_names(key))
         if key in self.seeded and bf.clean_line(self.values(key).get("alias")) == self.seeded[key]:
@@ -173,8 +174,8 @@ class BlogsController:
 
     def to_root(self):
         """블로그 관리의 첫 화면으로 — 눈앞의 폼 입력을 버리고(새로 연결하던 블로그면 연결을 그만둔다) 종류 고르기를 닫고 첫 카드의 폼을 연다 → 갔으면 True. 입력이 있으면 부른 쪽이 먼저 물었어야 한다.
-        읽은 내용이 없거나 쓰는 중이면 아무것도 하지 않는다(False). 종류 고르기 뒤에 숨은 폼의 입력은 눈앞에 없으므로 그대로 둔다. 알림(저장했어요 …)은 지우지 않는다."""
-        if self.data is None or self.state != "normal" or self.busy:
+        읽은 내용이 없거나 쓰는 중이면(결과를 아직 화면 상태에 넣지 못한 틈 포함) 아무것도 하지 않는다(False). 종류 고르기 뒤에 숨은 폼의 입력은 눈앞에 없으므로 그대로 둔다. 알림(저장했어요 …)은 지우지 않는다."""
+        if self.data is None or self.state != "normal" or self.busy or self.pending is not None:
             return False
         if self.selected is not None and not self.picker_shown():
             dirty, notice = self.surface_unsaved(), self.notice
