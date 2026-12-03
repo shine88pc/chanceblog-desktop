@@ -58,11 +58,15 @@ class NavFlowMixin:
         QTimer.singleShot(0, self._nav_continue)                                            # 화면 슬롯(`_show_*_written`)이 먼저 새 상태를 받게 한 차례 미룬다
 
     def _nav_continue(self):
-        """`저장` 으로 시작한 쓰기가 끝났다 — 눈앞의 서랍·폼에 저장하지 않은 입력이 남지 않았을 때(= 저장됐을 때)만 첫 화면으로 간다. 실패했으면(입력이 그대로다) 그 자리에서 이유를 본다."""
-        pending, self._nav_after = self._nav_after, None
+        """`저장` 으로 시작한 쓰기가 끝났다 — 눈앞의 서랍·폼에 저장하지 않은 입력이 남지 않았을 때(= 저장됐을 때)만 첫 화면으로 간다. 실패했으면(입력이 그대로다) 그 자리에서 이유를 본다.
+        Seed·블로그 쓰기 다리가 같은 끝 신호 함수에 걸려 있어서, 다른 다리의 신호가 먼저 와도 **내 쓰기가 아직 돌고 있으면**(쓰는 중에는 `surface_unsaved` 가 False 라 아래 가드가 막지 못한다) 이어서 할 일을 쥔 채 내 끝 신호를 기다린다(검증 Q 권-4)."""
+        pending = self._nav_after
         if pending is None:
             return
         key, then = pending
+        if (self.state.seeds if key == "seed" else self.state.blogs).busy:
+            return
+        self._nav_after = None
         if self.state.page == key and not nav_root.surface_unsaved(self.state, key):
             then()
 

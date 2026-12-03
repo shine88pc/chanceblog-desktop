@@ -12,6 +12,8 @@
   6) (검증 S F1·F2·F3) 이어서 보기가 옛 검토 결과로 막힌 글의 승인을 열지 않는다 — 받아 둔 결과는 그 사이 끝난 쓰기가 하나도 없을 때만(`posts.epoch` 가 같을 때만) 되돌리고, 열린 글이 없을 때 도착한 결과는 받아 두지 않고,
      글 상세를 일부러 닫으면 낡은 한 줄을 거둔다. 시험은 진짜 흐름대로 만든다(검토를 시작하고·떠나고·끝나고·돌아와 누른다 — 검토 결과를 직접 대입하지 않는다).
   7) (검증 S F4) 초안을 만드는 중에 같은 메뉴를 다시 눌러도 만들기를 끊지 않는다(`저장 안 하고 나가기`·다른 메뉴로 가는 길은 예전 그대로).
+  8) (검증 Q) 변이가 살아남던 틈을 메운다: 주제 후보 첫 화면이 거르기 넷을 그대로 두고 · 새 Seed 를 버리면 시도·문제 표시도 비우고 · 이어서 보기는 글 번호로 열고 읽을 수 없는 글엔 줄이 없고 일부만 읽힘·오프라인에도 줄이 있고
+     읽는 중에 눌러도 따로 둔 글을 버리지 않고 · 다른 글을 일부러 열었다 닫으면 처음 글의 줄도 거두며(참-3) · 확인창 `저장` 의 이어서 할 일은 내 쓰기가 끝난 뒤에야 놓는다(권-4, 소스 읽기 — CI 에는 Qt 가 없다).
 """
 import ast
 import contextlib
@@ -28,7 +30,7 @@ from test_ui_drafts_core import CATALOG, GENERIC, target_of  # noqa: E402
 
 from chanceblog_desktop import capabilities  # noqa: E402
 from chanceblog_desktop.content import status as st  # noqa: E402
-from chanceblog_desktop.ui.core import app_state, drafts, nav_root, nav_text, post_fake, services, text  # noqa: E402
+from chanceblog_desktop.ui.core import app_state, candidate_rules as crules, drafts, nav_root, nav_text, post_fake, services, text  # noqa: E402
 from chanceblog_desktop.ui.core.posts import PAGES, ReviewReport  # noqa: E402
 
 UI_DIR = ROOT / "src" / "chanceblog_desktop" / "ui"
@@ -192,6 +194,27 @@ class FirstScreenTest(unittest.TestCase):
         self.assertEqual((candidates.query, candidates.limit), ("검색어", 99), "거르기·찾기·더 보기는 그대로 — 사용자가 고른 것이다")
         self.assertIsNone(state.candidates_drawer_view())
 
+    def test_topics_keeps_all_four_filter_chips_and_the_search_when_it_goes_to_the_first_screen(self):
+        """검증 Q 권-1(C1) — 위 시험은 찾기와 더 보기만 본다. 거르기 넷(채널·상태·구간·묶음)도 사용자가 고른 것이라 첫 화면으로 가도 그대로여야 한다."""
+        state = loaded_state()
+        at(state, "topics")
+        candidates = state.candidates
+        done = [candidates.set_status(next(key for key in crules.STATUS_KEYS if key != "all")), candidates.set_band(crules.BAND_KEYS[0])]
+        channels = [item.key for item in candidates._channels_shown()]
+        if channels:
+            done.append(candidates.set_channel(channels[0]))
+        clusters = [key for key in crules.cluster_keys(candidates.rows()) if key != "all"]
+        if clusters:
+            done.append(candidates.set_cluster(clusters[0]))
+        self.assertTrue(all(done), done)
+        candidates.set_query("검색어")
+        candidates.select(candidates.rows()[0].candidate.candidate_id)
+        before = (candidates.channel, candidates.status, candidates.band, candidates.cluster, candidates.query)
+        self.assertNotEqual(before[:3], ("all", "all", "all"), "거르기를 실제로 바꿔 둔 뒤여야 시험이 의미가 있다")
+        self.assertTrue(state.to_root("topics"))
+        self.assertEqual((candidates.channel, candidates.status, candidates.band, candidates.cluster, candidates.query), before, "거르기 넷과 찾기는 사용자가 고른 것이라 그대로여야 한다")
+        self.assertIsNone(candidates.selected)
+
     def test_drafts_clears_a_clean_draft_back_to_the_saved_list_state(self):
         state = loaded_state()
         at(state, "drafts")
@@ -354,6 +377,22 @@ class ProtectionTest(unittest.TestCase):
         self.assertFalse(state.to_root("seed"))
         self.assertTrue(state.to_root("seed", force=True))
         self.assertEqual((state.seeds.drawer, state.seeds.new_values, state.seeds.new_dirty()), (None, None, False))
+
+    def test_discarding_a_new_seed_form_also_clears_the_attempt_and_problem_marks(self):
+        """검증 Q 권-1(C4) — 위 시험은 입력값이 비는 것만 본다. 저장을 시도했던 표시(만진 칸·시도·칸별 문제)도 함께 비워져야 다음에 새 Seed 를 열 때 지난 시도의 오류가 되살아나지 않는다."""
+        state = loaded_state()
+        at(state, "seed")
+        seeds = state.seeds
+        seeds.open_new()
+        seeds.edit("keyword", "새 낱말")
+        status, _problems = seeds.start_create()
+        self.assertEqual(status, "invalid", "필수 칸이 비어 있어 등록은 시작되지 않고 시도 표시가 남는다")
+        seeds.new_problems = {"keyword": "시험용 문제"}                    # 서비스가 거절했을 때 남는 칸별 문제(실제로는 쓰기 실패 뒤에 채워진다) — 버릴 때 함께 비워져야 한다
+        self.assertTrue(seeds.new_submitted and seeds.new_touched and seeds.new_problems, (seeds.new_submitted, seeds.new_touched, seeds.new_problems))
+        self.assertTrue(state.to_root("seed", force=True))
+        self.assertEqual((seeds.drawer, seeds.new_values, seeds.new_touched, seeds.new_submitted, seeds.new_problems), (None, None, set(), False, {}), "버렸으면 다음에 새 Seed 를 열 때 지난 시도의 오류 표시가 되살아나면 안 된다")
+        seeds.open_new()
+        self.assertEqual((seeds.new_submitted, seeds.new_touched, seeds.new_problems), (False, set(), {}))
 
     def test_a_drawer_without_input_or_a_closed_drawer_with_a_stash_or_a_busy_write_never_asks(self):
         state = loaded_state()
@@ -572,6 +611,86 @@ class ResumeTest(unittest.TestCase):
         open_post(state.posts, project_id)
         self.assertTrue(state.to_root("posts"))
         self.assertIsNone(state.resume, "상세에서 일부러 목록으로 왔다")
+
+    def test_the_resume_press_opens_the_parked_post_by_its_number_even_when_two_posts_share_a_title(self):
+        """검증 Q 권-1(C3) — 이어서 보기가 글 번호가 아니라 제목으로 글을 찾으면 같은 제목의 다른 글이 열린다."""
+        provider = post_fake.FakePostsProvider("empty")
+        ids = [provider.add_post("같은 제목", post_fake.sample_text()), provider.add_post("같은 제목", post_fake.sample_text())]
+        self.assertEqual(len(set(ids)), 2)
+        for parked in ids:
+            with self.subTest(parked=parked):
+                state = loaded_state(posts=provider)
+                at(state, "posts")
+                self.assertEqual(open_post(state.posts, parked), "ok")
+                state.nav("home")
+                state.nav("posts")
+                self.assertEqual(state.resume_view()["id"], parked)
+                results = {}
+                status, job = state.resume_open(on_done=lambda result, _payload: results.setdefault("ok", result))
+                self.assertEqual(status, "started")
+                job.join(10)
+                self.assertEqual(state.posts.open_id, parked, "따로 둔 글 번호로 열어야 한다 — 같은 제목의 다른 글이 열리면 안 된다")
+                self.assertTrue(state.posts.apply_detail(results["ok"]))
+                self.assertEqual(state.posts.detail.project_id, parked)
+
+    def test_no_resume_line_for_a_post_whose_row_became_unreadable(self):
+        """검증 Q 권-1(C5) — 읽을 수 없는 글(줄에 오류가 있다)은 열 수 없으니 이어서 보기 줄도 없다."""
+        state = loaded_state(posts=post_fake.FakePostsProvider("partial"))
+        at(state, "posts")
+        self.assertEqual(state.posts.state, "partial")
+        self.assertTrue(state.posts.row("exmbroken").error)
+        state.resume = nav_root.ResumePost("exmbroken", "github_pages", None)
+        self.assertIsNone(state.resume_view(), "읽을 수 없는 글은 열 수 없으니 이어서 보기 줄도 없다")
+
+    def test_the_resume_line_still_shows_when_the_list_is_only_partly_read_or_offline(self):
+        """검증 Q 권-1(C6) — 읽을 수 있는 글이 있는 목록이면 일부만 읽혔거나(partial) 오프라인이어도 줄이 있다(둘 다 `LIST_STATES_WITH_ROWS` 에 든다)."""
+        for scenario in ("partial", "offline"):
+            with self.subTest(scenario=scenario):
+                state = loaded_state(posts=post_fake.FakePostsProvider(scenario))
+                at(state, "posts")
+                self.assertEqual(state.posts.state, scenario)
+                project_id = next(row.project_id for row in state.posts.data.rows if not row.error)
+                self.assertEqual(open_post(state.posts, project_id), "ok")
+                state.nav("home")
+                state.nav("posts")
+                line = state.resume_view()
+                self.assertIsNotNone(line, "읽을 수 있는 글이 있는 목록이면 상태가 일부만 읽힘·오프라인이어도 줄이 있다")
+                self.assertEqual(line["id"], project_id)
+
+    def test_a_resume_press_while_another_post_is_being_read_keeps_the_parked_post_for_the_next_try(self):
+        """검증 Q 권-1(C13) — 읽는 중(busy)이라 못 연 것이지 글이 사라진 것이 아니다. 따로 둔 글을 버리면 줄이 말없이 사라진다."""
+        provider = post_fake.FakePostsProvider("normal")
+        state = loaded_state(posts=provider)
+        at(state, "posts")
+        first, second = (row.project_id for row in state.posts.data.rows[:2])
+        self.assertEqual(open_post(state.posts, first), "ok")
+        state.nav("home")
+        state.nav("posts")
+        parked = state.resume
+        self.assertIsNotNone(parked)
+        provider.delay = 1.5
+        status, job = state.posts.start_open(second)                         # 다른 글을 읽는 중이다
+        self.assertEqual(status, "started")
+        self.assertEqual(state.resume_open(), ("busy", None))
+        self.assertIs(state.resume, parked, "읽는 중이라 못 연 것이다 — 따로 둔 글은 그대로여야 한다")
+        job.join(10)
+
+    def test_opening_another_post_yourself_and_coming_back_to_the_list_takes_the_first_posts_line_away_too(self):
+        """검증 Q 참-3 — 마지막으로 보던 글을 '이어서 보기' 로 되돌아가는 길이 아니라 목록 줄로 다른 글을 일부러 열었다 닫으면, 처음 따로 둔 글의 줄도 거둔다(어느 글이든 상세를 일부러 닫으면 낡은 한 줄을 거둔다 — D-1054 ④).
+        목록만 보고 떠난 것(열린 글이 없다)은 먼저 따로 둔 글이 그대로다(바로 위 시험)."""
+        state = self.posts_state()
+        first, second = (row.project_id for row in state.posts.data.rows[:2])
+        self.assertEqual(open_post(state.posts, first), "ok")
+        state.nav("home")
+        state.nav("posts")
+        self.assertEqual(state.resume_view()["id"], first, "돌아오면 첫 글의 줄이 있다")
+        self.assertEqual(open_post(state.posts, second), "ok")               # 줄을 누르지 않고 목록 줄로 다른 글을 일부러 연다
+        self.assertIsNone(state.resume_view(), "상세가 열려 있는 동안은 목록 위 줄이 없다")
+        self.assertEqual(state.posts.close_post(), second)                   # `목록으로` 단추와 Esc 가 부르는 같은 길
+        self.assertEqual((state.resume, state.resume_view()), (None, None), "일부러 다른 글을 열었다 닫았다 — 처음 글의 줄도 더 이상 없다")
+        state.nav("home")
+        state.nav("posts")
+        self.assertIsNone(state.resume_view(), "목록만 보고 떠나도 되살아나지 않는다")
 
     def test_other_menus_never_park_anything(self):
         state = loaded_state()
@@ -888,6 +1007,20 @@ class SourceRulesTest(unittest.TestCase):
         for name in ("seed_save", "seed_create", "blog_save"):
             function = self.method(shell, "AppShell", name)
             self.assertEqual(ast.unparse(function.body[-1]), "return status", f"{name}: `저장` 확인창이 쓰기가 시작됐는지 알아야 한다")
+
+    def test_the_dialog_save_follow_up_lets_go_only_after_its_own_write_is_done(self):
+        """검증 Q 권-4 — Seed·블로그 쓰기 다리는 같은 끝 신호 함수에 걸려 있다. 다른 다리의 신호가 먼저 와도 내 쓰기가 아직 돌고 있으면 이어서 할 일을 쥔 채 기다려야 한다(쓰는 중에는 `surface_unsaved` 가 False 라 그 가드는 막지 못한다).
+        CI 에는 Qt 가 없어 실행 시험(`test_ui_qt_nav` 의 권-4 시험)은 건너뛰어진다 — 이 읽기가 CI 의 방어선이다."""
+        nav_flow = self.tree(QT_DIR / "nav_flow.py")
+        connected = ast.unparse(self.method(nav_flow, "NavFlowMixin", "_init_nav"))
+        self.assertIn("self.seeds_write_bridge", connected)
+        self.assertIn("self.blogs_write_bridge", connected)                   # 두 쓰기 다리가 모두 같은 끝 신호 함수로 들어온다 — 그래서 아래 기다림이 필요하다
+        source = self.code_of(self.method(nav_flow, "NavFlowMixin", "_nav_continue"))
+        self.assertIn("self.state.seeds", source)
+        self.assertIn("self.state.blogs", source)
+        self.assertIn(".busy", source, "대기 중인 쓰기의 컨트롤러가 아직 쓰는 중이면 돌아간다")
+        self.assertLess(source.index(".busy"), source.index("self._nav_after = None"), "쓰는 중이면 이어서 할 일을 비우기 전에 돌아가야 한다(비운 뒤에는 끝 신호가 와도 이을 것이 없다)")
+        self.assertLess(source.index("self._nav_after = None"), source.index("then()"), "이어서 할 일은 부르기 전에 비운다(두 번 불리지 않는다)")
 
 
 if __name__ == "__main__":

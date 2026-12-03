@@ -11,10 +11,13 @@
   6) (검증 S F1·F2·F3) 이어서 보기가 옛 검토 결과로 막힌 글의 승인을 열지 않는다 — 진짜 흐름으로(검토를 시작하고·떠나고·끝나고·돌아와 누른다): 떠난 사이 끝난 검사(R3)·글 상세를 일부러 열고 닫은 뒤(`목록으로` 단추·Esc 키, R9) 모두
      '다시 검토해야 승인' 이고 왜 그런지 한 줄이 보이며, 쓰기가 없었던 평범한 이어서 보기(R1)는 그대로 승인까지 이어진다.
   7) (검증 S F4) 초안을 만드는 중에 같은 메뉴를 다시 눌러도 만들기가 끊기지 않는다.  8) (검증 S F5) 그리다 예외가 나도 사이드바 선택 표시는 지금 화면과 같다.
+  9) (검증 Q) 변이가 살아남던 틈을 메운다: Esc 가 가려진 폼의 입력을 비우지 않고(필-1) · `저장` 으로 시작한 쓰기가 끝났을 때 다른 화면에 가 있던 사용자를 끌어오거나 초안을 버리지 않고(필-2) · 다른 쓰기 다리의 끝 신호가 이어서 할 일을 일찍 깨우지 않으며(권-4) ·
+     초안을 지운 뒤 저장한 목록을 다시 읽고·이어서 보기 줄이 머리 바로 아래에 놓이고·사라진 글의 줄은 치우고·새 Seed 는 등록으로 저장되며(권-2) · 카드 없는 첫 화면의 Esc 는 아무 일도 안 한다(권-3).
 """
 import functools
 import importlib.util
 import sys
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -143,6 +146,18 @@ class Base(unittest.TestCase):
         window.post_open(project_id)
         self.wait_for(lambda: window.state.posts.detail_state == "normal", 10)
         self.settle(6)
+
+    def hold(self, provider, name):
+        """공급자의 함수 `name`(쓰는·검토하는·만드는 쪽)을 시험이 문 `gate` 를 열어 줄 때까지 붙잡아 '도는 중' 을 만든다(문과 되돌릴 원래 함수를 돌려준다).
+        시간(`delay`)으로 붙잡으면 PC 가 바쁠 때 '도는 중' 이 먼저 끝나 시험이 흔들린다(2026-12-03 다른 갈래의 Qt 일괄이 PC 를 꽉 채웠을 때 실제로 빨강이 났다). 문을 안 열고 끝나도 워커가 남지 않게 40초 뒤에는 스스로 풀린다."""
+        gate = threading.Event()
+        original = getattr(provider, name)
+
+        def held(*args, **kwargs):
+            gate.wait(40)
+            return original(*args, **kwargs)
+        setattr(provider, name, held)
+        return gate, original
 
 
 def drafting_window(case, saving=False, size=(1600, 960)):
@@ -306,6 +321,14 @@ class FirstScreenTest(Base):
         self.assertEqual(window.state.drafts.state, "normal")
         self.press(window, "drafts")
         self.assertEqual((window.state.drafts.state, window.state.drafts.result, window.dialog.is_open, self.marks(window)), ("empty", None, False, ["drafts"]))
+
+    def test_drafts_reads_the_saved_list_again_when_a_clean_draft_is_cleared(self):
+        """검증 Q 권-2(Q4) — 위 시험의 공급자는 저장 기능이 없어 목록을 다시 읽어도 읽지 않아도 같아 보인다. 저장 기능이 있는 공급자에서 초안을 지운 뒤 첫 화면은 저장한 초안 목록이라 그 목록을 다시 읽는다(읽기만)."""
+        window = drafting_window(self, saving=True)
+        with mock.patch.object(window, "_start_saved_list", wraps=window._start_saved_list) as spy:
+            self.press(window, "drafts")
+        self.assertEqual((window.state.drafts.state, window.dialog.is_open), ("empty", False))
+        self.assertTrue(spy.called, "초안을 지웠으니 저장한 초안 목록을 다시 읽어 첫 화면에 보인다")
 
     def test_settings_goes_back_to_the_top(self):
         window = self.make(size=(1000, 560), start="settings")
@@ -485,6 +508,87 @@ class ProtectionTest(Base):
         self.press(window, "blogs")
         self.assertEqual((window.dialog.is_open, window.state.blogs.picker_shown(), window.state.blogs.is_dirty("naver_a")), (False, False, True))
 
+    def test_a_dialog_save_that_ends_after_you_went_elsewhere_never_pulls_you_back_or_throws_away_a_draft(self):
+        """검증 Q 필-2(Q3b) — `저장` 으로 Seed 쓰기를 시작한 뒤 쓰기가 도는 동안 초안 작성으로 가서 초안을 고쳤다. 쓰기가 끝났다고 사용자를 Seed 관리로 끌고 가면 안 되고(`go(..., force=True)` 가 초안을 확인 없이 버린다) 고치던 초안은 그대로여야 한다."""
+        seed_provider = seeds.FakeSeedsProvider()
+        window = self.seed_window(seeds_provider=seed_provider, drafts_provider=drafts.FakeDraftsProvider(lambda: CATALOG, saving=True))
+        gate, original = self.hold(seed_provider, "edit_seed")
+        try:
+            self.press(window, "seed")
+            self.dialog_buttons(window)["저장"].click()
+            self.settle(6)
+            self.assertTrue(window.state.seeds.busy, "Seed 쓰기가 아직 돌고 있다")
+            window.state.drafts.open_target(target_of(GENERIC))
+            window.go("drafts")
+            self.settle(6)
+            window._start_draft()
+            self.assertTrue(self.wait_for(lambda: window.state.drafts.state == "normal" and not window.state.drafts.busy, 15))
+            window.state.drafts.set_body(window.state.drafts.body + "\n\n내가 고친 문단")
+            self.settle(4)
+            self.assertTrue(window.state.drafts.has_unsaved(), "초안에 저장하지 않은 고침이 있다")
+            gate.set()
+            self.assertTrue(self.wait_for(lambda: not window.state.seeds.busy and window.state.seeds.pending is None, 20), "Seed 쓰기가 끝났다")
+            self.idle(window)
+            self.settle(8)
+            seen = (window.state.page, window.state.drafts.has_unsaved(), "내가 고친 문단" in window.state.drafts.body)
+            self.assertEqual(seen, ("drafts", True, True), "(화면, 저장 안 한 고침이 남아 있나, 고친 문단이 남아 있나) — 쓰기가 끝났다고 사용자를 Seed 관리로 끌고 가거나 다른 화면에서 고치던 초안을 확인 없이 버리면 안 된다")
+            self.assertEqual(self.marks(window), ["drafts"])
+            self.assertIn("edit", " ".join(seed_provider.calls), "Seed 저장은 그대로 끝났다")
+        finally:
+            gate.set()
+            seed_provider.edit_seed = original
+            self.wait_for(lambda: not window.state.seeds.busy, 20)
+
+    def test_the_end_of_another_write_never_wakes_the_dialog_save_follow_up_before_its_own_write_is_done(self):
+        """검증 Q 권-4 — Seed·블로그 쓰기 다리는 같은 끝 신호 함수에 걸려 있다. 다른 다리의 신호(여기서는 함수를 직접 불러 흉내)가 먼저 와도 내 Seed 쓰기가 아직 돌면 서랍을 닫고 첫 화면으로 가지 않는다 —
+        이어서 할 일은 쥔 채 내 끝 신호를 기다렸다가 쓰기가 끝나면 예전처럼 첫 화면으로 간다."""
+        provider = seeds.FakeSeedsProvider()
+        window = self.seed_window(seeds_provider=provider)
+        gate, original = self.hold(provider, "edit_seed")
+        try:
+            self.press(window, "seed")
+            self.dialog_buttons(window)["저장"].click()
+            self.settle(6)
+            self.assertTrue(window.state.seeds.busy, "Seed 쓰기가 아직 돌고 있다")
+            self.assertIsNotNone(window._nav_after, "이어서 할 일이 쥐어져 있다")
+            window._nav_write_ended()                                                                       # 블로그 쓰기 다리의 끝 신호가 같은 연결로 들어온 것을 흉내(두 다리 모두 이 함수에 걸려 있다)
+            self.settle(8)
+            seen = (window.state.seeds.busy, window.state.seeds.drawer is not None, window.drawer.is_open)
+            self.assertEqual(seen, (True, True, True), "(쓰는 중인가, 서랍 상태가 열려 있나, 서랍 위젯이 열려 있나) — 내 쓰기가 끝나기 전에는 서랍을 닫고 첫 화면으로 가지 않는다")
+            self.assertIsNotNone(window._nav_after, "이어서 할 일은 그대로 쥐고 있다")
+            gate.set()
+            self.assertTrue(self.wait_for(lambda: not window.state.seeds.busy and window.state.seeds.pending is None, 20), "Seed 쓰기가 끝났다")
+            self.idle(window)
+            self.settle(8)
+            self.assertEqual((window.state.seeds.drawer, window.drawer.is_open, window._nav_after, self.marks(window)), (None, False, None, ["seed"]), "내 쓰기가 끝나서야 첫 화면으로 간다")
+            self.assertEqual((window.state.seeds.is_dirty("EX001"), window.state.seeds.notice), (False, ("ok", T["seeds_saved"])), "입력은 저장됐고 알림도 남는다")
+            self.assertIn("edit", " ".join(provider.calls))
+        finally:
+            gate.set()
+            provider.edit_seed = original
+            self.wait_for(lambda: not window.state.seeds.busy, 20)
+
+    def test_the_dialog_save_registers_a_valid_new_seed_and_then_goes_to_the_first_screen(self):
+        """검증 Q 권-2(Q15) — 새 Seed 서랍의 확인창 `저장` 은 고치기 저장(`seed_save`)이 아니라 등록(`seed_create`)을 불러야 한다. 위 새 Seed 시험은 채울 칸이 남은 경우만 보았다."""
+        provider = seeds.FakeSeedsProvider()
+        window = self.make(start="seed", seeds_provider=provider)
+        window.seed_open_new()
+        self.settle(8)
+        for name, value in dict(keyword="예시 새 낱말", major="예시 대분류", minor="예시 중분류", target_type="product", scope="naver_a").items():
+            window.seed_edit(name, value)
+        self.settle(4)
+        self.assertTrue(window.state.seeds.surface_unsaved())
+        before = len(provider.seeds)
+        self.press(window, "seed")
+        self.dialog_buttons(window)["저장"].click()
+        self.assertTrue(self.wait_for(lambda: not window.state.seeds.busy and window.state.seeds.pending is None, 10))
+        self.idle(window)
+        self.settle(8)
+        self.assertEqual(len(provider.seeds), before + 1, "새 Seed 가 실제로 등록됐다")
+        made = next(seed for seed in provider.seeds if seed.keyword == "예시 새 낱말")
+        self.assertEqual(made.state, "proposed")
+        self.assertEqual((window.state.seeds.drawer, window.drawer.is_open, self.marks(window)), (None, False, ["seed"]), "등록이 끝난 뒤에만 첫 화면으로 간다")
+
 
 # ---- 4) Esc ------------------------------------------------------------------------------------------------------------------------------------------
 class EscapeTest(Base):
@@ -520,6 +624,30 @@ class EscapeTest(Base):
         window.escape()                                                                                                  # 이미 닫혀 있다 — 아무 일 없음
         self.settle(2)
         self.assertEqual(window.state.page, "blogs")
+        window = self.make(start="blogs", blogs_provider=blogs.FakeBlogsProvider("empty"))                              # 카드가 하나도 없는 진짜 첫 화면(검증 Q 권-3) — 종류 고르기가 처음 화면이라 닫고 돌아갈 곳이 없다
+        self.assertEqual((window.state.blogs.picker_shown(), tuple(window.state.blogs.listed_keys())), (True, ()), "카드가 없으면 종류 고르기가 처음 화면이다")
+        window.escape()
+        self.settle(4)
+        self.assertEqual((window.state.page, window.state.blogs.picker_shown(), window.dialog.is_open), ("blogs", True, False), "카드가 없는 첫 화면에서 Esc 는 아무 일도 하지 않는다")
+        window.blog_add_open()                                                                                           # 고르기가 열렸다는 표시(`picking`)만 켠다 — 카드가 없으니 닫고 돌아갈 곳이 없다
+        self.settle(4)
+        self.assertTrue(window.state.blogs.picking)
+        window.escape()
+        self.settle(4)
+        self.assertEqual((window.state.page, window.state.blogs.picking, window.state.blogs.picker_shown(), window.dialog.is_open), ("blogs", True, True, False), "카드가 없으면 Esc 는 열림 표시도 건드리지 않는다(닫고 돌아갈 곳이 없다)")
+
+    def test_escape_over_the_kind_picker_closes_only_the_picker_and_keeps_the_hidden_dirty_form(self):
+        """검증 Q 필-1(Q2) — 종류 고르기가 고친 폼을 가리고 있을 때 Esc 는 고르기만 닫는다. 가려져 있던 폼의 입력은 그대로 남아야 한다(비우면 사용자가 친 글이 말없이 사라진다)."""
+        window = self.make(start="blogs")
+        window.blog_edit("intro", "저장 전 소개")
+        self.settle(4)
+        self.assertTrue(window.state.blogs.surface_unsaved())
+        window.blog_add_open()
+        self.settle(4)
+        self.assertTrue(window.state.blogs.picker_shown())
+        window.escape()
+        self.settle(4)
+        self.assertEqual((window.state.blogs.picker_shown(), window.state.blogs.is_dirty("naver_a"), window.dialog.is_open), (False, True, False), "Esc 는 종류 고르기만 닫는다 — 가려져 있던 폼의 입력은 그대로다")
 
     def test_a_dialog_or_a_drawer_goes_before_the_screens_one_step_up(self):
         window = self.make(start="posts")
@@ -653,6 +781,36 @@ class ResumeTest(Base):
         for piece in (key, key[:12], key[-12:]):
             self.assertFalse([item for item in names if piece in item])
 
+    def test_the_resume_line_sits_right_under_the_page_head_not_above_it(self):
+        """검증 Q 권-2(Q7) — 위 시험은 줄이 목록 카드보다 위인지만 본다. 줄은 머리(제목·설명·단추) 바로 아래, 화면의 둘째 칸이다."""
+        window = self.make(start="posts")
+        project_id = next(iter(self.rows(window)))
+        self.open_post(window, project_id)
+        self.leave_and_return(window)
+        page = window.screen_widget
+        line = page.posts_ui.resume
+        layout = page.layout()
+        head = layout.itemAt(0)                                                                  # 머리(제목·설명·단추)는 위젯이 아니라 줄(레이아웃) 한 칸이다
+        self.assertIsNone(head.widget())
+        self.assertIsNotNone(head.layout(), "맨 위 칸은 머리다")
+        self.assertEqual(layout.indexOf(line), 1, "그 바로 아래(둘째 칸)가 이어서 보기 한 줄이다")
+        self.assertLess(head.geometry().top(), line.geometry().top(), "화면에서도 머리가 위, 한 줄이 아래다")
+
+    def test_pressing_a_line_whose_post_vanished_redraws_the_list_without_the_line(self):
+        """검증 Q 권-2(Q10) — 줄을 누르는 사이 그 글이 목록에서 사라졌다(화면은 다시 그리지 않은 채). 따로 둔 것을 버리고 줄 없는 목록으로 다시 그린다 — 남은 줄을 또 누르게 두지 않는다."""
+        window = self.make(start="posts")
+        project_id = next(iter(self.rows(window)))
+        self.open_post(window, project_id)
+        self.leave_and_return(window)
+        line = window.screen_widget.posts_ui.resume
+        data = window.state.posts.data
+        window.state.posts.data = type(data)(rows=tuple(row for row in data.rows if row.project_id != project_id), profiles=data.profiles, sample=True)       # 화면은 다시 그리지 않은 채 목록에서 글이 사라졌다
+        line.activated.emit()
+        self.settle(6)
+        self.assertIsNone(getattr(window.screen_widget.posts_ui, "resume", None), "눌렀는데 글이 없다 — 남은 줄을 치우고 다시 그린다")
+        self.assertIsNone(window.state.resume)
+        self.assertIsNone(window.state.posts.open_id)
+
 
 # ---- 5b) 이어서 보기가 옛 검토 결과로 막힌 글의 승인을 열지 않는다(검증 S F1·F2·F3) ------------------------------------------------------------------------
 FIELDS_A = {"category": "생활", "image_url": "https://img.example.invalid/a.jpg", "tags": "절약, 습관", "description": "에너지 절약 팁을 모았어요"}
@@ -709,17 +867,21 @@ class ResumeStaleTest(Base):
         window, provider, project_id = self.opened_post()
         self.pages_review(window, **FIELDS_A)
         self.assertTrue(self.approve_enabled(window), "처음 검토(A)는 승인할 수 있다")
-        provider.delay = 2.0                                                                               # 검사가 도는 시간 — 느린 PC 에서도 '도는 중에 떠난다' 가 깨지지 않게 넉넉히
-        status, _job = window.state.posts.start_review(PAGES, FIELDS_B | {"lang": "ko"}, **window.posts_write_bridge.callbacks())   # 다시 검토(B) — 화면의 쓰기 다리로 시작해 검사가 도는 중에(Pages 값 대화는 마우스를 가려 떠날 수 없으니 대화 없이 시작하는 길과 같다)
-        self.assertEqual(status, "started")
-        window.render()
-        self.settle(2)
-        self.assertTrue(window.state.posts.busy)
-        window.nav_buttons["home"].click()                                                                 # 검사가 도는 중에 떠난다
-        self.settle(3)
-        self.assertEqual((window.state.page, window.state.posts.open_id, window.state.resume.project_id), ("home", None, project_id))
-        self.wait_written(window)                                                                          # 떠난 사이 B 가 끝난다
-        provider.delay = 0.0
+        gate, original = self.hold(provider, "review_post")                                                 # 검사가 도는 동안을 시간이 아니라 문으로 붙잡는다 — PC 가 아무리 느려도 '도는 중에 떠난다' 가 깨지지 않는다
+        try:
+            status, _job = window.state.posts.start_review(PAGES, FIELDS_B | {"lang": "ko"}, **window.posts_write_bridge.callbacks())   # 다시 검토(B) — 화면의 쓰기 다리로 시작해 검사가 도는 중에(Pages 값 대화는 마우스를 가려 떠날 수 없으니 대화 없이 시작하는 길과 같다)
+            self.assertEqual(status, "started")
+            window.render()
+            self.settle(2)
+            self.assertTrue(window.state.posts.busy)
+            window.nav_buttons["home"].click()                                                             # 검사가 도는 중에 떠난다
+            self.settle(3)
+            self.assertEqual((window.state.page, window.state.posts.open_id, window.state.resume.project_id), ("home", None, project_id))
+            gate.set()
+            self.wait_written(window)                                                                      # 떠난 사이 B 가 끝난다
+        finally:
+            gate.set()
+            provider.review_post = original
         self.idle(window)
         posts = window.state.posts
         self.assertEqual((posts.review, posts.notice), (None, ("info", T["navroot_review_away"])), "열린 글이 없을 때 도착한 결과는 받아 두지 않는다")
@@ -786,15 +948,20 @@ class DraftMakingTest(Base):
         window = self.make(size=(1600, 960), drafts_provider=provider)
         window.state.drafts.open_target(target_of(GENERIC))
         window.go("drafts")
-        provider.delay = 2.0                                                                            # 만드는 시간 — 느린 PC 에서도 '만드는 중에 다시 누른다' 가 깨지지 않게 넉넉히
-        window._start_draft()
-        self.settle(2)
+        gate, original = self.hold(provider, "make_draft")                                               # 만드는 동안을 시간이 아니라 문으로 붙잡는다 — PC 가 아무리 느려도 '만드는 중에 다시 누른다' 가 깨지지 않는다
         controller = window.state.drafts
-        self.assertEqual((controller.busy, controller.state), (True, "loading"))
-        QTest.mouseClick(window.nav_buttons["drafts"], Qt.LeftButton)                                   # 만드는 중에 같은 메뉴를 다시 누른다
-        self.settle(3)
-        self.assertEqual((controller.busy, controller.target is not None, self.marks(window), window.dialog.is_open), (True, True, ["drafts"], False), "만들기가 이어진다")
-        self.assertTrue(self.wait_for(lambda: controller.state == "normal" and not controller.busy, 15), "끊기지 않고 끝나야 한다")
+        try:
+            window._start_draft()
+            self.settle(2)
+            self.assertEqual((controller.busy, controller.state), (True, "loading"))
+            QTest.mouseClick(window.nav_buttons["drafts"], Qt.LeftButton)                               # 만드는 중에 같은 메뉴를 다시 누른다
+            self.settle(3)
+            self.assertEqual((controller.busy, controller.target is not None, self.marks(window), window.dialog.is_open), (True, True, ["drafts"], False), "만들기가 이어진다")
+            gate.set()
+            self.assertTrue(self.wait_for(lambda: controller.state == "normal" and not controller.busy, 15), "끊기지 않고 끝나야 한다")
+        finally:
+            gate.set()
+            provider.make_draft = original
         self.settle()
         self.assertIsNotNone(controller.result)
         self.assertEqual(self.marks(window), ["drafts"])
