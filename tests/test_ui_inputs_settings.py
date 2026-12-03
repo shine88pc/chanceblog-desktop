@@ -104,6 +104,18 @@ class PrepAreaTest(Base):
         self.assertEqual(prep["summary"], T["conn_prep_summary"].format(n=3))
         self.assertIn("3", prep["summary"])
 
+    def test_the_header_counts_only_the_keys_of_the_services_inside_the_area(self):
+        """고침 라운드 1(Q R4 — 변이 QM22) — 구역 밖(게시 묶음)에 등록된 키는 머리 숫자에 들어가지 않는다."""
+        env = Env()
+        everything = env.provider.load_connections(lambda *_: None, lambda: False).purposes
+        prep = env.state.settings_view()["prep"]
+        inside = {item["key"] for item in prep["items"]}
+        outside = {info.key: len(info.entries) for info in everything if info.key not in inside and info.entries}
+        self.assertTrue(outside, "시험 조건: 구역 밖에도 등록된 키가 걸려 있다(예시 세계의 Blogger)")
+        want = sum(len(info.entries) for info in everything if info.key in inside)
+        self.assertEqual(prep["summary"], T["conn_prep_summary"].format(n=want))
+        self.assertNotEqual(want, sum(len(info.entries) for info in everything), "구역 밖의 키까지 세면 숫자가 달라진다")
+
     def test_the_area_remembers_being_opened_and_refuses_an_unknown_name_and_the_four_groups_are_not_touched(self):
         env = Env(provider=self.provider)
         state = env.state

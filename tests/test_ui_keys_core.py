@@ -177,6 +177,16 @@ class TablesTest(unittest.TestCase):
             with self.subTest(purpose=key):
                 self.assertEqual(tuple(services._FIELD_TABLE[key]), tuple((item.name, item.label, item.min_len) for item in spec.entered_fields()))
 
+    def test_a_field_is_masked_unless_its_table_says_it_is_not_a_secret(self):
+        """고침 라운드 1(S 검증 F7·S-M5) — 표시가 없는 칸은 가려진다(실수로 글자로 보이게 되지 않게). 글자로 보이는 칸은 서비스 표가 `secret=False` 로 정한 네 가지 아이디뿐이다."""
+        self.assertIs(services.FieldInfo("a", "b").secret, True)
+        self.assertIs(services.FieldInfo("a", "b", 3).secret, True)
+        masked_in_sample = {(info.key, field.name) for info in services.sample_connections() for field in info.fields if not field.secret}
+        self.assertEqual(masked_in_sample, set(), "가짜 표의 칸은 모두 가려진다 — 글자로 보이게 하려면 이 허용 목록에 이유와 함께 올려요")
+        open_in_service = {(key, field.name) for key, spec in cn.PURPOSES.items() for field in spec.entered_fields() if not field.secret}
+        self.assertEqual(open_in_service, {("naver_apihub", "client_id"), ("naver_searchad", "customer_id"), ("blogger", "client_id"), ("naver_openapi", "client_id")},
+                         "글자로 보이는 키 칸은 비밀이 아닌 아이디 넷뿐이다 — 늘리려면 키 등록 창의 '비밀 모양 거르기'(INPUTS-1 fix1 F4)부터 확인해요")
+
     def test_the_terms_pending_purposes_are_the_service_ones_that_never_call_before_the_terms_are_known(self):
         pending = {key for key, spec in cn.PURPOSES.items() if any(item.fail_closed for item in spec.providers)}
         self.assertEqual(set(services.TERMS_PENDING), pending)

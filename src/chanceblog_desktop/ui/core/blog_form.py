@@ -166,6 +166,7 @@ def _ref_problem(value):
 NAVER_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")                   # 네이버 아이디 — '네이버 글쓰기 열기'(`service/draft_engine.naver_blog_url`)가 받는 모양과 같다
 BLOGGER_NUMBER = re.compile(r"[0-9]{1,25}")                       # Blogger 블로그 번호 — 서비스(`blogger_flow`·`net/endpoints.NUMBER`)와 같다(숫자만)
 NAVER_HOSTS = ("blog.naver.com", "m.blog.naver.com")
+NAVER_FOLDERS = ("prologue",)                                        # 주소 맨 앞 토막이 아이디가 아니라 네이버의 쪽 묶음 이름인 것(옛 '프롤로그' `/prologue/PrologueList.naver`) — 인자(`blogId`)가 없으면 아이디를 뽑지 않는다
 BLOGGER_HOSTS = ("blogger.com", "www.blogger.com")
 BLOGGER_PAGES = ("posts", "pages", "comments", "stats", "settings", "layout", "theme", "themes", "earnings")      # 관리 화면 주소 `/blog/<쪽>/<번호>` 의 쪽 이름
 NOTE_EXTRACTED = {"naver": "bf_note_extracted_naver", "blogger": "bf_note_extracted_blogger"}
@@ -191,7 +192,7 @@ def _url_parts(value, hosts):
 
 
 def extract_ref(kind, text):
-    """붙여 넣은 주소에서 그 종류의 아이디·번호만 뽑는다 → `(새 글, 뽑았나)`. 네이버: 주소의 맨 앞 토막(또는 `blogId` 인자)이 아이디 모양일 때. Blogger: 관리 화면 주소의 번호(`/blog/posts/번호`·`blogID` 인자)일 때.
+    """붙여 넣은 주소에서 그 종류의 아이디·번호만 뽑는다 → `(새 글, 뽑았나)`. 네이버: 주소의 `blogId` 인자가 아이디 모양이면 그것(옛 `PostView.naver?blogId=…`·`prologue/PrologueList.naver?blogId=…` 꼴), 인자가 없으면 맨 앞 토막이 아이디 모양일 때. Blogger: 관리 화면 주소의 번호(`/blog/posts/번호`·`blogID` 인자)일 때.
     뽑을 수 없으면 입력한 글을 그대로 돌려준다(틀린 모양은 `ref_kind_problem` 이 알린다)."""
     value = text if isinstance(text, str) else ""
     if kind == "naver":
@@ -200,7 +201,8 @@ def extract_ref(kind, text):
             return value, False
         query = {name.lower(): items for name, items in parse_qs(parts.query).items()}
         first = next((piece for piece in parts.path.split("/") if piece), "")
-        found = (query.get("blogid") or [""])[0] if first.lower().endswith(".naver") else first
+        marked = (query.get("blogid") or [""])[0]                                      # 옛 주소 `…/PostView.naver?blogId=아이디`·`…/prologue/PrologueList.naver?blogId=아이디` 의 인자 — 있고 아이디 모양이면 늘 이것이 먼저다(Q R1)
+        found = marked if NAVER_ID.fullmatch(marked) else ("" if first.lower().endswith(".naver") or first.lower() in NAVER_FOLDERS else first)
         return (found, True) if NAVER_ID.fullmatch(found) else (value, False)
     if kind == "blogger":
         parts = _url_parts(value, BLOGGER_HOSTS)

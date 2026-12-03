@@ -400,5 +400,116 @@ class DecisionTableTest(unittest.TestCase):
             controller.revert()
 
 
+# ---- 7) 고침 라운드 1 — 시험의 틈 메우기(S 검증 F7, Q R1~R4) ------------------------------------------------------------------------------------
+class RefBoundaryTest(unittest.TestCase):
+    """주소에서 아이디·번호를 뽑는 규칙과 종류별 모양 규칙의 경계 — 순수 함수라 서비스 없이 본다."""
+
+    def test_old_naver_addresses_with_a_blog_id_argument_give_that_id_even_below_a_folder(self):
+        """Q R1 — 옛 '프롤로그' 주소의 맨 앞 토막 `prologue` 는 아이디가 아니다. `blogId` 인자가 아이디 모양이면 그것이 먼저다."""
+        for pasted, want in (("https://blog.naver.com/prologue/PrologueList.naver?blogId=example-blog", "example-blog"),
+                             ("https://blog.naver.com/PostView.naver?blogId=example-blog&logNo=223456789", "example-blog"),
+                             ("https://blog.naver.com/PostList.nhn?blogId=example-blog", "example-blog"),
+                             ("https://m.blog.naver.com/PostView.naver?BlogId=example_blog-1&logNo=1", "example_blog-1"),
+                             ("https://blog.naver.com/example-blog?blogId=bad.id", "example-blog"),
+                             ("https://blog.naver.com/example-blog/223456789", "example-blog"),
+                             ("https://blog.naver.com/example-blog", "example-blog")):
+            self.assertEqual(bf.extract_ref("naver", pasted), (want, True), pasted)
+        for pasted in ("https://blog.naver.com/prologue", "https://blog.naver.com/prologue/PrologueList.naver", "https://blog.naver.com/PostList.nhn",
+                       "https://blog.naver.com/prologue/PrologueList.naver?blogId=bad.id", "https://blog.naver.com/PostList.naver?blogId=", "https://blog.naver.com/example-blog.evil",
+                       "https://blog.naver.com/example-blog%20x"):
+            self.assertEqual(bf.extract_ref("naver", pasted), (pasted, False), "아이디가 아닌 토막은 아이디로 뽑지 않는다: " + pasted)
+
+    def test_the_edges_of_the_shape_rule_of_each_kind(self):
+        """Q R2 — 점·길이 한도(네이버 40자·Blogger 25자리)·전각 글자·`https://` 시작의 경계."""
+        for typed in ("a", "a" * 40, "example-blog_1", "0123456789"):
+            self.assertEqual(bf.ref_kind_problem("naver", typed), "", typed)
+        for typed in ("a" * 41, "my.blog", "내블로그", "a b", "ａｂｃ"):
+            self.assertEqual(bf.ref_kind_problem("naver", typed), "bad_ref_naver", typed)
+        for typed in ("1", "9" * 25):
+            self.assertEqual(bf.ref_kind_problem("blogger", typed), "", typed)
+        for typed in ("9" * 26, "１２３", "12a", "1.5", "-1"):
+            self.assertEqual(bf.ref_kind_problem("blogger", typed), "bad_ref_blogger", typed)
+        for typed in ("https://example.github.io/", "HTTPS://Example.github.io", "https://x"):
+            self.assertEqual(bf.ref_kind_problem("github", typed), "", typed)
+        for typed in ("http://example.github.io/", "ftp://example.github.io/", "file:///c:/x", "example.github.io", "//example.github.io"):
+            self.assertEqual(bf.ref_kind_problem("github", typed), "bad_ref_github", typed)
+        self.assertEqual([bf.ref_kind_problem(kind, "") for kind in ("naver", "blogger", "github")], ["", "", ""], "비어 있으면 모양 문제가 아니다(필수는 다른 규칙)")
+
+    def test_a_look_alike_host_a_non_web_scheme_or_a_tail_is_never_taken_as_an_address(self):
+        """S 검증 F7 ③(S-M3·S-M4·S-M6) — 닮은 호스트·웹이 아닌 방식·아이디 뒤의 꼬리는 `(붙여 넣은 글 그대로, 거짓)` 이다."""
+        for kind, pasted in (("naver", "https://xblog.naver.com/example-blog"), ("naver", "https://blog.naver.com.evil.test/example-blog"), ("naver", "xblog.naver.com/example-blog"),
+                             ("naver", "ftp://blog.naver.com/example-blog"), ("naver", "file://blog.naver.com/example-blog"), ("naver", "https://blog.naver.com/example-blog.evil"),
+                             ("blogger", "https://xblogger.com/blog/posts/1234567890"), ("blogger", "https://www.blogger.com.evil.test/blog/posts/1234567890"),
+                             ("blogger", "ftp://www.blogger.com/blog/posts/1234567890"), ("blogger", "https://www.blogger.com/blog/posts/1234567890abc"),
+                             ("blogger", "https://www.blogger.com/blog/posts/" + "9" * 26), ("blogger", "https://draft.blogger.com/blog/posts/1234567890")):
+            self.assertEqual(bf.extract_ref(kind, pasted), (pasted, False), (kind, pasted))
+
+    def test_the_screen_shape_rules_are_the_very_same_pattern_as_the_service_rules(self):
+        """Q R2 — 화면 규칙은 서비스가 받는 모양과 같아야 한다(서비스가 바뀌면 화면이 몰래 어긋나지 않게). 시험이 서비스 모듈을 읽는 것은 괜찮고 `ui/core` 소스가 읽지는 않는다."""
+        from chanceblog_desktop.net import endpoints
+        from chanceblog_desktop.service import draft_engine
+        self.assertEqual(bf.NAVER_ID.pattern, draft_engine._BLOG_ID.pattern)
+        self.assertEqual(bf.BLOGGER_NUMBER.pattern, endpoints.NUMBER)
+
+    def test_the_warning_the_naver_topics_field_shows_quotes_the_real_review_stop_sentence(self):
+        """S 검증 F6 — 경고가 따옴표로 인용한 말(‘…’)은 글 검토가 실제로 멈출 때의 문장 안에 그대로 있다."""
+        quoted = T["bf_warn_topics_naver"].split("‘")[1].split("’")[0]
+        self.assertEqual(quoted, "빠진 항목이 있어요: 태그")
+        self.assertIn(quoted, T["post_fail_package"].format(field=T["post_where_tags"]))
+
+
+class GapsOfTheFormTest(RealBase):
+    """S 검증 F7 ①②와 Q R3·R4 — 변이가 빠져나갔던 폼 상태 규칙."""
+
+    def test_an_address_alone_on_a_new_form_is_unsaved_input_and_clearing_it_is_not(self):
+        controller = new_controller("empty")
+        start_new(controller, "naver")
+        self.assertEqual((controller.has_unsaved(), controller.surface_unsaved()), (False, False), "미리 넣은 이름뿐이면 사용자가 친 것이 아니다")
+        controller.edit("blog_ref", "example-blog")
+        self.assertTrue(controller.has_unsaved(), "주소만 쳐도 저장 전 입력이다 — 앱을 닫을 때 확인 없이 사라지면 안 된다")
+        self.assertTrue(controller.surface_unsaved())
+        self.assertIsNotNone(controller.close_dialog())
+        controller.edit("blog_ref", "")
+        self.assertEqual((controller.has_unsaved(), controller.surface_unsaved(), controller.close_dialog()), (False, False, None))
+
+    def test_an_intro_the_user_edited_counts_as_unsaved_even_when_it_began_as_the_apps_sentence(self):
+        controller = new_controller("empty")
+        start_new(controller, "naver")
+        controller.choose_option("channel_role", "정보 공유")
+        self.assertTrue(fields_of(controller)["intro"]["value"], "앱이 소개글을 미리 넣었다")
+        controller.choose_option("channel_role", "정보 공유")
+        self.assertFalse(controller.has_unsaved(), "고른 것을 도로 비우면 앱이 넣은 글도 사라지고 남는 입력이 없다")
+        controller.choose_option("channel_role", "정보 공유")                          # 다시 골라 앱이 소개글을 넣게 한 뒤
+        controller.edit("intro", "내가 쓴 소개")                                          # 사용자가 그 소개글을 고친다(앱이 넣은 글로 남아 있던 슬롯이다)
+        controller.choose_option("channel_role", "정보 공유")                          # 고른 것을 도로 비워도 사용자가 고친 소개글은 남는다
+        self.assertEqual((fields_of(controller)["channel_role"]["value"], fields_of(controller)["intro"]["value"]), ("", "내가 쓴 소개"))
+        self.assertEqual(controller._typed_names(controller.selected), {"intro"}, "사용자가 친 것으로 세는 입력은 소개글 하나다(미리 넣은 이름은 뺀다)")
+        self.assertTrue(controller.has_unsaved(), "사용자가 고친 소개글은 앱이 넣은 글로 세지 않는다 — 앱을 닫을 때 확인이 떠야 한다")
+        self.assertTrue(controller.surface_unsaved())
+
+    def test_a_stored_slot_with_an_empty_alias_keeps_it_empty_when_the_name_is_not_touched(self):
+        """Q R3 — '이름을 고치지 않는 저장은 두 저장 값을 그대로 둔다' 의 별명이 빈 옛 슬롯."""
+        self.put("naver_a", display_name="표시 이름 하나", alias="", blog_ref="example-blog-a")
+        controller = self.controller()
+        controller.select("naver_a")
+        controller.edit("intro", "한 줄 소개")
+        self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
+        slot = self.stored()["naver_a"]
+        self.assertEqual((slot.display_name, slot.alias, slot.intro), ("표시 이름 하나", "", "한 줄 소개"), "이름 칸을 안 건드렸으면 빈 별명도 그대로다")
+
+    def test_the_pasted_address_note_goes_away_with_a_revert_and_with_a_save(self):
+        """Q R4 — '붙여 넣은 주소에서 아이디만 뽑았어요' 알림이 되돌린 뒤·저장한 뒤에 남지 않는다."""
+        controller = new_controller()
+        controller.select("naver_a")
+        controller.edit("blog_ref", "https://blog.naver.com/example-blog-z/223456789")
+        self.assertEqual(fields_of(controller)["blog_ref"]["extra"], T["bf_note_extracted_naver"])
+        self.assertTrue(controller.revert())
+        self.assertEqual(fields_of(controller)["blog_ref"]["extra"], "", "되돌리면 알림도 사라진다")
+        controller.edit("blog_ref", "https://blog.naver.com/example-blog-y/1")
+        self.assertEqual(fields_of(controller)["blog_ref"]["extra"], T["bf_note_extracted_naver"])
+        self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
+        self.assertEqual(fields_of(controller)["blog_ref"]["extra"], "", "저장하고 나면 알림이 남지 않는다")
+
+
 if __name__ == "__main__":
     unittest.main()

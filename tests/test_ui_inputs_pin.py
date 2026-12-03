@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 QT_DIR = ROOT / "src" / "chanceblog_desktop" / "ui" / "qt"
 DOC = ROOT / "docs" / "UI_INPUTS.md"
 QT_BASES = {"QLineEdit", "QPlainTextEdit", "QTextEdit", "QSpinBox", "QDoubleSpinBox", "QComboBox", "QDateEdit", "QTimeEdit", "QDateTimeEdit", "QKeySequenceEdit"}
+MODAL_TEXT = {"QInputDialog"}                         # 글을 받는 모달 창 — 앱에는 쓰는 곳이 없다(생기면 결정표(1절)와 3-1 표를 먼저 고쳐요). 파일 고르기(`QFileDialog`)는 글 받는 부품이 아니라 따로 둔다
 DEFINE = "정의"                                       # 글 받는 부품의 새 종류를 정의한 곳(Qt 기본 부품을 이어받은 클래스)의 부품 칸 글
 WORDS = ("유지", "자동 채움", "고르기로", "접기", "숨김", "제거")       # 결정표의 결정 낱말(문서 머리에 있는 여섯)
 HIDDEN_DECISIONS = ("숨김", "제거")                    # 결정표에서 화면에 칸이 없게 한 결정
@@ -30,20 +31,30 @@ OWNED_BY_INPUTS_2 = {f"T{number}" for number in range(18, 26)}      # 글 검토
 
 
 # ---- 소스 훑기 -----------------------------------------------------------------------------------------------------------------------------
-def _base_names(node):
+def qt_renames(tree):
+    """`from PySide6.… import 이름 as 별명` 의 별명 → 본이름(고침 라운드 1 — Q R6: `QLineEdit as _LE; _LE()` 처럼 별명으로 부르는 길로 센 곳을 피하지 못하게)."""
+    found = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("PySide6"):
+            found.update({item.asname: item.name for item in node.names if item.asname})
+    return found
+
+
+def _base_names(node, renames=None):
+    renames = renames or {}
     names = set()
     for base in node.bases:
         if isinstance(base, ast.Name):
-            names.add(base.id)
+            names.add(renames.get(base.id, base.id))
         elif isinstance(base, ast.Attribute):
             names.add(base.attr)
     return names
 
 
-def _call_name(node):
+def _call_name(node, renames=None):
     func = node.func
     if isinstance(func, ast.Name):
-        return func.id
+        return (renames or {}).get(func.id, func.id)
     return func.attr if isinstance(func, ast.Attribute) else ""
 
 
@@ -51,23 +62,25 @@ def scan_sites(directory=QT_DIR):
     """`ui/qt` 의 소스에서 글 받는 부품을 만드는 곳 → {(파일, 위치, 부품): 개수}. 부품 종류를 정의한 곳은 부품 칸이 '정의' 다.
     부품 종류 = Qt 글 받는 기본 부품과, 그것을 (몇 단계를 거쳐서든) 이어받은 클래스, 그리고 본체에서 기본 부품을 만들어 돌려주는 모듈 최상위 함수(`TextInput`·`SecretInput`·`OpenInput`)."""
     trees = {path: ast.parse(path.read_text(encoding="utf-8")) for path in sorted(directory.rglob("*.py"))}
+    renames = {path: qt_renames(tree) for path, tree in trees.items()}
     kinds = set(QT_BASES)
     changed = True
     while changed:
         changed = False
-        for tree in trees.values():
+        for path, tree in trees.items():
             for node in ast.walk(tree):
-                if isinstance(node, ast.ClassDef) and _base_names(node) & kinds and node.name not in kinds:
+                if isinstance(node, ast.ClassDef) and _base_names(node, renames[path]) & kinds and node.name not in kinds:
                     kinds.add(node.name)
                     changed = True
     factories = set()
-    for tree in trees.values():
+    for path, tree in trees.items():
         for node in tree.body:
-            if isinstance(node, ast.FunctionDef) and any(isinstance(inner, ast.Call) and _call_name(inner) in QT_BASES for inner in ast.walk(node)):
+            if isinstance(node, ast.FunctionDef) and any(isinstance(inner, ast.Call) and _call_name(inner, renames[path]) in QT_BASES for inner in ast.walk(node)):
                 factories.add(node.name)
     sites = Counter()
     for path, tree in trees.items():
         relative = path.relative_to(directory).as_posix()
+        local = renames[path]
 
         def visit(node, scope):
             for child in ast.iter_child_nodes(node):
@@ -76,8 +89,11 @@ def scan_sites(directory=QT_DIR):
                     inner = scope + [child.name]
                 if isinstance(child, ast.ClassDef) and child.name in kinds - QT_BASES:
                     sites[(relative, child.name, DEFINE)] += 1
-                if isinstance(child, ast.Call) and _call_name(child) in kinds | factories:
-                    sites[(relative, ".".join(scope) or "(모듈)", _call_name(child))] += 1
+                if isinstance(child, ast.Call) and _call_name(child, local) in kinds | factories:
+                    sites[(relative, ".".join(scope) or "(모듈)", _call_name(child, local))] += 1
+                modal = local.get(child.id, child.id) if isinstance(child, ast.Name) else (child.attr if isinstance(child, ast.Attribute) else "")
+                if modal in MODAL_TEXT:                                                                # 글을 받는 모달 창은 부르지 않고 이름만 가리켜도(`_QID.getText`)·모듈을 거쳐도(`QtWidgets.QInputDialog`) 센다
+                    sites[(relative, ".".join(scope) or "(모듈)", modal)] += 1
                 visit(child, inner)
         visit(tree, [])
     return sites
@@ -163,6 +179,29 @@ class SourceSitesTest(unittest.TestCase):
             found = scan_sites(root)
         self.assertEqual(found, Counter({("one.py", "Mine", DEFINE): 1, ("one.py", "Deeper", DEFINE): 1, ("one.py", "Make", "QLineEdit"): 1,
                                          ("one.py", "Screen.build", "Mine"): 1, ("one.py", "Screen.build", "Deeper"): 1, ("one.py", "Screen.build", "Make"): 1, ("one.py", "Screen.build", "QLineEdit"): 1}))
+
+    def test_a_text_part_made_through_an_import_alias_or_a_modal_text_dialog_is_found_too(self):
+        """고침 라운드 1(Q R6) — 가져오기 별명(`QLineEdit as _LE`)으로 만들거나 `QInputDialog` 를 (부르지 않고 가리키기만 해도) 쓰면 목록에 오른다. 앱 CI 는 PySide6 가 없어 이 소스 겹만 부품 수를 지킨다."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "alias.py").write_text("from PySide6.QtWidgets import QLineEdit as _LE, QPlainTextEdit as _PT\n"
+                                           "class Mine(_PT):\n    pass\n"
+                                           "_STRAY = _LE()\n"
+                                           "def build():\n    return Mine()\n", encoding="utf-8")
+            (root / "modal.py").write_text("from PySide6.QtWidgets import QInputDialog as _QID\n"
+                                           "from PySide6 import QtWidgets\n"
+                                           "_POINT = _QID.getText\n"
+                                           "def ask(parent):\n    return QtWidgets.QInputDialog.getText(parent, 't', 'l')\n"
+                                           "def direct():\n    from PySide6.QtWidgets import QInputDialog\n    return QInputDialog.getText(None, 't', 'l')\n", encoding="utf-8")
+            found = scan_sites(root)
+        self.assertEqual(found[("alias.py", "(모듈)", "QLineEdit")], 1, "별명 `_LE()` 도 QLineEdit 을 만든 곳이다")
+        self.assertEqual(found[("alias.py", "Mine", DEFINE)], 1, "별명 `_PT` 를 이어받은 클래스도 새 부품 종류다")
+        self.assertEqual(found[("alias.py", "build", "Mine")], 1)
+        self.assertEqual(found[("modal.py", "(모듈)", "QInputDialog")], 1, "부르지 않고 `_QID.getText` 로 가리키기만 해도 센다")
+        self.assertEqual(found[("modal.py", "direct", "QInputDialog")], 1, "직접 부른 곳도 센다")
+        self.assertEqual(found[("modal.py", "ask", "QInputDialog")], 1, "모듈을 거쳐 `QtWidgets.QInputDialog.getText` 로 불러도 센다")
+        self.assertEqual(sum(count for key, count in found.items() if key[2] == "QInputDialog"), 3)
 
 
 class DecisionTableTest(unittest.TestCase):
