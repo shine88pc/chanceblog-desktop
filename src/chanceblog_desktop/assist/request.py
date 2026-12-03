@@ -11,9 +11,13 @@
   P0 앱이 채우는 값(주제·키워드·소제목 이름·말투·금칙·시기 신호)은 값마다 좁은 글자표·길이 하나를 통과한 것만 쓴다 — 통과하지 못한 값은 **비우고** `Request.dropped` 에 칸 이름만 남긴다(주제·핵심 키워드가
      모두 비면 거절)
   P1 비밀 모양 — `security.scan.scan_secrets`·`security.shape.named_secret_spans`·`looks_secret`(AI 답 관문과 같은 세 가지)
-  P2 이 PC 의 폴더 경로 — `service.gate.local_path_problem`
+  P2 이 PC 의 폴더 경로 — `service.gate.local_path_problem` 과 이 파일이 더한 `/home/이름`·`/Users/이름` 모양
   P3 주민등록번호·카드 번호 모양 — `content.photo_manifest.personal_number_problem`
-  P4 연락처(전화·이메일) 모양 — **이 파일의 새 규칙**(`contact_spans`). 한국 휴대·지역 번호·국제 번호·이메일. 대표번호(1588 꼴)·080·날짜·가격·범위는 걸지 않는다. 실명·주소는 규칙으로 못 찾는다(알려진 한계)
+     (P1–P3 는 글 그대로와 전각 숫자·기호를 반각으로 바꾼 글 — 글자 수가 같아 위치가 같다 — 둘 다 본다)
+  P4 연락처(전화·이메일) 모양 — **이 파일의 새 규칙**(`contact_spans`). 한국 휴대·지역 번호(지역번호 뒤 `02)` 도)·국제 번호(`+82`·`0082`·`82-10-…`)·이메일, 붙임표는 여러 모양을 같게 본다.
+     대표번호(1588 꼴)·080·날짜·가격·범위·점이 없는 `a@b` 는 걸지 않는다.
+     알려진 한계: 실명·주소는 규칙으로 못 찾는다 · 인터넷 주소(URL)와 사업자등록번호는 걸지 않는다 · 한글로 푼 번호(공일공…)와 띄어 쓴 이메일(`hong (at) example.com`)은 못 찾는다 ·
+     사용자 폴더 밖의 경로(`D:/work/…`·`%USERPROFILE%/…`·홈 폴더 약칭 경로)는 호출하는 쪽이 `local_paths` 로 이름을 댄 폴더만 걸린다
   P5 눈에 보이지 않는 글자(`check.garbage` 의 `invisible`·`control`)와 요청서 길이 상한 `MAX_REQUEST_CHARS`
   P6 재료 종류가 열거형 안에 있는지 — 이 파일은 정확한 형만 받는다(하위 클래스·모르는 객체 거절). 가져올 수 있는 모듈 허용 목록은 소스를 읽는 시험이 지킨다
   P7 안전 판정이 '중지' 인 글감은 요청서를 만들지 않는다 — 부르는 쪽이 준 `safety_stop` 이나 `topics.safety.check_text` 의 중지
@@ -142,13 +146,14 @@ _HINT = re.compile(r"[0-9A-Za-z가-힣][0-9A-Za-z가-힣 .,·:/()+&%'!?\-–" + 
 _METRIC = re.compile(r"[a-z][a-z0-9_]{0,23}")                                                       # 호출하는 쪽의 지표 이름표(답 읽기가 그대로 돌려준다)
 
 # ---- P4: 연락처 모양 — 새로 만든 규칙(결정 D-1118) --------------------------------------------------------------------------------------
-_DASHES = "\\-.·\\u2010-\\u2015\\u2212"  # 번호 사이에 쓰는 붙임표·점·가운뎃점·여러 줄표(‐ – — ―)·수학 빼기 부호
-_SEP = r"(?:[ \t]{0,2}[" + _DASHES + r"][ \t]{0,2}|[ \t]{1,2})?"                                      # 번호 사이의 구분 — 붙임표류 하나(앞뒤 공백 둘까지) 또는 공백 하나·둘 또는 없음
+_DASHES = "\\-.·\\u2010-\\u2015\\u2212\\u2043\\u2e17\\u2e3a\\u2e3b\\u301c\\u3030\\u30fc\\uff70\\ufe31\\ufe32\\ufe58\\ufe63"  # 번호 사이에 쓰는 붙임표·점·가운뎃점·여러 줄표(‐ – — ―)·수학 빼기 부호와 그 밖의 붙임표 모양(물결·장음·작은 줄표)
+_SEP = r"(?:\)?[ \t]{0,2}[" + _DASHES + r"][ \t]{0,2}|\)?[ \t]{1,2}|\))?"                              # 번호 사이의 구분 — 붙임표류 하나(앞뒤 공백 둘까지) 또는 공백 하나·둘 또는 없음, 지역번호 뒤의 닫는 괄호 `02)` 는 앞에 올 수 있다
 _MOBILE = re.compile(r"(?<![0-9])01[016789]" + _SEP + r"[0-9]{3,4}" + _SEP + r"[0-9]{4}(?![0-9])")                           # 010-1234-5678·01012345678·010 - 1234 - 5678
 _LANDLINE = re.compile(r"(?<![0-9])(?:02|0[3-6][1-5]|070)" + _SEP + r"[0-9]{3,4}" + _SEP + r"[0-9]{4}(?![0-9])")                  # 02-123-4567·031-123-4567·070-1234-5678(대표번호 15xx·080 은 걸지 않는다)
 _INTERNATIONAL = re.compile(r"(?<![0-9A-Za-z])(?:\+|00)[1-9][0-9]{0,2}(?:[ \t" + _DASHES + r"]{0,3}\(?[0-9]{1,4}\)?){2,4}(?![0-9])")        # +82 10-1234-5678·+1 (415) 555-2671(숫자 8–15개일 때만)
+_KOREA_CODE = re.compile(r"(?<![0-9A-Za-z])82(?:[ \t]{0,2}[" + _DASHES + r"][ \t]{0,2}|[ \t]{1,2})(?:\(0\)|0)?\(?(?:1[016789]|2|[3-6][1-5]|70)\)?" + _SEP + r"[0-9]{3,4}" + _SEP + r"[0-9]{4}(?![0-9])")  # 82-10-1234-5678·82 (0)10-…(+ 없이 쓰는 국가 번호 — 82 뒤에 구분이 꼭 있어야 한다)
 _EMAIL = re.compile(r"(?<![\w.+\-])[\w.+\-]{1,64}@[\w\-]{1,63}(?:\.[\w\-]{1,63}){1,5}(?![\w\-])")                            # local@domain.tld(점이 없는 `a@b` 는 걸지 않는다 — 'A@B 비교'·'10개@2,000원' 같은 글이 많다)
-_FOLD = {**{code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}, 0x3000: 0x20}                  # 전각 영문·숫자·기호(＋ － ． ＠ 포함)와 전각 공백을 반각으로 — 글자 수가 그대로라 위치가 같다
+_FOLD = {**{code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}, 0x3000: 0x20, 0xFE6B: 0x40}     # 전각 영문·숫자·기호(＋ － ． ＠ 포함)와 전각 공백·작은 골뱅이(U+FE6B)를 반각으로 — 글자 수가 그대로라 위치가 같다
 _POSIX_HOME = re.compile(r"(?<![A-Za-z0-9_.:/\-" + _TILDE + r"])/(?:home|Users)/[^\s/\"'<>|]{1,64}")  # /home/이름/… ·/Users/이름/… — 공용 관문(`local_path_problem`)이 보지 않는 사용자 폴더 모양
 _HIDDEN_EXTRA = re.compile("[\\u202a-\\u202e\\u2066-\\u2069\\u2028\\u2029\\ufff9-\\ufffc]")  # `check.garbage` 가 못 잡는 방향 제어·줄 구분자·주석 표시 글자(눈에 보이지 않거나 글 순서를 뒤집는다)
 _MARKER = re.compile(r"\[\[[ \t]*(?:보완|끝)[ \t]*[0-9]{0,3}[ \t]*\]\]")                                                      # 답 표지 모양
@@ -161,7 +166,7 @@ def contact_spans(text):
         return ()
     text = text.translate(_FOLD)                                                                    # 전각 숫자·기호는 반각으로 본다(1:1 이라 아래 위치가 원래 글의 위치다)
     found = []
-    for pattern in (_MOBILE, _LANDLINE):
+    for pattern in (_MOBILE, _LANDLINE, _KOREA_CODE):
         found += [("phone", match.start(), match.end()) for match in pattern.finditer(text)]
     for match in _INTERNATIONAL.finditer(text):
         group = match.group()
@@ -169,7 +174,18 @@ def contact_spans(text):
         if 8 <= digits <= 15:
             found.append(("phone", match.start(), match.end()))
     found += [("email", match.start(), match.end()) for match in _EMAIL.finditer(text)]
-    return tuple(sorted(set(found), key=lambda item: (item[1], item[2], item[0])))
+    return _merged(found)
+
+
+def _merged(found):
+    """종류가 같고 겹치는 자리는 하나로(`+82 10-…` 가 두 규칙에 걸려도 한 곳이다) → 시작 순으로 정렬한 튜플. 맞닿기만 한 두 자리는 합치지 않는다."""
+    merged = []
+    for kind, start, end in sorted(set(found), key=lambda item: (item[1], item[2], item[0])):
+        if merged and merged[-1][0] == kind and start < merged[-1][2]:
+            merged[-1] = (kind, merged[-1][1], max(merged[-1][2], end))
+        else:
+            merged.append((kind, start, end))
+    return tuple(merged)
 
 
 # ---- 값 객체 ----------------------------------------------------------------------------------------------------------------------------
@@ -431,12 +447,23 @@ def _path_problem(text, paths):
 
 
 def scan_text(where, text, local_paths=()):
-    """글 한 덩어리의 P1–P4 → (Problem, …). 값이 아니라 종류와 위치만 돌려준다. 글이 `MAX_REQUEST_CHARS` 보다 길면 읽지 않고 `text_too_long` 하나만(입력이 커도 시간이 늘지 않게). 글이 아니면 `material`."""
+    """글 한 덩어리의 P1–P4 → (Problem, …). 값이 아니라 종류와 위치만 돌려준다. 글이 `MAX_REQUEST_CHARS` 보다 길면 읽지 않고 `text_too_long` 하나만(입력이 커도 시간이 늘지 않게). 글이 아니면 `material`.
+    P1–P3 는 글 그대로와 전각을 반각으로 바꾼 글(글자 수가 같아 위치가 같다) 둘 다 본다 — 전각 숫자·기호로 쓴 번호·경로도 같은 점검에 걸린다."""
     if type(text) is not str:
         return (Problem(KIND_MATERIAL, where),)
     if len(text) > MAX_REQUEST_CHARS:
         return (Problem(KIND_TEXT_TOO_LONG, where, 0, len(text), len(text)),)
     paths = _paths(local_paths)
+    found = _scan_form(where, text, paths)
+    narrow = text.translate(_FOLD)
+    if narrow != text:
+        found += [item for item in _scan_form(where, narrow, paths) if item not in found]
+    found += [Problem(KIND_CONTACT, where, start, end) for _kind, start, end in contact_spans(text)]
+    return tuple(found)
+
+
+def _scan_form(where, text, paths):
+    """P1(키·비밀)·P2(경로)·P3(주민·카드 번호) 를 글 한 모양에 돌린다 → [Problem, …]. 위치는 이 글 안의 위치다."""
     found = []
     try:
         exact = scan.scan_secrets(text)
@@ -457,8 +484,7 @@ def scan_text(where, text, local_paths=()):
                 found.append(Problem(KIND_SECRET, where, start, end))
     found += [Problem(KIND_LOCAL_PATH, where, start, end) for start, end in _located(text, lambda part: _flag(_path_problem, part, paths))]
     found += [Problem(KIND_PERSONAL_NUMBER, where, start, end) for start, end in _located(text, lambda part: _flag(_personal, part))]
-    found += [Problem(KIND_CONTACT, where, start, end) for _kind, start, end in contact_spans(text)]
-    return tuple(found)
+    return found
 
 
 def _invisible_problems(where, text):

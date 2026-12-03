@@ -289,6 +289,13 @@ class SecretShapesTest(Base):
         refusal = self.refused(build(info=make_info(topic=GOOGLE_KEY)))
         self.assertIn(R.KIND_SECRET, refusal.kinds)
 
+    def test_a_key_written_in_wide_characters_is_refused_too(self):
+        wide = ContactShapesTest.FULL
+        for key in (GOOGLE_KEY, GITHUB_TOKEN):
+            refusal = self.refused(build(R.UserFacts("메모: 값은 " + key.translate(wide) + " 이에요")))
+            self.assertIn(R.KIND_SECRET, refusal.kinds, key[:6])
+            self.assertNoValue(key.translate(wide), repr(refusal), str(refusal))
+
     def test_named_value_and_long_alnum_chunks_are_refused(self):
         for text in ("password: Zq8vL2mN9xKp4Rt7Yb3W", "apikey = " + "Qw3rTy7uIo9pAs5dFg1h", "ZxCvBnMq1W2e3R4t5Y6u7I8o9P0aSdFg"):
             self.assertIn(R.KIND_SECRET, self.refused(build(R.UserFacts(text))).kinds, text[:10])
@@ -330,6 +337,13 @@ class LocalPathTest(Base):
         for odd in (None, 5, "", ["ab"], object()):                                               # 이상한 값은 예외 없이 처리한다
             self.assertIsInstance(build(R.UserAsk("부탁"), local_paths=odd), (R.Request, R.Refusal))
 
+    def test_a_path_written_in_wide_characters_is_refused_too(self):
+        wide = ContactShapesTest.FULL
+        for path in (WIN_PATH.translate(wide), "c:/users/someone/desktop/x.txt".translate(wide), POSIX_PATH.translate(wide)):
+            refusal = self.refused(build(R.UserFacts("저장 위치는 " + path + " 입니다")))
+            self.assertIn(R.KIND_LOCAL_PATH, refusal.kinds, ascii(path))
+            self.assertNoValue(path, repr(refusal), str(refusal))
+
     def test_neighbors_that_look_like_paths_but_are_not_pass(self):
         for text in ("A/B 테스트 결과", "11/12 일정", "전기요금 5/10 인상", "예: 소제목 / 문단 / 목록", "https://example.com/a/b 를 참고했어요", "https://example.com/home/page 를 참고했어요", "https://example.com/Users/profile",
                      "홈페이지(/home) 주소", "Windows 의 /Users/ 폴더 이야기", "a/home/b 구조", "및/또는 선택", "C 드라이브 정리"):
@@ -346,6 +360,19 @@ class PersonalNumberTest(Base):
             self.assertIn(R.KIND_PERSONAL_NUMBER, refusal.kinds, value)
             self.assertNoValue(value, repr(refusal), str(refusal))
 
+    def test_numbers_written_in_wide_characters_are_refused_too_and_wide_neighbors_pass(self):
+        """전각 숫자·기호로 쓴 번호도 같은 점검에 걸린다(전각을 반각으로 바꾼 글도 본다 — 글자 수가 같아 위치가 같다). 전각 날짜·상호·분량은 걸리지 않는다."""
+        wide = ContactShapesTest.FULL
+        for value in (RESIDENT.translate(wide), CARD.translate(wide), CARD.replace(" ", "").translate(wide), RESIDENT.replace("-", "").translate(wide)):
+            text = "내 번호는 " + value + " 예요"
+            refusal = self.refused(build(R.UserFacts(text)))
+            self.assertIn(R.KIND_PERSONAL_NUMBER, refusal.kinds, ascii(value))
+            self.assertNoValue(value, repr(refusal), str(refusal))
+            hits = [item for item in R.check_user_text("user_facts", text) if item.kind == R.KIND_PERSONAL_NUMBER]
+            self.assertTrue(hits and all(0 <= item.start < item.end <= len(text) for item in hits), ascii(value))
+        for text in ("2026-12-03 에 썼어요".translate(wide), "(주)TV방송 2026년".translate(wide), "1,420자".translate(wide), "29,900원".translate(wide), "v1.2.3".translate(wide)):
+            self.ok(build(R.UserFacts(text)))
+
     def test_neighbors_that_are_just_numbers_pass(self):
         for text in ("2025-12-03 에 썼어요", "29,900원 이었어요", "3–4문장", "v1.2.3", "총 12345개 중 678개", "1588-1234 고객센터"):
             self.ok(build(R.UserFacts(text)))
@@ -358,12 +385,20 @@ class ContactShapesTest(Base):
               "010" + chr(0x2212) + "1234" + chr(0x2212) + "5678", "010" + chr(0xB7) + "1234" + chr(0xB7) + "5678", "010 - 1234 - 5678", "010  1234  5678", "011-123-4567", "016-123-4567",
               "02-123-4567", "02-1234-5678", "031-123-4567", "031-1234-5678", "051-123-4567", "070-1234-5678", "+82 10-1234-5678", "+82-10-1234-5678", "+821012345678", "0082 10 1234 5678",
               "+82 - 10 - 1234 - 5678", "+82 2-123-4567", "+1 (415) 555-2671", "+44 20 7946 0958", "+49 30 901820",
-              "010-1234-5678".translate(FULL), "+82 10-1234-5678".translate(FULL), "010" + chr(0xFF0D) + "1234" + chr(0xFF0D) + "5678", "0" + chr(0xFF11) + "0 1234 5678")
+              "010-1234-5678".translate(FULL), "+82 10-1234-5678".translate(FULL), "010" + chr(0xFF0D) + "1234" + chr(0xFF0D) + "5678", "0" + chr(0xFF11) + "0 1234 5678",
+              "02) 123-4567", "02)123-4567", "010) 1234-5678", "031) 123-4567",                       # 지역번호 뒤의 닫는 괄호(`02)`) — 앞의 여는 괄호는 번호 자리에 넣지 않는다(아래 별도 시험)
+              "82-10-1234-5678", "82 10 1234 5678", "82.10.1234.5678", "82-2-123-4567", "82 (0)10-1234-5678", "82-010-1234-5678",             # + 없이 쓰는 국가 번호
+              "010" + chr(0x30FC) + "1234" + chr(0x30FC) + "5678", "010" + chr(0xFF70) + "1234" + chr(0xFF70) + "5678", "010" + chr(0x301C) + "1234" + chr(0x301C) + "5678",
+              "010" + chr(0xFE63) + "1234" + chr(0xFE63) + "5678", "010" + chr(0x2043) + "1234" + chr(0x2043) + "5678")                          # 그 밖의 붙임표 모양(장음·물결·작은 줄표·붙임표 불릿)
     EMAILS = ("hong@example.com", "a@b.co", "a@b.c", "user.name+tag@sub.domain.kr", "a.b+c@sub.example.co.kr", "x_y-z@my-site.org", "홍길동@예시.한국", "A@B.CO",
-              "hong@example.com".translate(FULL), "hong" + chr(0xFF20) + "example" + chr(0xFF0E) + "com")
+              "hong@example.com".translate(FULL), "hong" + chr(0xFF20) + "example" + chr(0xFF0E) + "com", "hong" + chr(0xFE6B) + "example.com")
     NEIGHBORS = ("2020-2025", "2025-12-03", "2026-12-03", "2025.12.03", "2026-12-03 10:30", "29,900원", "v1.2.3", "3" + chr(0x2013) + "4문장", "10:30" + chr(0x2013) + "11:30", "1.5kg", "1,420자", "1,880" + chr(0x2013) + "2,600자",
                  "1588-1234", "080-123-4567", "+10% 증가", "a@b", "A@B 비교", "50g@1,000원", "100,000원", "00:12:34", "1234567890", "1234-5678", "0.5배", "12-34-56", "010-1234", "@handle", "이메일 주소 대신 문의 남겨 주세요",
-                 "02 월요일", "5/10" + chr(0x7E) + "5/12", "버전 0.1.0", "A3 용지 2025개", "11" + chr(0x2013) + "2월", "+10", "00시 30분", "1" + chr(0xFF10) + "0 개", "1,234,567원")
+                 "02 월요일", "5/10" + chr(0x7E) + "5/12", "버전 0.1.0", "A3 용지 2025개", "11" + chr(0x2013) + "2월", "+10", "00시 30분", "1" + chr(0xFF10) + "0 개", "1,234,567원",
+                 "82-10", "82학번", "82,000원", "82 대 10", "82-10-2025", "(82) 10명", "점수는 82-10 이었다", "82 2025", "82.10", "2082-10-1234-5678", "A82-10-1234-5678",     # 82 로 시작하는 말·숫자
+                 "가) 나) 다)", "1) 2345 6789", "02) 월요일", "010) 호", "010) 1234", "(010) 호",                                                                              # 닫는 괄호가 붙은 말
+                 "10" + chr(0x30FC) + "20" + chr(0x30FC) + "30", "3" + chr(0x301C) + "4문장", "10" + chr(0x301C) + "20개", "2026" + chr(0x301C) + "2027",                    # 장음·물결 범위
+                 "a" + chr(0xFE6B) + "b", "문의" + chr(0xFE6B) + "2,000원", "2026-12-03".translate(FULL), "(주)TV방송 2026년".translate(FULL), "1,420자".translate(FULL))      # 작은 골뱅이·전각 날짜·상호·분량
 
     def test_every_phone_and_email_shape_is_found_with_the_exact_span(self):
         for sample in self.PHONES + self.EMAILS:
@@ -372,7 +407,7 @@ class ContactShapesTest(Base):
             self.assertEqual(len(spans), 1, ascii(sample))
             kind, start, end = spans[0]
             self.assertEqual(text[start:end], sample, ascii(sample))
-            self.assertEqual(kind, "email" if ("@" in sample or chr(0xFF20) in sample) else "phone", ascii(sample))
+            self.assertEqual(kind, "email" if ("@" in sample or chr(0xFF20) in sample or chr(0xFE6B) in sample) else "phone", ascii(sample))
 
     def test_wide_characters_are_read_in_place_so_the_found_span_is_the_original_text(self):
         wide_number = "010-1234-5678".translate(self.FULL)
@@ -381,9 +416,19 @@ class ContactShapesTest(Base):
         self.assertEqual((kind, text[start:end]), ("phone", wide_number))
         self.assertEqual(R.contact_spans("x" * 5 + chr(0xFF10) * 11 + "y"), ())               # 숫자만 늘어선 것(번호 모양이 아님)은 걸지 않는다
 
+    def test_a_parenthesised_area_code_is_found_without_the_opening_parenthesis_and_a_number_two_rules_see_is_found_once(self):
+        for sample, inside in (("(02) 123-4567", "02) 123-4567"), ("(010) 1234-5678", "010) 1234-5678"), ("(031)-123-4567", "031)-123-4567"), ("(02)123-4567", "02)123-4567")):
+            text = "연락은 " + sample + " 로"
+            self.assertEqual([(kind, text[start:end]) for kind, start, end in R.contact_spans(text)], [("phone", inside)], sample)       # 여는 괄호는 번호 자리가 아니다
+        text = "가 +82 10-1234-5678 나 010-1111-2222 다"                                      # `+82` 와 `82-10` 두 규칙에 걸리는 번호는 한 곳, 따로 있는 번호는 따로
+        self.assertEqual([text[start:end] for _kind, start, end in R.contact_spans(text)], ["+82 10-1234-5678", "010-1111-2222"])
+        self.assertEqual(len(R.contact_spans("010-1111-2222 010-3333-4444")), 2)                  # 맞닿은 두 번호는 합치지 않는다
+        self.assertIn(R.KIND_CONTACT, [item.kind for item in R.check_user_text("user_facts", "문의 (02) 123-4567")])
+
     def test_neighbors_are_not_found(self):
         for sample in self.NEIGHBORS:
             self.assertEqual(R.contact_spans("참고: " + sample + " 입니다"), (), sample)
+            self.assertEqual(R.check_user_text("user_facts", "참고: " + sample + " 입니다"), (), sample)               # 어느 점검(P1–P5·답 표지)에도 걸리지 않는다
 
     def test_found_contacts_refuse_the_request_in_every_user_field(self):
         for sample in (PHONE, EMAIL, "+82 10-1234-5678"):
@@ -406,7 +451,8 @@ class ContactShapesTest(Base):
         self.assertEqual(R.contact_spans(None), ())
         self.assertEqual(R.contact_spans(5), ())
         started = time.perf_counter()
-        for text in ("0" * 8000, "1-" * 4000, "a" * 8000 + "@", "@" * 8000, " " * 8000, "+1" + " 1" * 3000, "(1)" * 2500, "010" + "-" * 7000, "a@" + "b." * 3000, "0 " * 4000, ("0" * 9 + " ") * 800):
+        for text in ("0" * 8000, "1-" * 4000, "a" * 8000 + "@", "@" * 8000, " " * 8000, "+1" + " 1" * 3000, "(1)" * 2500, "010" + "-" * 7000, "a@" + "b." * 3000, "0 " * 4000, ("0" * 9 + " ") * 800,
+                     "82 " * 2600, "82-10-" * 1300, ")" * 7900, "0)" * 3900, "82 (0)" * 1300, "010)" * 2600, "82" + "-" * 7000, ("02) 123 ") * 1000):
             R.contact_spans(text)
         self.assertLess(time.perf_counter() - started, 5.0)
 
