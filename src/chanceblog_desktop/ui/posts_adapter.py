@@ -1,10 +1,12 @@
 """글 검토 화면(글 흐름 1a, 결정 D-620 이후)의 실제 공급자 — 서비스를 화면이 아는 모양(`ui/core/posts.py`)으로 맞추는 얇은 어댑터다. **화면 층이 글 서비스를 부르는 곳은 이 파일 한 곳뿐**이다(D-622).
 
-부르는 서비스 함수는 정확히 열다섯이다(시험이 소스를 훑어 이 목록과 같음을 못박는다 — 글 흐름 1a 에서는 아홉이었고 1b 가 여섯을 더했다, D-647):
-  · 읽기 여덟 — `projects.list_projects`·`projects.show_project`(읽기 전용 컨텍스트 — 파일도 폴더도 만들지 않는다)·`own_posts.read_own_files`(고른 파일 읽기)·`own_posts.check_pasted_text`(붙여 넣은 글의 한도 검사)
+부르는 서비스 함수는 정확히 열일곱이다(시험이 소스를 훑어 이 목록과 같음을 못박는다 — 글 흐름 1a 에서는 아홉이었고 1b 가 여섯을 더했고(D-647) 글 고치기(POSTEDIT)가 둘을 더했다, D-1060):
+  · 읽기 아홉 — `projects.list_projects`·`projects.show_project`(읽기 전용 컨텍스트 — 파일도 폴더도 만들지 않는다)·`own_posts.read_own_files`(고른 파일 읽기)·`own_posts.check_pasted_text`(붙여 넣은 글의 한도 검사)
     · 1b: `review.read_naver_package`(저장된 복사용 패키지 읽기 — 상태를 바꾸지 않는다)·`history.list_history`(발행 기록)·`worklog.read_work_log`(작업 로그)·`naver_profiles.profile_keys`(검토할 수 있는 네이버 블로그)
-  · 쓰기 일곱 — `projects.new_project`·`projects.import_html`(가져오기)·`review.request_review`(검토 시작)·`review.grant_approval`(승인)·`review.revoke_approval`(승인 취소) — 모두 글 저장소(데이터 폴더의 `chanceblog.db`)에 한 트랜잭션으로 쓰는 기존 함수이고
+    · 글 고치기: `gate.readable_chars`(분량 줄 — **순수 계산** 하나다. 서비스 관문이 본문 분량(`LEN_BODY`)을 세는 바로 그 함수를 불러 화면 층이 규칙을 복제하지 않는다. 관문 자체(`run_gates`·`require_gates`)는 여전히 부르지 않는다)
+  · 쓰기 여덟 — `projects.new_project`·`projects.import_html`(가져오기)·`review.request_review`(검토 시작)·`review.grant_approval`(승인)·`review.revoke_approval`(승인 취소) — 모두 글 저장소(데이터 폴더의 `chanceblog.db`)에 한 트랜잭션으로 쓰는 기존 함수이고
     · 1b: `review.mark_naver_copied`(복사했어요·복사 표시 취소)·`review.record_naver_published`(발행 주소 기록 — 복사함에서만) — 사용자가 단추를 눌렀을 때만 불린다.
+    · 글 고치기: `projects.edit_project`(제목·본문 고쳐 저장 — 서비스 규칙 그대로 판이 오르고 검토·승인한 플랫폼은 '글 만듦' 으로 돌아간다. 이미 밖으로 나간 글은 이 어댑터가 서비스를 부르기 전에 거절한다)
   **외부로 쓰는 길은 하나도 없다**: Pages 올리기·공개 확인(`pages_flow`·`check_pages_deploy`)·`issue_naver_package`(검토 중이면 승인까지 해 버리는 기존 함수 — 이 어댑터는 읽기 전용 `read_naver_package` 만 쓴다)·`naver_flow`·git·네트워크·`capabilities`·`external` 은 가져오지도 않는다.
 서비스 오류(`AppError`)는 **종류**로만 나눠 고정 문장으로 알린다 — 오류의 세부·경로·입력한 글은 화면에 나가지 않는다(오류 코드는 접힌 진단 정보에만). 승인 직전에는 글의 판·상태를 다시 읽어 낡았으면 승인하지 않는다(서비스도 승인 순간에 관문을 다시 검사한다).
 키·자격 증명은 읽지도 쓰지도 않는다. 이 모듈은 PySide6 를 모른다.
@@ -17,6 +19,7 @@ from ..content import status as st
 from ..errors import AppError
 from ..service import history as history_service
 from ..service import naver_profiles as profile_service
+from ..service import gate as gate_service
 from ..service import own_posts
 from ..service import projects as project_service
 from ..service import review as review_service
@@ -27,7 +30,8 @@ from .adapters import is_folder
 from .core import post_rules as rules
 from .core.jobs import JobCancelled
 from .core.post_history import HistoryData, HistoryEntry, LogEntry, WorkLogData
-from .core.posts import (NAVER_PLATFORMS, PAGES, PLATFORMS, ImportFile, NaverPackageInfo, PlatformStatus, PostDetail, PostFailure, PostOutcome, PostRow, PostsData, PostsProvider, ReviewReport, SimilarityInfo)
+from .core.posts import (NAVER_PLATFORMS, PAGES, PLATFORMS, BodyMeasure, EditResult, ImportFile, NaverPackageInfo, PlatformStatus, PostDetail, PostFailure, PostOutcome, PostRow, PostSource, PostsData, PostsProvider, ReviewReport,
+                         SimilarityInfo)
 from .core.text import T
 
 KIND_OF_CODE = {"CONTENT_INVALID": "input", "CONFIRMATION_REQUIRED": "input", "CHECK_FAILED": "check", "SECRET_SHAPE_FOUND": "secret", "CONTENT_NOT_FOUND": "notfound", "STATUS_TRANSITION_INVALID": "state",
@@ -58,7 +62,9 @@ def failure_of(error, *, action="read"):
         field = rules.shown(error.slots.get("항목"), 40)                          # 빠진 항목의 고정 이름(`태그` 등) — 입력한 글이 아니다
         text = T["post_fail_package"].format(field=field) if field else T["post_fail_package_plain"]
     elif kind == "check":
-        text = T["post_fail_check"] if action == "import" else T["post_gate_header_value"]
+        text = T["post_fail_check"] if action in ("import", "edit") else T["post_gate_header_value"]            # 제목에 쓸 수 없는 글 — 가져올 때와 고칠 때의 제목 검사다(검토 값의 문장이 아니다)
+    elif kind == "stale" and action == "edit":
+        text = T["post_fail_edit_stale"]                                          # 고치는 동안 다른 곳에서 글을 썼다 — 검토부터 다시 하라는 문장이 아니라 '고친 글은 칸에 그대로' 문장이다
     elif kind in ("io", "disk") and action == "read":
         text = T["post_fail_io_read"]                                              # 읽다가 난 문제에 '파일에 쓰지 못했어요' 라고 하지 않는다
     else:
@@ -76,7 +82,18 @@ def detail_of(view):
     platforms = tuple(PlatformStatus(item.platform, item.status, item.rendered_revision, bool(item.has_rendering), item.error_code or "", item.published_url or "", item.published_at or "")
                       for key in PLATFORMS for item in (view.variant(key),))
     return PostDetail(view.project_id, view.title, view.revision, view.created_at, view.updated_at, platforms,
-                      rules.build_preview(view.source_content, refs=len(view.references), assets=len(view.assets)), False)
+                      rules.build_preview(view.source_content, refs=len(view.references), assets=len(view.assets)), False, other_statuses=_others(view))
+
+
+def _others(view):
+    """칩 셋 밖의 플랫폼(Blogger 영문·한글)의 상태 — 글 고치기가 '이미 밖으로 나간 글인가' 를 볼 때 함께 본다."""
+    return tuple((item.platform, item.status) for item in view.variants if item.platform not in PLATFORMS)
+
+
+def light_detail(view):
+    """미리보기를 만들지 않은 가벼운 글 모습 — 상태만 필요한 검사(글 고치기가 고칠 수 있는 글인가)가 쓴다."""
+    platforms = tuple(PlatformStatus(item.platform, item.status) for key in PLATFORMS for item in (view.variant(key),))
+    return PostDetail(view.project_id, view.title, view.revision, view.created_at, view.updated_at, platforms, other_statuses=_others(view))
 
 
 def package_info(issue):
@@ -154,6 +171,24 @@ class ServicePostsProvider(PostsProvider):
             raise JobCancelled()
         return self._detail(ctx, view)
 
+    def load_source(self, project_id, progress, cancelled):
+        """글 고치기와 `복제해서 새 글로 가져오기` 가 쓸 원고(제목·본문)를 **글 그대로** 읽는다 — 읽기뿐이다(읽기 전용 컨텍스트: 파일도 폴더도 만들지 않는다). 칸에 채우는 값이라 가리지 않는다."""
+        ctx = self._context("read")
+        try:
+            view = project_service.show_project(ctx.reading_only(), project_id)
+        except AppError as error:
+            raise failure_of(error, action="read") from None
+        if cancelled():
+            raise JobCancelled()
+        return PostSource(view.project_id, view.title, view.source_content, view.revision)
+
+    def measure_body(self, markdown):
+        """분량 줄 — 서비스 관문(`LEN_BODY`)과 **같은 함수**(`gate.readable_chars`)와 같은 기준표(`gate.LENGTH_MIN`)로 센다. 순수 계산이라 글을 칠 때마다 화면 스레드에서 불러도 된다.
+        한도(`own_posts.MAX_TEXT_CHARS` — 붙여 넣은 글과 같은 한도)보다 긴 글은 세지 않는다(느려지지 않게, 저장도 받지 않으니까)."""
+        text = markdown if isinstance(markdown, str) else ""
+        limit = own_posts.MAX_TEXT_CHARS
+        return BodyMeasure(None if len(text) > limit else gate_service.readable_chars(text), tuple(gate_service.LENGTH_MIN.items()), limit)
+
     def read_import_file(self, path, progress, cancelled):
         """고른 글 파일(.md·.txt)을 서비스의 안전한 읽기로 읽는다 — 읽기뿐이다. 거절은 서비스의 고정 문장(경로·파일 이름·글 없음)이다."""
         try:
@@ -230,6 +265,27 @@ class ServicePostsProvider(PostsProvider):
         except AppError as error:
             raise failure_of(error, action="approve") from None
         return PostOutcome("approved", self._detail(ctx, self._read_view(ctx, request.project_id, "approve")))
+
+    def edit_post(self, request, progress, cancelled):
+        """`저장`(글 고치기) — 서비스 `edit_project` 가 제목·본문을 고쳐 저장한다(서비스의 검사: NUL·2MB·제목의 위험한 글·키·토큰 모양 거절 — 걸리면 아무것도 저장하지 않고 입력한 글은 문장에 없다).
+        서비스를 부르기 **전에** 둘을 거른다: ① 고치기를 시작할 때 읽은 판이 지금과 다르면(그 사이 다른 곳에서 고쳤다) 덮어쓰지 않는다 ② 이미 밖으로 나갔거나 나가는 중인 글(`post_rules.OUTBOUND`)은 고치지 않는다 — 서비스는 올라간 상태를
+        '과거의 사실' 로 그대로 두므로(고친 글이 올린 글과 달라진다) 화면이 막는다. 본문은 붙여 넣은 글과 같은 한도(10만 자·NUL·빈 글)로 먼저 본다(고정 문장)."""
+        ctx = self._context("edit")
+        current = self._read_view(ctx, request.project_id, "edit")
+        if current.revision != request.revision:
+            raise PostFailure(T["post_fail_edit_stale"], code="STALE", kind="stale")
+        if not rules.edit_state(light_detail(current))["allowed"]:
+            raise PostFailure(T["post_fail_edit_locked"], code="STATUS_TRANSITION_INVALID", kind="state")
+        before = {item.platform: item.status for item in current.variants}
+        try:
+            own_posts.check_pasted_text(request.body)
+            result = project_service.edit_project(ctx, request.project_id, title=request.title.strip(), markdown=request.body)
+        except AppError as error:
+            if str(error.slots.get("항목", "")).startswith(own_posts.SUBJECT):
+                raise PostFailure(T["post_fail_edit_text"].format(why=rules.shown(error.detail, 200)), code=error.code, kind="input") from None
+            raise failure_of(error, action="edit") from None
+        view = self._read_view(ctx, request.project_id, "edit")
+        return PostOutcome("edited", self._detail(ctx, view), edit=EditResult(bool(result.changed), current.revision, result.project.revision, tuple((name, before[name]) for name in result.reset_platforms)))
 
     def revoke_post(self, request, progress, cancelled):
         ctx = self._context("revoke")

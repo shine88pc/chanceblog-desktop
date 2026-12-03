@@ -109,8 +109,8 @@ def preview_card(vm):
     return frame
 
 
-def result_section(section):
-    """검토 결과 한 층 — 이름 + 글자 배지(통과·막힘·확인 필요·참고) + 사유 줄 + 접어 둔 자세히(서비스가 쓴 원래 사유와 코드)."""
+def result_section(section, shell=None):
+    """검토 결과 한 층 — 이름 + 글자 배지(통과·막힘·확인 필요·참고) + 사유 줄 + 접어 둔 자세히(서비스가 쓴 원래 사유와 코드). 글을 고쳐야 풀리는 막힘이고 이 글을 고칠 수 있으면 사유 줄 아래에 `이 글 고치기` 가 있다(글 고치기, D-1060)."""
     frame, inner = UI.Card((K.SPACE["4"], K.SPACE["3"], K.SPACE["4"], K.SPACE["3"]), kind="plain")
     inner.setSpacing(K.SPACE["2"])
     frame.setAccessibleName(section["a11y"])
@@ -124,6 +124,13 @@ def result_section(section):
     frame.badge = badge
     for line in section["lines"]:
         inner.addWidget(UI.label(line, "body", wrap=True))
+    fix = section.get("fix")
+    if fix is not None and shell is not None:
+        button = UI.Button("secondary", fix["text"], accessible=fix["a11y"], focus_key="post:fix:" + section["key"])
+        button.setEnabled(bool(fix["enabled"]))
+        button.clicked.connect(lambda _=False, where=fix["focus"]: shell.post_edit_open(where))
+        inner.addWidget(button, 0, Qt.AlignLeft)
+        frame.fix_button = button
     if section["details"]:
         inner.addWidget(UI.Disclosure(T["post_detail_show"], T["post_detail_hide"], "\n".join(section["details"]), left=True))
         inner.addWidget(UI.label(T["post_detail_note"], "caption", wrap=True))
@@ -148,6 +155,10 @@ def review_card(shell, vm):
     strip = UI.chip_row(chips)
     strip.setAccessibleName(vm["pick_a11y"])
     inner.addWidget(strip)
+    frame.buttons, frame.package = {}, None
+    if vm.get("editing"):                                                                # 글을 고치는 동안 — 칩(분량 줄의 기준 플랫폼을 고른다)과 안내만 있고 검토·승인 단추와 결과는 없다(저장하거나 취소한 뒤에)
+        inner.addWidget(UI.label(vm["editing"]["note"], "small", wrap=True))
+        return frame
     panel = vm["panel"]
     inner.addWidget(UI.label(panel["status_line"], "body"))
     if panel["profile_missing"]:
@@ -156,7 +167,6 @@ def review_card(shell, vm):
         inner.addWidget(UI.label(panel["after"], "small", wrap=True))
     bar = QHBoxLayout()
     bar.setSpacing(K.SPACE["2"])
-    frame.buttons = {}
     for name, handler, focus in (("review", lambda: shell.post_review(panel["platform"]), "post:review"), ("approve", shell.post_approve, "post:approve"), ("approve_similarity", shell.post_approve_similarity, "post:approve-similarity"),
                                  ("revoke", shell.post_revoke, "post:revoke")):
         action = panel[name]
@@ -175,18 +185,17 @@ def review_card(shell, vm):
     for text in (panel["review"]["note"] if panel["review"]["visible"] else "", panel["approve"]["why"] if panel["approve"]["visible"] else "", panel["approve_similarity"]["note"]):
         if text:
             inner.addWidget(UI.label(text, "caption", wrap=True))
-    frame.package = None
     if panel["package"] is not None:
         from .post_package_parts import package_card                                  # 늦게 가져온다 — 그 파일이 이 파일의 대화상자 틀을 가져온다(서로 가져오지 않게)
         frame.package = package_card(shell, panel["package"])
         inner.addWidget(frame.package)
     result = panel["result"]
     if result is not None:
-        inner.addWidget(_result(result))
+        inner.addWidget(_result(result, shell))
     return frame
 
 
-def _result(result):
+def _result(result, shell=None):
     box = QWidget()
     box.setAccessibleName(result["a11y"])
     column = QVBoxLayout(box)
@@ -195,7 +204,7 @@ def _result(result):
     column.addWidget(UI.label(result["title"], "h3"))
     column.addWidget(UI.label(result["text"], "small" if result["state"] == "ready" else "sub", wrap=True))
     for section in result["sections"]:
-        column.addWidget(result_section(section))
+        column.addWidget(result_section(section, shell))
     box.setProperty("result_state", result["state"])
     return box
 
@@ -302,6 +311,7 @@ class ImportDialog(_Dialog):
         self.column.addWidget(self.count)
         self.column.addStretch(1)
         self.state_line = self.status_label("slate")
+        self.same_note = self.status_label("orange")                                  # 같은 제목의 글이 이미 있으면 알리는 한 줄(막지는 않는다 — 글 고치기, D-1060)
         self.message = self.status_label("red")
         self.note = self.status_label("blue")
         self.confirm_host = QWidget()
@@ -313,7 +323,7 @@ class ImportDialog(_Dialog):
         box = QVBoxLayout(status)
         box.setContentsMargins(0, 0, K.SPACE["2"], 0)
         box.setSpacing(K.SPACE["2"])
-        for widget in (self.state_line, self.confirm_host, self.message, self.note):
+        for widget in (self.state_line, self.same_note, self.confirm_host, self.message, self.note):
             box.addWidget(widget)
         self.outer.addWidget(status)
         row = QHBoxLayout()
@@ -361,7 +371,7 @@ class ImportDialog(_Dialog):
         if self.controller is None:
             return
         self.controller.import_edited(bool(self.title_input.text().strip() or self.body_input.toPlainText().strip()))
-        self._apply(self.controller.import_view(len(self.title_input.text().strip()), len(self.body_input.toPlainText().strip())))
+        self._apply(self.controller.import_view(len(self.title_input.text().strip()), len(self.body_input.toPlainText().strip()), self.title_input.text()))
 
     # ---- 그리기 ----
     def _apply(self, vm):
@@ -377,6 +387,7 @@ class ImportDialog(_Dialog):
         for box in (self.title_input, self.body_input):
             box.setReadOnly(busy)
         self.show_text(self.state_line, vm["working"] or vm["state"])
+        self.show_text(self.same_note, vm["same_title"])
         self.show_text(self.message, vm["message"])
         self.show_text(self.note, vm["note"])
         _empty_layout(self.confirm_layout)
@@ -401,7 +412,7 @@ class ImportDialog(_Dialog):
         """컨트롤러의 뷰모델에 맞게 단추·안내·확인 줄을 바꾼다 — 칸의 글은 건드리지 않는다."""
         if self.controller is None:
             return None
-        vm = self.controller.import_view(len(self.title_input.text().strip()), len(self.body_input.toPlainText().strip()))
+        vm = self.controller.import_view(len(self.title_input.text().strip()), len(self.body_input.toPlainText().strip()), self.title_input.text())
         self._apply(vm)
         self._tab_order()
         self.refit()
