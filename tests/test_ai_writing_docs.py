@@ -275,6 +275,17 @@ def corpus():
     )
 
 
+def assist_decision_text():
+    """AI-1b 가 구현하며 새로 쓴 결정 행 D-1118 — D-1100–D-1109 범위 밖이라 `NEW_IDS` 에 없지만 소스 이름·경로를 많이 인용한다(이름·경로 점검 대상)."""
+    return row("D-1118")
+
+
+def architecture_assist_text():
+    """ARCHITECTURE 에서 `assist/` 를 말하는 곳 — §7 전체와 다른 절의 `assist/` 줄(문서 전체는 다른 갈래의 옛 말이 많아 범위를 좁혔다)."""
+    architecture = read("docs/ARCHITECTURE.md")
+    return section(architecture, ASSIST_HEADING) + "\n" + "\n".join(line for line in architecture.splitlines() if "assist/" in line)
+
+
 def road_lines(rel):
     """다른 문서에서 이 길을 말하는 줄들 — [(줄 번호, 줄)]."""
     return [(number, line) for number, line in enumerate(lines_of(rel), 1) if ROAD.search(line)]
@@ -1373,7 +1384,8 @@ class DocClaimsMatchCodeTest(unittest.TestCase):
 
     def test_every_cited_source_path_exists_or_is_a_planned_file(self):
         """문서가 백틱으로 적은 소스 경로(`x/y.py`)가 있는 파일이어야 한다 — 아직 없는 것은 구현 갈래가 만들 파일(PLANNED_FILES)뿐이다."""
-        texts = (("docs/AI_QUALITY.md", read("docs/AI_QUALITY.md")), ("docs/AI_REQUEST.md", read("docs/AI_REQUEST.md")), ("docs/DECISIONS.md D-1100–D-1109", new_rows_text()))
+        texts = (("docs/AI_QUALITY.md", read("docs/AI_QUALITY.md")), ("docs/AI_REQUEST.md", read("docs/AI_REQUEST.md")), ("docs/DECISIONS.md D-1100–D-1109", new_rows_text()),
+                 ("docs/DECISIONS.md D-1118", assist_decision_text()), ("docs/ARCHITECTURE.md §7 와 assist/ 줄", architecture_assist_text()))
         for name, text in texts:
             for path in sorted(set(re.findall(r"`([a-z0-9_]+(?:/[a-z0-9_]+)+\.py)`", text))):
                 with self.subTest(place=name, path=path):
@@ -1389,7 +1401,8 @@ class DocClaimsMatchCodeTest(unittest.TestCase):
     def test_every_backticked_code_name_exists_in_the_source_or_is_on_the_allowlist(self):
         """문서가 백틱으로 적은 영문 이름(상수·함수·칸 이름)이 소스 어딘가에 있어야 한다(오타 방지) — 앱 소스에 없는 것은 이유가 있는 것(ALLOWED_MISSING_NAMES)뿐이다."""
         tokens = source_tokens()
-        texts = (("docs/AI_QUALITY.md", read("docs/AI_QUALITY.md")), ("docs/AI_REQUEST.md", read("docs/AI_REQUEST.md")), ("docs/DECISIONS.md D-1100–D-1109", new_rows_text()))
+        texts = (("docs/AI_QUALITY.md", read("docs/AI_QUALITY.md")), ("docs/AI_REQUEST.md", read("docs/AI_REQUEST.md")), ("docs/DECISIONS.md D-1100–D-1109", new_rows_text()),
+                 ("docs/DECISIONS.md D-1118", assist_decision_text()), ("docs/ARCHITECTURE.md §7 와 assist/ 줄", architecture_assist_text()))
         for name, text in texts:
             for token in sorted(set(re.findall(r"`([A-Za-z_][A-Za-z0-9_]*)(?:\(\))?`", text))):
                 with self.subTest(place=name, name=token):
@@ -1814,6 +1827,104 @@ class Ai4GateFactsTest(unittest.TestCase):
         for name, source, expected in samples:
             with self.subTest(sample=name):
                 self.assertEqual(number_gate_is_conditional(source), expected, source)
+
+
+class GateExtrasFactsTest(unittest.TestCase):
+    """AI-1b 가 AI-4 관문에 얹은 셋(건강·인용·이름)과 줄 바꿈 이어 보기에 대해 D-1118 ⑫·AI_REQUEST 8절이 하는 말이 소스와 맞는다 — 코드 이름과 등급·이유 이름표 개수·읽는 따옴표·라벨 낱말·
+    '발행 전 검사(`service/gate.py`)에는 건강 판정이 없다'·화면 쪽 방어선. 소스나 문장 한쪽만 바꾸면 빨개진다."""
+
+    @staticmethod
+    def source(rel):
+        return (SRC / rel).read_text(encoding="utf-8")
+
+    @staticmethod
+    def twelve():
+        content = row("D-1118")
+        return content[content.index("⑫ **AI 답 관문에 이 갈래가 얹은 셋"):]
+
+    @staticmethod
+    def request_line():
+        number = line_of("docs/AI_REQUEST.md", "- **다시 검사**")
+        assert number > 0, "docs/AI_REQUEST.md 8절에 '다시 검사' 줄이 없다"
+        return lines_of("docs/AI_REQUEST.md")[number - 1]
+
+    def extra_codes(self):
+        text = self.source("assist/request.py")
+        values = dict(re.findall(r'^(CODE_[A-Z_]+) = "([A-Z_]+)"$', text, re.M))
+        found = {}
+        for name in ("EXTRA_BLOCK_CODES", "EXTRA_REVIEW_CODES"):
+            match = re.search(rf"^{name} = \(([^)]*)\)", text, re.M)
+            self.assertIsNotNone(match, f"assist/request.py 에 {name} 이 없다")
+            found[name] = tuple(values[item.strip()] for item in match.group(1).split(",") if item.strip())
+        return found
+
+    def test_the_doc_names_exactly_the_extra_codes_the_source_has_each_on_its_level(self):
+        codes = self.extra_codes()
+        block, review = codes["EXTRA_BLOCK_CODES"], codes["EXTRA_REVIEW_CODES"]
+        twelve = self.twelve()
+        sentence = re.search(r"새 이유 코드는 .*?\(11차\)\.", twelve)
+        self.assertIsNotNone(sentence, "D-1118 ⑫ 에 '새 이유 코드는 …(11차).' 문장이 없다")
+        self.assertEqual(set(re.findall(r"`((?:HEALTH|UNGROUNDED)_[A-Z]+)`", sentence.group())), set(block) | set(review), "D-1118 ⑫ 의 '새 이유 코드는 …' 문장이 이름으로 든 이유 코드와 assist/request.py 의 EXTRA_*_CODES 가 다르다 — 문서와 소스를 함께 고친다")
+        before, after = sentence.group().split("확인 권장", 1)
+        for code in block:
+            self.assertIn(f"`{code}`", before, f"{code} 는 막힘 코드인데 문서가 막힘 쪽에 적지 않았다")
+            self.assertNotIn(f"`{code}`", after)
+        for code in review:
+            self.assertIn(f"`{code}`", after, f"{code} 는 확인 권장 코드인데 문서가 확인 권장 쪽에 적지 않았다")
+            self.assertNotIn(f"`{code}`", before)
+        self.assertEqual((len(block), len(review)), (2, 2))
+
+    def test_the_doc_says_how_many_reason_names_there_are_and_that_review_codes_have_none(self):
+        tree = ast.parse(self.source("assist/request.py"))
+        sizes = [len(node.value.keys) for node in ast.walk(tree) if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "REASON_NAMES" for target in node.targets) and isinstance(node.value, ast.Dict)]
+        self.assertEqual(len(sizes), 1, "assist/request.py 의 REASON_NAMES 가 사전 글자 그대로 하나여야 문서의 개수를 견줄 수 있다")
+        match = re.search(r"이름표에 없다\(이름표는 .*?지금도 (\d+)개\)", self.twelve())
+        self.assertIsNotNone(match, "D-1118 ⑫ 에 '확인 권장 코드 둘은 이름표에 없다(… 지금도 N개)' 문장이 없다")
+        self.assertEqual(int(match.group(1)), sizes[0], "문서가 말하는 이유 이름표 개수와 REASON_NAMES 의 항목 수가 다르다")
+
+    def test_the_marks_the_doc_says_are_read_are_the_marks_the_source_reads_and_the_title_marks_are_not(self):
+        reply = self.source("assist/reply.py")
+        match = re.search(r'^_MARKS = re.compile\("\[(.*)\]"\)$', reply, re.M)
+        self.assertIsNotNone(match, "assist/reply.py 에 _MARKS 가 없다")
+        read = {char for char in match.group(1) if ord(char) > 127}
+        twelve, request_line = self.twelve(), self.request_line()
+        for char in read:
+            self.assertIn(char, twelve, f"소스가 따옴표로 읽는 {char!r} 을 D-1118 ⑫ 가 말하지 않는다")
+            self.assertTrue(char in request_line or char in "「」『』", f"소스가 따옴표로 읽는 {char!r} 을 AI_REQUEST 8절이 말하지 않는다")
+        for char in "《》〈〉":
+            self.assertNotIn(char, read, f"책·기사 제목 표시 {char!r} 는 일부러 읽지 않는다고 문서가 말한다 — 소스가 읽으면 문서·시험을 함께 고친다")
+        self.assertRegex(twelve, r"《》·〈〉는 .*?읽지 않는다")
+        self.assertRegex(request_line, r"책·기사 제목 표시\(`《》`·`〈〉`\)·백틱·`>` 인용 블록·콜론 발언은 읽지 않는다")
+
+    def test_the_label_words_the_doc_names_are_the_labels_the_joining_regex_skips(self):
+        reply = self.source("assist/reply.py")
+        match = re.search(r'^_CONTINUATION = re\.compile\(r"(.*?)"\)', reply, re.M)
+        self.assertIsNotNone(match, "assist/reply.py 에 _CONTINUATION 이 없다")
+        labels = re.search(r"\(\?:([^)]*)\)", match.group(1)).group(1).split("|")
+        self.assertEqual(labels, ["소제목", "문단", "목록"])
+        for text, where in ((self.twelve(), "D-1118 ⑫"), (self.request_line(), "AI_REQUEST 8절")):
+            for label in labels:
+                self.assertIn(f"`{label}`", text, f"{where} 가 이어 보지 않는 라벨 `{label}` 을 말하지 않는다")
+        self.assertIn("콜론 `:`·`：`", self.twelve())
+        self.assertIn(":：", match.group(1), "라벨 뒤 콜론(반각·전각)을 소스가 달리 읽으면 문서의 '콜론 `:`·`：`' 을 고친다")
+
+    def test_the_doc_says_the_publish_gate_has_no_health_check_and_that_is_true(self):
+        gate = self.source("service/gate.py")
+        self.assertNotRegex(gate, r"(?i)health|topics\.safety|check_text\(|STAGE_", "service/gate.py 에 건강 판정이 생겼다 — D-1118 ⑫ 와 AI_REQUEST 8절의 '발행 전 검사에는 건강 판정이 없다' 를 고친다")
+        self.assertIn("발행 전 검사(`service/gate.py` 의 `run_gates`)에는 건강 판정이 없", self.twelve())
+        self.assertIn("발행 전 검사(`service/gate.py`)에는 건강 판정이 없다", self.request_line())
+
+    def test_the_screen_side_defences_the_doc_names_are_what_the_source_does(self):
+        view, text = self.source("ui/core/posts_view.py"), self.source("ui/core/post_text.py")
+        self.assertRegex(view, r'HEALTH_TEXT = \{[^}]*"evidence": "post_health_evidence"')
+        self.assertRegex(text, r'"post_health_evidence": "[^"]*근거를 확인해 주세요')
+        rules_source = self.source("ui/core/post_rules.py")
+        self.assertRegex(rules_source, r"if health_of\(title, body, extra\)\.stage == HEALTH_STOP:")
+        self.assertRegex(self.source("ui/core/draft_rules.py"), r'if health is not None and health\.stage == HEALTH_STOP:\s*\n\s*blocks\.append\(\("health"')
+        twelve = self.twelve()
+        for needle in ("`ui/core/posts_view.py` 의 `HEALTH_TEXT`", "`ui/core/post_rules.py`", "`ui/core/draft_rules.py`", "중지 단계만 막는다"):
+            self.assertIn(needle, twelve, needle)
+        self.assertIn("근거를 확인해 주세요' 로 보이고 글 검토 승인과 초안 복사 관문은 중지 단계만 막는다", self.request_line())
 
 
 if __name__ == "__main__":
