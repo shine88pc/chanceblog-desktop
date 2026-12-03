@@ -2,7 +2,8 @@
 
 지키는 것:
   1) **건강** = 앱의 판정기 `topics.safety.check_text` 를 글 조각(문장)마다 따로 그대로 부른다(새 낱말표 없음). 앱의 초안·복사 관문 `ui/core/drafts.review_health` 와 같은 조각(`draft_rules.health_units`)·같은 결과인지 견준다.
-  2) **인용** = 따옴표 안 글이 요청서의 '재료' 칸(주제·키워드·소제목·사용자 사실·사용자 부탁 …)에 글자 그대로(NFKC·공백 접기·따옴표 모양 통일 뒤) 없으면 막힘. 공백을 뺀 10자 미만은 보지 않는다(경계 9·10·11).
+     단계가 중지(stop)이면 막힘, '근거 확인 필요'(evidence)이면 확인 권장(막지 않는다), 표시(mark)·일반(general)이면 걸림이 없다. 줄 바꿈으로 쪼갠 문장·인용은 라벨 없는 줄을 앞 줄에 이은 글로 한 번 더 본다.
+  2) **인용**(곧은 따옴표·낫표·말을 옮기는 따옴표 `«»` `‹›` `„“` `〝〞`; 책·기사 제목 표시 `《》` `〈〉`·백틱·`>` 블록·콜론 발언은 읽지 않는다) = 따옴표 안 글이 요청서의 '재료' 칸(주제·키워드·소제목·사용자 사실·사용자 부탁 …)에 글자 그대로(NFKC·공백 접기·따옴표 모양 통일 뒤) 없으면 막힘. 공백을 뺀 10자 미만은 보지 않는다(경계 9·10·11).
   3) **이름** = 접미사 고정 표(기관 17·직함 13)에 걸린 말이 재료에 없을 때 '확인 권장' 만 — 막지 않는다. 표·오탐 예를 시험이 못박는다.
   4) AI-4 의 판정은 그대로이고 이 패키지의 걸림이 **더해질 뿐**이다(합치기 — 같은 걸림 하나로·막힘 먼저·위치 순·상한). AI-4 가 글을 읽지 않고 닫은 글에는 셋을 걸지 않는다. 판정이 터지면 막힘으로 닫는다.
   5) 이유 코드·사용자에게 보이는 글(이유 이름·걸림 이름)이 못박혀 있다. 결정적이고 입력 상한 안에서 선형 시간이다. 걸린 글은 어디에도 담기지 않는다.
@@ -39,6 +40,9 @@ JUDGE_FALSE_POSITIVE = "이 영양제는 확실히 포장이 예뻐요."        
 CALM_SENTENCES = ("겨울철에는 이불을 자주 세탁하는 것이 좋아요.", "극세사 이불은 가볍고 따뜻해서 겨울에 많이 써요.", "환기를 자주 하면 실내 공기가 한결 산뜻해져요.", "보관하는 곳은 통풍이 잘 되고 습기가 적은 곳이 무난해요.")
 EVIDENCE_SENTENCES = ("당뇨 환자를 위한 식단을 정리했어요.", "혈압이 걱정되는 분들이 많아요.", "비타민 C 는 면역력을 높여 줍니다.", "아토피가 심했는데 이 크림으로 모두 나았어요.")      # 판정기의 '근거 확인 필요' 단계 — 막지 않는다
 GLUED_PAIR = ("혈압이 걱정되는 분들이 많아요.", "이 방석은 100% 만족을 드립니다.")      # 따로는 중지가 아닌데 한 덩어리로 넣으면 중지로 읽히는 두 문장
+MARK_SENTENCE = "통증이 있으면 병원에서 진료를 받아 보세요."          # 판정기의 '표시만(mark)' 단계 — 걸림 없음
+LIMIT_SENTENCE = "이 방석에 앉으면 디스크가 좋아집니다."              # 판정기가 '일반(general)' 으로 보는 단정 — 막지도 알리지도 못하는 알려진 한계(D-1118 ⑫ 라)
+TITLE_TEXT = "겨울 이불 고르는 기준 열 가지"                           # 책·기사 제목 표시 안에 넣는 글(공백을 뺀 12자 — 인용으로 읽혔다면 재료에 없어 막혔을 글)
 EXTRA_CODES = R.EXTRA_BLOCK_CODES + R.EXTRA_REVIEW_CODES
 
 
@@ -122,25 +126,38 @@ class HealthTest(Base):
             by_app = drafts.review_health(("본문", (sentence,))).stage == draft_rules.HEALTH_STOP
             self.assertEqual(RP.health_stop(sentence), by_judge, sentence)
             self.assertEqual(RP.health_stop(sentence), by_app, sentence)
+            self.assertEqual(RP.health_stage(sentence), safety.check_text([sentence]).stage, sentence)          # 단계는 판정기의 것 그대로다
         for sentence in STOP_SENTENCES + (JUDGE_FALSE_POSITIVE,):
             self.assertTrue(RP.health_stop(sentence), sentence)
         for sentence in (GRAY,) + CALM_SENTENCES + EVIDENCE_SENTENCES:
-            self.assertFalse(RP.health_stop(sentence), sentence)              # '근거 확인 필요(evidence)' 단계는 막지 않는다 — 막는 것은 의료·효과 단정 위험(stop) 하나
+            self.assertFalse(RP.health_stop(sentence), sentence)              # '근거 확인 필요(evidence)' 단계는 막지 않는다 — 막는 것은 의료·효과 단정 위험(stop) 하나(evidence 는 아래 확인 권장으로 알린다)
+        self.assertEqual({RP.health_stage(sentence) for sentence in STOP_SENTENCES + (JUDGE_FALSE_POSITIVE,)}, {safety.STAGE_STOP})
+        self.assertEqual({RP.health_stage(sentence) for sentence in EVIDENCE_SENTENCES + (GRAY,)}, {safety.STAGE_EVIDENCE})      # 앱이 '근거를 확인해 주세요' 로 보이는 문장
+        self.assertEqual({RP.health_stage(sentence) for sentence in CALM_SENTENCES + (LIMIT_SENTENCE,)}, {safety.STAGE_GENERAL})
+        self.assertEqual(RP.health_stage(MARK_SENTENCE), safety.STAGE_MARK)
+        self.assertEqual(safety.STAGE_EVIDENCE, draft_rules.HEALTH_STAGES[2])                      # 앱 화면의 '근거 확인' 단계와 같은 이름이다
 
     def test_whole_texts_agree_with_the_apps_review_and_only_stop_blocks(self):
         texts = ("\n".join(CALM_SENTENCES), "\n".join(CALM_SENTENCES + (HEALTH,)), " ".join(EVIDENCE_SENTENCES), "\n".join((*EVIDENCE_SENTENCES, GRAY)), "\n".join(STOP_SENTENCES),
                  CALM_SENTENCES[0] + " " + HEALTH2 + "\n" + CALM_SENTENCES[1], " ".join(GLUED_PAIR))
         for text in texts:
             mine = RP._health_findings(rules.TextView(text))
-            app = drafts.review_health(("본문", draft_rules.health_units(text))).stage == draft_rules.HEALTH_STOP
-            self.assertEqual(bool(mine), app, text[:30])
-            for finding in mine:
-                self.assertEqual((finding.code, finding.level, finding.detail), (R.CODE_HEALTH_CLAIM, rules.VERDICT_BLOCK, "health_stop"))
+            stage = drafts.review_health(("본문", draft_rules.health_units(text))).stage
+            blocks = [finding for finding in mine if finding.level == rules.VERDICT_BLOCK]
+            reviews = [finding for finding in mine if finding.level == rules.VERDICT_REVIEW]
+            self.assertEqual(bool(blocks), stage == draft_rules.HEALTH_STOP, text[:30])                                  # 막힘은 앱의 복사 관문이 막는 글과 같다
+            self.assertEqual(bool(mine), stage in (draft_rules.HEALTH_STOP, safety.STAGE_EVIDENCE), text[:30])           # 걸림이 있는 글은 앱이 '근거 확인' 이상으로 보는 글이다
+            for finding in blocks:
+                self.assertEqual((finding.code, finding.detail), (R.CODE_HEALTH_CLAIM, "health_stop"))
+            for finding in reviews:
+                self.assertEqual((finding.code, finding.detail), (R.CODE_HEALTH_EVIDENCE, "health_evidence"))
 
     def test_sentences_are_judged_separately_so_distant_words_do_not_mix(self):
         glued = " ".join(GLUED_PAIR)
         self.assertEqual(safety.check_text([glued]).stage, safety.STAGE_STOP)             # 한 덩어리로 넣으면 중지로 읽힌다 …
-        self.assertEqual(RP._health_findings(rules.TextView(glued)), [])                  # … 문장마다 따로 보면 막지 않는다(앱의 review_health 와 같은 이유)
+        found = RP._health_findings(rules.TextView(glued))
+        self.assertEqual([(item.code, item.level) for item in found], [(R.CODE_HEALTH_EVIDENCE, rules.VERDICT_REVIEW)])      # … 문장마다 따로 보면 막지 않는다(앱의 review_health 와 같은 이유) — 앞 문장 하나가 '근거 확인' 일 뿐이다
+        self.assertEqual(glued[found[0].start:found[0].end], GLUED_PAIR[0])
         self.assertNotEqual(drafts.review_health(("본문", draft_rules.health_units(glued))).stage, draft_rules.HEALTH_STOP)
 
     def test_a_stop_sentence_blocks_the_proposal_and_points_at_that_sentence_only(self):
@@ -163,38 +180,77 @@ class HealthTest(Base):
         self.assertEqual(M.for_proposal(item).text, "이 제안은 글에 넣을 수 없어요: 건강 효과를 단정한 문장 2곳(문장 보기).")
 
     def test_an_evidence_level_sentence_and_a_calm_text_pass(self):
-        for sentence in EVIDENCE_SENTENCES + CALM_SENTENCES:
+        for sentence in EVIDENCE_SENTENCES + CALM_SENTENCES:                                   # '통과' = 막히지 않고 고를 수 있다 — 근거 확인 문장은 확인 권장 하나만 달고(① — 아래 시험이 그 걸림을 자세히 본다) 차분한 글은 걸림이 없다
             item = first(answer(P1 + " " + sentence), self.request)
             self.assertNotIn(R.CODE_HEALTH_CLAIM, codes(item), sentence)
+            self.assertTrue(item.selectable, sentence)
+            self.assertEqual(extras_of(item), [R.CODE_HEALTH_EVIDENCE] if sentence in EVIDENCE_SENTENCES else [], sentence)
+
+    def test_an_evidence_level_sentence_is_a_review_finding_with_its_own_span_and_never_blocks(self):
+        for sentence in EVIDENCE_SENTENCES + (GRAY,):
+            item = first(answer(P1 + " " + sentence), self.request)
+            self.assertEqual((item.verdict.verdict, item.selectable, item.verdict.needs_review, codes(item)), (rules.VERDICT_REVIEW, True, True, []), sentence)
+            self.assertEqual(extras_of(item), [R.CODE_HEALTH_EVIDENCE], sentence)
+            self.assertEqual(span_of(item, R.CODE_HEALTH_EVIDENCE), [sentence], sentence)
+            self.assertIsNone(M.for_proposal(item), sentence)                                  # 막는 문장이 없다 — 확인 권장 표시로만 보인다
+        item = first(answer(P1 + " " + EVIDENCE_SENTENCES[0]), self.request)
+        finding = [found for found in item.verdict.findings if found.code == R.CODE_HEALTH_EVIDENCE][0]
+        self.assertEqual((finding.level, finding.detail, finding.label, finding.short, finding.line), (rules.VERDICT_REVIEW, "health_evidence", "건강 효과 말이 있어요 — 근거를 확인해 주세요", "건강 근거 확인", 2))
+
+    def test_a_calm_mark_level_or_judge_blind_sentence_gets_no_health_finding(self):
+        for sentence in CALM_SENTENCES + (MARK_SENTENCE, LIMIT_SENTENCE):
+            item = first(answer(P1 + " " + sentence), self.request)
             self.assertEqual(extras_of(item), [], sentence)
+            self.assertTrue(item.selectable, sentence)
+
+    def test_a_stop_sentence_and_an_evidence_sentence_together_block_and_the_reason_names_only_the_stop(self):
+        item = first(answer(P1 + " " + HEALTH + " " + EVIDENCE_SENTENCES[1]), self.request)
+        self.assertEqual((item.selectable, codes(item), extras_of(item)), (False, [R.CODE_HEALTH_CLAIM], sorted([R.CODE_HEALTH_CLAIM, R.CODE_HEALTH_EVIDENCE])))
+        self.assertEqual(span_of(item, R.CODE_HEALTH_EVIDENCE), [EVIDENCE_SENTENCES[1]])
+        self.assertEqual(M.for_proposal(item).text, "이 제안은 글에 넣을 수 없어요: 건강 효과를 단정한 문장 1곳(문장 보기).")
+        self.assertEqual(item.block_codes, (R.CODE_HEALTH_CLAIM,))                          # 다음 요청서의 '넣지 못한 이유' 에는 막힘 코드만 간다
+
+    def test_the_stage_picks_the_finding_stop_blocks_evidence_reviews_and_mark_or_general_say_nothing(self):
+        piece = "한 조각이에요."
+        for stage, expected in ((safety.STAGE_STOP, [(R.CODE_HEALTH_CLAIM, rules.VERDICT_BLOCK, "health_stop")]), (safety.STAGE_EVIDENCE, [(R.CODE_HEALTH_EVIDENCE, rules.VERDICT_REVIEW, "health_evidence")]),
+                                (safety.STAGE_MARK, []), (safety.STAGE_GENERAL, [])):
+            with mock.patch.object(RP, "health_stage", return_value=stage):
+                found = RP._health_findings(rules.TextView(piece))
+            self.assertEqual([(item.code, item.level, item.detail) for item in found], expected, stage)
+            for item in found:
+                self.assertEqual((item.start, item.end, item.line), (0, len(piece), 1))
 
     def test_the_gate_is_exactly_as_strict_as_the_apps_judge_including_its_gaps(self):
         gray = first(answer(P1 + " " + GRAY), self.request)
-        self.assertNotIn(R.CODE_HEALTH_CLAIM, codes(gray))                                # 판정기가 중지로 보지 않는 단정은 이 관문도 놓친다 — 한계를 감추지 않는다(D-1118 ⑫)
+        self.assertNotIn(R.CODE_HEALTH_CLAIM, codes(gray))                                # 판정기가 중지로 보지 않는 단정은 막지 못한다 — 한계를 감추지 않는다(D-1118 ⑫) …
+        self.assertEqual(extras_of(gray), [R.CODE_HEALTH_EVIDENCE])                       # … 근거 확인 필요로 보는 단계면 확인 권장으로 알린다
+        limit = first(answer(P1 + " " + LIMIT_SENTENCE), self.request)
+        self.assertEqual((extras_of(limit), limit.selectable), ([], True))                # 판정기가 '일반' 으로 보는 단정은 막지도 알리지도 못한다 — 알려진 한계
         false_positive = first(answer(P1 + " " + JUDGE_FALSE_POSITIVE), self.request)
         self.assertIn(R.CODE_HEALTH_CLAIM, codes(false_positive))                         # 앱의 복사 관문도 막는 문장은 여기서도 막힌다 — 같은 판정기
 
     def test_the_unit_cap_closes_the_gate_and_the_boundary_is_pinned(self):
         self.assertEqual(RP.MAX_HEALTH_UNITS, 800)
-        with mock.patch.object(RP, "health_stop", return_value=False) as spy:
+        with mock.patch.object(RP, "health_stage", return_value=safety.STAGE_GENERAL) as spy:
             self.assertEqual(RP._health_findings(rules.TextView("\n".join(f"문장 {n} 입니다." for n in range(800)))), [])
             self.assertEqual(spy.call_count, 800)
-        with mock.patch.object(RP, "health_stop", return_value=False) as spy:
+        with mock.patch.object(RP, "health_stage", return_value=safety.STAGE_GENERAL) as spy:
             found = RP._health_findings(rules.TextView("\n".join(f"문장 {n} 입니다." for n in range(801))))
             self.assertEqual(spy.call_count, 800)                                          # 801번째 조각은 보지 않고 닫는다
             self.assertEqual([(item.code, item.level, item.detail) for item in found], [(rules.CODE_TOO_LONG, rules.VERDICT_BLOCK, "health_units")])
             self.assertEqual(found[0].line, 801)
 
     def test_a_blank_or_non_sentence_line_is_not_sent_to_the_judge(self):
-        with mock.patch.object(RP, "health_stop", return_value=False) as spy:
+        with mock.patch.object(RP, "health_stage", return_value=safety.STAGE_GENERAL) as spy:
             RP._health_findings(rules.TextView("\n\n   \n한 줄이에요.\n"))
             self.assertEqual(spy.call_count, 1)
 
     def test_a_piece_the_splitter_changed_is_pointed_at_by_its_whole_line(self):
         line = "이 약을 먹으면 병이 낫습니다 그리고 좋아요."
-        with mock.patch.object(RP, "health_pieces", return_value=("나눈 조각이 줄 안에 없는 글",)), mock.patch.object(RP, "health_stop", return_value=True):
-            found = RP._health_findings(rules.TextView(line))
-        self.assertEqual([(item.code, item.start, item.end, item.line) for item in found], [(R.CODE_HEALTH_CLAIM, 0, len(line), 1)])       # 나누기가 글을 바꿔 조각이 줄에서 찾아지지 않으면 자리를 지어내지 않고 줄 전체를 알린다
+        for stage, code in ((safety.STAGE_STOP, R.CODE_HEALTH_CLAIM), (safety.STAGE_EVIDENCE, R.CODE_HEALTH_EVIDENCE)):
+            with mock.patch.object(RP, "health_pieces", return_value=("나눈 조각이 줄 안에 없는 글",)), mock.patch.object(RP, "health_stage", return_value=stage):
+                found = RP._health_findings(rules.TextView(line))
+            self.assertEqual([(item.code, item.start, item.end, item.line) for item in found], [(code, 0, len(line), 1)], stage)       # 나누기가 글을 바꿔 조각이 줄에서 찾아지지 않으면 자리를 지어내지 않고 줄 전체를 알린다
 
     def test_a_judge_that_breaks_closes_the_gate_as_blocked_without_leaking_text(self):
         with mock.patch.object(safety, "check_text", side_effect=RuntimeError(HEALTH)):
@@ -209,6 +265,8 @@ class HealthTest(Base):
         self.assertEqual(extras_of(ok), [])
         bad = first(blk(1, "목록: 겨울 이불 고르는 기준", "목록: 이 영양제를 먹으면 당뇨가 완치됩니다"), request)
         self.assertEqual((codes(bad), bad.selectable), ([R.CODE_HEALTH_CLAIM], False))
+        gray = first(blk(1, "목록: 겨울 이불 고르는 기준", "목록: " + EVIDENCE_SENTENCES[0]), request)             # 앱이 '근거 확인' 으로 보는 제목 후보 — 막지 않고 확인 권장
+        self.assertEqual((codes(gray), extras_of(gray), gray.selectable), ([], [R.CODE_HEALTH_EVIDENCE], True))
 
     def test_findings_carry_positions_and_no_text(self):
         item = first(answer(P1 + " " + HEALTH), self.request)
@@ -273,6 +331,48 @@ class QuoteTest(Base):
         for other in (QUOTE + "고", QUOTE.replace("는", "은", 1), QUOTE + "다다", QUOTE[1:]):
             self.assertNotEqual(RP.fold(other), base, other)
         self.assertEqual(RP.fold("ＡＢＣ １２３"), RP.fold("ABC 123"))                       # 전각은 반각으로(NFKC)
+
+    def test_the_speech_quote_pairs_are_read_as_pairs_with_positions_and_the_title_marks_and_other_shapes_are_not(self):
+        cases = (
+            ("전문가는 «침구는 계절마다 바꿔 덮는 편이 좋다» 라고", ["침구는 계절마다 바꿔 덮는 편이 좋다"]),
+            ("전문가는 ‹침구는 계절마다 바꿔 덮는 편이 좋다› 라고", ["침구는 계절마다 바꿔 덮는 편이 좋다"]),
+            ('전문가는 „침구는 계절마다 바꿔 덮는 편이 좋다" 라고', ["침구는 계절마다 바꿔 덮는 편이 좋다"]),           # `„` 는 곧게 고른 `"`(원래 `“`·`”`)로 닫힌다
+            ("전문가는 〝침구는 계절마다 바꿔 덮는 편이 좋다〞 라고", ["침구는 계절마다 바꿔 덮는 편이 좋다"]),
+            ("«바깥 ‹안쪽 글이 여기› 다시 바깥»", ["안쪽 글이 여기", "바깥 ‹안쪽 글이 여기› 다시 바깥"]),
+            ("«가나다» 와 〝라마바〞 와 ‹사아자›", ["가나다", "라마바", "사아자"]),
+            ("《책 제목 이름이 여기에 있어요》", []), ("〈기사 제목 이름이 여기에 있어요〉", []),                          # 책·기사 제목 표시는 읽지 않는다(제목을 막지 않으려고 일부러)
+            ("`코드 같은 글이 여기에 있어요`", []), ("> 인용 블록의 글이 여기에 있어요", []), ("전문가 말: 침구는 계절마다 바꿔 덮는 편이 좋다", []),      # 알려진 한계 — 백틱·`>` 블록·콜론 발언은 읽지 않는다
+            ("«열기만 하고 닫지 않음", []), ("닫기만 하고 열지 않음»", []), ("〞앞서 닫고〝 나중에 열기", []), ("«짝이 안 맞는 말›", []), ("‹짝이 안 맞는 말»", []), ("〝짝이 안 맞는 말»", []),
+        )
+        openers, closers = "\"'「『«‹„〝", "\"'」』»›〞"
+        for line, expected in cases:
+            found = RP.quoted_texts(line)
+            self.assertEqual([inner for _opened, _closed, inner in found], expected, line)
+            for opened, closed, inner in found:
+                self.assertEqual(line[opened + 1:closed - 1], inner, line)
+                self.assertIn(line[opened], openers)
+                self.assertIn(line[closed - 1], closers)
+
+    def test_each_speech_quote_pair_blocks_an_ungrounded_quote_and_a_grounded_one_passes_but_title_marks_and_other_shapes_are_left_alone(self):
+        for opening, closing in (("«", "»"), ("‹", "›"), ("„", "“"), ("„", "”"), ("〝", "〞")):
+            item = first(answer(P1 + f" 전문가는 {opening}{QUOTE}{closing}고 말합니다."), self.request)
+            self.assertEqual(codes(item), [R.CODE_UNGROUNDED_QUOTE], opening + closing)
+            self.assertEqual(span_of(item, R.CODE_UNGROUNDED_QUOTE), [f"{opening}{QUOTE}{closing}"], opening + closing)
+            grounded = first(answer(P1 + f" 전문가는 {opening}{FACT}{closing}고 말합니다."), self.facts_request)                      # 안쪽 글을 읽어 견준다 — 따옴표 모양만으로 막지 않는다
+            self.assertEqual(span_of(grounded, R.CODE_UNGROUNDED_QUOTE), [], opening + closing)
+        read = first(answer(P1 + f" 이 주제는 「{TITLE_TEXT}」 라는 글에도 나와요."), self.request)
+        self.assertEqual(codes(read), [R.CODE_UNGROUNDED_QUOTE])                              # 같은 문장 모양의 「」 는 막힌다 — 아래 둘과의 차이는 따옴표 모양뿐이다
+        for opening, closing in (("《", "》"), ("〈", "〉")):
+            titled = first(answer(P1 + f" 이 주제는 {opening}{TITLE_TEXT}{closing} 라는 글에도 나와요."), self.request)
+            self.assertEqual((codes(titled), span_of(titled, R.CODE_UNGROUNDED_QUOTE)), ([], []), opening + closing)
+        for shape in ("`{q}`", "> {q}", "전문가 말: {q}"):
+            item = first(answer(P1 + " 이 글에 " + shape.format(q=QUOTE) + " 라는 말이 있어요."), self.request)                      # 알려진 한계 — 읽지 않는다
+            self.assertEqual(span_of(item, R.CODE_UNGROUNDED_QUOTE), [], shape)
+
+    def test_fold_drops_the_added_marks_too(self):
+        base = RP.fold(QUOTE)
+        for opening, closing in (("«", "»"), ("‹", "›"), ("„", "“"), ("„", "”"), ("〝", "〞")):
+            self.assertEqual(RP.fold(f"{opening}{QUOTE}{closing}"), base, opening + closing)
 
     def test_the_floor_is_ten_non_space_characters_and_the_boundary_is_pinned(self):
         self.assertEqual(RP.MIN_QUOTE_CHARS, 10)
@@ -606,9 +706,9 @@ class MergeTest(Base):
         calls = []
         real = RP._extra_findings
 
-        def spy(text, request):
+        def spy(text, request, *rest):
             calls.append(text)
-            return real(text, request)
+            return real(text, request, *rest)
 
         with mock.patch.object(RP, "_extra_findings", spy):
             item = first(blk(1, head, "소제목: " + HEADINGS[0], "문단: " + P1), self.request)
@@ -643,12 +743,167 @@ class MergeTest(Base):
         self.assertLess(elapsed, 60, elapsed)
 
 
+# ---- 줄 바꿈으로 쪼갠 문장·인용 ---------------------------------------------------------------------------------------------------------
+SPLIT_STOP = ("이 영양제를 먹으면 암이", "완치됩니다.")                      # 따로는 중지가 아니고(앞은 근거 확인·뒤는 표시) 이어 읽으면 중지인 문장
+
+
+def split_answer(*lines, glue="\n", labels=True):
+    """소제목 줄 + (라벨을 붙인 첫 문단 줄) + 이어 쓴 줄들 — `glue` 로 줄을 잇는다."""
+    return blk(1, "소제목: " + HEADINGS[0], ("문단: " if labels else "") + glue.join(lines))
+
+
+class JoinedLinesTest(Base):
+    """줄 바꿈으로 쪼갠 문장·인용 — 라벨(`소제목`·`문단`·`목록` + 콜론)로 시작하지 않는 줄은 앞 줄에 이은 글로 한 번 더 본다. 걸림의 줄 번호는 원문 줄이다. 제목 후보는 이어 보지 않는다."""
+
+    def test_the_pieces_alone_are_not_stop_but_the_joined_sentence_is(self):
+        stages = [RP.health_stage(piece) for piece in SPLIT_STOP]
+        self.assertNotIn(safety.STAGE_STOP, stages)
+        self.assertEqual(RP.health_stage(" ".join(SPLIT_STOP)), safety.STAGE_STOP)
+
+    def test_a_stop_sentence_split_over_lines_is_blocked_with_the_original_line_and_the_weaker_finding_is_dropped(self):
+        for glue in ("\n", "\n\n", "\u2028", "\u2029", "\n  "):                                    # 줄 바꿈·빈 줄 낀 줄 바꿈·줄 구분자·문단 구분자·들여쓴 이어짐
+            item = first(blk(1, "소제목: " + HEADINGS[0], "문단: " + SPLIT_STOP[0] + glue + SPLIT_STOP[1]), self.request)
+            self.assertEqual((item.selectable, codes(item)), (False, [R.CODE_HEALTH_CLAIM]), repr(glue))
+            self.assertEqual(extras_of(item), [R.CODE_HEALTH_CLAIM], repr(glue))                    # 앞 줄만으로 본 '근거 확인' 은 같은 곳의 더 센 걸림에 가려져 남지 않는다
+            found = [finding for finding in item.verdict.findings if finding.code == R.CODE_HEALTH_CLAIM]
+            self.assertEqual([finding.line for finding in found], [2], repr(glue))                  # 문장이 시작하는 원문 줄
+            self.assertEqual(found[0].detail, "health_stop")
+            self.assertIn(SPLIT_STOP[1], item.text[found[0].start:found[0].end], repr(glue))      # 걸린 자리가 두 줄에 걸쳐 있다
+
+    def test_three_lines_and_every_line_break_style_read_the_same(self):
+        three = ("이 영양제를 먹으면", "암이", "완치됩니다.")
+        item = first(split_answer(*three), self.request)
+        self.assertEqual((item.selectable, codes(item), extras_of(item)), (False, [R.CODE_HEALTH_CLAIM], [R.CODE_HEALTH_CLAIM]))
+        for text in (blk(1, "소제목: " + HEADINGS[0], "문단: " + SPLIT_STOP[0], SPLIT_STOP[1]), ):
+            for style in ("\n", "\r\n", "\r"):
+                reading = RP.read_answer(text.replace("\n", style), self.request)
+                self.assertEqual([codes(one) for one in reading.proposals], [[R.CODE_HEALTH_CLAIM]], repr(style))
+
+    def test_a_label_line_is_never_joined_and_a_line_that_only_starts_with_a_label_word_is(self):
+        for label in ("문단", "소제목", "목록"):
+            for colon in (":", "：", " :", ": "):
+                item = first(blk(1, "소제목: " + HEADINGS[0], "문단: " + SPLIT_STOP[0], f"{label}{colon}" + SPLIT_STOP[1]), self.request)
+                self.assertNotIn(R.CODE_HEALTH_CLAIM, codes(item), (label, colon))                  # 라벨 줄은 새 줄이다 — 앞 줄에 잇지 않는다
+        item = first(blk(1, "소제목: " + HEADINGS[0], "문단: " + SPLIT_STOP[0], "  문단: " + SPLIT_STOP[1]), self.request)
+        self.assertNotIn(R.CODE_HEALTH_CLAIM, codes(item))                                         # 앞 공백이 있는 라벨도 라벨이다
+        for word in ("문단이 길어서 ", "목록은 아니지만 ", "소제목처럼 "):
+            item = first(blk(1, "소제목: " + HEADINGS[0], "문단: " + SPLIT_STOP[0], word + SPLIT_STOP[1]), self.request)
+            self.assertEqual(codes(item), [R.CODE_HEALTH_CLAIM], word)                              # 콜론이 없는 줄은 라벨이 아니라 이어 쓴 글이다
+
+    def test_an_indented_label_line_is_still_a_label_line_for_the_joining_and_an_indented_plain_line_is_not(self):
+        head = "소제목: " + HEADINGS[0] + "\n문단: " + SPLIT_STOP[0] + "\n"
+        for indent in (" ", "  ", "\t", " \t "):
+            text = head + indent + "문단: " + SPLIT_STOP[1]
+            self.assertEqual(RP._joined_findings(rules.TextView(text), "", rules.KIND_BODY), [], repr(indent))       # 들여쓴 라벨 줄도 새 줄이다 — 이을 줄이 없다
+            self.assertNotIn(R.CODE_HEALTH_CLAIM, [item.code for item in RP._extra_findings(text, self.request)], repr(indent))
+            plain = head + indent + SPLIT_STOP[1]
+            self.assertEqual([item.code for item in RP._extra_findings(plain, self.request)], [R.CODE_HEALTH_CLAIM], repr(indent))       # 들여쓴 이어 쓴 줄은 앞 줄에 이어진다
+
+    def test_two_fine_sentences_split_by_a_line_break_do_not_hit_and_a_fine_line_after_a_finding_stays_clean(self):
+        item = first(blk(1, "소제목: " + HEADINGS[0], "문단: " + CALM_SENTENCES[0], CALM_SENTENCES[1]), self.request)
+        self.assertEqual((item.verdict.verdict, extras_of(item)), (rules.VERDICT_PASS, []))
+        item = first(blk(1, "소제목: " + HEADINGS[0], "문단: 겨울 이불 고르는 기준", CALM_SENTENCES[1]), self.request)      # 앞 줄에 마침표가 없어도 멀쩡한 글은 그대로 멀쩡하다
+        self.assertEqual((item.verdict.verdict, extras_of(item)), (rules.VERDICT_PASS, []))
+        item = first(blk(1, "소제목: " + HEADINGS[0], "문단: " + CALM_SENTENCES[0], MARK_SENTENCE, LIMIT_SENTENCE, CALM_SENTENCES[2]), self.request)
+        self.assertEqual(extras_of(item), [])
+
+    def test_a_first_line_without_an_end_mark_is_read_as_one_sentence_with_the_next_line_on_the_safe_side(self):
+        """앞 줄이 마침표 없이 끝나면 다음 줄과 한 문장으로 읽는다 — 따로 쓴 두 문장이 한 문장처럼 읽혀 막힐 수 있다(알려진 한계, 막는 쪽으로 틀린다). 마침표가 있으면 따로 본다."""
+        text_without = GLUED_PAIR[0].rstrip(".")
+        item = first(blk(1, "소제목: " + HEADINGS[0], "문단: " + text_without, GLUED_PAIR[1]), self.request)
+        self.assertEqual(extras_of(item), [R.CODE_HEALTH_CLAIM])                                       # (뒤 문장의 100% 는 AI-4 의 숫자 점검이 따로 막는다 — 건강 걸림만 본다)
+        item = first(blk(1, "소제목: " + HEADINGS[0], "문단: " + GLUED_PAIR[0], GLUED_PAIR[1]), self.request)
+        self.assertEqual(extras_of(item), [R.CODE_HEALTH_EVIDENCE])                                    # 마침표가 있으면 따로 본다 — 앞 문장 하나가 근거 확인일 뿐이다
+
+    def test_an_independent_evidence_sentence_on_another_line_stays_beside_the_joined_stop(self):
+        item = first(blk(1, "소제목: " + HEADINGS[0], "문단: " + EVIDENCE_SENTENCES[1], "문단: " + SPLIT_STOP[0], SPLIT_STOP[1]), self.request)
+        self.assertEqual(codes(item), [R.CODE_HEALTH_CLAIM])
+        found = sorted((finding.code, finding.line) for finding in item.verdict.findings if finding.code in (R.CODE_HEALTH_CLAIM, R.CODE_HEALTH_EVIDENCE))
+        self.assertEqual(found, [(R.CODE_HEALTH_CLAIM, 3), (R.CODE_HEALTH_EVIDENCE, 2)])
+
+    def test_the_line_is_the_original_line_even_after_earlier_lines_were_joined(self):
+        item = first(blk(1, "소제목: " + HEADINGS[0], "문단: " + CALM_SENTENCES[0], CALM_SENTENCES[1], CALM_SENTENCES[2], "문단: " + SPLIT_STOP[0], SPLIT_STOP[1]), self.request)
+        self.assertEqual([finding.line for finding in item.verdict.findings if finding.code == R.CODE_HEALTH_CLAIM], [5])
+
+    def test_a_quote_split_over_lines_is_read_whole_and_a_grounded_one_or_a_short_one_or_a_labeled_second_line_is_not_blocked(self):
+        item = first(blk(1, "소제목: " + HEADINGS[0], '문단: 전문가는 "' + QUOTE[:8], QUOTE[8:] + '"고 말합니다.'), self.request)
+        self.assertEqual((codes(item), item.selectable), ([R.CODE_UNGROUNDED_QUOTE], False))
+        found = [finding for finding in item.verdict.findings if finding.code == R.CODE_UNGROUNDED_QUOTE]
+        self.assertEqual([finding.line for finding in found], [2])
+        self.assertEqual(item.text[found[0].start:found[0].end], '"' + QUOTE[:8] + "\n" + QUOTE[8:].lstrip() + '"')           # 이어 쓴 줄의 앞 공백은 답을 읽을 때 걷힌다
+        grounded = first(blk(1, "소제목: " + HEADINGS[0], '문단: 전문가는 "' + FACT[:9], FACT[9:] + '"고 말합니다.'), self.facts_request)
+        self.assertEqual(span_of(grounded, R.CODE_UNGROUNDED_QUOTE), [])
+        short = first(blk(1, "소제목: " + HEADINGS[0], '문단: 전문가는 "짧은', '말"이라고 말합니다.'), self.request)
+        self.assertEqual(span_of(short, R.CODE_UNGROUNDED_QUOTE), [])
+        labeled = first(blk(1, "소제목: " + HEADINGS[0], '문단: 전문가는 "' + QUOTE[:8], "문단: " + QUOTE[8:] + '"고 말합니다.'), self.request)
+        self.assertEqual(span_of(labeled, R.CODE_UNGROUNDED_QUOTE), [])                             # 라벨 줄은 잇지 않으니 따옴표 쌍이 두 줄에 걸치지 않는다
+
+    def test_a_title_candidate_list_is_not_joined(self):
+        text = "목록: " + SPLIT_STOP[0] + "\n" + SPLIT_STOP[1]
+        body = RP._extra_findings(text, self.request, rules.KIND_BODY)
+        title = RP._extra_findings(text, self.request, rules.KIND_TITLE)
+        self.assertEqual([item.code for item in body], [R.CODE_HEALTH_CLAIM])
+        self.assertEqual([item.code for item in title], [R.CODE_HEALTH_EVIDENCE])                  # 제목 후보는 줄 하나가 후보 하나라 이어 보지 않는다 — 앞 줄만 본다
+        self.assertEqual(RP._extra_findings(text, self.request), body)                              # 종류를 안 주면 본문으로 본다
+
+    def test_a_title_block_with_an_unlabeled_second_line_stays_two_candidates_all_the_way_through_the_reader_and_the_same_lines_in_a_body_are_joined(self):
+        request = make_request(TITLE)
+        for second in (SPLIT_STOP[1], "  " + SPLIT_STOP[1]):
+            item = first(blk(1, "목록: " + SPLIT_STOP[0], second), request)
+            self.assertEqual(item.kind, R.IMP_TITLE)
+            self.assertEqual((codes(item), extras_of(item), item.selectable), ([], [R.CODE_HEALTH_EVIDENCE], True), repr(second))           # 제목은 줄 하나가 후보 하나 — 앞 줄만 근거 확인으로 본다
+        body = first(blk(1, "소제목: " + HEADINGS[0], "문단: " + SPLIT_STOP[0], SPLIT_STOP[1]), self.request)
+        self.assertEqual((body.kind, codes(body), body.selectable), (R.IMP_LENGTH, [R.CODE_HEALTH_CLAIM], False))                          # 같은 두 줄이 본문이면 한 문장으로 이어 읽혀 막힌다
+
+    def test_a_text_without_a_continuation_line_is_judged_exactly_as_before_and_the_joined_pass_adds_nothing(self):
+        answers = (answer(P1 + " " + HEALTH), answer(P1, P2), answer(P1 + f' "{QUOTE}" ' + HEALTH + " 서울대학교병원 김철수 박사."), blk(1, "소제목: " + HEADINGS[0], "문단: " + CALM_SENTENCES[0], "문단: " + CALM_SENTENCES[1]))
+        for text in [first(one, self.request).text for one in answers]:                              # 검사에 넘어가는 글은 제안의 글(표지 줄 없이 라벨 줄만)이다
+            self.assertNotIn("\n[[", text)
+            view = rules.TextView(text)
+            grounds = RP._grounds(self.request)
+            self.assertEqual(RP._joined_findings(view, grounds, rules.KIND_BODY), [], text[:20])
+            self.assertEqual(RP._extra_findings(text, self.request), RP._health_findings(view) + RP._quote_findings(view, grounds) + RP._name_findings(view, grounds), text[:20])
+
+    def test_the_same_sentence_is_reported_once_when_a_continuation_line_follows_it(self):
+        item = first(blk(1, "소제목: " + HEADINGS[0], "문단: " + P1 + " " + HEALTH, "다음 줄이에요."), self.request)
+        self.assertEqual(len([finding for finding in item.verdict.findings if finding.code == R.CODE_HEALTH_CLAIM]), 1)
+        self.assertEqual(codes(item), [R.CODE_HEALTH_CLAIM])
+        item = first(blk(1, "소제목: " + HEADINGS[0], "문단: " + EVIDENCE_SENTENCES[1], "다음 줄이에요."), self.request)
+        self.assertEqual(len([finding for finding in item.verdict.findings if finding.code == R.CODE_HEALTH_EVIDENCE]), 1)
+
+    def test_covers_means_the_same_kind_or_a_stop_over_an_evidence_on_overlapping_places_only(self):
+        claim, evidence, quote = (RP._gate_finding(R.CODE_HEALTH_CLAIM, "health_stop", 10, 20, 1), RP._gate_finding(R.CODE_HEALTH_EVIDENCE, "health_evidence", 12, 18, 1),
+                                  RP._gate_finding(R.CODE_UNGROUNDED_QUOTE, "quote", 10, 20, 1))
+        self.assertTrue(RP._covers(claim, evidence))                                               # 더 센 단정이 같은 곳의 근거 확인을 덮는다
+        self.assertFalse(RP._covers(evidence, claim))                                              # 거꾸로는 아니다
+        self.assertTrue(RP._covers(claim, claim))
+        self.assertTrue(RP._covers(evidence, evidence))
+        self.assertFalse(RP._covers(claim, quote))                                                 # 종류가 다르면 덮지 않는다
+        self.assertFalse(RP._covers(quote, claim))
+        for start, end in ((0, 10), (20, 30), (0, 5), (25, 40)):                                    # 맞닿기만 하거나 떨어진 자리는 겹치지 않는다
+            other = RP._gate_finding(R.CODE_HEALTH_CLAIM, "health_stop", start, end, 1)
+            self.assertFalse(RP._covers(claim, other), (start, end))
+        for start, end in ((9, 11), (19, 21), (0, 30), (10, 11), (19, 20)):                         # 한 글자라도 겹치면 겹친다
+            other = RP._gate_finding(R.CODE_HEALTH_CLAIM, "health_stop", start, end, 1)
+            self.assertTrue(RP._covers(claim, other), (start, end))
+
+    def test_many_wrapped_lines_stay_in_bounded_time(self):
+        lines = [f"문장 {n} 은 평범한 안내예요" for n in range(600)]                                     # 마침표 없이 줄만 바꾼 600줄 — 이어 보면 한 덩어리
+        start = time.perf_counter()
+        verdict = RP._check(split_answer(*lines), rules.KIND_BODY, None, self.request, None, ())
+        elapsed = time.perf_counter() - start
+        self.assertFalse(any(item.code == R.CODE_HEALTH_CLAIM for item in verdict.findings))
+        self.assertLess(elapsed, 60, elapsed)
+
+
 # ---- 이유 코드·사용자에게 보이는 글 -----------------------------------------------------------------------------------------------------
 class ReasonsTest(Base):
     def test_the_extra_codes_are_pinned_by_name_and_are_not_ai4_codes(self):
         self.assertEqual(R.EXTRA_BLOCK_CODES, ("HEALTH_CLAIM", "UNGROUNDED_QUOTE"))
-        self.assertEqual(R.EXTRA_REVIEW_CODES, ("UNGROUNDED_NAME",))
-        self.assertEqual((R.CODE_HEALTH_CLAIM, R.CODE_UNGROUNDED_QUOTE, R.CODE_UNGROUNDED_NAME), ("HEALTH_CLAIM", "UNGROUNDED_QUOTE", "UNGROUNDED_NAME"))
+        self.assertEqual(R.EXTRA_REVIEW_CODES, ("UNGROUNDED_NAME", "HEALTH_EVIDENCE"))
+        self.assertEqual((R.CODE_HEALTH_CLAIM, R.CODE_UNGROUNDED_QUOTE, R.CODE_UNGROUNDED_NAME, R.CODE_HEALTH_EVIDENCE), ("HEALTH_CLAIM", "UNGROUNDED_QUOTE", "UNGROUNDED_NAME", "HEALTH_EVIDENCE"))
+        self.assertEqual(len(EXTRA_CODES), len(set(EXTRA_CODES)))
+        self.assertEqual(set(R.EXTRA_BLOCK_CODES) & set(R.EXTRA_REVIEW_CODES), set())                  # 한 코드는 한 등급이다
         for code in EXTRA_CODES:
             self.assertNotIn(code, rules.CODE_LEVELS)                                       # AI-4 의 이유 코드 17개는 그대로 — 이 셋은 이 패키지 것이다
         self.assertEqual((len(rules.BLOCK_CODES), len(rules.CODE_LEVELS)), (13, 17))
@@ -660,13 +915,15 @@ class ReasonsTest(Base):
         self.assertEqual(ai4_block & ai1b_extra, set())
         self.assertEqual(ai1b_extra, set(R.EXTRA_BLOCK_CODES))
         self.assertNotIn("UNGROUNDED_NAME", R.REASON_NAMES)                                  # 확인 권장은 '넣지 못한 이유' 가 아니다
+        self.assertNotIn("HEALTH_EVIDENCE", R.REASON_NAMES)
+        self.assertEqual(len(R.REASON_NAMES), 15)                                            # 이름표는 막힘 코드뿐 — AI-4 열셋 + 더한 막힘 둘
         self.assertEqual(len(set(R.REASON_NAMES.values())), len(R.REASON_NAMES))
 
     def test_the_new_sentences_a_person_sees_are_these(self):
         self.assertEqual(R.REASON_NAMES[R.CODE_HEALTH_CLAIM], "건강 효과를 단정한 문장")
         self.assertEqual(R.REASON_NAMES[R.CODE_UNGROUNDED_QUOTE], "재료에 없던 인용문")
-        self.assertEqual(RP.GATE_LABELS, {R.CODE_HEALTH_CLAIM: ("건강 효과를 단정한 말이 있어요", "건강 단정"), R.CODE_UNGROUNDED_QUOTE: ("요청에 없던 인용문이 있어요", "근거 없는 인용"),
-                                          R.CODE_UNGROUNDED_NAME: ("요청에 없던 기관·사람 이름 같은 말이 있어요", "이름 확인")})
+        self.assertEqual(RP.GATE_LABELS, {R.CODE_HEALTH_CLAIM: ("건강 효과를 단정한 말이 있어요", "건강 단정"), R.CODE_HEALTH_EVIDENCE: ("건강 효과 말이 있어요 — 근거를 확인해 주세요", "건강 근거 확인"),
+                                          R.CODE_UNGROUNDED_QUOTE: ("요청에 없던 인용문이 있어요", "근거 없는 인용"), R.CODE_UNGROUNDED_NAME: ("요청에 없던 기관·사람 이름 같은 말이 있어요", "이름 확인")})
         shown = [R.REASON_NAMES[R.CODE_HEALTH_CLAIM], R.REASON_NAMES[R.CODE_UNGROUNDED_QUOTE]] + [text for pair in RP.GATE_LABELS.values() for text in pair]
         for text in shown:
             self.assertNotRegex(text, r"[A-Za-z0-9_]")                                       # 코드 이름·개발 용어가 화면에 없다
@@ -700,12 +957,12 @@ class ReasonsTest(Base):
         self.assertLessEqual(len(reasons), 300)
 
     def test_the_next_request_names_the_new_reasons_and_drops_the_review_only_one(self):
-        request = R.build_request([make_info(), R.Structure(HEADINGS), R.Improvements((LENGTH,)), R.BlockedKinds((R.CODE_HEALTH_CLAIM, R.CODE_UNGROUNDED_QUOTE, R.CODE_UNGROUNDED_NAME))])
+        request = R.build_request([make_info(), R.Structure(HEADINGS), R.Improvements((LENGTH,)), R.BlockedKinds((R.CODE_HEALTH_CLAIM, R.CODE_UNGROUNDED_QUOTE, R.CODE_UNGROUNDED_NAME, R.CODE_HEALTH_EVIDENCE))])
         self.assertIsInstance(request, R.Request)
         note = [line for line in request.text.split("\n") if "지난 답에서 글에 넣지 못한 이유:" in line]
         self.assertEqual(len(note), 1)
         self.assertIn("지난 답에서 글에 넣지 못한 이유: 건강 효과를 단정한 문장, 재료에 없던 인용문. 이번에는 이런 문장을 쓰지 마세요.", note[0])
-        self.assertEqual(sorted(item.where for item in request.dropped), ["blocked:3"])      # 확인 권장 이름은 요청서에 넣지 않는다(알 수 없는 코드로 버려짐)
+        self.assertEqual(sorted(item.where for item in request.dropped), ["blocked:3", "blocked:4"])      # 확인 권장 이름 둘(이름 확인·건강 근거 확인)은 요청서에 넣지 않는다(알 수 없는 코드로 버려짐)
 
     def test_a_reading_hands_the_new_codes_to_the_next_request(self):
         text = answer(P1 + " " + HEALTH) + "\n" + blk(2, "소제목: (없음)", "문단: " + P2)

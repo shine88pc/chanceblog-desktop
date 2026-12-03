@@ -37,10 +37,35 @@ EMAIL = "hong" + "@" + "example.com"
 WIN_PATH = "C:" + chr(92) + "Users" + chr(92) + "SDI_USER" + chr(92) + "Desktop" + chr(92) + "memo.txt"
 POSIX_PATH = "/home/someone/private/notes.txt"
 ZWSP = chr(0x200B)
+SPACE_SHAPES = (0xA0, 0x1680, *range(0x2000, 0x200B), 0x202F, 0x205F, 0x3000)                          # 번호 사이에 올 수 있는 '보통 공백이 아닌 공백' — 웹 표·문서에서 복사한 번호에 흔하다
+NOT_SPACES = (0x167F, 0x1681, 0x1FFF, 0x200B, 0x2028, 0x2029, 0x205E, 0x2060, 0x2030, 0x3001, 0xA1)       # 공백 모양처럼 보이지만 공백이 아닌 글자(접는 표의 양 끝 바로 옆 글자 포함) — 번호를 잇지 않는다
 BODY_CANARY = "이것은 게시 전 글 문단의 한 문장이며 요청서 어디에도 들어가면 안 되는 문장입니다."
 CANARY_BODY = "CANARY_본문문장_" + "이것은게시전글문단의문장입니다" * 3                               # 밑줄이 있어 어느 이름 글자표도 통과하지 못한다(저장소의 CANARY_ 표시 관례)
 LONG_PARAGRAPH = (BODY_CANARY + " ") * 4                                                          # 어느 이름·말투 칸의 상한보다 긴 문단(약 190자)
 LONG_PARAGRAPH = LONG_PARAGRAPH.strip()
+
+
+SEVEN_SPACES = (0xA0, 0x2002, 0x2007, 0x2009, 0x202F, 0x205F, 0x1680)                                  # 번호 사이에 올린 일곱 모양(NBSP·EN·FIGURE·THIN·NARROW NBSP·MEDIUM MATH·OGHAM) — 독립 검증이 실제로 걸러 본 것
+SPACED_NEIGHBORS = ("1{s}000{s}000원", "10{s}000원", "2026{s}12{s}03", "가격은 12{s}900원", "3.5{s}kg", "100{s}%", "1{s}234{s}567", "버전{s}1.2.3", "2025{s}12{s}03",
+                    "50{s}000{s}000{s}명 이상", "010{s}1234", "0101{s}2345{s}6789", "5{s}000{s}000{s}000")           # 자릿수 묶음 사이에 공백 글자가 낀 흔한 글 열셋 — 번호가 아니다(가격·날짜·단위·버전·명수·짧은 번호)
+
+
+def phone_number(sep):
+    return "010" + sep + "1234" + sep + "5678"
+
+
+def card_number(sep):
+    digits = "4111" + "1111" * 3                                                                 # 검사 숫자가 맞는 널리 알려진 시험용 카드 번호 모양(실행할 때 이어 붙인다)
+    return sep.join(digits[start:start + 4] for start in range(0, 16, 4))
+
+
+def resident_number(sep):
+    head = "9001011" + "23456"                                                                  # 검사 숫자가 맞는 주민등록번호 모양: 앞 여섯 자리 + 구분 + 뒤 일곱 자리(실행할 때 만든다)
+    check = (11 - sum(int(digit) * weight for digit, weight in zip(head, (2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5))) % 11) % 10
+    return head[:6] + sep + head[6:] + str(check)
+
+
+NUMBER_MAKERS = (("전화", phone_number, "contact"), ("카드", card_number, "personal_number"), ("주민", resident_number, "personal_number"))      # (이름, 번호 만들기, 걸리는 종류)
 
 
 def make_info(**overrides):
@@ -176,6 +201,33 @@ class ValueCharsetAndLimitsTest(Base):
             for expected in ("heading:1", "sub_keyword:1", "audience", "tone", "blog", "post_type"):
                 self.assertIn(expected, where, f"{label}:{expected}")
             self.assertIn("「정상 소제목」", request.text)
+
+    INNER_BAD = tuple("가" + char + "나" for char in "[]{}<>*#_$^`" + chr(34) + "|")                 # 값 첫 글자 자리가 아니라 안쪽에 있는 나쁜 글자 하나씩(글자표는 첫 글자와 나머지를 따로 본다 — 둘이 든 값은 한 글자만 허용하는 틀림을 못 잡는다)
+    VALUE_FIELDS = {                                       # 칸 이름 → (그 칸에만 값을 넣어 요청서를 짓는 함수, `dropped` 에 남는 칸 이름, 말투·금칙·시기 신호 글자표인가)
+        "audience": (lambda value: build(info=make_info(audience=value)), "audience", True),
+        "tone": (lambda value: build(info=make_info(tone=value)), "tone", True),
+        "taboo": (lambda value: build(R.Taboo((value,), ())), "taboo:1", True),
+        "excluded": (lambda value: build(R.Taboo((), (value,))), "excluded:1", True),
+        "timing": (lambda value: build(R.TimingSignals((value,))), "timing:1", True),
+        "heading": (lambda value: build(R.Structure((value,))), "heading:1", False),
+        "blog": (lambda value: build(info=make_info(blog=value)), "blog", False),
+        "sub_keyword": (lambda value: build(info=make_info(sub_keywords=(value,))), "sub_keyword:1", False),
+        "post_type": (lambda value: build(info=make_info(post_type=value)), "post_type", False),
+    }
+
+    def test_a_bad_character_inside_a_value_drops_the_value_in_all_nine_fields_and_only_the_five_hint_fields_keep_a_range_mark(self):
+        mark = chr(0x7E)                                    # 소스에 물결표를 날것으로 쓰지 않는다(`request._TILDE`)
+        for field, (make, where, hint) in self.VALUE_FIELDS.items():
+            control = self.ok(make("가나다"))
+            self.assertIn("가나다", control.text, field)                                                # 짝 — 나쁜 글자가 없는 같은 값은 그대로 들어간다
+            self.assertNotIn(where, [item.where for item in control.dropped], field)
+            for value in self.INNER_BAD:
+                request = self.ok(make(value))
+                self.assertNotIn(value, request.text, f"{field} {value!r}")
+                self.assertIn(where, [item.where for item in request.dropped], f"{field} {value!r}")
+            ranged = self.ok(make("가" + mark + "나"))                                                  # 범위를 물결표로 쓰는 말은 다섯 칸에서만 남는다 — 이름 칸은 비운다
+            self.assertEqual("가" + mark + "나" in ranged.text, hint, field)
+            self.assertEqual(where in [item.where for item in ranged.dropped], not hint, field)
 
     def test_a_dropped_topic_or_keyword_makes_the_request_refused_with_the_reason_in_dropped(self):
         refusal = self.refused(build(info=make_info(topic="겨울 이불 🙂")))
@@ -383,6 +435,46 @@ class PersonalNumberTest(Base):
         for text in ("2026-12-03 에 썼어요".translate(wide), "(주)TV방송 2026년".translate(wide), "1,420자".translate(wide), "29,900원".translate(wide), "v1.2.3".translate(wide)):
             self.ok(build(R.UserFacts(text)))
 
+    def test_a_card_number_separated_by_any_space_shape_is_refused_and_by_a_look_alike_character_is_not(self):
+        for code in SPACE_SHAPES:
+            value = CARD.replace(" ", chr(code))
+            text = "내 번호는 " + value + " 예요"
+            self.assertIn(R.KIND_PERSONAL_NUMBER, [item.kind for item in R.check_user_text("user_facts", text)], f"U+{code:04X}")
+            refusal = self.refused(build(R.UserFacts(text)))
+            self.assertIn(R.KIND_PERSONAL_NUMBER, refusal.kinds, f"U+{code:04X}")
+            self.assertNoValue(value, repr(refusal), str(refusal))
+        for code in NOT_SPACES:
+            text = "내 번호는 " + CARD.replace(" ", chr(code)) + " 예요"
+            self.assertNotIn(R.KIND_PERSONAL_NUMBER, [item.kind for item in R.check_user_text("user_facts", text)], f"U+{code:04X}")
+
+    def test_a_phone_card_or_resident_number_joined_by_any_of_seven_space_shapes_is_refused_in_the_facts_and_in_the_ask_and_by_a_look_alike_is_not(self):
+        self.assertEqual({kind for _name, _make, kind in NUMBER_MAKERS}, {R.KIND_CONTACT, R.KIND_PERSONAL_NUMBER})
+        request = self.ok(build(R.Improvements((intro_item(),))))
+        for code in SEVEN_SPACES:
+            for name, make, kind in NUMBER_MAKERS:
+                where = f"{name} U+{code:04X}"
+                value = make(chr(code))
+                self.assertIn(kind, [item.kind for item in R.check_user_text("user_facts", "앞말 " + value + " 뒷말")], where)
+                for material in (R.UserFacts, R.UserAsk):
+                    refusal = self.refused(build(material("문의는 " + value + " 로")))
+                    self.assertIn(kind, refusal.kinds, where)
+                    self.assertNoValue(value, repr(refusal), str(refusal))
+                tampered = dataclasses.replace(request, text=request.text + "\n문의 " + value)
+                self.assertIn(kind, R.recheck(tampered).kinds, where)                                   # 복사 직전에 요청서 글을 다시 볼 때도 걸린다
+        for code in NOT_SPACES:
+            for name, make, kind in NUMBER_MAKERS:
+                text = "앞말 " + make(chr(code)) + " 뒷말"
+                self.assertNotIn(kind, [item.kind for item in R.check_user_text("user_facts", text)], f"{name} U+{code:04X}")        # 공백처럼 보여도 공백이 아닌 글자는 번호를 잇지 않는다
+
+    def test_common_text_with_a_space_shape_between_digit_groups_is_not_a_number_and_passes_the_request(self):
+        for code in (0x20,) + SEVEN_SPACES:
+            for template in SPACED_NEIGHBORS:
+                text = "참고: " + template.format(s=chr(code)) + " 입니다"
+                where = f"U+{code:04X} {template}"
+                self.assertEqual(R.contact_spans(text), (), where)
+                self.assertEqual(R.check_user_text("user_facts", text), (), where)
+                self.ok(build(R.UserFacts(text)))
+
     def test_neighbors_that_are_just_numbers_pass(self):
         for text in ("2025-12-03 에 썼어요", "29,900원 이었어요", "3–4문장", "v1.2.3", "총 12345개 중 678개", "1588-1234 고객센터"):
             self.ok(build(R.UserFacts(text)))
@@ -449,6 +541,52 @@ class ContactShapesTest(Base):
         self.assertEqual([text[start:end] for _kind, start, end in R.contact_spans(text)], ["+82 10-1234-5678", "010-1111-2222"])
         self.assertEqual(len(R.contact_spans("010-1111-2222 010-3333-4444")), 2)                  # 맞닿은 두 번호는 합치지 않는다
         self.assertIn(R.KIND_CONTACT, [item.kind for item in R.check_user_text("user_facts", "문의 (02) 123-4567")])
+
+    def test_every_space_shape_between_the_digits_is_read_as_a_space_and_the_characters_next_to_them_are_not(self):
+        for code in SPACE_SHAPES:
+            space = chr(code)
+            for shape in ("010{s}1234{s}5678", "+82{s}10{s}1234{s}5678", "02{s}123{s}4567", "82{s}10{s}1234{s}5678", "031{s}1234{s}5678"):
+                sample = shape.format(s=space)
+                text = "연락은 " + sample + " 로 주세요"
+                self.assertEqual([(kind, text[start:end]) for kind, start, end in R.contact_spans(text)], [("phone", sample)], f"U+{code:04X} {shape}")        # 위치는 원래 글의 위치다(1:1 로 접는다)
+        for code in NOT_SPACES:
+            other = chr(code)
+            for shape in ("010{s}1234{s}5678", "+82{s}10{s}1234{s}5678", "02{s}123{s}4567", "82{s}10{s}1234{s}5678"):
+                text = "연락은 " + shape.format(s=other) + " 로 주세요"
+                self.assertEqual(R.contact_spans(text), (), f"U+{code:04X} {shape}")
+                self.assertNotIn(R.KIND_CONTACT, [item.kind for item in R.check_user_text("user_facts", text)], f"U+{code:04X} {shape}")
+
+    def test_an_international_number_needs_eight_to_fifteen_digits_with_or_without_the_double_zero_prefix(self):
+        for sample, digits, hit in (("+1 23 4567", 7, False), ("+1 234 5678", 8, True), ("+1 2345 6789", 9, True), ("+44 20 7946 0958", 12, True), ("+1 2345 6789 0123", 13, True),
+                                    ("+1 2345 6789 0123 4", 14, True), ("+1 2345 6789 0123 45", 15, True), ("+1 2345 6789 0123 456", 16, False),
+                                    ("001 23 4567", 7, False), ("001 234 5678", 8, True), ("001 2345 6789 0123 45", 15, True), ("001 2345 6789 0123 456", 16, False)):
+            self.assertEqual(sum(ch.isdigit() for ch in sample) - (2 if sample.startswith("00") else 0), digits, sample)           # 시험 값 자체의 자릿수(앞 00 은 세지 않는다)
+            text = "연락은 " + sample + " 로 주세요"
+            spans = R.contact_spans(text)
+            self.assertEqual([text[start:end] for _kind, start, end in spans], [sample] if hit else [], sample)
+
+    def test_a_mobile_prefix_inside_a_longer_digit_run_is_not_a_phone_and_the_same_digits_alone_are(self):
+        for alone, inside in (("010-1234-5678", "2010-1234-5678"), ("010-1234-5678", "12010-1234-5678"), ("010-1234-5678", "9010-1234-5678"), ("01012345678", "901012345678"), ("011-123-4567", "2011-123-4567")):
+            text = "연락은 " + alone + " 로"
+            self.assertEqual([text[start:end] for _kind, start, end in R.contact_spans(text)], [alone], alone)
+            self.assertEqual(R.contact_spans("연락은 " + inside + " 로"), (), inside)                    # 앞에 숫자가 붙으면 다른 숫자의 일부다(날짜·일련번호)
+            self.assertEqual(R.check_user_text("user_facts", "연락은 " + inside + " 로"), (), inside)
+
+    def test_only_the_real_mobile_and_area_code_prefixes_are_phone_numbers(self):
+        for third in "0123456789":
+            hit = third in "016789"
+            for shape in ("01{d}-1234-5678", "01{d}-123-4567"):
+                text = "연락은 " + shape.format(d=third) + " 로 주세요"
+                self.assertEqual(bool(R.contact_spans(text)), hit, text)                                 # 010·011·016–019 는 휴대 번호, 012–015 는 아니다
+        for first in "3456":
+            for third in "0123456789":
+                code = "0" + first + third
+                for shape in ("{c}-123-4567", "{c}-1234-5678"):
+                    text = "연락은 " + shape.format(c=code) + " 로 주세요"
+                    if third in "12345":
+                        self.assertEqual([text[start:end] for _kind, start, end in R.contact_spans(text)], [shape.format(c=code)], text)        # 031–035·041–045·051–055·061–065
+                    elif third in "6789":
+                        self.assertEqual(R.contact_spans(text), (), text)                                # 없는 지역번호(036–039 …)는 번호로 보지 않는다
 
     def test_neighbors_are_not_found(self):
         for sample in self.NEIGHBORS:
@@ -637,6 +775,15 @@ class SafetyStopTest(Base):
         self.assertEqual(self.refused(R.build_request([R.UserAsk("부탁")], safety_stop=True)).of(R.KIND_SAFETY_STOP)[0].where, "topic")
         self.ok(build(safety_stop=False))
 
+    def test_a_stopped_phrase_in_any_keyword_sub_keyword_or_heading_name_stops_the_request_and_a_plain_one_does_not(self):
+        stop = "영양제 효과 확실히 낫는다"
+        places = ((make_info(keywords=("겨울 이불", stop)), ()), (make_info(sub_keywords=(stop, "세탁")), ()), (make_info(sub_keywords=("보관", stop)), ()),
+                  (make_info(), (R.Structure((stop, "관리 방법")),)), (make_info(), (R.Structure(("고르는 기준", stop)),)))
+        for info, extra in places:
+            refusal = self.refused(build(*extra, info=info))
+            self.assertEqual([(item.kind, item.where) for item in refusal.problems], [(R.KIND_SAFETY_STOP, "topic")])
+        self.ok(build(R.Structure(("고르는 기준", "관리 방법")), info=make_info(sub_keywords=("보관", "세탁"))))
+
     def test_a_safety_check_that_fails_closes_the_request(self):
         original = R.safety.check_text
         R.safety.check_text = lambda texts: (_ for _ in ()).throw(RuntimeError("boom"))
@@ -710,6 +857,24 @@ class ImprovementItemsTest(Base):
         self.assertIn("소제목 「소제목 1」, 「소제목 2」, 「소제목 3」, 「소제목 4」, 「소제목 5」 아래에 문단을 1–2개씩 더 쓰세요.", request.text)
         self.assertNotIn("「소제목 6」", request.text)
         self.assertNotIn("나쁜", request.text)
+
+    def test_the_title_item_numbers_are_inclusive_at_the_edges(self):
+        for count, cap, ok in ((1, 40, True), (10, 40, True), (11, 40, False), (0, 40, False), (3, 10, True), (3, 200, True), (3, 9, False), (3, 201, False)):
+            result = build(R.Improvements((R.Improvement(R.IMP_TITLE, metric="title_count", count=count, title_max=cap),)))
+            if ok:
+                request = self.ok(result)
+                self.assertIn(f"제목 후보 {count}개를 제안하세요. 한 줄에 하나씩 쓰고 각 {cap}자 이내,", request.text, (count, cap))
+                self.assertEqual(request.items[0].target_chars, cap * count)
+            else:
+                self.assertEqual([(item.kind, item.where) for item in self.refused(result).of(R.KIND_ITEM)], [(R.KIND_ITEM, "improvement:1")], (count, cap))
+
+    def test_the_included_line_names_the_numbers_only_when_an_item_has_numbers_and_calls_the_ask_the_prompt(self):
+        base = "주제·키워드·말투 안내"
+        self.assertEqual(self.ok(build(R.UserAsk("도입부를 더 부드럽게 써 주세요"))).included, (base, "프롬프트"))                     # 사용자 부탁만이면 보완할 수치가 없다
+        self.assertEqual(self.ok(build(R.Improvements((intro_item(),)))).included, (base, "보완할 부분의 수치"))
+        self.assertEqual(self.ok(build(R.UserAsk("마무리를 짧게"), R.Improvements((length_item(),)))).included, (base, "보완할 부분의 수치", "프롬프트"))
+        self.assertEqual(self.ok(build(R.UserAsk("마무리를 짧게"), R.Improvements((R.Improvement(R.IMP_FREE),)))).included, (base, "프롬프트"))      # 사용자 부탁 항목만 있어도 수치는 없다
+        self.assertEqual(R.MATERIAL_NAMES[R.MaterialKind.USER_ASK], "프롬프트")
 
     def test_blocked_kinds_add_one_line_with_names_only(self):
         request = self.ok(build(R.BlockedKinds((rules.CODE_EXPERIENCE, rules.CODE_EXPERIENCE, rules.CODE_UNGROUNDED_NUMBER, "NOT_A_CODE", 5, None)), R.Improvements((length_item(),))))

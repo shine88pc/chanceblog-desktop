@@ -293,9 +293,11 @@ class SinglePlacesTest(unittest.TestCase):
                 self.assertEqual(self.calls(name, "Proposal") + self.calls(name, "check_ai_reply"), [], name)
 
     def test_the_three_added_checks_are_built_and_called_in_single_places(self):
-        """AI-1b 가 더한 건강·인용·이름 관문(D-1118 ⑫) — 앱의 판정기는 `health_stop` 에서만, 문장 나누기는 `health_pieces` 에서만, 셋을 모으는 `_extra_findings` 와 합치는 `_merge` 는 `_check` 에서만 부른다.
+        """AI-1b 가 더한 건강·인용·이름 관문(D-1118 ⑫) — 앱의 판정기는 `health_stage` 에서만(막힘 `health_stop` 과 건강 걸림이 그 단계를 쓴다), 문장 나누기는 `health_pieces` 에서만, 이어 본 걸림 `_joined_findings` 는 `_extra_findings` 에서만, 셋을 모으는 `_extra_findings` 와 합치는 `_merge` 는 `_check` 에서만 부른다.
         걸림 값(`GateFinding`)은 `_gate_finding` 에서만 만들고 그 도우미는 세 검사만 부른다 — 다른 길로 걸림이 들어오거나 판정을 거치지 않고 합쳐지는 길이 없다."""
-        self.assertEqual([owner for owner, _line in self.calls("reply", "safety.check_text")], ["health_stop"])
+        self.assertEqual([owner for owner, _line in self.calls("reply", "safety.check_text")], ["health_stage"])
+        self.assertEqual(sorted(owner for owner, _line in self.calls("reply", "health_stage")), ["_health_findings", "health_stop"])
+        self.assertEqual([owner for owner, _line in self.calls("reply", "_joined_findings")], ["_extra_findings"])
         self.assertEqual([owner for owner, _line in self.calls("reply", "split_sentences")], ["health_pieces"])
         self.assertEqual([owner for owner, _line in self.calls("reply", "_extra_findings")], ["_check"])
         self.assertEqual([owner for owner, _line in self.calls("reply", "_merge")], ["_check"])

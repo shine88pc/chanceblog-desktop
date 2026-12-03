@@ -380,6 +380,17 @@ class CleaningTest(Base):
         reading = self.read(chr(0xFEFF) + GOOD.replace("\n", "\r\n") + "\r\n")
         self.assertEqual((reading.counts.selectable, reading.cleaned.total), (2, 0))
 
+    def test_a_bare_carriage_return_is_a_line_break_too_and_every_style_reads_the_same_as_lf(self):
+        first = self.read(GOOD)
+        for style in ("\r\n", "\r"):
+            text = GOOD.replace("\n", style)
+            self.assertEqual(self.read(text), first, repr(style))
+            self.assertEqual(self.read(chr(0xFEFF) + text + style), first, repr(style))
+        mixed = GOOD1.replace("\n", "\r") + "\r\n" + GOOD2.replace("\n", "\r\n")                      # 줄마다 줄 바꿈 모양이 달라도 같다
+        self.assertEqual(self.read(mixed), first)
+        self.assertEqual((first.counts.selectable, first.cleaned.total), (2, 0))
+        self.assertEqual(self.read(blk(1, "소제목: " + HEADINGS[0], "문단: " + PARAS[0]).replace("\n", "\r")).counts.selectable, 1)       # 한 제안만 있어도 같다
+
 
 class GreetingRemovalTest(Base):
     """앞 서문·뒤 인사는 **한 번 걷고 한 번 다시 검사한다** — 걷은 글은 다시 본 관문 판정에 AI 흘림도 막힘도 없을 때만 쓴다(총괄 정정 — AI-4 독립 검증의 `edge` 계약).
