@@ -213,14 +213,15 @@ class KeyDialog(QWidget):
             column.addWidget(UI.chip_row(list(self.chips.values())))
             self.errors["provider"] = self._error_label()
             column.addWidget(self.errors["provider"])
-        for index, field in enumerate(vm["fields"]):
+        for field in vm["fields"]:
             column.addWidget(UI.label(field["label"], "small"))
-            edit = UI.SecretInput(field["a11y"])
+            edit = UI.SecretInput(field["a11y"]) if field["secret"] else UI.OpenInput(field["a11y"])      # 비밀이 아닌 칸(구글 클라이언트 ID)은 점이 아니라 글자로 보인다 — 값은 그래도 '다음'·'저장' 을 누를 때만 읽고 닫을 때 비운다(`secret_edits` 는 키 입력 칸 전체의 이름이다)
             edit.setProperty("focus_key", f"keydlg:secret:{field['name']}")
             self.secret_edits[field["name"]] = edit
             column.addWidget(edit)
-            if index == 0:
-                column.addWidget(UI.label(field["hint"], "caption", wrap=True))                  # 칸마다 되풀이하지 않는다 — 대화상자가 낮아도 칸이 다 보이게
+            for part in ("shape", "note", "hint"):                                                  # 모양 줄 · 덧붙인 안내 · 안내(가린 칸은 첫 칸에만) — 있을 때만, 칸마다 되풀이하지 않는다(대화상자가 낮아도 칸이 다 보이게)
+                if field[part]:
+                    column.addWidget(UI.label(field[part], "caption", wrap=True))
             self.errors[field["name"]] = self._error_label()
             column.addWidget(self.errors[field["name"]])
         column.addWidget(UI.label(vm["clipboard"], "caption", wrap=True))
@@ -376,14 +377,14 @@ class KeyDialog(QWidget):
 
     def go_next(self):
         """'다음' — 입력 칸을 검사한다(글은 이 순간 읽어 문제 이름만 남긴다). 문제가 없으면 확인 단계로 간다(키 칸의 글은 그대로 칸에 둔다)."""
-        problems = {}
+        texts = {}
         for name, edit in self.secret_edits.items():
             cleaned = rules.clean_secret(edit.text())
             if cleaned != edit.text():
                 edit.setText(cleaned)                                                          # 줄바꿈·앞뒤 공백을 지운 글을 칸에 돌려놓는다(칸은 마스킹이라 점으로만 보인다)
-            code = rules.secret_problem(cleaned)
-            if code:
-                problems[name] = code
+            texts[name] = cleaned
+        problems, clear = self.draft.field_problems(texts)
+        self._drop_open_texts(clear)                                                            # 글자로 보이는 칸에 비밀 키 모양이 있으면 비운다(되돌리기 기록·같은 글의 클립보드까지) — 고침 라운드 1, F4
         self.draft.set_alias(self.alias_edit.text())
         moved = self.draft.go_confirm(problems)
         self.refresh()
@@ -402,6 +403,14 @@ class KeyDialog(QWidget):
         """'저장' — 칸의 글을 이 순간 통에 담고 칸을 비운 뒤 대화상자를 닫고 컨트롤러에 넘긴다. 약관 확인이 필요한데 안 했으면 아무 일도 하지 않는다."""
         if not self.draft.can_save():
             return False
+        problems, clear = self.draft.field_problems({name: rules.clean_secret(edit.text()) for name, edit in self.secret_edits.items()})
+        if clear:                                                                               # 확인 단계까지 왔는데 글자로 보이는 칸에 비밀 키 모양이 있다('다음' 을 거치지 않은 길) — 저장하지 않고 비운 뒤 입력 단계로 돌아간다
+            self._drop_open_texts(clear)
+            self.draft.back()
+            self.draft.problems = {name: code for name, code in problems.items() if name in clear}
+            self.refresh()
+            self.focus_start()
+            return False
         box = SecretBox()
         for name, edit in self.secret_edits.items():
             box.put(name, rules.clean_secret(edit.text()))
@@ -414,6 +423,15 @@ class KeyDialog(QWidget):
 
     def cancel(self):
         self.shell.key_cancel()
+
+    def _drop_open_texts(self, names):
+        """글자로 보이는 칸 몇 개를 비운다 — `wipe_input`(되돌리기·다시 하기 기록까지 지운다)이고, 같은 글이 클립보드에 있으면 클립보드도 비운다. 글은 어디에도 옮겨 적지 않는다."""
+        names = [name for name in names if name in self.secret_edits]
+        texts = [rules.clean_secret(self.secret_edits[name].text()) for name in names if self.secret_edits[name].text()]
+        if texts:
+            self.shell.wipe_clipboard(texts)
+        for name in names:
+            UI.wipe_input(self.secret_edits[name])
 
     def wipe(self):
         """키 입력 칸을 모두 비운다 — 붙여 넣은 글과 같은 글이 클립보드에 있으면 클립보드도 비운다. 여러 번 불러도 같다."""
@@ -444,6 +462,9 @@ class RenameForm(QWidget):
         self.edit.selectAll()
         self.edit.textEdited.connect(self._edited)
         column.addWidget(self.edit)
+        self.chips = {}
+        if vm.get("fixed"):                                                                          # 서비스가 받는 이름이 정해진 용도(Blogger: 영문·한글) — 입력 줄 대신 고르는 칩(INPUTS-1). 입력 줄은 숨겨 두고 칩이 같은 값을 넣는다
+            self._build_chips(column, vm)
         self.error = UI.label("", "small", wrap=True)
         self.error.set_tone("red")
         self.error.setVisible(False)
@@ -457,6 +478,29 @@ class RenameForm(QWidget):
         row.addWidget(self.cancel_button)
         row.addWidget(self.ok_button)
         column.addLayout(row)
+
+    def _build_chips(self, column, vm):
+        """별칭 고르기 — 이름마다 칩 하나(지금 이름이 처음 골라져 있고, 같은 용도의 다른 항목이 쓰는 이름은 꺼지며 이유 '이미 있어요'). 입력 줄은 숨긴다."""
+        self.edit.setVisible(False)
+        group = QButtonGroup(self)
+        group.setExclusive(True)
+        chips = []
+        for item in vm["fixed"]:
+            chip = UI.FilterChip(item["name"], None, item["chosen"], focus_key=f"keyren:alias:{item['name']}")
+            if item["taken"]:
+                chip.setEnabled(False)
+                UI.with_tooltip(chip, vm["taken"])
+                chip.setAccessibleName(f"{item['name']}, {vm['taken']}")
+            chip.clicked.connect(lambda _=False, value=item["name"]: self._chosen(value))
+            group.addButton(chip)
+            self.chips[item["name"]] = chip
+            chips.append(chip)
+        column.addWidget(UI.chip_row(chips))
+        column.addWidget(UI.label(vm["fixed_hint"], "caption", wrap=True))
+
+    def _chosen(self, name):
+        self.edit.setText(name)
+        self.error.setVisible(False)
 
     def _edited(self, text):
         if rules.alias_problem(text) == "keyish":
@@ -477,5 +521,11 @@ class RenameForm(QWidget):
             self.edit.setFocus(Qt.OtherFocusReason)
         return status
 
+    def focus_target(self):
+        """처음 포커스를 받을 곳 — 입력 줄, 칩으로 고르는 용도는 첫 켜진 칩(입력 줄은 숨겨져 있다)."""
+        if self.chips:
+            return next((chip for chip in self.chips.values() if chip.isEnabled()), self.cancel_button)
+        return self.edit
+
     def focus_start(self):
-        QTimer.singleShot(0, lambda: self.edit.setFocus(Qt.OtherFocusReason) if self.edit.isVisible() else None)
+        QTimer.singleShot(0, lambda: self.focus_target().setFocus(Qt.OtherFocusReason) if self.focus_target().isVisible() else None)

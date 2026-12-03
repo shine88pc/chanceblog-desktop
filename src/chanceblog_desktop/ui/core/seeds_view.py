@@ -19,6 +19,7 @@ from ...errors import AppError
 from ...topics import schedule
 from ...topics import seeds as sd
 from ...topics import wording
+from . import blog_form as bf
 from . import channel_names as cn
 from . import seed_form as sf
 from . import seed_rules as rules
@@ -65,6 +66,9 @@ class SeedsController:
         self.new_touched = set()
         self.new_submitted = False
         self.new_problems = {}
+        self.custom_open = set()                             # ((서랍 종류, 번호), 칸 이름) — '새로 적기'·'직접 추가' 를 눌러 입력 칸을 연 칸(파일에 쓰지 않는다)
+        self.custom_typed = {}                               # ((서랍 종류, 번호), 칸 이름) → 칩이 대신 들어가기 전에 '새로 적기' 칸에 쓴 글 — '새로 적기' 를 다시 열면 되살린다(화면 상태에만 있고 파일에 쓰지 않는다)
+        self.folds_open = set()                              # 서랍(종류, 번호) — '더 적기(선택)' 를 펼친 서랍
         self.notice = None                                   # (수준, 글) — 마지막 동작의 결과
         self.pending = None                                  # 돌고 있는 쓰기: {"kind", …}
         self.reload_after_conflict = False
@@ -178,7 +182,12 @@ class SeedsController:
         return found
 
     def new_dirty(self):
-        return self.new_values is not None and any(sf.normalize(sf.CREATE_SPEC[name], self.new_values.get(name)) != sf.normalize(sf.CREATE_SPEC[name], sf.new_raw()[name]) for name in sf.CREATE_SPEC)
+        """새 Seed 폼에 사용자가 친 것이 있나 — 칩이 대신 들어가 칸에는 안 보이지만 '새로 적기' 로 되살릴 수 있게 기억해 둔 글도 입력으로 센다(닫을 때 말없이 사라지지 않게)."""
+        if self.new_values is None:
+            return False
+        if any(sf.clean_line(text) for (drawer, _), text in self.custom_typed.items() if drawer == ("new", None)):
+            return True
+        return any(sf.normalize(sf.CREATE_SPEC[name], self.new_values.get(name)) != sf.normalize(sf.CREATE_SPEC[name], sf.new_raw()[name]) for name in sf.CREATE_SPEC)
 
     def new_problems_now(self):
         typed = sf.typed_values(sf.CREATE_FIELDS, self.new_values or sf.new_raw())
@@ -315,11 +324,18 @@ class SeedsController:
         if not self.surface_unsaved():
             return False
         if self.drawer[0] == "new":
-            self.new_values, self.new_touched, self.new_submitted, self.new_problems = None, set(), False, {}
+            self._forget_new()
         else:
             self.revert()
         self.notice = None
         return True
+
+    def _forget_new(self):
+        """새 Seed 폼을 처음으로 — 쓰던 값·touched·오류와 폼에서 펼친 입력 칸·'더 적기'·칩이 대신해 기억해 둔 글(`custom_typed`)도 비운다."""
+        self.new_values, self.new_touched, self.new_submitted, self.new_problems = None, set(), False, {}
+        self.custom_open = {item for item in self.custom_open if item[0] != ("new", None)}
+        self.custom_typed = {item: text for item, text in self.custom_typed.items() if item[0] != ("new", None)}
+        self.folds_open.discard(("new", None))
 
     # ---- 고치기(파일에 닿지 않는다) ----
     def edit(self, name, value):
@@ -359,12 +375,81 @@ class SeedsController:
         """허용 채널 하나를 켜고 끈다(씨앗 상세의 공통 씨앗, 새 Seed 폼의 소속이 공통일 때)."""
         if code not in sf.CHANNEL_ORDER:
             return False
-        values = self.new_values if self.drawer is not None and self.drawer[0] == "new" else self.values(self.open_seed()) if self.open_seed() is not None else None
+        values = self._current_values()
         if values is None:
             return False
         current = set(values.get("allowed_channels", ()))
         current.symmetric_difference_update({code})
         return self.edit("allowed_channels", tuple(current))
+
+    def _current_values(self):
+        """열려 있는 서랍의 지금 입력값(씨앗 상세는 저장된 값 위에 고친 칸, 새 Seed 폼은 쓰던 값) — 서랍이 없거나 읽은 내용이 없으면 None."""
+        if self.drawer is None or self.data is None:
+            return None
+        if self.drawer[0] == "new":
+            return self.new_values
+        seed = self.open_seed()
+        return self.values(seed) if seed is not None else None
+
+    def _drawer_specs(self):
+        """열려 있는 서랍의 칸 표 `{칸 이름: 칸}` — 서랍이 없으면 빈 사전."""
+        if self.drawer is None:
+            return {}
+        if self.drawer[0] == "new":
+            return sf.CREATE_SPEC
+        seed = self.open_seed()
+        return {spec.name: spec for spec in self.edit_fields(seed)} if seed is not None else {}
+
+    def toggle_choice(self, name, value):
+        """칩 하나를 켜고 끈다 — 허용 채널(`multi`)과 우선·제외 키워드의 제안 칩(`words`). 제안 칩은 한도(`count`)를 넘겨 켤 수 없고 짝 칸(우선↔제외)에서 이미 고른 낱말도 켤 수 없다
+        (저장 때의 겹침 오류를 칩으로는 만들지 않는다) — 켠 낱말을 끄는 것은 늘 된다. 그 칸이 아는 낱말만이다(목록에 없는 낱말은 칩이 아니다)."""
+        if name == "allowed_channels":
+            return self.toggle_channel(value)
+        values, spec = self._current_values(), self._drawer_specs().get(name)
+        if values is None or spec is None or spec.kind != "words" or value not in spec.suggest:
+            return False
+        new = bf.next_words(values.get(name, ""), value, spec.count, values.get(sf.KEYWORD_PAIR[name], ""))
+        return False if new is None else self.edit(name, new)
+
+    def choose_option(self, name, value):
+        """대분류·중분류 칩 하나를 고른다(새 Seed 폼) — 이미 등록한 Seed 의 낱말만이고, 이미 고른 칩을 다시 누르면 비운다. '새로 적기' 가 열려 있었다면 닫고 그 칩을 고른다.
+        그 칸에 직접 쓴 글이 있었다면 칩이 대신하기 전에 따로 기억해 둔다(`custom_typed` — 화면 상태에만 있다): '새로 적기' 를 다시 열면 되살아난다(고침 라운드 1 — S 검증 F3)."""
+        values, spec = self._current_values(), sf.CREATE_SPEC.get(name)
+        if values is None or spec is None or not spec.pick or self.drawer[0] != "new" or self.busy:
+            return False
+        choices = sf.registered_words(self.seeds(), name, values.get("major", ""))
+        if value not in choices:
+            return False
+        was_custom = (self.drawer, name) in self.custom_open
+        self.custom_open.discard((self.drawer, name))
+        typed = sf.clean_line(values.get(name))
+        if typed and typed not in choices:
+            self.custom_typed[(self.drawer, name)] = values.get(name)                                       # 칩이 직접 쓴 글을 대신하기 전에 따로 기억한다 — '새로 적기' 를 다시 열면 되살린다(칩을 다시 눌러 비워도 그대로 남는다)
+        same = typed == value
+        return self.edit(name, "" if same and not was_custom else value)
+
+    def open_custom(self, name):
+        """'새로 적기'(대분류·중분류)·'직접 추가'(우선·제외 키워드) 를 눌렀다 — 그 칸의 입력 칸을 연다(쓴 글은 그대로 두고 입력 칸만 보인다). 칩이 직접 쓴 글을 대신했던 칸(`custom_typed`)이면
+        칸이 비었거나 칩이 들어 있을 때 그 글을 되살린다(다른 글이 이미 있으면 덮어쓰지 않는다)."""
+        spec = self._drawer_specs().get(name)
+        if spec is None or not (spec.pick or (spec.kind == "words" and spec.suggest)) or self.data is None or self.busy:
+            return False
+        self.custom_open.add((self.drawer, name))
+        remembered = self.custom_typed.get((self.drawer, name))
+        if remembered is not None and spec.pick and self.drawer[0] == "new":
+            values = self._current_values() or {}
+            now = sf.clean_line(values.get(name))
+            if not now or now in sf.registered_words(self.seeds(), name, values.get("major", "")):          # 칸이 비었거나 칩이 들어 있을 때만 — 다른 글이 이미 있으면 덮어쓰지 않는다
+                del self.custom_typed[(self.drawer, name)]
+                self.edit(name, remembered)
+        return True
+
+    def set_fold(self, opened):
+        """'더 적기(선택)' 를 펼치거나 접었다는 것만 기억한다(서랍을 다시 그려도 그대로 — 파일에 닿지 않는다)."""
+        if self.drawer is None:
+            return False
+        (self.folds_open.add if opened else self.folds_open.discard)(self.drawer)
+        return True
 
     def revert(self):
         seed = self.open_seed()
@@ -373,6 +458,8 @@ class SeedsController:
         for table in (self.drafts, self.touched, self.service_problems):
             table.pop(seed.seed_id, None)
         self.submitted.discard(seed.seed_id)
+        self.custom_open = {item for item in self.custom_open if item[0] != ("seed", seed.seed_id)}                # 되돌리면 펼친 입력 칸·'더 적기' 도 처음 모습이다
+        self.folds_open.discard(("seed", seed.seed_id))
         self.notice = None
         return True
 
@@ -573,7 +660,7 @@ class SeedsController:
         elif kind == "bulk":
             self.checked -= set(work["ids"])
         elif kind == "create":
-            self.new_values, self.new_touched, self.new_submitted, self.new_problems = None, set(), False, {}
+            self._forget_new()
             self.drawer = ("seed", outcome.changed[0]) if outcome.changed else None
         elif kind == "import_apply":
             self.import_info, self.import_asked = None, False
@@ -632,11 +719,20 @@ class SeedsController:
         problem = shown.get(spec.name, "")
         raw = values.get(spec.name)
         view = {"name": spec.name, "kind": spec.kind, "label": spec.label, "required": spec.required, "required_text": T["blogs_required"] if spec.required else "", "value": raw, "hint": spec.hint(),
-                "error": sf.problem_text(spec, problem, raw) if problem else "", "warning": "", "options": [], "extra": "", "disabled": self.busy, "disabled_reason": "", "placeholder": "", "changed": changed}
+                "error": sf.problem_text(spec, problem, raw) if problem else "", "warning": "", "options": [], "extra": "", "disabled": self.busy, "disabled_reason": "", "placeholder": "", "changed": changed,
+                "custom": False, "pick": False, "custom_label": "", "custom_a11y": ""}
         if spec.kind == "line":
             view["placeholder"] = T.get("sf_placeholder_" + spec.name, T["sf_placeholder_name"] if spec.name in ("major", "minor") else "")
+            if spec.pick:                                                                      # 이미 등록한 Seed 의 낱말을 칩으로 — 새 분류만 '새로 적기'(등록한 분류가 없으면 입력 칸이 바로 열려 있다)
+                choices = sf.registered_words(self.seeds(), spec.name, values.get("major", ""))
+                custom, picked = bf.choice_state(choices, raw, (self.drawer, spec.name) in self.custom_open, open_when_empty=True)
+                view.update(pick=True, custom=custom, custom_label=T["sf_custom_new"], custom_a11y=T["sf_custom_new_a11y"].format(label=spec.label),
+                            options=[{"value": word, "label": word, "checked": word == picked} for word in choices])
         elif spec.kind == "words":
             view["placeholder"] = T["sf_placeholder_words"]
+            if spec.suggest:                                                                   # 제안 칩(여러 개) + 직접 추가 — 블로그 관리와 같은 규칙(한도·우선/제외 겹침은 칩이 만들지 못한다)
+                view["options"], view["extra"] = bf.word_chips(spec.suggest, spec.count, raw, values.get(sf.KEYWORD_PAIR[spec.name], ""))
+                view["custom"] = bf.words_custom_state(spec, raw, (self.drawer, spec.name) in self.custom_open) or bool(problem)
         elif spec.name == "seed_type":
             view["options"] = [{"value": kind, "label": sf.importance_name(kind)} for kind in sf.IMPORTANCE_CREATE]
         elif spec.name == "target_type":
@@ -701,6 +797,14 @@ class SeedsController:
             return [save, state_action("rest", T["seeds_act_rest"], "secondary"), revert]
         return [state_action("resume", T["seeds_act_resume"], "primary"), save, revert]
 
+    def _fold(self, views, *, present):
+        """접어 두는 칸(제안 이유)의 펼침 정보 — 이 서랍에 접을 칸이 없거나 접지 않기로 했으면 None. 사용자가 폈거나 그 칸에 글·오류가 있으면 열려 있다(쓰던 글·오류를 숨기지 않는다)."""
+        names = [view["name"] for view in views if view["name"] in sf.FOLDED]
+        if not present or not names:
+            return None
+        opened = self.drawer in self.folds_open or any(view["error"] or sf.clean_line(view["value"]) for view in views if view["name"] in names)
+        return {"fields": names, "open": opened, "show": T["sf_fold_show"], "hide": T["sf_fold_hide"], "a11y": T["sf_fold_a11y"], "a11y_open": T["sf_fold_a11y_open"]}
+
     def _detail_drawer(self, seed):
         values, saving = self.values(seed), self.busy
         computed = self.problems(seed)
@@ -712,17 +816,18 @@ class SeedsController:
         idle = self.data.idle_days().get(seed.seed_id) if self.data is not None else None
         notes = [T["seeds_stateline_" + seed.state]]
         if seed.needs_region:
-            notes.append(T["seeds_info_region"])
+            notes.append(T["seeds_info_region"].format(region=sd.REGION_PLACEHOLDER))
         if seed.brand_case:
             notes.append(T["seeds_info_brand"])
         if idle is not None:
             notes.append(T["seeds_idle_note"].format(days=idle))
         fields = [self._field(spec, values, shown, changed=spec.name in dirty_names, seed=seed) for spec in self.edit_fields(seed)]
+        fold = self._fold(fields, present=not seed.reason)                                    # 이미 이유가 적혀 있는 씨앗은 접지 않는다(적혀 있는 글을 숨기지 않는다 — 이유가 필수인 브랜드 예외 씨앗도 늘 적혀 있다)
         title = sf.shown(seed.keyword, 60)
         return {"kind": "seed", "id": seed.seed_id, "title": T["seeds_detail_title"], "a11y": T["seeds_detail_a11y"], "close": T["drawer_close"], "heading": title,
                 "path": T["seeds_row_path"].format(major=sf.shown(seed.major, 30), minor=sf.shown(seed.minor, 30)), "status": {"tone": STATE_TONE[seed.state], "text": sf.state_name(seed.state)},
                 "unsaved": {"tone": "warning", "text": T["seeds_flag_unsaved"]} if dirty else None, "idle": idle is not None, "sample": bool(self.data and self.data.sample), "sample_tag": T["sample_tag"],
-                "info": self._info_rows(seed), "notes": notes, "schedule": self._schedule(seed), "fields": fields, "actions": self._detail_actions(seed, dirty, saving), "dirty": dirty, "saving": saving,
+                "info": self._info_rows(seed), "notes": notes, "schedule": self._schedule(seed), "fields": fields, "fold": fold, "actions": self._detail_actions(seed, dirty, saving), "dirty": dirty, "saving": saving,
                 "saving_text": T["seeds_saving"], "actions_a11y": T["seeds_actions_a11y"], "reason_title": T["sf_label_reason"]}
 
     def _new_drawer(self):
@@ -730,11 +835,12 @@ class SeedsController:
         computed = self.new_problems_now()
         shown = {name: problem for name, problem in computed.items() if self.new_submitted or name in self.new_touched or name in self.new_problems}
         fields = [self._field(spec, values, shown, changed=False) for spec in sf.create_fields_for(values)]
+        fold = self._fold(fields, present=True)
         saving = self.busy
         actions = [{"key": "create", "text": T["seeds_act_create"], "kind": "primary", "enabled": not saving, "reason": T["seeds_act_working"] if saving else "", "hint": ""},
                    {"key": "cancel", "text": T["seeds_act_cancel"], "kind": "tertiary", "enabled": not saving, "reason": T["seeds_act_working"] if saving else "", "hint": ""}]
         return {"kind": "new", "id": "", "title": T["seeds_new_title"], "a11y": T["seeds_new_a11y"], "close": T["drawer_close"], "heading": "", "path": "", "status": None, "unsaved": None, "idle": False,
-                "sample": bool(self.data and self.data.sample), "sample_tag": T["sample_tag"], "info": [], "notes": [T["seeds_new_note"]], "schedule": None, "fields": fields, "actions": actions,
+                "sample": bool(self.data and self.data.sample), "sample_tag": T["sample_tag"], "info": [], "notes": [T["seeds_new_note"]], "schedule": None, "fields": fields, "fold": fold, "actions": actions,
                 "dirty": self.new_dirty(), "saving": saving, "saving_text": T["seeds_saving"], "actions_a11y": T["seeds_actions_a11y"], "reason_title": ""}
 
     def drawer_view(self):

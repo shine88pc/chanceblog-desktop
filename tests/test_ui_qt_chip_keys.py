@@ -8,6 +8,7 @@
   4) 쓸 수 있는 칩이 하나도 없으면 정거장도 없고(갇히지 않는다), 정거장이던 칩이 꺼지면 다른 칩으로 옮긴다. 하나만 고르는 묶음(언어·색)은 그대로다(고른 칩만 정거장).
   5) 이름 칸에서 저장 단추까지 Tab 횟수가 크게 줄었다(직접 센 값 140 → 29, 아래 상한 45). 접근 이름은 그대로다.
 """
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -200,7 +201,10 @@ class ChipGroupsOnTheFormTest(Base):
         QTest.mouseClick(window.screen_widget.blogs_ui.fields["exclude_keywords"].chips[word], Qt.LeftButton)   # 다른 칸에서 같은 낱말을 고른다
         self.settle(2)
         self.assertFalse(priority.chips[3].isEnabled(), "다른 칸에서 이미 고른 낱말은 꺼진다")
-        self.assertEqual([chip for chip in priority.chips if chip.focusPolicy() == Qt.StrongFocus], [priority.chips[0]], "정거장이던 칩이 꺼지면 쓸 수 있는 첫 칩으로 옮긴다")
+        usable = priority.usable()
+        stop = next((chip for chip in usable if chip.isChecked()), usable[0])                      # 의도적 갱신(INPUTS-1, D-1094): 저장된 낱말이 제안에 없으면 '직접 추가' 칩이 켜져 있다(입력 칸이 열려 있다) — 정거장 규칙(고른 첫 칩, 없으면 쓸 수 있는 첫 칩)은 그대로이고 기대값을 규칙으로 계산한다
+        self.assertNotIn(priority.chips[3], usable)
+        self.assertEqual([chip for chip in priority.chips if chip.focusPolicy() == Qt.StrongFocus], [stop], "정거장이던 칩이 꺼지면 고른 첫 칩(없으면 쓸 수 있는 첫 칩)으로 옮긴다")
         self.focus(priority.chips[2])
         QTest.keyClick(priority.chips[2], Qt.Key_Right)
         self.settle(1)
@@ -246,6 +250,40 @@ class ChipGroupsOnTheFormTest(Base):
             steps += 1
         self.assertIs(current, save, "Tab 으로 저장 단추에 닿는다")
         self.assertLessEqual(steps, TAB_LIMIT, "의도적 개선(blogsel-2, D-510): 칩 묶음이 정거장 하나라 이름 칸에서 저장까지 140번 → 29번(상한 안)")
+
+    def tab_steps(self, window):
+        """이름 칸에서 저장 단추까지 Tab 을 누른 횟수를 직접 센다(바뀐 것이 있어야 `저장` 이 켜지므로 이름을 한 번 고쳐 쓴다)."""
+        start = self.ui(window).fields["display_name"].edit
+        self.type_into(window, "display_name", "시험 이름")
+        self.focus(start)
+        save = self.action(window, "save")
+        self.assertTrue(save.isEnabled())
+        current, steps = start, 0
+        while current is not save and steps < 200:
+            current.focusNextChild()
+            self.settle(1)
+            current = QApplication.focusWidget()
+            self.assertIsNotNone(current)
+            steps += 1
+        self.assertIs(current, save, "Tab 으로 저장 단추에 닿는다")
+        return steps
+
+    def test_the_tab_counts_the_components_doc_states_are_the_counted_ones(self):
+        """Q R8 — `docs/UI_COMPONENTS.md` 'Tab 순서' 문장이 적은 지금 값(등록한 폼·새 GitHub 폼)이 직접 센 값과 같다. 옛 값은 줄어든 순서로만 적혀 있다 — 문서가 낡으면 빨강이다(상한 45 만으로는 문서의 숫자를 못 잡는다)."""
+        doc = (ROOT / "docs" / "UI_COMPONENTS.md").read_text(encoding="utf-8")
+        line = next(item for item in doc.splitlines() if item.startswith("**Tab 순서**"))
+        then = re.search(r"등록한 폼은 (\d+)번에서 (\d+)번으로, 새 GitHub 폼은 (\d+)번에서 (\d+)번으로 줄었고", line)
+        now = re.search(r"입력 칸 정리 1차\(INPUTS-1\)에서[^—]*등록한 폼은 (\d+)번, 새 GitHub 폼은 (\d+)번까지 더 줄었다", line)
+        self.assertTrue(then and now, "문서 문장이 두 단계(옛 값 → BLOGSEL-2 때 값 → INPUTS-1 때 값)로 적혀 있다")
+        documented = (int(now.group(1)), int(now.group(2)))
+        before = (int(then.group(2)), int(then.group(4)))
+        self.assertTrue(documented[0] < before[0] and documented[1] < before[1], "'더 줄었다' 의 지금 값은 앞 단계 값보다 작다")
+        registered = self.tab_steps(self.make())
+        window = self.make()
+        self.add_blog(window, "github")
+        github = self.tab_steps(window)
+        self.assertEqual((registered, github), documented, "문서가 적은 지금 값(등록한 네이버 폼·새 GitHub 폼)이 직접 센 Tab 횟수와 같다")
+        self.assertLessEqual(max(registered, github), TAB_LIMIT)
 
     def test_the_chips_keep_their_accessible_names_and_every_group_still_reaches_each_chip_by_arrows(self):
         window = self.make()

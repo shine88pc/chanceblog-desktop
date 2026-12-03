@@ -28,6 +28,7 @@ CHIP_ORDER = ("auth_error", "rate_limited", "needs_check", "connected")      # �
 FALLBACK_GROUP = "data"                                                       # 표에 없는 새 용도가 숨지 않고 보이는 곳(표와 서비스 표가 어긋나면 시험이 알린다)
 STATES = ("active", "standby", "off")
 PARTIAL_TEXT = {"keystore": "conn_partial_keystore", "usage": "conn_partial_usage"}
+PREP_GROUP = "prep"                                                           # '아직 앱이 쓰지 않는 연결(준비 중)' 구역의 이름 — 키를 넣는 곳만 모은 접힌 구역이라 용도 묶음 넷(`GROUP_ORDER`)에는 없다(INPUTS-1)
 INFO_GROUP = "info"                                                           # '정보' 묶음의 이름 — 서비스(용도) 묶음이 아니라 앱 정보라 `GROUP_ORDER`(용도 묶음 네 개)에는 없고 목록의 마지막 줄이다(UI-C1b)
 
 
@@ -54,6 +55,12 @@ def ready_kind(info):
     if not info.takes_keys:
         return "nokey"
     return "ok" if info.implemented else "prep"
+
+
+def unused_keys(info):
+    """아직 앱이 쓰지 않는 키 용도인가(INPUTS-1) — 키를 받고(`takes_keys`) 옛 용도가 아니고 호출 코드가 없고(`implemented` 거짓) '발행·연결' 묶음이 아닌 용도(NAVER API HUB·검색광고·이미지 공급자·AI 보조).
+    키 값을 꺼내 쓰는 코드가 아직 없어서 지금 넣어도 쓰임이 없다. 발행 용도(Blogger)는 호출 코드가 스위치로 켜지는 쪽이라 늘 제자리에 둔다. 카드 정의는 그대로이고 **키를 넣는 곳**만 접힌 구역으로 모인다."""
+    return bool(info.takes_keys and not info.legacy and not info.implemented and group_of(info.key) != "publish")
 
 
 def single_choice(info):
@@ -189,6 +196,21 @@ def default_open(purposes):
     return GROUP_ORDER[0]
 
 
+def prep_vm(groups, purposes, opened):
+    """'아직 앱이 쓰지 않는 연결(준비 중)' 구역 — 카드에 키 구역이 있는(쓰는 공급자) 용도 가운데 `unused_keys` 인 것들의 키 구역을 한 곳에 모은다. 카드는 제자리에 그대로 있고(키 구역만 이 구역으로 간다) 없으면 None.
+    각 항목의 `keys` 는 카드의 `keys` 와 **같은 값**이다(키 등록·행 단추가 같은 길로 간다). 접힌 채로 시작하고 펴고 접은 것은 `open_groups` 가 기억한다. 묶음 머리 요약에는 이미 등록된 키 수가 보인다(접어 둬도 있는 것을 알 수 있게)."""
+    wanted = {info.key for info in purposes if visible(info) and unused_keys(info)}
+    items = [{"key": card["key"], "name": card["name"], "title": T["conn_prep_item"].format(name=card["name"]), "keys": card["keys"]}
+             for group in groups for card in group["cards"] if card["key"] in wanted and card["keys"] is not None]
+    if not items:
+        return None
+    count = sum(len(info.entries) for info in purposes if info.key in {item["key"] for item in items})
+    summary = T["conn_prep_summary"].format(n=count) if count else ""
+    title = T["conn_group_prep"]
+    state = T["conn_group_open"] if opened else T["conn_group_closed"]
+    return {"key": PREP_GROUP, "title": title, "open": opened, "chips": [], "summary": summary, "desc": T["conn_prep_desc"], "items": items, "a11y": ", ".join(part for part in (title, summary, state) if part)}
+
+
 def group_vm(key, infos, opened, sample, keys=None):
     chips = chips_of(infos)
     title = T["conn_group_" + key]
@@ -259,6 +281,7 @@ def build_settings_view(data, state, *, failure=None, error_diag="", loaded_at=N
         "fetched": T["last_fetch"].format(when=data.fetched) if data and data.fetched else "", "banners": banners, "refresh": T["conn_refresh"],
         "section": {"title": T["conn_title"], "desc": T["conn_desc_write" if writable else "conn_desc"]}, "groups": groups, "keys_note": T["conn_keys_note_write" if writable else "conn_keys_note"],
         "writable": writable, "notice": {"level": keys.notice[0], "text": keys.notice[1]} if writable and keys.notice else None, "busy": bool(writable and keys.busy),
+        "prep": prep_vm(groups, data.purposes, PREP_GROUP in opened) if groups else None,                  # 쓰임이 없는 키 칸을 모은 접힌 구역(INPUTS-1) — 키를 쓰는 공급자일 때만 있다
         "info": info_vm(data, INFO_GROUP in opened, loaded_at, version),
         "loading": {"text": T["conn_loading"], "a11y": T["conn_loading_a11y"]},
         "empty": {"title": T["conn_empty_title"], "desc": T["conn_empty_desc"], "button": T["conn_empty_btn"]},

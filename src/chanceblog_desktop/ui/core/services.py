@@ -329,10 +329,13 @@ class ProviderInfo:
 
 @dataclass(frozen=True)
 class FieldInfo:
-    """키 입력 칸 하나(P4f) — 이름과 화면 이름뿐이다(값은 이 모양에 없다)."""
+    """키 입력 칸 하나(P4f) — 이름·화면 이름·모양 안내뿐이다(값은 이 모양에 없다). `secret` 은 서비스 표의 값 그대로다 — 거짓인 칸(구글 클라이언트 ID 처럼 비밀이 아닌 값)은 등록 화면이 점으로 가리지 않고 글자로 보인다(INPUTS-1).
+    `example` 은 서비스 표의 '모양 안내'(실제 값이 아니다 — '영문·숫자·점·하이픈 70자 안팎')다. 빈 글이면 모양 줄을 보이지 않는다."""
     name: str
     label: str
     min_len: int = 0
+    secret: bool = True
+    example: str = ""
 
 
 @dataclass(frozen=True)

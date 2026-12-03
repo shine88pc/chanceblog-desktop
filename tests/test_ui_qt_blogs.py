@@ -159,6 +159,15 @@ class Base(unittest.TestCase):
         view = self.ui(window).fields[name]
         return view.error.plain_text() if view.error_row.isVisibleTo(window) else ""
 
+    def open_fold(self, window, key="topic"):
+        """접어 둔 구역(기본은 '고급' — 아직 앱이 쓰지 않는 세 칸)을 연다 — 사용자가 펼침 단추를 누르는 것과 같다(INPUTS-1, D-1091: 그 세 칸이 접힌 구역 안으로 들어갔다). 이미 열려 있으면 그대로다."""
+        button = next((item for item in window.screen_widget.findChildren(QAbstractButton) if item.property("focus_key") == "blogs:fold:" + key), None)
+        self.assertIsNotNone(button, f"접힌 구역 {key} 의 펼침 단추가 있다")
+        if button.text() == T["bf_fold_show"]:
+            button.click()
+            self.settle()
+        return button
+
 
 class MenuAndLayoutTest(Base):
     def test_the_blog_menu_is_in_the_data_group_and_opens_the_new_screen(self):
@@ -172,7 +181,7 @@ class MenuAndLayoutTest(Base):
         self.assertEqual((window.state.page, window.nav_buttons["blogs"].isChecked(), window.nav_buttons["home"].isChecked()), ("blogs", True, False))
         self.assertEqual(len(self.ui(window).cards), 3, "의도적 갱신(blogsel, D-493): 슬롯 카드 다섯이 아니라 등록한 블로그(예시 데이터는 셋)만 카드다 — 끝에 '블로그 추가' 카드가 하나 더 있다")
         self.assertIsNotNone(self.ui(window).add_card)
-        self.assertEqual(len(self.ui(window).fields), 18, "의도적 갱신(P4c, D-240): 주제 설정 칸 셋(우선 키워드·제외 키워드·선호 글 유형)이 더해져 폼 칸이 열다섯에서 열여덟이 되었다")
+        self.assertEqual(len(self.ui(window).fields), 17, "의도적 갱신(P4c, D-240): 주제 설정 칸 셋(우선 키워드·제외 키워드·선호 글 유형)이 더해져 폼 칸이 열다섯에서 열여덟이 되었다 / 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 '블로그 이름' 한 칸에 합쳐져(별명은 같은 값으로 함께 저장된다) 화면 칸이 열일곱이 되었다")
         self.assertEqual(list(S.SCREEN_BUILDERS), ["home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings"])       # 의도적 갱신(P4e, D-282): 화면 표에 초안 작성 줄이 더해졌다 / 의도적 갱신(Seed 관리, D-230): 화면 표에 Seed 관리 줄이 더해졌다 / 의도적 갱신(P4d, D-270): 주제 후보 줄이 더해졌다 / 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
         self.assertIsNone(window.sidebar.soon_list)        # 의도적 갱신(P4e, D-282): 초안 작성도 완성돼 '다음 단계' 목록에서 빠졌다 / 의도적 갱신(Seed 관리, D-230): Seed 관리는 완성돼 '다음 단계' 목록에서 빠졌다 / 의도적 갱신(P4d, D-270): 주제 후보도 완성돼 빠졌다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 실제 메뉴가 되어 다음 단계 목록이 비었다 — 실제 목록은 비어 있고 아래 시험이 목록을 채운 사본으로 상자의 모양 규칙을 계속 지킨다
 
@@ -213,7 +222,7 @@ class MenuAndLayoutTest(Base):
     def test_the_form_has_three_sections_and_the_action_bar_is_the_fixed_row_at_the_bottom(self):
         window = self.make()
         labels = {label.plain_text() for label in window.screen_widget.findChildren(UI.Label)}
-        for title in ("기본 정보", "자세한 정보(선택)", "주제 설정(선택)", "모양(선택)", "예시 별명 정보", "내 블로그"):      # 의도적 갱신(P4c, D-240): 구역이 넷이 되었다(이름 '세 구역' 은 P4b 때의 것 — 이름은 그대로 둔다) / 의도적 갱신(blogsel, D-493): 폼 머리는 슬롯 이름('네이버 A 정보')이 아니라 별명('예시 별명 정보')이다
+        for title in ("기본 정보", "자세한 정보(선택)", "고급(선택)", "모양(선택)", "예시 별명 정보", "내 블로그"):      # 의도적 갱신(INPUTS-1, D-1091): 접어 두는 '주제 설정(선택)' 구역의 이름이 '고급(선택)' 이 되었다(세 칸은 아직 앱이 쓰지 않는 값이라 접어 둔다) / 의도적 갱신(P4c, D-240): 구역이 넷이 되었다(이름 '세 구역' 은 P4b 때의 것 — 이름은 그대로 둔다) / 의도적 갱신(blogsel, D-493): 폼 머리는 슬롯 이름('네이버 A 정보')이 아니라 별명('예시 별명 정보')이다
             self.assertIn(title, labels)
         bar = self.ui(window).bar
         self.assertEqual([spec["key"] for spec in bar.specs], ["save", "revert", "clone", "delete"])
@@ -274,7 +283,7 @@ class MenuAndLayoutTest(Base):
 
     def test_after_a_wrong_save_the_whole_first_wrong_field_with_its_sentence_is_scrolled_into_view_even_in_a_small_window(self):
         window = self.make(size=(1093, 614))
-        self.type_into(window, "alias", "가" * 40)
+        self.type_into(window, "intro", "가" * 301)                                                  # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 없어졌다 — 첫 문제 칸(이름)말고 오류 문장이 있는 칸이 하나 더 있게 소개글을 너무 길게 적는다
         self.type_into(window, "display_name", "")
         self.action(window, "save").click()
         self.settle(8)
@@ -288,7 +297,7 @@ class MenuAndLayoutTest(Base):
         self.assertTrue(view.error_row.isVisibleTo(window))
 
     def test_the_longest_allowed_values_never_clip_or_squeeze_anything_in_the_form_or_the_cards(self):
-        values = (("display_name", "가나다라마바사아자차" * 3), ("blog_ref", "example-" + "a" * 56), ("alias", "별" * 30), ("channel_role", "역할 설명이 아주 긴 줄 " * 3),
+        values = (("display_name", "가나다라마바사아자차" * 3), ("blog_ref", "example-" + "a" * 32), ("channel_role", "역할 설명이 아주 긴 줄 " * 3),      # 의도적 갱신(INPUTS-1, D-1090·D-1093): 별명 칸이 이름 한 칸에 합쳐져 따로 없다(이름 30자가 카드 윗줄이 되는 가장 긴 값이다) / 네이버 아이디는 화면 규칙이 40자까지다('네이버 글쓰기 열기' 가 받는 모양과 같다)
                   ("main_topics", ", ".join(f"주제{n}번의긴낱말" for n in range(1, 7))), ("audience", "독자" * 30), ("tone", "문체" * 20), ("categories", ", ".join(f"분류{n}" for n in range(1, 8))),
                   ("intro", "소개글 " * 60), ("profile_image", "C:/아주/긴/폴더/이름/" * 6 + "이미지.png"))
         for size in ((1366, 768), (900, 560)):
@@ -331,7 +340,7 @@ class ReadOnlyTest(Base):
             for key in ("naver_b", "blogger_ko", "github_pages", "naver_a"):
                 window.blog_select(key)
                 self.settle(2)
-            self.type_into(window, "alias", "고치는 중")
+            self.type_into(window, "display_name", "고치는 중")                                        # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다
             window.blog_revert()
             self.settle()
             window.go("home")
@@ -368,13 +377,13 @@ class EditingTest(Base):
         screen, ui = window.screen_widget, self.ui(window)
         self.assertFalse(self.action(window, "save").isEnabled())
         self.assertFalse(self.action(window, "revert").isEnabled())
-        self.type_into(window, "alias", "새 별명")
+        self.type_into(window, "display_name", "새 별명")                                             # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다(저장된 별명이 이름 칸에 그대로 보인다)
         self.assertIs(window.screen_widget, screen, "고치는 동안 화면을 다시 그리지 않는다(입력 중이던 자리가 사라지지 않는다)")
-        self.assertEqual(ui.fields["alias"].edit.text(), "새 별명")
+        self.assertEqual(ui.fields["display_name"].edit.text(), "새 별명")
         self.assertTrue(self.action(window, "save").isEnabled() and self.action(window, "revert").isEnabled())
         self.assertTrue(ui.unsaved.isVisibleTo(window))
         self.assertIn("저장 전 변경", {label.text() for label in ui.cards["naver_a"].findChildren(UI.Label)} | {label.text() for label in ui.cards["naver_a"].findChildren(QWidget) if hasattr(label, "text") and callable(label.text)})
-        self.type_into(window, "alias", "예시 별명")
+        self.type_into(window, "display_name", "예시 별명")
         self.assertFalse(self.action(window, "save").isEnabled(), "저장된 값으로 돌아가면 저장 단추가 다시 꺼진다")
 
     def test_the_draft_survives_leaving_and_coming_back_to_the_slot_and_the_screen(self):
@@ -396,10 +405,11 @@ class EditingTest(Base):
         provider = blogs.FakeBlogsProvider()
         window = self.make(provider)
         calls = list(provider.calls)
-        self.type_into(window, "alias", "가" * 40)
-        self.assertIn("30자까지", self.field_error(window, "alias"))
-        self.assertIn("지금 40자", self.field_error(window, "alias"))
-        self.assertTrue(self.ui(window).fields["alias"].edit.property("invalid"))
+        self.type_into(window, "display_name", "가" * 40)                                           # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 없다 — 이름 칸이 예전 별명 칸의 30자 한도를 보인다
+        self.assertIn("30자까지", self.field_error(window, "display_name"))
+        self.assertIn("지금 40자", self.field_error(window, "display_name"))
+        self.assertTrue(self.ui(window).fields["display_name"].edit.property("invalid"))
+        self.type_into(window, "intro", "가" * 301)                                                  # 오류 문장이 두 칸에 한꺼번에 있다(첫 문제 칸은 폼 위쪽의 이름 칸이다)
         self.type_into(window, "display_name", "")
         self.assertEqual(self.field_error(window, "display_name"), T["bf_err_required"])
         self.action(window, "save").click()
@@ -409,10 +419,10 @@ class EditingTest(Base):
         focused = window.focusWidget()                                                            # 창 안의 포커스 — 화면 없는 환경에서 창이 비활성이어도 같다
         self.assertIs(focused, self.ui(window).fields[self.ui(window).first_error].controls[0], "첫 문제 칸으로 포커스가 간다")
         self.assertEqual(self.ui(window).first_error, "display_name")
-        self.assertEqual(self.field_error(window, "alias"), T["bf_err_too_long"].format(limit=30, now=40))
+        self.assertEqual(self.field_error(window, "intro"), T["bf_err_too_long"].format(limit=300, now=301))
         self.type_into(window, "display_name", "예시 블로그 가")
-        self.type_into(window, "alias", "정상 별명")
-        self.assertEqual((self.field_error(window, "alias"), self.field_error(window, "display_name")), ("", ""))
+        self.type_into(window, "intro", "정상 소개글")
+        self.assertEqual((self.field_error(window, "intro"), self.field_error(window, "display_name")), ("", ""))
 
     def test_required_marks_hints_and_keyboard_names_of_every_field(self):
         window = self.make()
@@ -420,7 +430,7 @@ class EditingTest(Base):
         for name in ("display_name", "blog_ref", "language", "generation_enabled"):
             badges = [label.text() for label in fields[name].findChildren(QLabel) if label.text() == "필수"]
             self.assertEqual(badges, ["필수"], name)
-        for name in ("alias", "channel_role", "main_topics", "audience", "tone", "categories", "intro", "monetization_focus", "priority_keywords", "exclude_keywords", "preferred_post_types", "color_preset", "profile_image", "cover_image"):      # 의도적 갱신(P4c, D-240): 선택 칸 목록에 주제 설정 세 칸이 더해졌다
+        for name in ("channel_role", "main_topics", "audience", "tone", "categories", "intro", "monetization_focus", "priority_keywords", "exclude_keywords", "preferred_post_types", "color_preset", "profile_image", "cover_image"):      # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐져 선택 칸 목록에서 빠졌다 / 의도적 갱신(P4c, D-240): 선택 칸 목록에 주제 설정 세 칸이 더해졌다
             self.assertEqual([label.text() for label in fields[name].findChildren(QLabel) if label.text() == "필수"], [], f"{name}: 선택 칸에는 필수 표시가 없다")
         for name, view in fields.items():
             self.assertTrue(view.controls, name)
@@ -495,7 +505,7 @@ class WritingTest(Base):
     def test_a_save_runs_on_a_worker_thread_shows_the_result_and_clears_the_draft(self):
         provider = SlowWrites()
         window = self.make(provider)
-        self.type_into(window, "alias", "저장할 별명")
+        self.type_into(window, "display_name", "저장할 별명")                                          # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다(저장하면 별명도 같은 값이다)
         self.action(window, "save").click()
         self.assertTrue(window.state.blogs.busy or provider.threads)
         self.wait_write(window)
@@ -506,12 +516,12 @@ class WritingTest(Base):
         self.assertEqual([bar.text.plain_text() for bar in notice], ["저장했어요."])
         self.assertFalse(self.action(window, "save").isEnabled())
         self.assertFalse(window.state.blogs.is_dirty("naver_a"))
-        self.assertEqual(self.ui(window).fields["alias"].edit.text(), "저장할 별명")
+        self.assertEqual(self.ui(window).fields["display_name"].edit.text(), "저장할 별명")
 
     def test_while_saving_the_fields_and_buttons_are_off_and_a_second_click_does_nothing(self):
         provider = GatedWrites()
         window = self.make(provider)
-        self.type_into(window, "alias", "저장할 별명")
+        self.type_into(window, "display_name", "저장할 별명")                                          # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다(저장하면 별명도 같은 값이다)
         self.action(window, "save").click()
         self.settle(2)
         self.assertTrue(window.state.blogs.busy)
@@ -530,13 +540,13 @@ class WritingTest(Base):
             provider = blogs.FakeBlogsProvider()
             provider.save_blog = lambda *a, k=kind: (_ for _ in ()).throw(blogs.BlogFailure("x", code="C", kind=k))
             window = self.make(provider)
-            self.type_into(window, "alias", "남아야 하는 별명")
+            self.type_into(window, "display_name", "남아야 하는 별명")                                   # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다
             self.type_into(window, "intro", "남아야 하는 소개글")
             self.action(window, "save").click()
             self.wait_write(window)
             with self.subTest(kind=kind):
                 self.assertEqual(window.state.blogs.notice, ("error", T[key]))
-                self.assertEqual((self.ui(window).fields["alias"].edit.text(), self.ui(window).fields["intro"].edit.text()), ("남아야 하는 별명", "남아야 하는 소개글"))
+                self.assertEqual((self.ui(window).fields["display_name"].edit.text(), self.ui(window).fields["intro"].edit.text()), ("남아야 하는 별명", "남아야 하는 소개글"))
                 self.assertTrue(self.action(window, "save").isEnabled(), "다시 저장할 수 있다")
                 self.assertEqual([bar.level for bar in window.screen_widget.findChildren(blog_parts.NoticeBar)], ["error"])
                 self.assertNotRegex(" ".join(label.plain_text() for label in window.screen_widget.findChildren(UI.Label)), r"Traceback|\[['\"]|Exception|C:[\\/]")
@@ -545,16 +555,16 @@ class WritingTest(Base):
         provider = blogs.FakeBlogsProvider()
         provider.save_blog = lambda *a: (_ for _ in ()).throw(blogs.BlogFailure("x", code="CONTENT_INVALID", kind="invalid", problems={"alias": "key_shape"}))
         window = self.make(provider)
-        self.type_into(window, "alias", "별명")
+        self.type_into(window, "display_name", "별명")                                               # 의도적 갱신(INPUTS-1, D-1090): 서비스가 '별명(alias)' 칸의 문제라고 돌려줘도 화면 칸은 이름 하나라 그 칸 옆에 오류 문장을 보인다
         self.action(window, "save").click()
         self.wait_write(window)
-        self.assertEqual(self.field_error(window, "alias"), T["bf_err_key_shape"])
-        self.assertEqual(self.ui(window).fields["alias"].edit.text(), "별명")
+        self.assertEqual(self.field_error(window, "display_name"), T["bf_err_key_shape"])
+        self.assertEqual(self.ui(window).fields["display_name"].edit.text(), "별명")
 
     def test_a_stale_version_reloads_the_latest_and_keeps_the_input_then_saves_again(self):
         provider = blogs.FakeBlogsProvider()
         window = self.make(provider)
-        self.type_into(window, "alias", "내 별명")
+        self.type_into(window, "display_name", "내 별명")                                            # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다
         provider.slots["naver_b"] = provider.slots["naver_b"].__class__(**{**provider.slots["naver_b"].__dict__, "alias": "다른 창이 저장한 별명"})
         provider.revision += 1
         self.action(window, "save").click()
@@ -562,14 +572,17 @@ class WritingTest(Base):
         ui_offscreen.wait_until(self.app, lambda: window.state.blogs.notice and window.state.blogs.notice[0] == "warning", 10)
         self.settle()
         self.assertEqual(window.state.blogs.notice, ("warning", T["blogs_stale_reloaded"]))
-        self.assertEqual(self.ui(window).fields["alias"].edit.text(), "내 별명", "입력은 그대로다")
+        self.assertEqual(self.ui(window).fields["display_name"].edit.text(), "내 별명", "입력은 그대로다")
         self.assertEqual(window.state.blogs.base_raw("naver_b")["alias"], "다른 창이 저장한 별명", "최신 내용을 다시 읽었다")
         self.action(window, "save").click()
         self.wait_write(window)
         self.assertEqual(window.state.blogs.notice, ("ok", T["blogs_saved"]))
 
     def test_clone_fills_the_empty_slot_and_selects_it_and_the_button_says_why_when_it_cannot(self):
-        window = self.make()
+        provider = blogs.FakeBlogsProvider()
+        slot = provider.slots["blogger_ko"]
+        provider.slots["blogger_ko"] = slot.__class__(**{**slot.__dict__, "blog_ref": "1234567890123456789"})      # 의도적 갱신(INPUTS-1, D-1093): Blogger 블로그 번호는 숫자만 쓸 수 있다 — 예시 값(example-blog-c)은 숫자가 아니라 '저장된 값이 숫자가 아니에요' 주의가 같은 블로그 주의 자리를 차지한다(한 칸에 주의는 하나)
+        window = self.make(provider)
         clone = self.action(window, "clone")
         self.assertFalse(clone.isEnabled())
         self.assertIn("같은 사이트의 블로그를 더 연결할 자리가 없어요", clone.toolTip())      # 의도적 갱신(blogsel, D-493): 슬롯 이야기('비어 있는 슬롯') 대신 쉬운 문장
@@ -581,7 +594,7 @@ class WritingTest(Base):
         clone.click()
         self.wait_write(window)
         self.assertEqual(window.state.blogs.selected, "blogger_en")
-        self.assertEqual(self.ui(window).fields["blog_ref"].edit.text(), "example-blog-c")
+        self.assertEqual(self.ui(window).fields["blog_ref"].edit.text(), "1234567890123456789")
         self.assertEqual(window.state.blogs.notice, ("ok", T["blogs_cloned"]))
         self.assertEqual(self.field_error(window, "blog_ref"), "")
         self.assertIn(T["bf_warn_same_ref"], {label.plain_text() for label in window.screen_widget.findChildren(UI.Label)}, "같은 블로그가 두 슬롯에 있다는 주의")
@@ -634,7 +647,7 @@ class WritingTest(Base):
     def test_closing_the_window_waits_for_a_write_in_progress(self):
         provider = GatedWrites()
         window = self.make(provider)
-        self.type_into(window, "alias", "저장할 별명")
+        self.type_into(window, "display_name", "저장할 별명")                                          # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다(저장하면 별명도 같은 값이다)
         self.action(window, "save").click()
         self.settle(2)
         self.assertTrue(window.state.blogs.busy)
@@ -672,7 +685,7 @@ class RealServiceFlowTest(Base):
             self.assertEqual((saved.display_name, saved.blog_ref, saved.main_topics, saved.color_preset), ("예시 블로그 가", "example-blog-a", ("예시 주제 하나", "예시 주제 둘"), "warm_lifestyle"))
             files = sorted(path.relative_to(ctx.workspace.root).as_posix() for path in Path(ctx.workspace.root).rglob("*") if path.is_file() and path.name != "settings.json")
             self.assertEqual(files, ["topic_engine/channel_profiles.json"])
-            self.type_into(window, "alias", "예시 별명")
+            self.type_into(window, "display_name", "예시 별명")                                       # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다
             self.action(window, "save").click()
             self.wait_write(window)
             self.assertTrue((Path(ctx.workspace.root) / "topic_engine" / "channel_profiles.json.bak").is_file(), "두 번째 저장부터 직전 내용의 사본이 있다")

@@ -4,7 +4,7 @@
   1) 카드는 **등록한 블로그만**(+ 주소 없이 내용만 있는 슬롯 + 지금 새로 연결하는 슬롯)이고 맨 끝에 '블로그 추가' 카드가 있다. 읽은 값(저장 형식의 다섯 슬롯)은 그대로이고 다시 쓰이지 않는다.
   2) '블로그 추가' 는 종류(네이버·Blogger·GitHub Pages)를 고르게 하고 같은 종류의 빈 슬롯(네이버 2·Blogger 2·GitHub 1)을 속에서 쓴다. 자리가 다 찼으면 쉬운 문장으로 알리고 아무것도 열지 않는다. 내용이 있는 슬롯은 덮어쓰지 않는다.
   3) **화면 글 어디에도 슬롯 이름이 없다**(`네이버 A`·`Blogger 한글`·`naver_a` …) — 카드·폼·종류 고르기·확인창 모두. 카드와 폼 머리의 이름은 별명(없으면 종류 + 번호)이다.
-  4) 새로 연결하는 슬롯의 이름 칸은 비어 있고 별명은 종류 + 번호로 제안해 미리 넣는다. 저장은 필수 칸(이름·블로그 주소)이 차야 하고, 저장하면 카드가 '등록됨' 으로 바뀐다. 취소(되돌리기)는 연결을 그만두는 일이다.
+  4) 새로 연결하는 슬롯의 이름 칸에는 종류 + 번호를 미리 넣는다(INPUTS-1 — 이름과 별명은 '블로그 이름' 한 칸이다). 저장은 필수 칸(이름·블로그 주소)이 차야 하고, 저장하면 카드가 '등록됨' 으로 바뀐다. 취소(되돌리기)는 연결을 그만두는 일이다.
   5) 낱말 칸의 제안 칩은 한도·우선/제외 겹침을 칩이 만들지 못하게 하고, 보기 칸은 하나를 고르거나 직접 입력하며, 별명·소개글은 제안 문장을 눌러 쓴다. 저장하는 값은 기존과 같은 글이다.
   6) 읽기·고르기·고치기·종류 고르기는 파일에 닿지 않고, 저장한 값은 서비스를 거쳐 기존과 똑같은 파일 모양으로 쓰인다(엔진 칸·다른 슬롯은 그대로).
 실제 블로그 이름·아이디·주소는 이 시험에 없다(예시 값뿐).
@@ -198,12 +198,13 @@ class AddFlowTest(unittest.TestCase):
         self.assertEqual((controller.selected, controller.picking, controller.listed_keys()), (key, False, (key,)))
         form = view["form"]
         fields = fields_of(controller)
-        self.assertEqual((fields["display_name"]["value"], fields["alias"]["value"], fields["blog_ref"]["value"]), ("", "네이버 블로그 1", ""), "이름은 비어 있고(기본 프로필의 이름은 슬롯 이름이다) 별명은 제안해 넣는다")
+        self.assertEqual((fields["display_name"]["value"], fields["blog_ref"]["value"]), ("네이버 블로그 1", ""), "의도적 갱신(INPUTS-1): 이름 칸에 종류 + 번호를 미리 넣는다(고쳐도 된다) — 기본 프로필의 이름(슬롯 이름)은 보이지 않는다")
+        self.assertNotIn("alias", fields, "별명 칸은 이름 한 칸으로 합쳐져 화면에 없다")
         self.assertEqual((form["title"], form["fresh"], form["registered"], form["status"]["text"], form["unsaved"]), ("네이버 블로그 새로 연결하기", True, False, "등록 전", None))
         self.assertEqual([(action["key"], action["text"], action["enabled"]) for action in form["actions"]], [("save", "저장", True), ("revert", "취소", True)])
         card = view["list"]["cards"][0]
         self.assertEqual((card["fresh"], card["registered"], card["headline"], card["sub"], card["status"]["text"], card["unsaved"], card["title"]), (True, False, "새 블로그", T["blogs_card_new_desc"], "등록 전", False, "네이버 블로그 1"))
-        self.assertEqual(controller.dirty_names(key), ("alias",), "제안해 넣은 별명이 바뀐 칸이다 — 이름은 아직 아무것도 아니다")
+        self.assertEqual(controller.dirty_names(key), ("display_name", "alias"), "미리 넣은 이름이 바뀐 칸이다(별명은 이름을 따라간다)")
         self.assertEqual(controller.base_raw(key)["display_name"], "네이버 A", "저장된 값은 그대로다 — 폼만 이름을 비워 보인다")
         self.assertEqual({field["name"]: field["error"] for field in fields.values() if field["error"]}, {}, "처음 보는 폼은 오류로 시작하지 않는다")
 
@@ -223,19 +224,23 @@ class AddFlowTest(unittest.TestCase):
         other = start_new(again)
         again.edit("display_name", "임시 이름")
         again.edit("display_name", "")
-        self.assertEqual(set(again.drafts[other]), {"alias"}, "이름을 다시 비우면 바탕(빈 이름)과 같아져 초안에서 빠진다")
+        self.assertNotIn(other, again.drafts, "의도적 갱신(INPUTS-1): 이름을 다시 비우면 바탕(빈 이름)과 같아져 초안에서 빠진다 — 미리 넣었던 이름도 함께 사라진다(저장하려면 이름이 필요하다)")
 
     def test_saving_needs_the_name_and_the_address_and_then_the_card_turns_into_a_registered_one(self):
         controller = new_controller("empty")
         key = start_new(controller)
         status, problems = controller.start_save()
-        self.assertEqual((status, problems), ("invalid", {"display_name": "required", "blog_ref": "required"}))
+        self.assertEqual((status, problems), ("invalid", {"blog_ref": "required"}), "의도적 갱신(INPUTS-1): 이름은 종류 + 번호가 미리 들어 있어 주소만 필수로 남는다")
         self.assertEqual(controller.provider.calls, ["load"], "칸에 문제가 있으면 서비스를 부르지 않는다")
+        controller.edit("blog_ref", "example-blog-a")
+        controller.edit("display_name", "")
+        status, problems = controller.start_save()
+        self.assertEqual((status, problems), ("invalid", {"display_name": "required"}), "이름을 지우고 저장하면 이름이 필요하다")
         controller.edit("display_name", "예시 블로그 가")
         controller.edit("blog_ref", "example-blog-a")
         self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
         slot = controller.slot_map()[key]
-        self.assertEqual((slot.display_name, slot.blog_ref, slot.alias), ("예시 블로그 가", "example-blog-a", "네이버 블로그 1"))
+        self.assertEqual((slot.display_name, slot.blog_ref, slot.alias), ("예시 블로그 가", "example-blog-a", "예시 블로그 가"), "의도적 갱신(INPUTS-1): 이름 한 칸이 별명도 같은 값으로 저장한다")
         self.assertNotIn(key, controller.adding)
         card = controller.view()["list"]["cards"][0]
         self.assertEqual((card["registered"], card["fresh"], card["status"]["text"], card["headline"]), (True, False, "등록됨", "예시 블로그 가"))
@@ -314,11 +319,11 @@ class StaleInputTest(unittest.TestCase):
         self.conflict_then_reload(controller)
         self.assertEqual((controller.selected, sorted(controller.adding)), ("naver_b", ["naver_b"]), "입력은 같은 종류의 다른 빈 자리로 옮겨져 그 자리의 새 블로그 폼이 다시 열린다")
         other = controller.values(first)
-        self.assertEqual((other["display_name"], other["blog_ref"], other["alias"], other["intro"]), ("다른 쪽 블로그", "example-other-blog", "다른 쪽 별명", "다른 쪽 소개"), "남의 블로그에는 아무것도 얹히지 않는다")
+        self.assertEqual((other["display_name"], other["blog_ref"], other["alias"], other["intro"]), ("다른 쪽 별명", "example-other-blog", "다른 쪽 별명", "다른 쪽 소개"), "남의 블로그에는 아무것도 얹히지 않는다(의도적 갱신(INPUTS-1): 이름 칸은 별명이 있으면 별명을 보인다)")
         self.assertNotIn(first, controller.drafts)
         form = fields_of(controller)
-        self.assertEqual((form["display_name"]["value"], form["blog_ref"]["value"], form["alias"]["value"], form["main_topics"]["value"]), ("내 새 블로그", "example-new-blog", "네이버 블로그 2", "소형가전"),
-                         "입력은 그대로이고, 제안 그대로였던 별명만 새 자리의 번호로 다시 제안한다")
+        self.assertEqual((form["display_name"]["value"], form["blog_ref"]["value"], form["main_topics"]["value"]), ("내 새 블로그", "example-new-blog", "소형가전"),
+                         "입력은 그대로 옮겨진다(미리 넣은 이름을 그대로 둔 경우의 새 번호는 아래 시험이 본다)")
         self.assertTrue(controller.view()["form"]["fresh"])
         self.assertEqual(controller.notice, ("warning", T["blogs_taken_moved"]), "이유를 쉬운 말로 알린다 — 조용히 바뀌지 않는다")
         self.assertEqual((controller.touched.get("naver_b"), "naver_a" in controller.touched), ({"display_name", "blog_ref", "main_topics"}, False), "고친 칸 표시(오류를 보일 칸)도 새 슬롯으로 따라간다")
@@ -333,14 +338,14 @@ class StaleInputTest(unittest.TestCase):
         self.assertEqual(controller.seeded, {first: "네이버 블로그 1"})
         fill_elsewhere(controller, first, display_name="다른 쪽 블로그", blog_ref="example-other-blog")
         load(controller)                                                                           # 다시 읽으면 입력이 같은 종류의 다른 빈 자리로 옮겨진다
-        self.assertEqual((controller.selected, controller.values("naver_b")["alias"], controller.seeded), ("naver_b", "네이버 블로그 2", {"naver_b": "네이버 블로그 2"}), "제안이 새 번호로 바뀌고 표시도 따라간다")
+        self.assertEqual((controller.selected, controller.values("naver_b")["display_name"], controller.seeded), ("naver_b", "네이버 블로그 2", {"naver_b": "네이버 블로그 2"}), "제안이 새 번호로 바뀌고 표시도 따라간다")
         typed = new_controller("empty")
         mine = start_new(typed, "naver")
-        typed.edit("alias", "내가 정한 별명")
+        typed.edit("display_name", "내가 정한 이름")                                         # 의도적 갱신(INPUTS-1): 제안은 이름 칸에 들어간다(별명은 이름을 따라간다)
         self.assertEqual(typed.seeded, {mine: "네이버 블로그 1"}, "표시는 앱이 넣은 글(제안)을 기억하고 사용자가 고친 값은 그와 달라 센다")
         fill_elsewhere(typed, mine, display_name="다른 쪽 블로그", blog_ref="example-other-blog")
         load(typed)
-        self.assertEqual((typed.selected, typed.values("naver_b")["alias"], typed.seeded), ("naver_b", "내가 정한 별명", {}), "사용자가 직접 친 별명은 '앱이 넣은 것' 이 아니다")
+        self.assertEqual((typed.selected, typed.values("naver_b")["display_name"], typed.seeded), ("naver_b", "내가 정한 이름", {}), "사용자가 직접 친 별명은 '앱이 넣은 것' 이 아니다")
 
     def test_when_the_kind_has_no_other_free_slot_the_input_is_dropped_and_the_reason_is_told(self):
         controller = new_controller("empty")
@@ -362,7 +367,7 @@ class StaleInputTest(unittest.TestCase):
         first = start_new(controller, "blogger")
         self.assertEqual((first, fields_of(controller)["language"]["value"]), ("blogger_ko", "ko"))
         controller.edit("display_name", "내 Blogger")
-        controller.edit("blog_ref", "example-blogger")
+        controller.edit("blog_ref", "1357924680")                                           # 의도적 갱신(INPUTS-1): Blogger 의 블로그 번호는 숫자다
         fill_elsewhere(controller, first, display_name="다른 쪽", blog_ref="example-other")
         self.conflict_then_reload(controller)
         self.assertEqual(controller.selected, "blogger_en")
@@ -373,7 +378,7 @@ class StaleInputTest(unittest.TestCase):
         controller = new_controller()
         controller.select("naver_b")
         controller.edit("display_name", "고치던 이름")
-        controller.edit("alias", "고치던 별명")
+        controller.edit("intro", "고치던 소개")                                              # 의도적 갱신(INPUTS-1): 별명 칸이 화면에서 빠졌다 — 소개글로 바꾼다
         controller.toggle_choice("main_topics", "소형가전")
         self.assertTrue(controller.is_dirty("naver_b"))
         controller.provider.clear_blog("naver_b", str(controller.provider.revision), SAFE, NEVER)                 # 다른 곳이 그 블로그를 지웠다
@@ -384,9 +389,9 @@ class StaleInputTest(unittest.TestCase):
         self.assertEqual(controller.notice, ("warning", T["blogs_edit_gone"]), "고치던 입력을 버렸다면 알린다")
         controller.open_picker()
         self.assertEqual(start_new(controller, "naver"), "naver_b")
-        self.assertEqual(controller.drafts["naver_b"], {"alias": "네이버 블로그 2"}, "낡은 입력이 되살아나지 않는다 — 제안 별명만 들어 있다")
+        self.assertEqual(controller.drafts["naver_b"], {"display_name": "네이버 블로그 2"}, "낡은 입력이 되살아나지 않는다 — 제안 이름만 들어 있다")
         form = fields_of(controller)
-        self.assertEqual((form["display_name"]["value"], form["main_topics"]["value"]), ("", ""))
+        self.assertEqual((form["display_name"]["value"], form["main_topics"]["value"]), ("네이버 블로그 2", ""), "이름 칸에는 제안 이름만 있고 낡은 입력은 없다")
         self.assertEqual(controller.touched.get("naver_b"), None)
 
     def test_opening_a_new_blog_never_revives_leftover_input_of_that_slot(self):
@@ -398,9 +403,9 @@ class StaleInputTest(unittest.TestCase):
         controller.custom_open.add(("naver_a", "tone"))
         controller.service_problems["naver_a"] = {"blog_ref": "invalid"}
         self.assertEqual(start_new(controller, "naver"), "naver_a")
-        self.assertEqual(controller.drafts["naver_a"], {"alias": "네이버 블로그 1"})
+        self.assertEqual(controller.drafts["naver_a"], {"display_name": "네이버 블로그 1"})
         self.assertEqual((controller.touched.get("naver_a"), "naver_a" in controller.submitted, ("naver_a", "tone") in controller.custom_open, controller.service_problems.get("naver_a")), (None, False, False, None))
-        self.assertEqual(fields_of(controller)["display_name"]["value"], "")
+        self.assertEqual(fields_of(controller)["display_name"]["value"], "네이버 블로그 1", "의도적 갱신(INPUTS-1): 이름 칸에는 낡은 이름이 아니라 제안 이름이 있다")
 
     def test_the_data_received_after_a_write_is_checked_the_same_way_and_both_notices_are_told(self):
         """방어선(검증 T-3·N-4 의 D19·D26·D27) — 쓴 뒤 받은 자료에도 다른 곳의 변경이 실려 오면 같은 정리를 하고, 저장했다는 알림에 이유를 덧붙인다."""
@@ -511,7 +516,8 @@ class DefaultNameTest(unittest.TestCase):
         body = controller.delete_dialog()["body"]
         self.assertTrue(body.startswith("이 블로그에 넣은 이름·블로그 ID·주제·우선 키워드·제외 키워드·선호 글 유형 같은 내용이 모두 비워지고"), "수정 2(검증 T-4): 이름이 없으면 `이 블로그에 넣은` — `블로그` 가 두 번 읽히지 않는다")
         self.assertNotIn("블로그 블로그", body)
-        self.assertEqual(fields_of(controller)["display_name"]["value"], bf.default_values("naver_b")["display_name"], "이름 입력 칸에는 저장된 값이 그대로 보인다 — 사용자 자료이고 화면 글이 아니다")
+        self.assertEqual(fields_of(controller)["display_name"]["value"], "손으로 쓴 별명", "의도적 갱신(INPUTS-1): '블로그 이름' 칸은 별명이 있으면 별명을 보인다(앱 어디서나 보이는 이름) — 저장된 값은 건드리지 않는다")
+        self.assertEqual(controller.base_raw("naver_b")["display_name"], bf.default_values("naver_b")["display_name"], "저장된 이름은 그대로다 — 사용자 자료이고 화면 글이 아니다")
 
     def test_the_delete_dialog_of_a_selected_empty_slot_names_no_one(self):
         controller = new_controller("empty")
@@ -689,15 +695,15 @@ class CloneAliasTest(unittest.TestCase):
 
     def test_a_clone_with_the_same_alias_gets_a_distinct_suggested_alias_as_an_unsaved_draft(self):
         controller = self.cloned("Blogger 1")
-        self.assertEqual((controller.selected, controller.drafts["blogger_en"], controller.values("blogger_en")["alias"]), ("blogger_en", {"alias": "Blogger 2"}, "Blogger 2"))
+        self.assertEqual((controller.selected, controller.drafts["blogger_en"], controller.values("blogger_en")["alias"]), ("blogger_en", {"display_name": "Blogger 2"}, "Blogger 2"))      # 의도적 갱신(INPUTS-1): 제안은 이름 칸에 들어가고 별명은 이름을 따라간다
         self.assertEqual(controller.slot_map()["blogger_en"].alias, "Blogger 1", "저장된 값은 복사된 그대로다 — 서비스는 바꾸지 않는다")
         self.assertTrue(controller.is_dirty("blogger_en"))
         self.assertFalse(controller.has_unsaved(), "앱이 미리 넣은 제안 별명뿐이면 사용자가 친 것이 아니다")
         self.assertIn(T["blogs_cloned"], controller.notice[1])
         self.assertIn("Blogger 2", controller.notice[1], "무엇으로 채웠는지 알린다")
         self.assertIn(T["blogs_cloned_alias"].format(alias="Blogger 2"), controller.notice[1])
-        self.assertIn("저장하면 이 별명으로 남아요", controller.notice[1], "저장 전 초안임을 분명히 말한다(검증 S2-4 — '저장 안 해도 채워진 것' 으로 읽히지 않게)")
-        controller.edit("alias", "내 영문 블로그")
+        self.assertIn("저장하면 이 이름으로 남아요", controller.notice[1], "저장 전 초안임을 분명히 말한다(검증 S2-4 — '저장 안 해도 채워진 것' 으로 읽히지 않게)")
+        controller.edit("display_name", "내 영문 블로그")
         self.assertTrue(controller.has_unsaved(), "사용자가 고치면 센다")
 
     def test_a_clone_without_an_alias_gets_no_draft_because_the_two_cards_already_have_different_default_titles(self):
@@ -709,8 +715,7 @@ class CloneAliasTest(unittest.TestCase):
 
     def test_saving_the_suggested_alias_makes_the_two_cards_differ(self):
         controller = self.cloned("Blogger 1")
-        controller.edit("display_name", "영문 블로그")
-        controller.edit("blog_ref", "example-blog-en")
+        controller.edit("blog_ref", "2468013579")                                           # 의도적 갱신(INPUTS-1): 이름은 제안 이름 'Blogger 2' 가 미리 들어 있어 안 고친다 · Blogger 의 블로그 번호는 숫자다
         self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
         titles = {card["key"]: card["title"] for card in controller.view()["list"]["cards"]}
         self.assertEqual((titles["blogger_ko"], titles["blogger_en"]), ("Blogger 1", "Blogger 2"), "안 고치고 저장해도 제목이 구분된다")
@@ -810,7 +815,7 @@ class WordChipTest(unittest.TestCase):
             for word in bo.WORD_SUGGESTIONS[name][:bf.SPEC[name].count]:
                 self.assertTrue(controller.toggle_choice(name, word), (name, word))
         typed = bf.typed_values("naver_a", controller.values("naver_a"))
-        self.assertEqual(controller.problems("naver_a").get("display_name"), "required")
+        self.assertEqual(controller.problems("naver_a"), {"blog_ref": "required"}, "의도적 갱신(INPUTS-1): 이름은 종류 + 번호가 미리 들어 있어 비어 있지 않다 — 주소만 필수로 남고 낱말 문제는 없다")
         profile = bp.apply_fields(bp.default_profile("naver_a"), {name: typed[name] for name in ("main_topics", "categories", "priority_keywords")})
         self.assertEqual((profile.main_topics, profile.priority_keywords), (typed["main_topics"], typed["priority_keywords"]))
 
@@ -844,7 +849,11 @@ class ChoiceAndSuggestionTest(unittest.TestCase):
         field = fields_of(controller)["audience"]
         self.assertEqual((field["custom"], [option["value"] for option in field["options"] if option["checked"]]), (False, ["대학생"]), "보기를 누르면 직접 입력이 닫힌다")
         self.assertFalse(controller.open_custom("display_name"))
-        self.assertFalse(controller.open_custom("main_topics"))
+        self.assertFalse(controller.open_custom("blog_ref"))
+        # 의도적 갱신(INPUTS-1): 제안 칩이 있는 낱말 칸에도 '직접 추가' 가 생겼다 — 입력 칸은 처음에 접혀 있고 누르면 열린다
+        self.assertFalse(fields_of(controller)["main_topics"]["custom"])
+        self.assertTrue(controller.open_custom("main_topics"))
+        self.assertTrue(fields_of(controller)["main_topics"]["custom"])
 
     def test_choosing_the_option_that_equals_the_text_typed_in_direct_input_sets_it_instead_of_clearing_it(self):
         controller = new_controller("empty")
@@ -883,18 +892,16 @@ class ChoiceAndSuggestionTest(unittest.TestCase):
     def test_the_alias_suggestion_shows_while_the_alias_differs_and_using_it_only_fills_the_box(self):
         controller = new_controller()
         controller.select("naver_b")
-        field = fields_of(controller)["alias"]
-        self.assertEqual(field["value"], "")
-        suggestion = field["suggestion"]
-        self.assertEqual((suggestion["text"], suggestion["label"], suggestion["button"]), ("네이버 블로그 2", T["bf_suggest_label"], T["bf_suggest_use"]))
-        self.assertIn("별명", suggestion["a11y"])
+        # 의도적 갱신(INPUTS-1): 별명 칸이 '블로그 이름' 한 칸으로 합쳐져 별명 제안 줄이 없어졌다(새 블로그의 이름은 종류 + 번호가 미리 들어간다) — 이름 칸에는 제안 줄도 별명 칸도 없다
+        fields = fields_of(controller)
+        self.assertNotIn("alias", fields)
+        field = fields["display_name"]
+        self.assertEqual((field["value"], field["suggestion"]), (controller.slot_map()["naver_b"].display_name, None))
         calls = list(controller.provider.calls)
-        self.assertTrue(controller.apply_suggestion("alias"))
-        self.assertEqual((controller.values("naver_b")["alias"], controller.is_dirty("naver_b")), ("네이버 블로그 2", True))
-        self.assertIsNone(fields_of(controller)["alias"]["suggestion"], "이미 그 글이면 제안을 다시 보이지 않는다")
-        self.assertEqual(controller.provider.calls, calls, "제안을 쓰는 것은 저장이 아니다")
-        controller.edit("alias", "고친 별명")
-        self.assertEqual(fields_of(controller)["alias"]["suggestion"]["text"], "네이버 블로그 2", "고쳤다면 제안이 다시 보인다")
+        self.assertFalse(controller.apply_suggestion("alias"), "별명 칸이 없으니 별명 제안도 쓸 수 없다")
+        self.assertEqual((controller.is_dirty("naver_b"), controller.provider.calls), (False, calls), "제안을 쓰려다 만 것은 저장도 변경도 아니다")
+        controller.edit("display_name", "고친 이름")
+        self.assertEqual((controller.values("naver_b")["alias"], controller.is_dirty("naver_b")), ("고친 이름", True), "이름을 고치면 별명도 같은 값으로 따라간다")
         self.assertFalse(controller.apply_suggestion("tone"))
         self.assertFalse(controller.apply_suggestion("no_field"))
 
@@ -904,17 +911,21 @@ class ChoiceAndSuggestionTest(unittest.TestCase):
         self.assertIsNone(fields_of(controller)["intro"]["suggestion"], "재료가 없으면 제안하지 않는다")
         self.assertFalse(controller.apply_suggestion("intro"))
         controller.choose_option("channel_role", "정보 공유")
-        self.assertEqual(fields_of(controller)["intro"]["suggestion"]["text"], "정보 공유 블로그예요.")
+        # 의도적 갱신(INPUTS-1): 새 블로그의 소개글은 고른 값으로 만든 한 문장이 칸에 **미리 들어간다** — 같은 글이라 제안 줄은 따로 보이지 않는다
+        field = fields_of(controller)["intro"]
+        self.assertEqual((field["value"], field["suggestion"]), ("정보 공유 블로그예요.", None))
         controller.choose_option("audience", "대학생")
         controller.toggle_choice("main_topics", "소형가전")
         expected = "소형가전 이야기를 담아요. 대학생에게 도움이 되는 정보 공유 블로그예요."
-        self.assertEqual(fields_of(controller)["intro"]["suggestion"]["text"], expected, "고른 값이 바뀌면 제안도 바뀐다")
-        self.assertTrue(controller.apply_suggestion("intro"))
-        self.assertEqual(controller.values(controller.selected)["intro"], expected)
+        self.assertEqual(controller.values(controller.selected)["intro"], expected, "고른 값이 바뀌면 소개글도 따라 바뀐다")
         self.assertIsNone(fields_of(controller)["intro"]["suggestion"])
         controller.edit("intro", expected + " 직접 덧붙인 문장.")
         self.assertIsNotNone(fields_of(controller)["intro"]["suggestion"], "사용자가 고친 글은 제안으로 덮어쓰지 않는다 — 다시 눌러야만 바뀐다")
-        self.assertEqual(controller.values(controller.selected)["intro"], expected + " 직접 덧붙인 문장.")
+        controller.choose_option("tone", "친근한 말투")
+        controller.toggle_choice("categories", "정보형")
+        self.assertEqual(controller.values(controller.selected)["intro"], expected + " 직접 덧붙인 문장.", "소개글을 직접 고친 뒤에는 고른 값이 바뀌어도 소개글이 따라 바뀌지 않는다")
+        self.assertTrue(controller.apply_suggestion("intro"))
+        self.assertEqual(controller.values(controller.selected)["intro"], bf.suggest_intro(controller.values(controller.selected)), "눌러서 쓰면 그제야 제안으로 바뀐다")
 
     def test_the_masked_suggestion_text_hides_a_key_shape_but_the_value_that_is_used_is_the_real_one(self):
         secret = "AK" + "IA" + "ABCDEFGHIJKLMNOP"
@@ -948,11 +959,11 @@ class AddressHelpTest(unittest.TestCase):
         controller.select("naver_a")
         self.assertEqual(fields_of(controller)["blog_ref"]["hint"], T["bf_ref_help_naver"])
         controller.select("blogger_ko")
-        self.assertEqual(fields_of(controller)["blog_ref"]["hint"], T["bf_ref_help_web"])
+        self.assertEqual(fields_of(controller)["blog_ref"]["hint"], T["bf_ref_help_blogger"], "의도적 갱신(INPUTS-1): Blogger 는 번호(숫자)라고 따로 알린다")
         controller.select("github_pages")
-        self.assertEqual(fields_of(controller)["blog_ref"]["hint"], T["bf_ref_help_web"])
+        self.assertEqual(fields_of(controller)["blog_ref"]["hint"], T["bf_ref_help_github"], "의도적 갱신(INPUTS-1): GitHub Pages 는 사이트 주소라고 따로 알린다")
         self.assertIn("예) example-blog", T["bf_ref_help_naver"])
-        for key in ("bf_ref_help_naver", "bf_ref_help_web"):
+        for key in ("bf_ref_help_naver", "bf_ref_help_blogger", "bf_ref_help_github"):
             self.assertNotRegex(T[key], r"https?://|www\.", "웹 주소를 문구에 쓰지 않는다")
             self.assertNotIn(TILDE, T[key])
         self.assertTrue(bf.problem_of(bf.SPEC["blog_ref"], "example-blog") == "")
@@ -1004,7 +1015,7 @@ class RealServiceTest(unittest.TestCase):
         self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
         self.assertEqual((first, second), ("naver_a", "naver_b"))
         stored = self.stored()
-        self.assertEqual((stored["naver_a"].alias, stored["naver_b"].alias), ("네이버 블로그 1", "네이버 블로그 2"))
+        self.assertEqual((stored["naver_a"].alias, stored["naver_b"].alias), ("예시 블로그 가", "예시 블로그 나"), "의도적 갱신(INPUTS-1): 이름 한 칸이 별명도 같은 값으로 저장한다")
         controller.open_picker()
         picker = controller.view()["picker"]
         self.assertEqual([(kind["kind"], kind["enabled"]) for kind in picker["kinds"]], [("naver", False), ("blogger", True), ("github", True)])
@@ -1055,11 +1066,11 @@ class RealServiceTest(unittest.TestCase):
         self.assertEqual(self.paths.profiles.read_bytes(), raw, "거절된 저장은 파일을 바꾸지 않는다")
         load(controller)
         self.assertEqual((controller.selected, sorted(controller.adding), controller.notice), ("naver_b", ["naver_b"], ("warning", T["blogs_taken_moved"])))
-        self.assertEqual((controller.values("naver_a")["display_name"], controller.values("naver_a")["intro"]), ("다른 쪽 블로그", "다른 쪽 소개"))
+        self.assertEqual((controller.values("naver_a")["display_name"], controller.values("naver_a")["intro"]), ("다른 쪽 별명", "다른 쪽 소개"), "의도적 갱신(INPUTS-1): 이름 칸은 별명이 있으면 별명을 보인다 — 저장된 두 값은 아래에서 그대로임을 본다")
         self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
         stored = self.stored()
         self.assertEqual((stored["naver_a"].display_name, stored["naver_a"].blog_ref, stored["naver_a"].alias, stored["naver_a"].intro), ("다른 쪽 블로그", "example-other-blog", "다른 쪽 별명", "다른 쪽 소개"), "남의 블로그는 그대로다")
-        self.assertEqual((stored["naver_b"].display_name, stored["naver_b"].blog_ref, stored["naver_b"].alias), ("내 새 블로그", "example-new-blog", "네이버 블로그 2"))
+        self.assertEqual((stored["naver_b"].display_name, stored["naver_b"].blog_ref, stored["naver_b"].alias), ("내 새 블로그", "example-new-blog", "내 새 블로그"))
 
     def test_the_saved_file_is_exactly_what_the_service_writes_for_the_same_values_so_the_engine_sees_no_difference(self):
         """저장하는 값은 기존과 같은 글이다 — 화면으로 보기를 골라 저장한 파일이, 같은 값을 서비스 함수로 직접 저장한 파일과 **바이트까지 같다**(엔진 칸·다른 슬롯·판은 그대로)."""
@@ -1081,7 +1092,7 @@ class RealServiceTest(unittest.TestCase):
         self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as other:
             twin = ss.make_ctx(other)
-            bp.save_slot(twin, "naver_a", {"display_name": "예시 블로그 가", "blog_ref": "example-blog-a", "alias": "네이버 블로그 1", "channel_role": "정보 공유", "audience": "대학생", "tone": "친근한 말투",
+            bp.save_slot(twin, "naver_a", {"display_name": "예시 블로그 가", "blog_ref": "example-blog-a", "alias": "예시 블로그 가", "channel_role": "정보 공유", "audience": "대학생", "tone": "친근한 말투",
                                            "main_topics": ("소형가전", "PC 주변기기"), "categories": ("정보형",), "intro": intro, "priority_keywords": ("숙박",), "exclude_keywords": ("지역",)},
                          expected_version=bp.read_snapshot(twin).version)
             self.assertEqual(self.paths.profiles.read_bytes(), tf.topic_paths(twin.workspace).profiles.read_bytes())
