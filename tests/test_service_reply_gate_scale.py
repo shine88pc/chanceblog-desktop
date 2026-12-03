@@ -66,6 +66,13 @@ class PathologicalInputsTest(unittest.TestCase):
         source = inspect.getsource(timed)                                       # 머리 설명 7) — 시간 칸은 CPU 시간이다. 벽시계(perf_counter)로 되돌리면 느린 PC 에서 일이 늘지 않았는데도 거짓으로 빨개진다
         self.assertIn("process_time", source, "timed() 가 CPU 시간(time.process_time)으로 재지 않는다 — 머리 설명 7)")
         self.assertNotIn("perf_counter", source, "timed() 가 벽시계(perf_counter)로 돌아갔다 — 머리 설명 7)")
+        original = reply_gate.check_ai_reply                                      # 글자 못에 더해 동작으로도 본다(S6-4) — 잠자기만 하는 가짜 관문을 재면 CPU 시간 칸은 0 에 가깝고 벽시계·`time.monotonic()` 이면 0.2초 가까이 나온다
+        reply_gate.check_ai_reply = lambda reply, **kw: time.sleep(0.2)
+        try:
+            slept, _ = timed("x")
+        finally:
+            reply_gate.check_ai_reply = original
+        self.assertLess(slept, 0.1, "timed() 가 CPU 시간이 아니라 벽시계로 잰다(잠자기 0.2초가 재졌다) — 머리 설명 7)")
         for name, reply in shapes(BODY).items():
             with self.subTest(shape=name):
                 self.assertLessEqual(len(reply), BODY)

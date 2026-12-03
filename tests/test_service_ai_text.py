@@ -316,12 +316,12 @@ class AdapterTest(Case):
 class NoPartOfThePostTest(unittest.TestCase):
     """보내는 내용을 '글의 일부' 라고 말하는 글이 없다 — 승인은 요청 내용이고 글 문장은 넣지 않는다. 찾는 것은 철자 하나가 아니라 같은 뜻의 말이다: '글'·'본문'·'원고'·'초안'·'게시물'·'게시글'·'포스트' 다음에 (의·을·를·에서 와)
     띄어쓰기·NBSP·줄바꿈 하나·굵게·백틱·따옴표가 끼어도 '일부'·'부분'·'문단'·'단락'(사이에 '내용'·'문장' 이 끼어도)이 오면 걸린다. 승인 밖이라고 말하는 구절과 옛 철자를 이력으로 적은 구절은 `ALLOWED` 에 문장째 적어 두고
-    먼저 지운다 — 그 구절이 문서에서 없어지면 시험이 알려 준다. 이 파일은 찾는 목록에 없다.
+    먼저 지운다 — 그 구절이 문서에서 없어지면 시험이 알려 준다. 이 파일은 찾는 목록에 없다. '글' 앞에 한글이 붙은 합성어('블로그글'·'소개글')도 글이다 — 옛 시험(부분 문자열 '글 일부')이 잡던 말을 놓치지 않으려고 뺀 것은 글자 이름 '한글' 과 머리말 '머리글' 뿐이다(12g).
     같은 약속의 다른 면(12f) — '글 문장은 보내지 않는다' 가 접속을 말하는 자리(보안 문서 표 행·`net/endpoints.py` 주석·`capabilities.py` 주석·D-1110 ④)에 글자 그대로 있고, AI 를 말하는 줄('AI' 한 낱말이 든 줄과
     요청서 문서의 모든 줄)에 글(본문)을 보낸다는 말이 없다는 것은 `test_the_places_that_say_what_the_connection_sends_…` 가 본다."""
     MARK = r"""[*_`'"\u200b\u200c\u200d\u2060\ufeff]*"""                     # 낱말 사이에 낀 굵게·밑줄·백틱·따옴표·보이지 않는 공백(너비 0 — `**글의** 일부`·글\u200b의 일부)
     GAP = MARK + r"[^\S\r\n]*(?:\r?\n[^\S\r\n]*)?" + MARK            # 낱말 사이: 띄어쓰기·NBSP·탭·전각 공백 몇 칸과 줄바꿈 하나까지(빈 줄은 문단이 바뀐 것이라 넘지 않는다)
-    HEAD = r"(?:(?<![가-힣])글|본문|원고|초안|게시물|게시글|포스트)"       # 낱말 '글'(앞에 한글이 붙은 '한글'·'머리글' 은 아니다)과 글을 뜻하는 말
+    HEAD = r"(?:(?<!한)(?<!머리)글|본문|원고|초안|게시물|게시글|포스트)"       # 낱말 '글'(앞에 '한'·'머리' 가 붙은 글자 이름 '한글'·머리말 '머리글' 만 아니다 — 앞에 다른 한글이 붙은 합성어 '블로그글' 은 글이다, 12g)과 글을 뜻하는 말
     BAD = re.compile(HEAD + MARK + r"(?:의|을|를|에서)?" + GAP + r"(?:(?:중에서|중|가운데)" + GAP + r")?(?:(?:내용|문장)" + MARK + r"(?:의|을|를)?" + GAP + r")?(?:일부(?!러)|부분|문단|단락)")
     ALLOWED = ("글 문단 보내기는 072 승인 밖이다", "글 문단 보내기는 072 승인 밖이라 새 번호가 필요하다", "글 문단 보내기는 072 승인 밖이라 하려면 새 번호가 필요하다",
                "글 문단을 보내는 일은 072 승인 밖이라 새 번호가 필요하다", "자동 전환·글 문단 보내기·의존성",
@@ -341,6 +341,16 @@ class NoPartOfThePostTest(unittest.TestCase):
               "글" + chr(0x200B) + "의 일부", "글의" + chr(0x200B) + " 일부", "본문" + chr(0x2060) + " 부분")                # 보이지 않는 공백이 끼어도(12f)
     FINE = ("글 문장은 넣지 않는다", "글 문장을 넣지 않는다", "'글 문장' 은 넣지 않는다", "글 내용은 보내지 않는다", "글에서 일부러 줄인 값", "한글 일부", "한글 부분", "머리글 단락", "글자 일부",
             "글 목록의 일부", "일부 글", "(글) 일부", "글\n\n일부 항목", "글 중심 부분", "한글 중 일부", "본문 중심 단락")
+    COMPOUNDS = ("블로그글 일부", "소개글의 일부", "후기글 문단", "인사글 중 일부", "홍보글 내용 부분", "요약글을 단락")                    # 앞에 한글이 붙은 합성어도 글이다(12g — 안전·시험 검증 Q6-2 의 A07: 옛 시험은 잡고 12c 틀은 놓쳤다)
+    OLD_PHRASE = "글" + " " + "일부"                                       # 옛 시험(WIP11)이 부분 문자열로 찾던 철자 — 이어 붙여 만들어 이 파일 자신은 걸리지 않는다
+    OLD_CARRIERS = tuple(before + "글" + " " + "일부" + after for before in ("", "이 ", "내 ", "블로그", "소개", "후기", "인사", "홍보", "요약", "칼럼", "긴 ", "새 ")
+                         for after in ("", "을 보낸다", "만 보낸다", "는 AI 에 보낸다"))                       # 옛 시험이 잡던 꼴 — 새 틀도 모두 잡아야 한다(회귀)
+    OLD_ONLY = ("한" + OLD_PHRASE, "머리" + OLD_PHRASE, OLD_PHRASE + "러")                  # 옛 시험이 잘못 잡던 말 — 글자 이름 '한글'·머리말 '머리글'·고의를 뜻하는 '일부러' 는 지나간다(12c 의 FINE 과 같은 뜻)
+    KNOWN_FILES = ("docs/AI_REQUEST.md", "docs/ARCHITECTURE.md", "docs/SECURITY.md", "README.md",                      # 알려진 열여덟 파일(E′ 의 열일곱 + 12f 가 더한 요청서 문서) — 목록은 줄일 수 없다(안전·시험 검증 Q6-3 의 A12: README.md 를 빼도 몰랐다)
+                   "packaging/pkgcommon.py", "tests/test_net_ai_assist_endpoint.py", "tests/test_service_gemini_ledger.py", "tests/test_ui_opencard.py",
+                   "src/chanceblog_desktop/capabilities.py", "src/chanceblog_desktop/net/client.py", "src/chanceblog_desktop/net/endpoints.py", "src/chanceblog_desktop/service/connections.py",
+                   "src/chanceblog_desktop/service/format.py", "src/chanceblog_desktop/service/quota.py", "src/chanceblog_desktop/ui/adapters.py", "src/chanceblog_desktop/ui/core/open_state.py",
+                   "src/chanceblog_desktop/ui/core/services.py", "src/chanceblog_desktop/ui/core/text.py")
 
     @classmethod
     def found(cls, text):
@@ -350,15 +360,18 @@ class NoPartOfThePostTest(unittest.TestCase):
         return [match.group(0) for match in cls.BAD.finditer(text)]
 
     def test_no_source_or_document_of_this_lane_says_a_part_of_the_post_is_sent(self):
-        self.assertEqual([said for said in self.SAYS + self.MARKED if not self.found(said)], [], "찾는 틀이 같은 뜻의 말을 놓친다")
+        self.assertEqual([said for said in self.SAYS + self.MARKED + self.COMPOUNDS if not self.found(said)], [], "찾는 틀이 같은 뜻의 말을 놓친다")
         self.assertEqual([fine for fine in self.FINE if self.found(fine)], [], "찾는 틀이 승인된 문구나 다른 말을 잘못 잡는다")
+        self.assertEqual([old for old in self.OLD_CARRIERS if not self.found(old)], [], "옛 시험(부분 문자열 '글 일부')이 잡던 말을 새 틀이 놓친다 — 앞에 한글이 붙은 합성어도 글이다")
+        self.assertEqual([old for old in self.OLD_ONLY if self.found(old)], [], "옛 시험이 잘못 잡던 말('한글'·'머리글'·'일부러')은 지나가야 한다")
         for sentence in self.ALLOWED:
             with self.subTest(allowed=sentence):
                 self.assertTrue(self.BAD.search(sentence), "허용 구절은 걸릴 말을 담고 있어야 한다")
                 self.assertEqual(self.found(sentence), [])
                 self.assertFalse(("글" + " " + "일부") in sentence, "옛 철자는 허용하지 않는다")
                 self.assertNotEqual(self.found(sentence[:-1]), [], "허용 구절은 문장 끝까지 맞아야 한다 — 한 글자만 짧아도 걸린다")
-        self.assertTrue({"src/chanceblog_desktop/net/endpoints.py", "docs/SECURITY.md", "docs/AI_REQUEST.md"} <= set(self.FILES))                # 소스 주석·보안 문서 표·요청서 문서는 찾는 목록에서 빠지지 않는다
+        self.assertEqual(sorted(set(self.KNOWN_FILES) - set(self.FILES)), [], "찾는 목록에서 알려진 파일이 빠졌다 — 목록은 줄일 수 없다(더하는 것은 된다)")                # 소스 주석·보안 문서 표·요청서 문서·README 는 빠지지 않는다(Q6-3)
+        self.assertEqual(len(self.KNOWN_FILES), len(set(self.KNOWN_FILES)))
         for name in self.FILES:
             with self.subTest(file=name):
                 self.assertEqual(self.found((ROOT / name).read_text(encoding="utf-8")), [], name)                        # 글 전체를 오류 글에 싣지 않으려고 걸린 구절만 낸다
@@ -396,7 +409,7 @@ class NoPartOfThePostTest(unittest.TestCase):
     SENT = re.compile(HEAD + MARK + POST_PARTICLE + GAP + r"(?:" + KIND + MARK + POST_PARTICLE + GAP + r")?" + TARGET + r"?(?:그대로" + GAP + r")?" + SEND)
     SENDS = ("글 전체를 보낸다", "본문을 보낸다", "본문을 Gemini 에 보낸다", "초안을 AI 에 그대로 보낸다", "원고 전체를 넘긴다", "글 문장을 넣는다", "글 전체를 AI 에게 전송한다", "게시글의 내용을 보내고",
              "**본문**을 보낸다", "글\n전체를 보낸다", "글" + chr(0x200B) + " 전체를 보낸다", "초안 전문을 Gemini 에 전달한다", "포스트를 AI 에 담아 보낸다", "글 문단을 구글 로 내보낸다", "글 문장을 요청에 넣는다",
-             "글 전체를 보내고 보완 글을 돌려받는다", "글 전체를 AI 에 보냅니다", "본문 전체를 Gemini 에 보낼 수 있다", "초안 전체를 AI 에 넘깁니다", "글 전체를 AI 에 넘길 수 있다")
+             "글 전체를 보내고 보완 글을 돌려받는다", "글 전체를 AI 에 보냅니다", "본문 전체를 Gemini 에 보낼 수 있다", "초안 전체를 AI 에 넘깁니다", "글 전체를 AI 에 넘길 수 있다", "블로그글 전체를 AI 에 보낸다")
     NOT_SENDS = ("글 문장은 보내지 않는다", "글 문장은 넣지 않는다", "글 문장은 보내지 않아요", "글 문장을 넣지 않는다", "글 내용은 보내지 않는다", "요청 내용을 보내고 보완 글을 돌려받는다", "보내는 본문은 길마다 한도",
                  "JSON 본문 64 KiB 이하", "받는 본문 상한", "글을 밖으로 보내는 일 허용", "한글을 보낸다", "머리글을 넣는다", "글자를 보낸다", "글 문장을 넣으면 안 된다", "글 문장을 넣을 수 없다", "본문을 보내서는 안 된다",
                  "본문이 있는 길의 Content-Type", "글 문장은 AI 에 보내지 않는다", "읽은 글을 AI 에 보내는 길은 없다", "글을 AI 에 보낼 수 없다", "글을 AI 에 보낼 수는 없다", "글을 AI 에 보낼 일은 없다",
@@ -449,7 +462,7 @@ class DocFactsTest(unittest.TestCase):
 
     def test_the_decision_rows_say_what_has_to_be_closed_before_the_switch_is_turned_on(self):
         rows = self.rows()
-        for phrase in ("켜기 번호 전 필수", "같은 효력의 확인 시험으로 닫는다", "아무것도 막지 않는다", "켜기 번호 전에 닫을 일", "첫 실사용 시험", "실제 발급된 키의 모양(`:` 가 드는지)"):
+        for phrase in ("켜기 번호 전 필수", "같은 효력의 확인 시험으로 닫는다", "아무것도 막지 않는다", "켜기 번호 전에 닫을 일", "첫 실사용 시험", "실제 발급된 키의 모양(`:` 가 드는지)", "알려진 한계(독립 검증 S 의 참고 S6-3·S6-4", "닫힌 정규식 틀이라 같은 뜻의 다른 말", "글자 못이라 같은 뜻의 다른 글은 못 잡는다", "시험 검증 Q 의 참고 Q6-2·Q6-4·Q6-5·Q6-7", "앞에 한글이 붙은 합성어('블로그글' 꼴)는 12g 가 되찾았고", "찾는 목록 열여덟 파일은 줄이면 시험이 알린다", "같은 모듈의 다른 시간 재는 두 자리", "표 칸 경계에 공백이 없는 줄은 가르지 못한다", "한정어를 요구하는 행 목록(`QUALITY_GATE_ROWS`)은 닫힌 목록"):
             self.assertTrue(phrase in rows["D-1112"], phrase)
         self.assertTrue("운영 경로 시험으로 닫는다" in rows["D-1111"] and "가짜 서버로 시험" in rows["D-1111"], "안전 차단·빈 결과·키 모양 응답 거절의 시험 이음새")
         self.assertTrue("켜기 번호 직전에 다시 대조한다" in rows["D-1110"] and "2026-12-03" in rows["D-1110"], "모델 이름표는 읽은 날 기준이다")
