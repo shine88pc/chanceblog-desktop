@@ -358,6 +358,15 @@ class BlockedByTablesTest(unittest.TestCase):
             with self.subTest(exact=name):                                                   # 프로필이 받는 길이(`MAX_PHRASE`)까지는 판정이 그대로다
                 self.assertEqual(details(verdict, qr.CODE_FORBIDDEN), ["forbidden-1"])
 
+    def test_a_profile_phrase_that_grows_past_the_cap_after_normalizing_is_ignored_as_documented(self):
+        # 문서(D-1116·`accepted_phrases` 설명)에 적은 좁은 예외 — 프로필이 받는 원문 60자 안이어도 `…` 처럼 정규화로 늘어나는 글자뿐이면(21개 = 정규화 뒤 63자) 상한에서 버려져 걸지 않는다
+        grows, fits = "…" * 21, "…" * 20
+        self.assertEqual(profile(forbidden_phrases=(grows,)).forbidden_phrases, (grows,))              # 진짜 프로필은 받는다(원문 21자)
+        grown = check("문단: 앞 문장이에요 " + grows + " 뒤 문장이에요", profile=profile(forbidden_phrases=(grows,)))
+        self.assertNotIn(qr.CODE_FORBIDDEN, grown.codes())
+        fitted = check("문단: 앞 문장이에요 " + fits + " 뒤 문장이에요", profile=profile(forbidden_phrases=(fits,)))                  # 정규화 뒤 60자까지는 그대로 건다
+        self.assertEqual(details(fitted, qr.CODE_FORBIDDEN), ["forbidden-1"])
+
 
 class BlockedByClaimsTest(unittest.TestCase):
     def test_a_made_up_experience_is_blocked_on_its_sentence(self):
