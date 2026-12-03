@@ -569,6 +569,7 @@ class WritingTest(Base):
         window = self.make(provider)
         self.open_row(window, "EX001")
         self.type_into(window, "reason", "이유")
+        self.open_input(window, "excluded_keywords")                                              # 의도적 갱신(INPUTS-1, D-1094): 제외 낱말의 입력 칸은 '직접 추가' 뒤에 접혀 있어, 사용자가 그것을 먼저 눌러야 그 칸에 포커스를 둘 수 있다
         self.dui(window).fields["excluded_keywords"].edit.setFocus(Qt.OtherFocusReason)           # 거절될 칸이 아닌 다른 칸에 포커스가 있다
         self.settle(2)
         self.assertIs(window.focusWidget(), self.dui(window).fields["excluded_keywords"].edit)

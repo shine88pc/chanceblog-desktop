@@ -597,7 +597,7 @@ class LayoutTest(Base):
         """INPUTS-1 추가(D-1090 ⑥): 새 폼 머리의 안내 글이 줄을 바꾸지 않아 길어지면 폼의 최소 폭이 커져 '목록 + 간격 + 폼' 이 옆에 두는 기준 폭(`blogs_beside_min`) 이상이 된다 — 그러면 좁은 창에서도 목록이 폼 위로 올라가지 못하고 옆에 남아 가로 스크롤만 생긴다(GitHub Pages 새 폼에서 2px 로 처음 드러났다). 증상(스크롤)이 아니라 원인(폭)을 바로 못 박는다."""
         for kind in ("naver", "blogger", "github"):
             with self.subTest(kind=kind):
-                window = self.make(size=(1366, 768))
+                window = self.make(blogs.FakeBlogsProvider("empty"), size=(1366, 768))        # 빈 상태 — 세 종류 모두 새로 연결할 빈 자리가 있다(예시 화면에는 네이버 자리가 없다)
                 window.blog_add_open()
                 self.settle(8)
                 window.blog_add_kind(kind)

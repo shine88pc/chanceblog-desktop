@@ -5,6 +5,7 @@
 
 지키는 것:
   1) 화면 상태마다(주제 후보·초안 작성·사진 정리·Seed 관리·새 Seed·블로그 관리의 새 블로그 셋·설정의 키 등록과 별칭 바꾸기·문체 참고값·참고 글 보관함) 글 받는 부품의 종류·이름(포커스 열쇠)·처음 보임('보임'·'접힘')이 표와 같다.
+     검색광고의 '키 등록' 창은 열 수 있는 때가 없어(키가 있어야 보이는 용도이고 키는 하나만 둔다) 표에는 부품 없음 자리로 있고, 열 수 없다는 사실을 따로 못박는다.
   2) 표의 상태 이름은 이 시험이 만드는 상태와 같다(표에만 있거나 시험에만 있는 상태는 없다).
   3) 설정 화면의 상태는 스위치가 모두 꺼진 세계(기본)와 켜기 묶음 여섯이 켜진 세계에서 같은 표를 따른다(Blogger 키 입력만 연 빌드와 모두 연 빌드).
 """
@@ -25,6 +26,7 @@ import service_support as ss  # noqa: E402
 
 from chanceblog_desktop.ui import keys_adapter  # noqa: E402
 from chanceblog_desktop.ui.core import blogs, services  # noqa: E402
+from chanceblog_desktop.ui.core.text import T  # noqa: E402
 from test_ui_inputs_pin import doc_tables, section  # noqa: E402,I001
 from test_ui_inputs_settings import searchad_box  # noqa: E402,I001
 from test_ui_keys_adapter import box_of  # noqa: E402,I001
@@ -35,7 +37,7 @@ if HAVE:
     sys.path.insert(0, str(ROOT / "scripts"))
     import ui_offscreen
     ui_offscreen.prepare_environment()
-    from PySide6.QtWidgets import QLineEdit, QPlainTextEdit, QTextEdit, QWidget
+    from PySide6.QtWidgets import QAbstractButton, QLineEdit, QPlainTextEdit, QTextEdit, QWidget
     from test_ui_qt_blogs import Base as BlogsBase  # noqa: E402,I001
     from test_ui_qt_keys import Base as KeysBase  # noqa: E402,I001
     from test_ui_qt_photo import PhotoBase, fake_path  # noqa: E402,I001
@@ -183,13 +185,25 @@ class SettingsPinTest(PinCheck, KeysBase):
                 self.pin(scenario, form, window)
                 self.click(form.cancel_button)
 
-    def test_register_dialog_of_the_ad_service(self):
+    def find_register(self, window, purpose):
+        return next((widget for widget in window.screen_widget.findChildren(QAbstractButton) if widget.property("focus_key") == f"key-register:{purpose}"), None)
+
+    def test_the_ad_service_has_no_register_dialog_to_open(self):
+        """검색광고는 필요할 때만 보이는 용도(키가 있어야 카드가 보인다)이고 키는 하나만 둘 수 있다 — 그래서 '키 등록' 창이 열리는 때가 없다(표 3-2 에는 부품 없음 자리). 이 시험이 그 사실을 못박는다:
+        열 수 있게 되면 이 시험이 빨개지고, 그때 창의 칸(별칭·고객 ID·액세스 라이선스·비밀 키)을 표에 더한다."""
         provider, window = self.make_real()
-        provider.add_key("naver_searchad", services._PROVIDER_TABLE["naver_searchad"][0][0], "광고", searchad_box(), False, lambda *_: None, lambda: False)         # 세 칸이 각각 서비스가 받는 모양(고객 ID 는 짧은 숫자)
+        self.assertIsNone(self.find_register(window, "naver_searchad"), "키가 없으면 카드도 '키 등록' 단추도 없다")
+        provider.add_key("naver_searchad", services._PROVIDER_TABLE["naver_searchad"][0][0], "광고", searchad_box(), False, lambda *_: None, lambda: False)         # 명령줄이 하는 것처럼 키를 하나 넣는다(세 칸이 각각 서비스가 받는 모양 — 고객 ID 는 짧은 숫자)
         window.reload_connections()
         self.wait_write(window)
-        form = self.open_register(window, "naver_searchad")
-        self.pin("설정 › 키 등록(검색광고)", form, window)
+        self.open_all(window)                                                              # 이 키는 아직 앱이 쓰지 않아 '준비 중' 접힌 구역 안에 있다 — 사용자처럼 펼쳐 본다
+        button = self.find_register(window, "naver_searchad")
+        self.assertIsNotNone(button, "키가 하나 있으면 준비 중 구역에 단추가 보인다")
+        self.assertFalse(button.isEnabled(), "하나만 둘 수 있어서 단추는 꺼져 있다")
+        self.assertEqual(button.accessibleDescription(), T["keys_full_one"].format(service="네이버 검색광고 API", n=1), "꺼진 까닭을 읽어 준다")
+        window.key_register("naver_searchad")                                              # 단추 말고 부르는 길도 닫혀 있다
+        self.settle(3)
+        self.assertFalse(window.dialog.is_open)
 
     def test_rename_dialogs(self):
         for purpose, scenario in (("ai_assist", "설정 › 별칭 바꾸기(AI 보조)"), ("blogger", "설정 › 별칭 바꾸기(Blogger)")):
@@ -236,7 +250,7 @@ class TableCoversTheStatesTest(unittest.TestCase):
 
     STATES = {"주제 후보", "초안 작성", "초안 작성 › 만드는 방법 펼침", "사진 정리(사진 한 장)", "Seed 관리", "Seed 관리 › 새 Seed 등록", "Seed 관리 › Seed 고치기",
               "블로그 관리 › 새 블로그(네이버)", "블로그 관리 › 새 블로그(Blogger)", "블로그 관리 › 새 블로그(GitHub Pages)", "설정", "설정 › 키 등록(AI 보조)", "설정 › 키 등록(이미지 공급자)",
-              "설정 › 키 등록(NAVER API HUB)", "설정 › 키 등록(검색광고)", "설정 › 키 등록(Blogger)", "설정 › 별칭 바꾸기(AI 보조)", "설정 › 별칭 바꾸기(Blogger)", "설정 › 내 글 문체 참고값", "설정 › 참고 글 보관함"}
+              "설정 › 키 등록(NAVER API HUB)", "설정 › 키 등록(Blogger)", "설정 › 별칭 바꾸기(AI 보조)", "설정 › 별칭 바꾸기(Blogger)", "설정 › 내 글 문체 참고값", "설정 › 참고 글 보관함"}
 
     def test_the_states_in_the_doc_table_are_the_ones_this_module_makes_plus_the_places_where_no_part_exists(self):
         in_doc = scenarios_in_doc()
