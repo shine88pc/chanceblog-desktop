@@ -10,6 +10,9 @@
   · **앱을 닫을 때** 가져오기 대화에 입력이 있으면 같은 대화 안의 확인 줄이 먼저다(`request_quit`). 화면을 옮겨도 열린 글·고른 플랫폼은 컨트롤러에 남는다.
   · **낡은 읽기 결과는 받지 않는다**: 쓰기가 끝날 때마다 세대 번호(`epoch`)가 오르고, 그 전에 시작한 읽기의 결과는 쓰기 전 모습이라 버린다(`is_stale` — 셸이 다시 읽는다). 낡은 읽기의 실패도 다른 글·닫은 글에는 닿지 않는다.
   · **Pages 값**: 대화를 닫으면(어느 길로든) 칸의 값을 이 앱을 연 동안만 기억해 다시 열 때 채워 준다. 키·토큰 모양이 든 값은 기억하지 않는다(`remember_pages`).
+  · **글 고치기**(POSTEDIT, D-1060): 글 상세 안의 편집 모드다(대화상자가 아니다). 원고는 작업 스레드가 글 그대로 읽고(`start_edit`), 고치는 동안의 제목·본문은 이 컨트롤러가 쥔다(화면을 다시 그려도 칸에 다시 채워 고친 글이 사라지지 않는다 — 글은 어디에도
+    쓰지 않고 `repr` 에도 나오지 않는다). 저장은 쓰기 하나(`start_edit_save` — `posts-write`)이고 **서비스 규칙 그대로** 판이 오르고 검토·승인한 플랫폼이 '글 만듦' 으로 돌아가므로, 돌아가는 플랫폼이 있으면 확인창이 먼저다(`edit_save_dialog` 를 부르지 않고
+    저장을 시작하면 `unconfirmed`). 저장이 끝나면 **승인 쪽 상태(검토 결과·승인 확인 표시)를 버려** 옛 결과로 승인할 수 없다. 이미 밖으로 나간 글(`post_rules.OUTBOUND`)은 고치지 않고 `복제해서 새 글로 가져오기` 만 있다. 고친 곳이 있는 채로 나가려 하면 세 갈래 확인창(`edit_leave_dialog`).
 실제 글 제목·본문은 이 코드에 없다(받은 값을 가려서 보이기만 한다).
 """
 from __future__ import annotations
@@ -17,17 +20,19 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ...content import status as st
+from ...content.model import MAX_TITLE
 from . import post_rules as rules
 from .jobs import JobFailure
 from .open_state import read_open_state
-from .posts import (KINDS, NAVER_PLATFORMS, PAGES, PLATFORMS, ApproveRequest, CopiedRequest, ImportRequest, RecordRequest, ReviewRequest, RevokeRequest)
+from .posts import (KINDS, LANGS, NAVER_PLATFORMS, PAGES, PLATFORMS, ApproveRequest, CopiedRequest, EditRequest, ImportRequest, RecordRequest, ReviewRequest, RevokeRequest)
 from .save_gate import blocked_while_restoring
 from .text import T
 
 LOAD_KEY = "posts-load"                                      # 글 목록을 읽는 작업의 이름(다른 화면의 읽기와 따로 돈다)
 DETAIL_KEY = "posts-detail"                                  # 글 하나를 읽는 작업
 FILE_KEY = "posts-file"                                      # 가져올 파일을 읽는 작업(읽기뿐)
-WRITE_KEY = "posts-write"                                    # 가져오기·검토 시작·승인·승인 취소 — 한 번에 하나(중복 누름은 거절)
+WRITE_KEY = "posts-write"                                    # 가져오기·검토 시작·승인·승인 취소·글 고치기 저장 — 한 번에 하나(중복 누름은 거절)
+SOURCE_KEY = "posts-source"                                  # 고칠 글의 원고(제목·본문)를 글 그대로 읽는 작업(읽기뿐) — 글 고치기와 `복제해서 새 글로 가져오기` 가 쓴다(D-1060)
 LIST_STATES = ("loading", "normal", "empty", "error", "partial", "offline")
 DETAIL_STATES = ("none", "loading", "normal", "error")
 RELOAD_KINDS = ("stale", "notfound", "state")                # 이 실패 뒤에는 화면이 글 상태를 다시 읽는다
@@ -88,7 +93,7 @@ class PostsController:
         self.notice = None                                   # (수준, 글) — 마지막 동작의 결과
         self.pending = None                                  # 돌고 있는 쓰기: {"kind", …}
         self.approve_asked = None                            # 확인창을 보인 승인 (글 번호, 플랫폼, 판) — 이것과 같은 승인만 시작한다
-        self.epoch = 0                                       # 쓰기가 끝날 때마다 오른다 — 그 전에 시작한 읽기의 결과는 낡은 것이라 받지 않는다. 새 쓰기(글 고치기 저장 포함)는 끝날 때 올려야 이어서 보기 방어가 선다(`nav_root.py`·D-1054)
+        self.epoch = 0                                       # 쓰기가 끝날 때마다 오른다 — 그 전에 시작한 읽기의 결과는 낡은 것이라 받지 않는다. 새 쓰기(글 고치기 저장 포함)는 끝날 때 올려야 이어서 보기 방어가 선다(`nav_root.py`·D-1054). 본문을 바꾸는 쓰기(글 고치기 저장)는 시작에서도 올린다(D-1054 ⑩ — `start_edit_save`)
         # 대화상자
         self.import_open = False
         self.import_kind = "markdown"
@@ -103,6 +108,18 @@ class PostsController:
         self.record_open = False                             # 발행 주소 대화(글 흐름 1b) — 칸의 글은 위젯에만 있고 컨트롤러는 문제 열쇠·이유 문장만 안다
         self.record_problem = ""
         self.record_message = ""
+        # 글 고치기(POSTEDIT, D-1060) — 고치는 글(제목·본문)은 화면을 다시 그려도 칸에 다시 채우려고 **여기 쥔다**(어디에도 쓰지 않고 `repr` 에 나오지 않는다)
+        self.edit_mode = ""                                  # "" · "reading"(원고를 읽는 중) · "editing"(고치는 중)
+        self.edit_purpose = ""                               # 읽는 까닭: "edit"(고치기) · "copy"(복제해서 새 글로)
+        self.edit_id = None                                  # 고치는 글 번호
+        self.edit_revision = 0                               # 읽은 원고의 판 — 저장 때 이 판이 아니면 저장하지 않는다
+        self.edit_original = None                            # (제목, 본문) 읽은 그대로 — '고친 곳이 있나'·`처음 상태로` 의 기준
+        self.edit_title = ""                                 # 지금 칸의 제목
+        self.edit_body = ""                                  # 지금 칸의 본문
+        self.edit_message = ""                               # 저장하지 못한 이유(고친 글은 칸에 그대로다)
+        self.edit_ask = False                                # 세 갈래 확인창을 보이는 중
+        self.edit_confirm = None                             # 저장 전 확인창을 보인 표시 (글 번호, 판) — 이것과 같은 저장만 시작한다
+        self.edit_focus = "body_start"                       # 처음 포커스: title · body_start · body_end
 
     # ---- 읽기(파일·폴더를 만들지 않는다) ----
     @property
@@ -164,13 +181,20 @@ class PostsController:
         self.state = "error"
 
     def apply_unexpected(self, error, when=None):
-        """화면 스레드의 슬롯에서 예상하지 못한 예외가 났다 — 받아 둔 값을 버리고 오류 상태로(쉬운 문장 + 예외 이름만 진단 정보에). 대화상자의 입력은 칸에 남는다."""
+        """화면 스레드의 슬롯에서 예상하지 못한 예외가 났다 — 받아 둔 값을 버리고 오류 상태로(쉬운 문장 + 예외 이름만 진단 정보에). 대화상자의 입력은 칸에 남는다.
+        **고친 곳이 있는 편집은 지우지 않는다**(글 고치기, 고침 라운드 1 의 M-2 — 오류 화면이 '입력한 내용은 그대로 남아 있어요' 라고 말하므로 사실이어야 한다): 편집과 받아 둔 글은 그대로 두고 상세만 오류 상태로 둔다.
+        `다시 시도`(그 글을 다시 읽기)가 편집 카드와 친 글을 되돌린다 — 정상적인 읽기 실패(`apply_detail_failed`)·쓰기 슬롯의 예외(`apply_write_unexpected`)와 같다. 고친 곳이 없는 편집은 잃을 글이 없어 글과 함께 닫는다."""
         from .app_state import clean_failure
         self.data, self.pending = None, None
         self.epoch += 1                                      # 받아 둔 값을 모두 버렸다 — 아직 오고 있는 읽기 결과도 받지 않는다
         self.close_record()
-        self.close_post()
-        self.failure, self.failed_at = clean_failure(JobFailure(T["job_failed"], code=type(error).__name__)), when
+        failure = clean_failure(JobFailure(T["job_failed"], code=type(error).__name__))
+        if self.edit_dirty:
+            self.review, self.approve_asked = None, None
+            self.detail_failure, self.detail_failed_at, self.detail_state = failure, when, "error"
+        else:
+            self.close_post(force=True)
+        self.failure, self.failed_at = failure, when
         self.state = "error"
 
     def apply_cancelled(self):
@@ -198,6 +222,8 @@ class PostsController:
             return "unknown", None
         if self.open_id != project_id:
             self.platform, self.review, self.approve_asked = self._default_platform(project_id), None, None
+            if self.edit_mode and not self.edit_dirty:
+                self.edit_reset()                            # 다른 글을 열었다 — 고친 곳이 없던 편집 모드는 함께 끝난다(고친 곳이 있었다면 부른 쪽이 먼저 물었어야 한다)
         return self._start_detail(project_id, {"on_progress": on_progress, "on_done": on_done, "on_error": on_error, "on_cancel": on_cancel})
 
     def _start_detail(self, project_id, callbacks, keep_notice=False):
@@ -245,18 +271,24 @@ class PostsController:
         if read_of is not None and read_of[1] != self.epoch:
             return "stale"
         if getattr(failure, "kind", "") == "notfound":
-            self.close_post()
+            self.close_post(force=True)
             self.notice = ("warning", T["post_detail_gone"])
             return "gone"
         self.detail_failure, self.detail_failed_at = clean_failure(failure), when
         self.detail_state = "error"
         return "error"
 
-    def close_post(self):
-        """열린 글을 닫고 목록으로 — 닫은 글 번호(포커스를 돌려줄 곳)를 돌려준다. 검토 결과·승인 확인 표시는 버린다."""
+    def close_post(self, force=False):
+        """열린 글을 닫고 목록으로 — 닫은 글 번호(포커스를 돌려줄 곳)를 돌려준다. 검토 결과·승인 확인 표시는 버린다. **고친 곳이 저장되지 않았으면 닫지 않고** None 을 돌려준다(`force` 가 아니면 — 조용히 버리지 않는다:
+        어느 길로 불러도 고친 글이 사라지지 않는다). 그때는 왜 안 닫혔는지 안내를 남기고, 확인창(`edit_leave_dialog`)은 부른 쪽이 띄운다."""
+        if self.edit_dirty and not force:
+            self.edit_ask = True
+            self.notice = ("warning", T["post_edit_unsaved_notice"])
+            return None
         closed = self.open_id
         self.open_id, self.detail, self.detail_state, self.detail_failure = None, None, "none", None
         self.review, self.approve_asked = None, None
+        self.edit_reset()                                    # 글을 닫으면 고치던 원고도 함께 닫힌다
         self.close_record()                                  # 열린 발행 주소 대화는 그 글과 함께 닫힌다(대화 부품은 셸이 컨트롤러를 보고 닫는다)
         if closed is not None and self.detail_closed is not None:
             self.detail_closed()                             # `목록으로`·Esc·같은 메뉴 다시 누르기 어느 길이든 일부러 닫았다 — 낡은 '이어서 보기' 한 줄이 다시 보이지 않게(NAV, 검증 S F1)
@@ -306,6 +338,9 @@ class PostsController:
             return "none"
         if self.busy:
             return "busy"
+        if self.edit_dirty:                                  # 고치던 글이 저장되지 않았다 — 가져오기 확인 줄이 아니라 세 갈래 확인창이다(`edit_leave_dialog("close")` — 셸이 띄운다)
+            self.edit_ask = True
+            return "edit"
         self.import_ask, self.import_quit = True, True
         return "ask"
 
@@ -320,11 +355,14 @@ class PostsController:
         return True
 
     def has_unsaved(self):
-        return self.import_open and self.import_dirty
+        """저장하지 않은 입력이 있나 — 가져오기 대화에 입력이 있거나(칸의 글) 고치던 글에 고친 곳이 있다(글 고치기, D-1060)."""
+        return bool(self.import_open and self.import_dirty) or self.edit_dirty
 
     def close_dialog(self):
-        """앱 닫기 확인창의 글(없으면 None) — 가져오기 대화에 입력이 있을 때만이다. `posts` 표시 — 셸이 다른 확인과 가른다."""
-        if not self.has_unsaved():
+        """앱 닫기 확인창의 글(없으면 None) — 가져오기 대화에 입력이 있을 때(`posts` 표시 — 셸이 다른 확인과 가른다)나 고치던 글에 고친 곳이 있을 때(세 갈래, `posts_edit` 표시)다."""
+        if self.edit_dirty:
+            return self.edit_leave_dialog("close")
+        if not (self.import_open and self.import_dirty):
             return None
         return {"title": T["post_close_title"], "body": T["post_close_body"], "ok": T["post_close_ok"], "cancel": T["post_close_cancel"], "posts": True}
 
@@ -390,6 +428,8 @@ class PostsController:
 
     # ---- 검토·승인·승인 취소(쓰기) ----
     def _start(self, kind, payload, work, callbacks):
+        if self.edit_mode and kind != "edit":                # 글을 고치는 동안에는 다른 쓰기를 시작하지 않는다(저장하거나 취소한 뒤에) — 화면이 단추를 끄지만 구조로도 막는다
+            return "editing", None
         job = self.runner.start(WRITE_KEY, work, **callbacks)
         if job is None:
             return "busy", None
@@ -567,6 +607,229 @@ class PostsController:
         request = RevokeRequest(detail.project_id, self.platform)
         return self._start("revoke", {"id": detail.project_id, "platform": self.platform}, lambda progress, cancelled: self.provider.revoke_post(request, progress, cancelled), callbacks)
 
+    # ---- 글 고치기(POSTEDIT, D-1060 이후) — 원고 읽기 → 고치기 → 저장(또는 취소·나가기 확인) ----
+    @property
+    def editing(self):
+        return self.edit_mode != ""
+
+    @property
+    def edit_dirty(self):
+        """고친 곳이 있나 — 지금 칸의 글이 읽은 그대로의 글과 **저장하면 달라지는** 글이다(`rules.edit_same` — 제목은 앞뒤 공백을 뗀 글로, 본문은 그대로 견준다. 저장할 때의 '바뀐 곳 없음' 과 같은 견줌)."""
+        return self.edit_mode == "editing" and self.edit_original is not None and not rules.edit_same((self.edit_title, self.edit_body), self.edit_original)
+
+    def pending_edit(self):
+        """글 고치기 저장 **일감이** 도는 중인가 — 일감은 끝났지만 그 결과를 아직 못 받은 틈에는 거짓이다(그 틈까지 보려면 `edit_save_unfinished`)."""
+        return self.busy and self.pending is not None and self.pending.get("kind") == "edit"
+
+    def edit_save_unfinished(self):
+        """글 고치기 저장이 **끝나지 않았나**(검증 S S3-1) — 일감이 도는 중이거나, 일감은 끝났지만 그 결과를 컨트롤러가 아직 받지 않은 틈이다. 작업은 끝나면 곧바로 '안 도는 중' 이 되고(`jobs.Job._finish` 가 콜백보다 먼저 `running` 을 거짓으로 둔다)
+        결과를 받아 `pending` 을 비우는 일은 화면 스레드의 슬롯(`apply_write_*`)이라 그 뒤다 — 그 틈에는 `busy`·`pending_edit()` 가 모두 거짓이라 둘째 저장이 시작될 수 있었다(첫 저장의 이어서 할 일을 지우고 성공한 저장 뒤에 '그 사이에 바뀌어서 저장하지 않았어요' 를 틀리게 말했다).
+        둘째 저장을 막는 곳은 `start_edit_save` 와 셸의 저장 막(`post_edit_save`) 둘이고 둘 다 이 하나만 본다(조건을 흩지 않는다). `pending` 이 비는 길은 `apply_write_ok`·`apply_write_failed`(취소 포함)·`apply_write_unexpected` 와 읽기 슬롯의 예상 못 한 오류(`apply_unexpected`) 넷뿐이다.
+        `pending_edit()` 를 읽는 나머지 여섯 곳(`edit_reset_text`·`edit_view`·`request_cancel_edit`·셸의 `_posts_opened`·창 닫기·`go`)은 그대로 일감 기준이다 — 그 틈에는 함께 풀린다(알려진 한계, `docs/UI_POST_FLOW.md` 10-9)."""
+        return self.busy or (self.pending is not None and self.pending.get("kind") == "edit")
+
+    def edit_reset(self):
+        """고치던 글의 상태를 모두 지운다 — 읽는 중이었으면 읽기도 그만둔다(늦게 온 결과는 받지 않는다)."""
+        if self.edit_mode == "reading":
+            self.runner.cancel(SOURCE_KEY)
+        self.edit_mode = self.edit_purpose = self.edit_title = self.edit_body = self.edit_message = ""
+        self.edit_id, self.edit_original, self.edit_confirm = None, None, None
+        self.edit_revision, self.edit_ask, self.edit_focus = 0, False, "body_start"
+
+    def _hold_edit_text(self, title, body):
+        self.edit_title = title if isinstance(title, str) else ""
+        self.edit_body = body if isinstance(body, str) else ""
+
+    def start_edit(self, focus="body_start", copy=False, **callbacks):
+        """`글 고치기`·`이 글 고치기`(`copy` 가 거짓)·`복제해서 새 글로 가져오기`(`copy` 가 참) — 고칠 글의 원고(제목·본문)를 작업 스레드에서 글 그대로 읽는다(읽기뿐). → `(상태, 작업)`:
+        `("state", None)` 열린 글이 없다 · `("locked", None)` 이미 밖으로 나간 글이라 고치지 않는다(복제만 된다) · `("editing", None)` 이미 고치는 중이다 · `("busy", None)` 다른 일을 하는 중이다 · `("started", 작업)`."""
+        detail = self.detail
+        if detail is None or self.open_id is None or self.detail_state != "normal" or detail.project_id != self.open_id:
+            return "state", None
+        if self.edit_mode:
+            return "editing", None
+        if self.busy:
+            return "busy", None
+        if not copy and not rules.edit_state(detail)["allowed"]:
+            return "locked", None
+        project_id = self.open_id
+        job = self.runner.start(SOURCE_KEY, lambda progress, cancelled: self.provider.load_source(project_id, progress, cancelled), **callbacks)
+        if job is None:
+            return "busy", None
+        self.edit_reset()
+        self.edit_mode, self.edit_purpose, self.edit_id = "reading", "copy" if copy else "edit", project_id
+        self.edit_focus = focus if focus in ("title", "body_start", "body_end") else "body_start"
+        self.notice = None
+        return "started", job
+
+    def apply_source(self, source):
+        """읽은 원고를 받는다 → `("edit", 원고)`(고치기 — 셸이 칸에 채운다) · `("copy", 원고)`(복제 — 셸이 가져오기 창에 채운다) · `("ignored", None)`(그 사이 그만두었거나 다른 글을 열었다 — 늦게 온 결과는 버린다)."""
+        if self.edit_mode != "reading" or source is None or source.project_id != self.edit_id or source.project_id != self.open_id:
+            return "ignored", None
+        if self.edit_purpose == "copy":
+            self.edit_reset()
+            return "copy", source
+        self.edit_mode, self.edit_revision = "editing", source.revision
+        body = source.body.replace("\r\n", "\n").replace("\r", "\n")      # 칸(평문 편집기)은 줄 끝을 한 가지(줄바꿈)로 돌려준다 — 명령줄로 만든 글의 윈도 줄 끝이 있어도 처음부터 '고친 곳이 있다' 가 되지 않게 읽은 글을 같은 모양으로 맞춘다
+        self.edit_original = (source.title, body)
+        self._hold_edit_text(source.title, body)
+        return "edit", source
+
+    def apply_source_failed(self, failure):
+        """원고를 읽지 못했다 → `"gone"`(글이 없다 — 목록으로 돌아가 다시 읽는다) · `"error"`(안내만 하고 글 상세는 그대로) · `"ignored"`(그 사이 그만두었다 — 아무것도 바꾸지 않는다)."""
+        if self.edit_mode != "reading":
+            return "ignored"
+        self.edit_reset()
+        if failure is None:
+            return "error"
+        if getattr(failure, "kind", "") == "notfound":
+            self.close_post(force=True)
+            self.notice = ("warning", T["post_detail_gone"])
+            return "gone"
+        self.notice = ("error", _failure_text(failure))
+        return "error"
+
+    def edit_text_changed(self, title, body):
+        """칸의 글이 바뀌었다 — 글을 받아 둔다(화면을 다시 그려도 칸에 다시 채우려고). 이전 실패 문장과 '확인창을 보였다' 표시는 거둔다."""
+        if self.edit_mode != "editing":
+            return False
+        self._hold_edit_text(title, body)
+        self.edit_message, self.edit_confirm = "", None
+        return True
+
+    def edit_adopt_readback(self, title, body):
+        """칸에 읽은 글을 채운 **직후** 칸에서 다시 읽은 글을 '고친 곳' 의 기준으로 삼는다 → 기준이 바뀌었으면 True. 칸(평문 편집기)은 글을 조금 바꿔 돌려준다(줄바꿈이 아닌 공백 글자는 공백으로,
+        줄 구분 글자는 줄바꿈으로, 맨 앞의 보이지 않는 글자는 없앤다) — 기준을 읽은 글 그대로 두면 한 글자도 안 쳤는데 '고친 곳 있음' 이 되어 저장 단추가 켜지고 저장하면 새 판이 오른다.
+        아직 고치지 않았을 때만 바꾼다(받아 둔 글이 기준 그대로일 때 — 이미 친 글이 있으면 기준은 건드리지 않는다). 칸이 돌려준 글이 곧 저장되는 글이므로 한 글자라도 고치면 이 변환은 저장되는 글에도 그대로 남는다."""
+        if self.edit_mode != "editing" or self.edit_original is None or not isinstance(title, str) or not isinstance(body, str):
+            return False
+        if (self.edit_title, self.edit_body) != self.edit_original or (title, body) == self.edit_original:
+            return False
+        self.edit_original = (title, body)
+        self._hold_edit_text(title, body)
+        return True
+
+    def edit_reset_text(self):
+        """`처음 상태로` — 읽은 그대로의 (제목, 본문)으로 되돌린다(셸이 칸을 바꾼다). 고치는 중이 아니거나 저장 중이면 None."""
+        if self.edit_mode != "editing" or self.edit_original is None or self.pending_edit():
+            return None
+        self._hold_edit_text(*self.edit_original)
+        self.edit_message, self.edit_confirm = "", None
+        return self.edit_original
+
+    def _pages_lang(self):
+        """분량 줄이 쓸 Pages 언어 — 이 앱을 연 동안 이 글의 검토 값에서 고른 언어(기억해 둔 값), 없으면 한국어."""
+        lang = (self.pages_raw.get(self.edit_id or self.open_id) or {}).get("lang")
+        return lang if lang in LANGS else "ko"
+
+    def edit_view(self):
+        """편집 카드의 뷰모델(없으면 None) — 읽는 중이면 자리 표시, 고치는 중이면 칸에 채울 제목·본문(글 그대로)·분량 줄·상태·단추. 분량은 공급자의 `measure_body`(서비스의 계산)가 잰다."""
+        if not self.edit_mode:
+            return None
+        base = {"mode": self.edit_mode, "title": T["post_edit_title"], "a11y": T["post_edit_a11y"], "focus": self.edit_focus}
+        if self.edit_mode == "reading":
+            return {**base, "loading": {"text": T["post_edit_reading"], "a11y": T["post_edit_reading_a11y"]}, "cancel": {"text": T["post_edit_cancel"], "a11y": T["post_edit_cancel_a11y"], "enabled": True}}
+        saving = self.pending_edit()
+        measure = self.provider.measure_body(self.edit_body)          # 순수 계산(글자만 센다) — 화면 스레드 규칙의 유일한 예외(`test_ui_thread_rules.PURE_PROVIDER_CALLS`)
+        amount = rules.amount_line(measure, self.platform, self._pages_lang())
+        dirty = self.edit_dirty
+        empty = not (self.edit_title.strip() and self.edit_body.strip())
+        why = "post_edit_why_restoring" if self.restoring() else "post_edit_why_busy" if (self.busy and not saving) else "post_edit_why_clean" if not dirty else "post_edit_why_empty" if empty else "post_edit_why_long" if measure.chars is None else ""
+        return {**base, "intro": T["post_edit_intro"], "title_label": T["post_edit_title_label"], "title_a11y": T["post_edit_title_a11y"], "title_hint": T["post_edit_title_hint"], "title_max": MAX_TITLE,
+                "body_label": T["post_edit_body_label"], "body_a11y": T["post_edit_body_a11y"], "body_hint": T["post_edit_body_hint"], "title_value": self.edit_title, "body_value": self.edit_body,
+                "amount": dict(amount, a11y=T["post_edit_amount_a11y"], note=T["post_edit_amount_for"].format(name=rules.platform_text(self.platform))), "dirty": dirty,
+                "state_text": T["post_edit_state_dirty"] if dirty else T["post_edit_state_clean"], "message": self.edit_message, "saving": T["post_edit_saving"] if saving else "", "readonly": bool(saving),
+                "save": {"text": T["post_edit_save"], "a11y": T["post_edit_save_a11y"], "enabled": not why and not saving, "why": T[why] if why and why != "post_edit_why_clean" else "", "primary": True},
+                "cancel": {"text": T["post_edit_cancel"], "a11y": T["post_edit_cancel_a11y"], "enabled": not saving},
+                "reset": {"text": T["post_edit_reset"], "a11y": T["post_edit_reset_a11y"], "enabled": dirty and not saving}}
+
+    def edit_save_dialog(self):
+        """저장 전 확인창의 글 — **저장하면 '글 만듦' 으로 돌아가는 플랫폼이 있을 때만** 있고(없으면 None — 물을 것이 없다), 이 확인창을 보였다는 표시를 남긴다(이 표시가 없으면 그 경우의 저장은 시작하지 않는다)."""
+        if self.edit_mode != "editing" or self.detail is None:
+            return None
+        resets = rules.edit_state(self.detail)["resets"]
+        if not resets:
+            return None
+        self.edit_confirm = (self.edit_id, self.edit_revision)
+        approved = any(status in rules.APPROVAL_STATES for _key, status in resets)
+        return {"title": T["post_edit_save_title_approved" if approved else "post_edit_save_title_review"],
+                "body": T["post_edit_save_body"].format(lines="\n".join(rules.status_lines(resets)), before=self.edit_revision, after=self.edit_revision + 1), "ok": T["post_edit_save_ok"], "cancel": T["post_edit_save_cancel"]}
+
+    def discard_edit_confirm(self):
+        self.edit_confirm = None
+
+    @blocked_while_restoring
+    def start_edit_save(self, title, body, **callbacks):
+        """`저장`(Ctrl+S) — 칸의 글을 이때 한 번 받아 서비스가 고쳐 저장한다 → `(상태, 내용)`: `("busy", None)` 저장이 끝나지 않았다(`edit_save_unfinished` — 도는 중이거나 일감은 끝났지만 결과를 아직 못 받은 틈) · `("state", None)` 고치는 중이 아니다 · `("unchanged", None)` 고친 곳이 없다 · `("invalid", None)` 제목이나 본문이 비었다 ·
+        `("unconfirmed", None)` 돌아가는 플랫폼이 있는데 확인창을 보이지 않았다 · `("started", 작업)`. 어느 경우에도 칸의 글은 그대로다.
+        **본문을 바꾸는 쓰기라 쓰기 세대 번호를 시작에서도 올린다**(NAV, D-1054 ⑩ — 끝날 때 한 번 더는 `apply_write_*`): 실제로 시작한 때만이고 위의 거절된 시작에는 오르지 않는다."""
+        if self.edit_mode != "editing" or self.detail is None or self.open_id != self.edit_id:
+            return "state", None
+        if self.edit_save_unfinished():                      # 도는 중이거나 일감은 끝났지만 결과를 아직 못 받은 틈 — 둘째 저장을 시작하지 않는다(S3-1)
+            return "busy", None
+        self._hold_edit_text(title, body)
+        if not self.edit_dirty:
+            return "unchanged", None
+        if not (self.edit_title.strip() and self.edit_body.strip()):
+            self.edit_message = T["post_edit_why_empty"]
+            return "invalid", None
+        if rules.edit_state(self.detail)["resets"] and self.edit_confirm != (self.edit_id, self.edit_revision):
+            return "unconfirmed", None
+        self.edit_confirm, self.edit_message, self.edit_ask = None, "", False
+        request = EditRequest(self.edit_id, self.edit_revision, self.edit_title, self.edit_body)
+        status, job = self._start("edit", {"id": self.edit_id, "revision": self.edit_revision, "platform": self.platform}, lambda progress, cancelled: self.provider.edit_post(request, progress, cancelled), callbacks)
+        if status == "started":
+            self.epoch += 1                                  # 글 보관함의 본문을 바꾸는 쓰기는 시작과 끝에 번호를 올린다(NAV, D-1054 ⑩) — 실제로 시작된 때만(거절된 시작에는 올리지 않는다). 시작 전에 따로 둔 검토 결과·시작 전에 읽기 시작한 목록·글은 저장이 도는 동안과 끝난 뒤에도 낡은 것이다
+        return status, job
+
+    def request_cancel_edit(self):
+        """`취소`·Esc·`목록으로` — `"none"`(고치는 중이 아니다) · `"busy"`(저장 중이라 지금은 그만둘 수 없다) · `"ask"`(고친 곳이 있어 세 갈래 확인창이 먼저다) · `"closed"`(고친 곳이 없어 바로 그만두었다)."""
+        if not self.edit_mode:
+            return "none"
+        if self.pending_edit():
+            return "busy"
+        if self.edit_dirty:
+            self.edit_ask = True
+            return "ask"
+        self.edit_reset()
+        return "closed"
+
+    def edit_leave_dialog(self, kind="cancel"):
+        """고친 곳이 저장되지 않았을 때의 세 갈래 확인창 글(없으면 None) — `save` 저장(처음 포커스) · `discard` 저장 안 하고 나가기(닫기) · `stay` 계속 고치기(Esc). `kind`: `cancel`(취소·Esc·목록으로) · `leave`(다른 화면으로) · `close`(앱 닫기).
+        저장하면 '글 만듦' 으로 돌아가는 플랫폼이 있으면 이 글에 그 결과도 적는다(그래서 `저장` 은 확인창을 한 번 더 띄우지 않는다)."""
+        if not self.edit_dirty:
+            return None
+        self.edit_ask = True
+        resets = rules.edit_state(self.detail)["resets"] if self.detail is not None else ()
+        body = T["post_edit_leave_body"] + (T["post_edit_leave_effect"].format(lines=" · ".join(rules.status_lines(resets))) if resets else "")
+        discard = T["post_edit_choice_close" if kind == "close" else "post_edit_choice_leave"]
+        return {"title": T["post_edit_leave_title"], "body": body, "ok": T["post_edit_choice_save"], "cancel": T["post_edit_choice_stay"],
+                "choices": [{"key": "save", "text": T["post_edit_choice_save"], "kind": "primary"}, {"key": "discard", "text": discard, "kind": "danger"}, {"key": "stay", "text": T["post_edit_choice_stay"], "kind": "secondary"}],
+                "first": "save", "after": kind, "posts_edit": True}
+
+    def discard_edit_leave(self):
+        """세 갈래 확인창을 `계속 고치기`·Esc 로 닫았다 — 확인창을 보였다는 표시만 거둔다(고친 글은 그대로)."""
+        self.edit_ask = False
+
+    def edit_discard(self):
+        """`저장 안 하고 나가기`(닫기) — 고친 글을 버린다."""
+        self.edit_reset()
+
+    def open_copy(self):
+        """`복제해서 새 글로 가져오기` — 가져오기 대화를 연다(원래 글은 그대로라는 안내 한 줄과 함께) → 열었으면 True."""
+        if not self.open_import():
+            return False
+        self.import_note = T["post_copy_new_note"]
+        return True
+
+    def _edit_done_text(self, result):
+        if result is None or not result.changed:
+            return T["post_edit_done_same"]
+        text = T["post_edit_done"].format(before=result.before, after=result.after)
+        if any(status in rules.APPROVAL_STATES for _key, status in result.reset):
+            return text + T["post_edit_done_approved"]
+        return text + T["post_edit_done_review"] if result.reset else text
+
     def apply_write_ok(self, outcome):
         """쓰기가 끝났다 — 새 모습을 받는다 → 셸이 할 일(`{"reload_list": 참}` — 목록의 상태 글이 바뀌었다)."""
         work, self.pending = self.pending or {"kind": ""}, None
@@ -598,6 +861,11 @@ class PostsController:
         elif outcome.kind == "recorded":
             self.close_record()
             self.notice = ("ok", T["post_done_recorded"])
+        elif outcome.kind == "edited":
+            self.edit_reset()                                # 고친 글을 저장했다 — 편집 모드를 끝내고 상세로 돌아간다
+            self.review, self.approve_asked = None, None     # 승인 쪽 상태를 버린다 — 서비스가 승인·검토를 풀었으니 옛 검토 결과로 승인할 수 없다(승인을 우회하는 길이 없다)
+            self.close_pages()
+            self.notice = ("ok", self._edit_done_text(outcome.edit))
         return {"reload_list": True}
 
     def apply_write_failed(self, failure):
@@ -609,6 +877,13 @@ class PostsController:
         if work["kind"] == "import":
             self.import_message = text
             return {}
+        if work["kind"] == "edit" and self.edit_mode == "editing":
+            if kind == "notfound":                           # 고치던 글이 그 사이 사라졌다 — 글을 닫고 목록을 다시 읽는다
+                self.close_post(force=True)
+                self.notice = ("error", text)
+                return {"reload_list": True}
+            self.edit_message = text                         # 고친 글은 칸에 그대로 두고 이유만 편집 카드 안에 보인다. 글이 바뀌었거나(STALE)·밖으로 나갔으면(STATUS) 최신 모습을 다시 읽는다
+            return {"reload": True} if kind in ("stale", "state") else {}
         if work["kind"] == "review" and self.pages_open and kind in KEPT_OPEN_KINDS:
             self.pages_message = text                        # Pages 값 대화는 열어 둔 채 이유만 보인다 — 값은 칸에 그대로다(키 모양이 든 값은 컨트롤러가 기억하지 않는다)
             return {}
@@ -626,10 +901,14 @@ class PostsController:
         return {}
 
     def apply_write_unexpected(self, error):
+        was_edit = (self.pending or {}).get("kind") == "edit"
         self.pending = None
         self.epoch += 1
         self.close_pages()
         self.close_record()
+        if was_edit and self.edit_mode == "editing":         # 글 고치기 저장 중 예상하지 못한 일이 났다 — 고친 글은 칸에 그대로 두고 이유만 카드 안에 보인다
+            self.edit_message = T["post_fail_other"]
+            return
         self.notice = ("error", T["post_fail_other"])
 
     # ---- 뷰모델 ----
@@ -652,31 +931,41 @@ class PostsController:
                 "empty": {"title": T["post_empty_title"], "desc": T["post_empty_desc"], "button": T["post_import"]}}
 
     @staticmethod
-    def _section(key, title, badge, lines=(), details=()):
+    def _section(key, title, badge, lines=(), details=(), fix=None):
         tone, text_key = BADGE[badge]
         return {"key": key, "title": title, "badge": {"tone": tone, "text": T[text_key]}, "lines": [rules.shown(line, 600) for line in lines], "details": [rules.shown(line, 400) for line in details],
-                "a11y": T["post_section_a11y"].format(title=title, badge=T[text_key])}
+                "a11y": T["post_section_a11y"].format(title=title, badge=T[text_key]), "fix": fix}
+
+    def _fix_action(self, length=False):
+        """막힘 줄 아래의 `이 글 고치기` — 글을 고쳐야 풀리는 막힘이고 이 글을 고칠 수 있을 때만(올라간 글은 문장이 `복제해서 새 글로 가져오기` 를 가리킨다). 분량 때문이면 편집기의 끝으로 바로 간다."""
+        detail = self.detail
+        if detail is None or self.edit_mode or not rules.edit_state(detail)["allowed"]:
+            return None
+        return {"text": T["post_edit_fix"], "a11y": T["post_edit_fix_a11y"], "focus": "body_end" if length else "body_start", "enabled": not self.busy}
 
     def _sections(self, review):
         sections = []
+        fix = rules.fix_key(self.detail) if self.detail is not None else "post_fix_edit"       # 걸린 글의 안내 끝 — 고칠 수 있는 글은 '이 글 고치기', 올라간 글은 '복제해서 새 글로 가져오기'
+        needs = rules.needs_text_fix(review)
         if review.platform == PAGES:
             if review.gate_ok:
                 sections.append(self._section("gates", T["post_sec_gates"], "pass", [T["post_gate_pass"]], review.gate_details if review.gate_details else ()))
             else:
-                lines = [T["post_gate_blocked"].format(n=len(review.gate_codes))] + [rules.gate_sentence(code) for code in review.gate_codes]
-                sections.append(self._section("gates", T["post_sec_gates"], "block", lines, review.gate_details))
+                lines = [T["post_gate_blocked"].format(n=len(review.gate_codes))] + [rules.gate_sentence_fixed(code, fix) for code in review.gate_codes]
+                sections.append(self._section("gates", T["post_sec_gates"], "block", lines, review.gate_details, self._fix_action(needs["length"]) if needs["gates"] else None))
         if review.warnings:
             sections.append(self._section("warnings", T["post_naver_warnings"] if review.platform in NAVER_PLATFORMS else T["post_gate_warn"], "info", review.warnings))
         health = review.health
         if health is not None:
-            lines = [T[HEALTH_TEXT.get(health.stage, "post_health_general")]]
+            first = T[HEALTH_TEXT.get(health.stage, "post_health_general")]
+            lines = [rules.with_fix(first, fix) if health.stage == "stop" else first]
             if health.places:
                 lines += [T["post_health_places"] + ": " + place for place in health.places]
-            sections.append(self._section("health", T["post_sec_health"], HEALTH_BADGE.get(health.stage, "check"), lines))
+            sections.append(self._section("health", T["post_sec_health"], HEALTH_BADGE.get(health.stage, "check"), lines, fix=self._fix_action() if needs["health"] else None))
         if review.spots:
             where = ", ".join(f"{name} {line}번째 줄" for name, line, _kind in review.spots[:3]) + (f" 외 {len(review.spots) - 3}건" if len(review.spots) > 3 else "")
             kinds = "·".join(dict.fromkeys(kind for _name, _line, kind in review.spots))
-            sections.append(self._section("secret", T["post_sec_secret"], "block", [T["post_secret_found"].format(where=where, kinds=kinds)]))
+            sections.append(self._section("secret", T["post_sec_secret"], "block", [rules.with_fix(T["post_secret_found"].format(where=where, kinds=kinds), fix)], fix=self._fix_action() if needs["secret"] else None))
         else:
             sections.append(self._section("secret", T["post_sec_secret"], "pass", [T["post_secret_none"]]))
         if review.platform in NAVER_PLATFORMS:
@@ -795,15 +1084,26 @@ class PostsController:
             "preview": {"title": T["post_preview_title"], "note": T["post_preview_note"], "a11y": T["post_preview_a11y"], "blocks": blocks, "empty": T["post_preview_empty"] if not blocks else "",
                         "info": T["post_preview_info"].format(chars=f"{preview.chars:,}", blocks=preview.total, images=preview.images, refs=preview.refs) if preview is not None else "",
                         "cut": T["post_preview_cut"].format(total=preview.total, shown=preview.shown) if preview is not None and preview.cut else ""},
-            "review": {"title": T["post_review_title"], "sub": T["post_review_sub"], "pick_a11y": T["post_platform_pick_a11y"], "chips": chips, "panel": self._panel_view(detail)},
+            "review": {"title": T["post_review_title"], "sub": T["post_review_sub"], "pick_a11y": T["post_platform_pick_a11y"], "chips": chips, "panel": self._panel_view(detail),
+                       "editing": {"note": T["post_edit_review_wait"]} if self.edit_mode else None},
+            "edit_row": self._edit_row(detail), "editor": self.edit_view(),
         }
+
+    def _edit_row(self, detail):
+        """글 상세 제목 줄의 단추 — 고칠 수 있는 글에는 `글 고치기`(고치는 동안은 숨는다), 이미 밖으로 나간 글에는 `글 고치기` 대신 `복제해서 새 글로 가져오기` 와 이유 한 줄. 눌러도 되는지(`enabled`)는 다른 일이 도는 중인지로 정한다."""
+        state = rules.edit_state(detail)
+        locked = not state["allowed"]
+        free = not self.busy
+        return {"edit": {"visible": state["allowed"] and not self.edit_mode, "enabled": free, "text": T["post_edit_open"], "a11y": T["post_edit_open_a11y"], "why": "" if free else T["post_busy"]},
+                "copy": {"visible": locked and not self.edit_mode, "enabled": free, "text": T["post_copy_new"], "a11y": T["post_copy_new_a11y"], "why": "" if free else T["post_busy"]},
+                "note": T["post_edit_locked"].format(names=rules.status_names(state["locked"])) if locked else ""}
 
     @staticmethod
     def _back():
         return {"text": T["post_back"], "a11y": T["post_back_a11y"]}
 
-    def import_view(self, title_chars=0, body_chars=0):
-        """가져오기 대화의 뷰모델 — 칸의 글자 수만 받는다(글은 받지 않는다)."""
+    def import_view(self, title_chars=0, body_chars=0, title=""):
+        """가져오기 대화의 뷰모델 — 칸의 글자 수만 받는다(글은 쥐지 않는다). `title` 은 같은 제목의 글이 이미 있는지만 보는 데 쓰고 어디에도 담지 않는다."""
         busy = self.busy or self.reading_file
         ready = title_chars > 0 and body_chars > 0 and not busy
         working = T["post_im_importing"] if self.busy else T["post_im_reading"] if self.reading_file else ""
@@ -814,6 +1114,7 @@ class PostsController:
                 "pick": {"text": T["post_im_pick"], "a11y": T["post_im_pick_a11y"], "visible": self.import_kind == "markdown", "enabled": not busy},
                 "start": {"text": T["post_im_start"], "a11y": T["post_im_start_a11y"], "enabled": ready}, "cancel": {"text": T["post_im_cancel"], "a11y": T["post_im_cancel_a11y"], "enabled": not self.busy},
                 "state": T["post_im_state_dirty"] if self.import_dirty and not working else "", "working": working, "message": self.import_message, "note": self.import_note,
+                "same_title": rules.same_title_note(title, self.data.rows if self.data is not None else ()),
                 "discard": {"open": self.import_ask, "question": T["post_im_discard_q"], "yes": {"text": T["post_im_discard_yes"], "a11y": T["post_im_discard_yes_a11y"]},
                             "no": {"text": T["post_im_discard_no"], "a11y": T["post_im_discard_no_a11y"]}}}
 

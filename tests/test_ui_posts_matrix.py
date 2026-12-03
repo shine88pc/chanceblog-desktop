@@ -17,9 +17,9 @@ sys.path.insert(0, str(ROOT / "src"))
 from chanceblog_desktop.ui.core import post_rules  # noqa: E402
 
 DOC = ROOT / "docs" / "UI_POST_FLOW.md"
-PHASES = ("1a", "1b", "1c", "이미 화면", "다른 갈래", "범위 밖")
+PHASES = ("1a", "1b", "1c", "이미 화면", "다른 갈래", "범위 밖", "글 고치기")          # 의도적 갱신(POSTEDIT, D-1068): 단계 값 하나 — M04(글 고쳐 저장)가 1b 에서 글 고치기 갈래로 옮겨 왔다
 D18_WORDS = ("작성", "수정", "불러오기", "Markdown", "미리보기", "Pages", "Blogger", "네이버", "복사", "글쓰기 페이지", "이미지", "삽입 위치", "상태", "URL", "예약", "배포", "오류 안내", "작업 로그", "백업", "복구", "버전", "업데이트")
-POSTS_TEST_FILES = ("test_ui_posts_core.py", "test_ui_posts_adapter.py", "test_ui_qt_posts.py", "test_ui_posts_matrix.py")
+POSTS_TEST_FILES = ("test_ui_posts_core.py", "test_ui_posts_adapter.py", "test_ui_qt_posts.py", "test_ui_posts_matrix.py", "test_ui_posts_edit_core.py", "test_ui_posts_edit_adapter.py", "test_ui_qt_posts_edit.py")          # 의도적 갱신(POSTEDIT, D-1068): 글 고치기의 시험 파일 셋
 
 
 def matrix_rows():
@@ -57,7 +57,7 @@ class MatrixTest(unittest.TestCase):
     def test_the_tests_named_for_1a_and_existing_screens_really_exist(self):
         classes = defined_classes()
         for row in matrix_rows():
-            if not (row[4].startswith("1a") or row[4].startswith("이미 화면")):
+            if not (row[4].startswith("1a") or row[4].startswith("이미 화면") or row[4].startswith("글 고치기")):          # 의도적 갱신(POSTEDIT, D-1068): 글 고치기 줄도 1a 줄처럼 적은 시험이 실제로 있어야 한다(강화)
                 continue
             names = re.findall(r"`([^`]+)`", row[5])
             with self.subTest(row=row[0]):

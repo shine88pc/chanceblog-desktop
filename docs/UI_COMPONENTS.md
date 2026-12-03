@@ -298,7 +298,7 @@ ui/photo_adapter.py(ServicePhotoProvider) → service/photo_manifest.py(check_fi
 | 규칙 | 하는 일 | 자리 |
 |---|---|---|
 | `SeedsController.unsaved_targets()`·`has_unsaved()`·`close_dialog()` | 저장하지 않은 Seed 입력(고친 씨앗 `("seed", 번호)`·새 Seed 폼 `("new", None)`)을 센다. 서랍이 닫혀 있어도 센다. 지금 저장하는 중인 씨앗(또는 새 Seed 등록)은 세지 않고, 무슨 일인지 모르는 쓰기나 읽은 내용이 없어 견줄 수 없는 초안은 센다. `close_dialog()` 는 입력이 있을 때만 `{title, body, ok, cancel, seeds: True}`(두 갈래) | `ui/core/seeds_view.py` |
-| `AppState.close_guard()` | 초안 → 블로그 관리 → Seed 관리 순서로 처음 만난 확인창의 글을 돌려준다. 화면 이동(`leave_guard`)은 초안만 묻는다 | `ui/core/app_state.py` |
+| `AppState.close_guard()` | 초안 → 블로그 관리 → Seed 관리 순서로 처음 만난 확인창의 글을 돌려준다. 화면 이동(`leave_guard`)은 초안과 저장하지 않은 고친 글(글 고치기)만 묻는다 | `ui/core/app_state.py` |
 | `AppShell._close_next(kinds)`·`_close_after_drafts`·`_close_after_blogs` | 앞의 확인(`저장 안 하고 닫기`·`닫기`)을 넘기면 남은 확인(블로그 → Seed)을 지금도 물을 입력이 있을 때만 이어서 띄우고, 없으면 닫는다. 처음 포커스는 늘 취소다 | `ui/qt/shell.py` |
 | `save_gate.blocked_while_restoring` | 파일에 쓰는 일을 시작하는 컨트롤러 메서드(블로그 `start_save`·`start_clone`·`start_clear`, Seed `start_save`·`start_state`·`start_bulk`·`start_create`·`start_import_apply`, 후보 `start_make`, 초안 `start_save`·`start_delete`)에 붙는 데코레이터. 그 컨트롤러의 `save_gate()` 가 참(복원이 도는 중)이면 메서드를 부르지 않고 `("restoring", None)` 을 돌려준다. 읽기 시작 함수(`start_load`·`start_preview`·`start_import_preview`·`start_list` …)와 복원이 바꾸는 파일에 쓰지 않는 사진 되돌리기·사본 비우기에는 붙이지 않는다 | `ui/core/save_gate.py` |
 | `BackupController.restoring` | 복원(또는 되돌리기)이 도는 중인가. `지금 백업` 은 세지 않는다 | `ui/core/backup_view.py` |

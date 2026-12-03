@@ -1,4 +1,4 @@
-"""공통 이동 규칙(NAV, 결정 D-1050 이후) — 순수 파이썬(화면 도구·파일·서비스를 모른다). 네 가지 규칙을 한 곳에 모은다.
+"""공통 이동 규칙(NAV, 결정 D-1050 이후) — 순수 파이썬(화면 도구·파일·서비스를 모른다). 다섯 가지 규칙을 한 곳에 모은다(5 항은 글 고치기와 만나는 곳).
 
   1. **같은 메뉴를 다시 누르면 그 메뉴의 첫 화면으로 간다**(`reset_to_root`) — 메뉴마다 첫 화면이 정해져 있다(`RESETS`): 홈은 서랍 닫기, 주제 후보는 고른 후보 풀기(거르기는 그대로),
      초안 작성은 저장한 초안 목록(초안은 메모리에서 지운다), 글 검토는 글 목록, 발행 기록은 작업 로그 접기와 목록 앞쪽, Seed 관리는 서랍 닫기, 블로그 관리는 첫 카드의 폼, 설정은 아무것도 안 바꾼다
@@ -8,6 +8,11 @@
   3. **다른 메뉴에 갔다 글 검토로 돌아오면 목록부터 보인다**(`park_post`) — 떠날 때 열려 있던 글은 `ResumePost` 로 따로 두고(검토 결과·고른 플랫폼·그때의 쓰기 세대 번호 포함) 상세는 닫는다.
   4. 돌아온 글 검토의 목록 위에는 그 글을 이어서 보는 **한 줄**(`resume_view`)만 놓고, 누르면 그 상세로 간다(`resume_open` — 고른 플랫폼은 되돌리고, 받아 둔 검토 결과는 **그 사이 끝난 쓰기(복원은 시작한 쓰기)가 하나도 없고 복원이 도는 중도 아닐 때만** 되돌린다).
      그 한 줄은 글 상세를 일부러 닫으면(`목록으로`·Esc·같은 메뉴 다시 누르기) 거둔다 — 컨트롤러의 `detail_closed` 신호를 `AppState` 가 이어 둔다.
+  5. **글을 고치는 중이면(POSTEDIT, 결정 D-1065·D-1069)** 위 규칙들이 그 편집과 만나는 방식이 하나다: 고친 곳이 저장되지 않았으면(`surface_unsaved` 의 `posts`) 같은 메뉴를 다시 눌러도·다른 메뉴로 가도·Esc 로도
+     글 고치기의 세 갈래 확인창(`저장` / `저장 안 하고 나가기` / `계속 고치기` — `PostsController.edit_leave_dialog`)이 먼저고 한 번만 묻는다. 고친 곳이 없던 편집 모드(읽는 중·처음 그대로)는 묻지 않고 함께 닫는다.
+     따로 두는 글(`ResumePost`)에는 편집·승인 상태를 넣지 않는다 — `이어서 보기` 는 늘 읽기 모양의 상세다(고치는 글이 있으면 `resume_open` 은 아무것도 열지 않는다).
+     글 고치기의 저장도 아래 쓰기 세대 번호 약속을 지킨다 — 글 보관함의 본문을 바꾸는 쓰기라 **시작할 때(실제로 시작한 때만)와 끝날 때 한 번씩** `posts.epoch` 가 오른다(끝은 성공·실패·취소·예상 못 한 오류 모두 `apply_write_ok`·`apply_write_failed`·`apply_write_unexpected` 를 지난다 — 아래 '글 컨트롤러 쓰기는 끝에서만' 의 예외다)
+     (시험 `PostEditEpochTest`·`PostEditNavResumeGuardTest` 가 못박는다 — `이어서 보기` 방어가 비지 않게. 저장이 도는 중·결과를 받기 전의 틈에는 고치는 글이 있어 `resume_open` 이 아무것도 열지 않으므로 `post_rewrite_running` 에 이어 줄 것은 없다).
 쓰기 세대 번호(`posts.epoch`)의 뜻(검증 S F1, D-1054) — 글 쓰기가 끝날 때마다(성공·실패·예상 못 한 오류 모두 `apply_write_ok`·`apply_write_failed`·`apply_write_unexpected`, 'GitHub 에 글 올리기' 쓰기 끝남은 `AppState._posts_epoch_up`, 백업 복원·멈춘 복원 되돌리기는 **시작할 때와 끝날 때 두 번** 같은 길로)
 오르고(읽는 중 예상 못 한 오류 `apply_unexpected` 도 받아 둔 값을 버리며 오른다), 글 목록·글 읽기가 끝나는 것에는 오르지 않는다. 번호가 달라졌으면 그 사이 글이나 판이 바뀌었을 수 있다 — 받아 둔 옛 검토 결과로 지금 판의 승인을 열어 주면 안 되므로 되돌리지 않고(승인하려면 다시 검토) 한 줄로 알린다.
 원칙(고침 라운드 3, 검증 S S3-1): **글 보관함의 본문을 바꾸는 쓰기는 시작과 끝에 번호를 올린다.** 끝에서만 올리면 번호는 결과를 받을 때에야 오르므로, 복원이 도는 동안(그리고 작업은 끝났지만 결과를 아직 넣지 못한 틈에) 누른 `이어서 보기` 가
@@ -49,7 +54,7 @@ def park_post(state):
     if posts.open_id is None:
         return None
     note = ResumePost(posts.open_id, posts.platform, posts.review, posts.epoch)
-    posts.close_post()                                       # 일부러 닫은 것이 아니라 떠나는 것이다 — 닫으면서 낡은 한 줄을 거두지만(`detail_closed`) 새 한 줄은 바로 아래에서 둔다
+    posts.close_post(force=True)                             # 일부러 닫은 것이 아니라 떠나는 것이다 — 닫으면서 낡은 한 줄을 거두지만(`detail_closed`) 새 한 줄은 바로 아래에서 둔다. 고치던 글의 저장하지 않은 고침은 부른 쪽이 먼저 물었다(`nav` 는 고친 곳이 있는데 force 가 아니면 가지 않는다) — 따로 두는 것에는 편집 상태를 넣지 않고 편집 모드는 함께 끝난다(POSTEDIT)
     state.resume = note
     return note
 
@@ -70,10 +75,13 @@ def resume_view(state):
 def resume_open(state, **callbacks):
     """`이어서 보기` 를 눌렀다 — 그 글을 열고(읽기뿐) 고른 플랫폼을 되돌리고, 받아 둔 검토 결과는 **그 사이 끝난 쓰기(복원·되돌리기는 시작한 쓰기)가 없고**(쓰기 세대 번호가 따로 둘 때와 같고) **복원·되돌리기가 시작해서 결과를 받기 전도 아닐 때만** 되돌린다 →
     `(상태, 작업)`: `("none", None)` 따로 둔 글이 없다 · `("busy", None)` 이미 읽는 중이라 그대로 둔다 · `("unknown", None)` 그 글이 목록에 없다(따로 둔 것을 버린다) · `("started", 작업)`.
-    번호가 달라졌거나 복원이 시작해서 결과를 받기 전인데 되돌릴 결과가 있었으면 되돌리지 않고 한 줄로 알린다(`start_open` 이 거둔 알림 자리에) — 승인하려면 다시 검토한다."""
+    번호가 달라졌거나 복원이 시작해서 결과를 받기 전인데 되돌릴 결과가 있었으면 되돌리지 않고 한 줄로 알린다(`start_open` 이 거둔 알림 자리에) — 승인하려면 다시 검토한다.
+    글을 고치는 중이면(읽는 중 포함) 그대로 둔다 — 이어서 보기 줄은 목록에서만 눌리지만(`resume_view`) 규칙으로도 막아, 고치던 글을 두고 다른 글을 여는 길이 없게 한다(POSTEDIT, 결정 D-1065)."""
     note = state.resume
     if note is None:
         return "none", None
+    if state.posts.edit_mode:
+        return "busy", None
     status, job = state.posts.start_open(note.project_id, **callbacks)
     if status == "started":
         if note.platform in PLATFORMS:
@@ -103,7 +111,7 @@ def _drafts(state):
 
 def _posts(state):
     if state.posts.open_id is not None:
-        state.posts.close_post()
+        state.posts.close_post(force=True)                   # 고치던 글이 있으면 부른 쪽이 먼저 물었다(`to_root` 는 고친 곳이 있는데 force 가 아니면 가지 않는다) — 고친 곳이 없던 편집 모드는 묻지 않고 함께 닫힌다(POSTEDIT)
         state.resume = None                                  # 일부러 목록으로 왔다 — 방금 그 글을 이어서 보라는 한 줄을 또 두지 않는다. 목록을 보던 중이면 한 줄은 그대로다
 
 
@@ -139,9 +147,11 @@ def reset_to_root(state, key):
 
 # ---- 가면 사라지는 입력 --------------------------------------------------------------------------------------------------------------------
 def surface_unsaved(state, key):
-    """지금 눈앞의 화면(초안·열린 Seed 서랍·열린 블로그 폼)에 저장하지 않은 입력이 있나 — 첫 화면으로 가면 사라지는 것이다."""
+    """지금 눈앞의 화면(초안·열린 Seed 서랍·열린 블로그 폼·고치던 글)에 저장하지 않은 입력이 있나 — 첫 화면으로 가면 사라지는 것이다."""
     if key == "drafts":
         return state.drafts.has_unsaved()
+    if key == "posts":
+        return state.posts.edit_dirty                        # 글 고치기에서 고친 곳이 저장되지 않았다(POSTEDIT) — 목록으로 가면 사라진다(고친 곳이 없던 편집 모드는 버릴 것이 없다)
     if key == "seed":
         return state.seeds.surface_unsaved()
     if key == "blogs":
@@ -157,9 +167,12 @@ def surface_busy(state, key):
 
 def root_dialog(state, key):
     """같은 메뉴를 다시 눌렀을 때 입력이 사라지면 확인창의 글(없으면 None). 초안 작성은 초안 컨트롤러의 확인창(`leave_dialog`)이고, Seed 관리·블로그 관리는 세 갈래다 —
-    `choices`: `save` 저장(하고 간다) · `discard` 저장 안 하고 나가기(입력을 버리고 간다) · `stay` 계속 쓰기(아무것도 바꾸지 않는다, 처음 포커스). `root` 표시 — 셸이 초안 확인창과 가른다."""
+    `choices`: `save` 저장(하고 간다) · `discard` 저장 안 하고 나가기(입력을 버리고 간다) · `stay` 계속 쓰기(아무것도 바꾸지 않는다, 처음 포커스). `root` 표시 — 셸이 초안 확인창과 가른다.
+    글 검토는 고치던 글의 세 갈래 확인창을 그대로 쓴다(`PostsController.edit_leave_dialog` — `posts_edit` 표시, 처음 포커스 `저장`, `계속 쓰기` 대신 `계속 고치기`) — 다른 메뉴로 가는 질문(`leave_guard`)과 같은 한 가지 확인이다(POSTEDIT)."""
     if key == "drafts":
         return state.drafts.leave_dialog("leave")
+    if key == "posts":
+        return state.posts.edit_leave_dialog("leave")        # 고친 곳이 없으면 None — 같은 메뉴를 다시 눌러도 다른 메뉴로 가도 질문은 이 한 가지이고 두 번 묻지 않는다(`go` 는 `leave_guard` 가 없을 때만 `root_guard` 를 본다)
     if key not in ROOT_DIALOG_KEYS or not surface_unsaved(state, key):
         return None
     return {"title": T[f"navroot_{key}_title"], "body": T[f"navroot_{key}_body"], "ok": T["navroot_choice_save"], "cancel": T["navroot_choice_stay"],
