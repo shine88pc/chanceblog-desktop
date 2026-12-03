@@ -366,13 +366,6 @@ class CleaningTest(Base):
         first = reading.proposals[0]
         self.assertEqual((first.selectable, self.codes(first), first.cleaned.greetings), (False, [rules.CODE_AI_LEAK], 0))
 
-    def test_at_most_four_greeting_lines_are_removed_and_the_rest_block(self):
-        reading = self.read(blk(1, *(["물론이죠! 정리했어요."] * 6), "소제목: " + HEADINGS[0], "문단: " + PARAS[0]) + "\n" + GOOD2)
-        first = reading.proposals[0]
-        self.assertEqual((first.cleaned.greetings, RP.MAX_GREETING_REMOVALS), (4, 4))
-        self.assertFalse(first.selectable)
-        self.assertIn(rules.CODE_AI_LEAK, self.codes(first))
-
     def test_cleaned_counts_add_up_and_have_names(self):
         one, two = RP.Cleaned(fences=1, bold=2), RP.Cleaned(fences=3, outside_lines=4)
         self.assertEqual(one.plus(two), RP.Cleaned(fences=4, bold=2, outside_lines=4))
@@ -386,6 +379,263 @@ class CleaningTest(Base):
     def test_crlf_and_bom_do_not_change_what_is_read(self):
         reading = self.read(chr(0xFEFF) + GOOD.replace("\n", "\r\n") + "\r\n")
         self.assertEqual((reading.counts.selectable, reading.cleaned.total), (2, 0))
+
+
+class GreetingRemovalTest(Base):
+    """앞 서문·뒤 인사는 **한 번 걷고 한 번 다시 검사한다** — 걷은 글은 다시 본 관문 판정에 AI 흘림도 막힘도 없을 때만 쓴다(총괄 정정 — AI-4 독립 검증의 `edge` 계약).
+    진짜 관문으로 확인한다. 관문이 여러 줄에 걸친 맞춤을 어떤 edge 로 알리든(지금은 첫 줄 하나, 좁힌 뒤에는 body) 같은 결론이어야 한다."""
+
+    HEAD = "물론이죠! 아래에 정리했어요."
+    TAIL = "죄송합니다. 다시 정리해 드릴게요."
+    BODY = ("소제목: " + HEADINGS[0], "문단: " + PARAS[0])
+
+    def spy_read(self, text, request=None):
+        calls = []
+        real = RP.check_ai_reply
+
+        def spy(reply, **kwargs):
+            calls.append(reply)
+            return real(reply, **kwargs)
+
+        with mock.patch.object(RP, "check_ai_reply", spy):
+            reading = self.read(text, request)
+        return reading, calls
+
+    def test_a_head_greeting_is_taken_out_and_the_gate_is_asked_again_about_the_text_without_it(self):
+        reading, calls = self.spy_read(blk(1, self.HEAD, *self.BODY) + "\n" + GOOD2)
+        first = reading.proposals[0]
+        rest = "\n".join(self.BODY)
+        self.assertEqual((first.selectable, first.cleaned.greetings, first.verdict.verdict), (True, 1, rules.VERDICT_PASS))
+        self.assertEqual(calls[:3], ["\n".join((self.HEAD, *self.BODY)), self.HEAD, rest])            # 전체 → 그 줄만 → 걷은 글
+        self.assertEqual(first.text, rest)
+        self.assertEqual(len(calls), 4)                                                                # 둘째 제안은 한 번
+
+    def test_a_tail_greeting_goes_the_same_way(self):
+        reading, calls = self.spy_read(blk(1, *self.BODY, self.TAIL) + "\n" + GOOD2)
+        first = reading.proposals[0]
+        rest = "\n".join(self.BODY)
+        self.assertEqual((first.selectable, first.cleaned.greetings, first.text), (True, 1, rest))
+        self.assertEqual(calls[:3], ["\n".join((*self.BODY, self.TAIL)), self.TAIL, rest])
+
+    def test_a_head_and_a_tail_greeting_are_taken_out_together_and_the_gate_is_asked_once_more(self):
+        reading, calls = self.spy_read(blk(1, self.HEAD, *self.BODY, self.TAIL) + "\n" + GOOD2)
+        first = reading.proposals[0]
+        rest = "\n".join(self.BODY)
+        self.assertEqual((first.selectable, first.cleaned.greetings, first.text), (True, 2, rest))
+        self.assertEqual(calls[:4], ["\n".join((self.HEAD, *self.BODY, self.TAIL)), self.HEAD, self.TAIL, rest])
+
+    def test_a_review_verdict_after_taking_the_greeting_out_is_used_and_a_person_looks_at_it(self):
+        request = make_request(LENGTH, INTRO, facts="가격은 29,900원이었다고 메모함")
+        first = self.read(blk(1, self.HEAD, "소제목: " + HEADINGS[0], "문단: 가격은 29,900원이었다.") + "\n" + GOOD2, request).proposals[0]
+        self.assertEqual((first.verdict.verdict, first.selectable, first.cleaned.greetings), (rules.VERDICT_REVIEW, True, 1))
+        self.assertNotIn("물론이죠", first.text)
+
+    def test_two_stacked_greeting_lines_are_not_peeled_off_one_after_the_other(self):
+        reading, calls = self.spy_read(blk(1, self.HEAD, self.TAIL, *self.BODY) + "\n" + GOOD2)
+        first = reading.proposals[0]
+        self.assertEqual((first.selectable, first.cleaned.greetings, first.verdict.blocked), (False, 0, True))
+        self.assertIn(rules.CODE_AI_LEAK, self.codes(first))
+        self.assertEqual(first.text, "\n".join((self.HEAD, self.TAIL, *self.BODY)))
+        self.assertEqual(len(calls), 2)                                  # 걷지 않았으니 다시 부르지 않았다(첫 제안 한 번 + 둘째 제안 한 번)
+
+    def test_a_leak_in_the_body_blocks_and_the_head_greeting_next_to_it_is_not_taken_out(self):
+        lines = (self.HEAD, "소제목: " + HEADINGS[0], "문단: 물론이죠! " + PARAS[0], "문단: " + PARAS[1])
+        reading, calls = self.spy_read(blk(1, *lines) + "\n" + GOOD2)
+        first = reading.proposals[0]
+        self.assertEqual((first.selectable, first.cleaned.greetings, first.text), (False, 0, "\n".join(lines)))
+        self.assertEqual(len(calls), 2)
+
+    def test_when_the_gate_still_blocks_after_the_greeting_is_out_the_proposal_keeps_the_text_and_verdict_as_first_given(self):
+        lines = (self.HEAD, "소제목: " + HEADINGS[0], "문단: " + CLAIM)
+        reading, calls = self.spy_read(blk(1, *lines) + "\n" + GOOD2)                                  # 사용자 사실이 없어 경험 문장은 막힌다
+        first = reading.proposals[0]
+        whole = "\n".join(lines)
+        self.assertEqual((first.selectable, first.cleaned.greetings, first.text), (False, 0, whole))
+        self.assertEqual(self.codes(first), sorted([rules.CODE_AI_LEAK, rules.CODE_EXPERIENCE]))      # 처음 판정 그대로 — 인사 걸림도 남아 있다
+        self.assertEqual(calls[:3], [whole, self.HEAD, "\n".join(lines[1:])])                          # 걷고 다시 검사했지만 막혀 되돌렸다
+
+    def test_a_preface_spread_over_two_lines_is_not_cut_in_half_and_the_proposal_blocks(self):
+        for lines in (("저는", "AI 입니다."), ("AI 로서", "저는 도와드리기 어려워요")):
+            first = self.read(blk(1, *lines, *self.BODY) + "\n" + GOOD2).proposals[0]
+            self.assertEqual((first.selectable, first.cleaned.greetings, first.verdict.blocked), (False, 0, True), lines)
+            self.assertIn(rules.CODE_AI_LEAK, self.codes(first), lines)
+            self.assertEqual(first.text.split("\n")[:2], list(lines), lines)                           # 남은 조각만 통과시키지 않았다 — 두 줄 모두 그대로
+
+    def test_a_trailing_closing_split_over_two_lines_is_not_cut_in_half_either(self):
+        lines = ("요청하신", "글입니다 죄송합니다")
+        first = self.read(blk(1, *self.BODY, *lines) + "\n" + GOOD2).proposals[0]
+        self.assertEqual((first.selectable, first.cleaned.greetings), (False, 0))
+        self.assertEqual(first.text.split("\n")[-2:], list(lines))
+
+    def test_markup_looking_text_is_carried_as_plain_text_and_never_interpreted_or_removed(self):
+        """관문이 신호를 주지 않는 날 HTML 태그·`javascript:` 링크·마크다운 링크는 읽기가 걷지도 고치지도 않는다 — 글자 그대로 담는다(화면과 글에 넣는 길의 점검 몫, D-1118 ⑪)."""
+        markup = "자세한 내용은 <b>여기</b>와 [안내 보기](javascript:alert(1)) 에서 보세요."
+        first = self.read(blk(1, "소제목: " + HEADINGS[0], "문단: " + markup) + "\n" + GOOD2).proposals[0]
+        self.assertEqual(first.blocks[0].paragraphs, (markup,))
+        self.assertIn(markup, first.text)
+        self.assertEqual(first.cleaned.total, 0)
+
+
+def _line_span(reply, index):
+    lines = reply.split("\n")
+    start = sum(len(line) + 1 for line in lines[:index])
+    return start, start + len(lines[index])
+
+
+def _leak(reply, *marks):
+    """가짜 관문의 판정 — marks 마다 (줄 번호 0부터, edge) 로 그 줄 전체가 AI 흘림 한 건."""
+    found = []
+    for index, edge in marks:
+        start, end = _line_span(reply, index)
+        found.append(rules.make_finding(rules.CODE_AI_LEAK, "leak-08", "맞장구 인사", start, end, index + 1, edge=edge))
+    return rules.make_verdict(found, len(reply), 12000)
+
+
+def _verdict_of(reply, code, detail):
+    return rules.make_verdict([rules.make_finding(code, detail, rules.CODE_LABELS[code], 0, 1, 1)], len(reply), 12000)
+
+
+def _clean_verdict(reply):
+    return rules.make_verdict([], len(reply), 12000)
+
+
+class GreetingContractTest(Base):
+    """관문이 알리는 `edge` 의 모양마다 — 진짜 관문이 아직 그렇게 알리지 않거나 앞으로 그렇게 알릴 모양도 가짜 관문으로 고정한다.
+    가짜 관문은 호출 차례마다 정해 둔 판정을 돌려준다(n 번째 호출 → n 번째 항목, 마지막 항목은 그 뒤 호출에도)."""
+
+    LINES = ("아무 서문 줄", "문단: " + PARAS[0], "문단: " + PARAS[1], "아무 끝 인사 줄")
+    WHOLE = "\n".join(LINES)
+    MIDDLE = "\n".join(LINES[1:3])
+    NO_FIRST = "\n".join(LINES[1:])
+    NO_LAST = "\n".join(LINES[:3])
+
+    def run_fake(self, *script, lines=None):
+        lines = self.LINES if lines is None else lines
+        calls = []
+
+        def fake(reply, **kwargs):
+            calls.append(reply)
+            return script[min(len(calls), len(script)) - 1](reply)
+
+        with mock.patch.object(RP, "check_ai_reply", fake):
+            reading = RP.read_answer(blk(1, *lines), make_request(INTRO))
+        self.assertEqual(len(reading.proposals), 1)
+        return reading.proposals[0], calls
+
+    def head_verdict(self):
+        return _leak(self.WHOLE, (0, "head"))
+
+    def test_a_match_over_several_lines_that_comes_as_body_takes_nothing_out(self):
+        item, calls = self.run_fake(lambda reply: _leak(reply, (0, "body")))                          # 좁힌 뒤의 관문이 여러 줄 맞춤을 알리는 모양
+        self.assertEqual((item.selectable, item.cleaned.greetings, item.text, calls), (False, 0, self.WHOLE, [self.WHOLE]))
+        self.assertEqual(item.verdict, _leak(self.WHOLE, (0, "body")))
+
+    def test_a_head_that_is_only_a_piece_of_a_longer_match_is_not_taken_out(self):
+        item, calls = self.run_fake(lambda reply: _leak(reply, (0, "head")), _clean_verdict)         # 지금 관문이 알리는 모양 — 첫 줄 하나만 head, 그 줄만으로는 안 걸린다
+        self.assertEqual((item.selectable, item.cleaned.greetings, item.text, calls), (False, 0, self.WHOLE, [self.WHOLE, self.LINES[0]]))
+        self.assertEqual(item.verdict, self.head_verdict())
+
+    def test_a_head_the_gate_still_flags_on_its_own_is_taken_out_and_the_text_without_it_is_checked(self):
+        item, calls = self.run_fake(lambda reply: _leak(reply, (0, "head")), lambda reply: _leak(reply, (0, "body")), _clean_verdict)
+        self.assertEqual((item.selectable, item.cleaned.greetings, item.text), (True, 1, self.NO_FIRST))
+        self.assertEqual(calls, [self.WHOLE, self.LINES[0], self.NO_FIRST])
+        self.assertTrue(item.verdict.passed)
+
+    def test_a_tail_goes_the_same_way(self):
+        item, calls = self.run_fake(lambda reply: _leak(reply, (3, "tail")), lambda reply: _leak(reply, (0, "body")), _clean_verdict)
+        self.assertEqual((item.selectable, item.cleaned.greetings, item.text), (True, 1, self.NO_LAST))
+        self.assertEqual(calls, [self.WHOLE, self.LINES[3], self.NO_LAST])
+
+    def test_a_head_and_a_tail_are_taken_out_together_with_one_check_each_and_one_more_at_the_end(self):
+        item, calls = self.run_fake(lambda reply: _leak(reply, (0, "head"), (3, "tail")), lambda reply: _leak(reply, (0, "body")), lambda reply: _leak(reply, (0, "body")), _clean_verdict)
+        self.assertEqual((item.selectable, item.cleaned.greetings, item.text), (True, 2, self.MIDDLE))
+        self.assertEqual(calls, [self.WHOLE, self.LINES[0], self.LINES[3], self.MIDDLE])
+
+    def test_a_check_that_comes_back_with_the_leak_again_puts_everything_back(self):
+        item, calls = self.run_fake(lambda reply: _leak(reply, (0, "head")), lambda reply: _leak(reply, (0, "body")), lambda reply: _leak(reply, (0, "head")))
+        self.assertEqual((item.selectable, item.cleaned.greetings, item.text, len(calls)), (False, 0, self.WHOLE, 3))
+        self.assertEqual(item.verdict, self.head_verdict())
+
+    def test_a_check_that_comes_back_blocked_for_another_reason_puts_everything_back(self):
+        item, calls = self.run_fake(lambda reply: _leak(reply, (0, "head")), lambda reply: _leak(reply, (0, "body")), lambda reply: _verdict_of(reply, rules.CODE_SECRET, "named"))
+        self.assertEqual((item.selectable, item.cleaned.greetings, item.text, len(calls)), (False, 0, self.WHOLE, 3))
+        self.assertEqual(item.verdict, self.head_verdict())
+
+    def test_a_check_that_comes_back_with_a_review_verdict_is_used(self):
+        item, calls = self.run_fake(lambda reply: _leak(reply, (0, "head")), lambda reply: _leak(reply, (0, "body")), lambda reply: _verdict_of(reply, rules.CODE_FACT_CHECK, "price"))
+        self.assertEqual((item.selectable, item.cleaned.greetings, item.text, len(calls)), (True, 1, self.NO_FIRST, 3))
+        self.assertTrue(item.verdict.needs_review)
+
+    def test_a_check_that_is_not_blocked_but_still_carries_the_leak_puts_everything_back(self):
+        def again(reply):
+            return dataclasses.replace(_leak(reply, (0, "head")), verdict=rules.VERDICT_REVIEW)          # 막힘 등급은 아니어도 같은 AI 흘림이 남았다
+
+        item, calls = self.run_fake(lambda reply: _leak(reply, (0, "head")), lambda reply: _leak(reply, (0, "body")), again)
+        self.assertEqual((item.selectable, item.cleaned.greetings, item.text, len(calls)), (False, 0, self.WHOLE, 3))
+        self.assertEqual(item.verdict, self.head_verdict())
+
+    def test_a_gate_that_cannot_run_during_the_extra_checks_takes_nothing_out_and_blocks(self):
+        def boom(reply):
+            raise RuntimeError("gate failure " + reply[:6])
+
+        for script in ((lambda reply: _leak(reply, (0, "head")), boom), (lambda reply: _leak(reply, (0, "head")), lambda reply: _leak(reply, (0, "body")), boom)):
+            item, calls = self.run_fake(*script)
+            self.assertEqual((item.selectable, item.cleaned.greetings, item.text, len(calls)), (False, 0, self.WHOLE, len(script)))
+            self.assertTrue(item.verdict.blocked)
+            self.assertNotIn("gate failure", repr(item))
+
+    def test_a_flag_that_is_not_on_the_first_or_last_line_is_not_trusted(self):
+        for marks in (((1, "head"),), ((0, "tail"),), ((2, "tail"),), ((1, "tail"),), ((3, "head"),)):
+            item, calls = self.run_fake(lambda reply, marks=marks: _leak(reply, *marks), lambda reply: _leak(reply, (0, "body")), _clean_verdict)
+            self.assertEqual((item.selectable, item.cleaned.greetings, item.text, calls), (False, 0, self.WHOLE, [self.WHOLE]), marks)
+
+    def test_one_flag_that_is_not_head_or_tail_keeps_the_head_and_tail_flags_from_taking_anything_out(self):
+        item, calls = self.run_fake(lambda reply: _leak(reply, (0, "head"), (1, "body"), (3, "tail")), lambda reply: _leak(reply, (0, "body")), _clean_verdict)
+        self.assertEqual((item.selectable, item.cleaned.greetings, item.text, calls), (False, 0, self.WHOLE, [self.WHOLE]))
+
+    def test_a_flag_without_an_edge_is_not_trusted(self):
+        item, calls = self.run_fake(lambda reply: _leak(reply, (0, "")), lambda reply: _leak(reply, (0, "body")), _clean_verdict)
+        self.assertEqual((item.selectable, item.cleaned.greetings, calls), (False, 0, [self.WHOLE]))
+
+    def test_a_verdict_whose_findings_were_cut_short_takes_nothing_out(self):
+        def cut(reply):
+            return dataclasses.replace(_leak(reply, (0, "head")), truncated=True)
+
+        item, calls = self.run_fake(cut, lambda reply: _leak(reply, (0, "body")), _clean_verdict)
+        self.assertEqual((item.selectable, item.cleaned.greetings, calls), (False, 0, [self.WHOLE]))
+
+    def test_a_labeled_line_is_never_taken_out_even_when_it_is_flagged_as_head(self):
+        lines = ("문단: " + PARAS[0], "문단: " + PARAS[1], "문단: " + PARAS[2])
+        item, calls = self.run_fake(lambda reply: _leak(reply, (0, "head")), lambda reply: _leak(reply, (0, "body")), _clean_verdict, lines=lines)
+        self.assertEqual((item.selectable, item.cleaned.greetings, calls), (False, 0, ["\n".join(lines)]))
+
+    def test_a_single_line_answer_has_no_head_or_tail_and_nothing_is_taken_out(self):
+        item, calls = self.run_fake(lambda reply: _leak(reply, (0, "head")), lambda reply: _leak(reply, (0, "body")), _clean_verdict, lines=("문단: " + PARAS[0],))
+        self.assertEqual((item.selectable, item.cleaned.greetings, len(calls)), (False, 0, 1))
+
+    def test_a_flag_on_a_text_with_no_lines_to_check_takes_nothing_out_and_does_not_break(self):
+        item, calls = self.run_fake(lambda reply: _leak(reply, (0, "tail")), lines=("소제목: 없음",))                # 지시 줄뿐이라 관문에 넘길 글이 비어 있다(괄호 없는 `없음` 은 예시 되풀이로 읽지 않는다)
+        self.assertEqual((item.selectable, item.cleaned.greetings, calls), (False, 0, [""]))
+        self.assertTrue(item.verdict.blocked)
+
+    def test_no_leak_flag_means_one_call_and_the_text_as_it_is(self):
+        item, calls = self.run_fake(_clean_verdict)
+        self.assertEqual((item.selectable, item.cleaned.greetings, item.text, calls), (True, 0, self.WHOLE, [self.WHOLE]))
+
+    def test_the_title_kind_goes_the_same_way(self):
+        lines = ("제목은 이거예요", "목록: 차근차근 알아보는 겨울 이불 고르기", "목록: 극세사 이불 관리 기준")
+        shown = ["제목은 이거예요", "차근차근 알아보는 겨울 이불 고르기", "극세사 이불 관리 기준"]               # 제목 후보는 `목록:` 라벨을 뗀 글을 넘긴다
+        script = (lambda reply: _leak(reply, (0, "head")), lambda reply: _leak(reply, (0, "body")), _clean_verdict)
+        calls = []
+
+        def fake(reply, **kwargs):
+            calls.append((reply, kwargs["kind"]))
+            return script[min(len(calls), len(script)) - 1](reply)
+
+        with mock.patch.object(RP, "check_ai_reply", fake):
+            item = RP.read_answer(blk(1, *lines), make_request(TITLE)).proposals[0]
+        self.assertEqual(calls, [("\n".join(shown), rules.KIND_TITLE), (shown[0], rules.KIND_TITLE), ("\n".join(shown[1:]), rules.KIND_TITLE)])
+        self.assertEqual((item.cleaned.greetings, [part.text for part in item.titles]), (1, shown[1:]))
 
 
 class ShapePolicyTest(Base):

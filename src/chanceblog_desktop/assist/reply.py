@@ -9,9 +9,12 @@ AI-1c(화면)가 그대로 쓰는 계약이다 — 계약표는 보고서에 있
     요청서의 번호인데 답에 없으면 `missing_numbers`. 읽은 것만 쓰는 부분 읽기가 기본이다 — 쓸 수 있는 제안이 하나도 없으면 '못 읽음'(`unreadable`).
   · 끝 표지가 없거나 번호가 다른 덩어리는 읽어서 보여 주되 **선택할 수 없다**(`truncated`). 짝 없는 끝 표지·번호가 다른 끝 표지는 알리고 무시한다.
   · 요청서 '형식' 의 자리표시 줄(`소제목: (소제목 이름)` 같은 것)만 되풀이한 덩어리는 예시를 되풀이한 것이라 읽지 않는다(`echo`).
-  · 정리: 코드 펜스 줄·굵은 표시(`**`)·제목 기호(`#`)·빈 라벨 줄·덩어리 앞뒤의 라벨 없는 인사 줄(관문의 AI 흘림 규칙이 맨 앞·맨 끝 줄로 알린 것, 최대 `MAX_GREETING_REMOVALS` 줄)을 걷어 내고 걷은 종류와 개수만 `Cleaned` 로 알린다.
+  · 정리: 코드 펜스 줄·굵은 표시(`**`)·제목 기호(`#`)·빈 라벨 줄을 걷어 내고 걷은 종류와 개수만 `Cleaned` 로 알린다.
+  · 덩어리 앞뒤의 인사는 **한 번 걷고 한 번 다시 검사한다**: 관문이 AI 흘림을 맨 앞·맨 끝 줄 하나 안에 통째로 든 것(`edge` 가 head·tail)으로만 알렸고 그 줄이 라벨 없는 줄이며 그 줄만으로도 걸리면(맨 앞 한 줄·맨 끝 한 줄까지)
+    그 줄만 지운 글로 관문을 다시 불러 AI 흘림도 막힘도 없을 때에만 걷은 글을 쓴다. 본문 속·여러 줄에 걸친 흘림·겹쳐 쌓인 인사이거나 걷은 뒤에도 막히면 걷지 않은 글과 처음 판정 그대로 둔다(막힘 = 반려).
   · 제안마다 종류에 맞는 모양을 지켜야 한다(분량·사용자 부탁은 소제목 이름 또는 `소제목: (없음)` 아래 문단, 도입부·시기는 맨 앞 문단, 구조는 새 소제목과 문단, 제목 후보는 한 줄씩). 어긋나면 `ShapeIssue` 를 달고 선택할 수 없다.
   · 제안은 관문을 거친다 — 막힘이 있으면 선택할 수 없다. 확인 권장은 선택할 수 있고 사람이 본다(D-1107).
+  · 읽은 글은 해석하거나 렌더링하지 않고 글자 그대로 담는다 — 날 HTML 태그·`javascript:` 링크·마크다운 링크는 걷지도 표시하지도 않는다(관문이 신호를 주지 않는 것은 화면과 글에 넣는 길의 점검 몫, D-1118 ⑪).
 """
 from __future__ import annotations
 
@@ -25,7 +28,6 @@ from . import request as req
 
 # ---- 한도 -------------------------------------------------------------------------------------------------------------------------------
 MAX_ANSWER_CHARS = rules.REPLY_LIMIT_MAX * req.MAX_ITEMS     # 붙인 답 전체의 상한 — 항목마다 관문이 읽는 가장 긴 답의 합(72,000자). 넘으면 읽지 않는다(결정 D-1118)
-MAX_GREETING_REMOVALS = 4                                    # 덩어리 앞뒤 인사 줄을 걷는 최대 줄 수(관문을 다시 부르는 횟수의 상한)
 MAX_NOTES = 60                                               # 알림 목록의 상한(표지를 잔뜩 넣은 답이 목록을 키우지 않게)
 
 # ---- 읽기 결과의 상태(`Reading.status`) -------------------------------------------------------------------------------------------------
@@ -368,31 +370,61 @@ def _check(text, kind, target, request, profile, paths):
         return _failed_verdict(text)
 
 
+def _view(lines, title):
+    """관문에 넘길 (줄, 글) 목록 — 소제목 없음 줄 같은 지시는 글이 아니라 뺀다."""
+    shown = [(line, line.gate_text(title)) for line in lines]
+    return [(line, text) for line, text in shown if text is not None]
+
+
+def _has_leak(verdict):
+    return any(item.code == rules.CODE_AI_LEAK for item in verdict.findings)
+
+
+def _edge_lines(verdict, view, kind, target, request, profile, paths):
+    """걷어도 되는 줄들 — 관문이 알린 AI 흘림이 **하나도 빠짐없이** 맨 앞 줄(`head`)·맨 끝 줄(`tail`) 하나 안에 통째로 든 것이고, 그 줄이 라벨 없는 줄이며, 그 줄만 따로 넘겨도 AI 흘림이 걸릴 때만(맨 앞 한 줄·맨 끝 한 줄까지).
+    하나라도 어긋나면(본문 속·한 줄뿐인 답·라벨 줄·관문이 말한 자리가 아닌 줄·걸림 목록이 잘린 판정·그 줄만으로는 안 걸리는 줄) 빈 목록 — 아무것도 걷지 않는다.
+    '그 줄만으로는 안 걸린다' 는 이웃 줄과 이어진 여러 줄 맞춤(`저는` 다음 줄 `AI 입니다.`)의 한 조각이라는 뜻이다 — 그 줄만 지우면 남은 조각이 관문을 통과해 버리므로(AI-4 독립 검증) 관문의 `edge` 만 믿지 않고 이 층이 한 번 더 확인한다."""
+    leaks = [item for item in verdict.findings if item.code == rules.CODE_AI_LEAK]
+    if not view or verdict.truncated:
+        return []
+    starts, cursor = [], 0
+    for _line, shown in view:
+        starts.append(cursor)
+        cursor += len(shown) + 1
+    picked = {}
+    for item in leaks:
+        index = bisect.bisect_right(starts, item.start) - 1                # 줄 번호가 아니라 글자 위치로 줄을 찾는다
+        at_head = item.edge == rules.EDGE_HEAD and index == 0
+        at_tail = item.edge == rules.EDGE_TAIL and index == len(view) - 1
+        if not (at_head or at_tail) or view[index][0].labeled:
+            return []
+        picked[index] = view[index][1]
+    for index in sorted(picked):
+        if not _has_leak(_check(picked[index], kind, target, request, profile, paths)):
+            return []
+    return [view[index][0] for index in sorted(picked)]
+
+
 def _gate(lines, spec, request, profile, paths):
-    """덩어리를 관문에 넘기고, 관문이 맨 앞·맨 끝 줄의 AI 흘림으로 알린 **라벨 없는 줄**은 걷고(최대 `MAX_GREETING_REMOVALS` 줄) 다시 넘긴다 → (판정, 남은 줄들, 걷은 줄 수, 관문에 넘긴 글).
-    라벨이 붙은 줄(`문단: …`)은 글 한가운데의 한 문장일 수 있어 걷지 않고 막힘으로 둔다."""
+    """덩어리를 관문에 넘긴다 → (판정, 남은 줄들, 걷은 줄 수, 관문에 넘긴 글).
+    앞 서문·뒤 인사는 **한 번 걷고 한 번 다시 검사한다**: `_edge_lines` 가 걷어도 된다고 한 줄(들)만 지운 글로 관문을 다시 부르고, 다시 본 판정에 AI 흘림도 막힘도 없을 때(통과·확인 권장)에만 걷은 글을 쓴다.
+    걷지 않기로 했거나 걷은 뒤에도 막히면 걷지 않은 글과 처음 판정 그대로 돌려준다(막힘 = 반려) — 걷은 글은 다시 검사해 깨끗하다고 확인한 뒤에만 쓰고, 겹쳐 쌓인 인사 줄을 하나씩 벗겨 내지 않는다."""
     title = spec.kind == req.IMP_TITLE
     kind = rules.KIND_TITLE if title else rules.KIND_BODY
     target = spec.target_chars if spec.target_chars >= 1 else None
-    removed = 0
-    while True:
-        view = [(line, line.gate_text(title)) for line in lines]
-        view = [(line, text) for line, text in view if text is not None]
-        text = "\n".join(shown for _line, shown in view)
-        verdict = _check(text, kind, target, request, profile, paths)
-        if removed >= MAX_GREETING_REMOVALS:
-            return verdict, lines, removed, text
-        starts, cursor = [], 0
-        for _line, shown in view:
-            starts.append(cursor)
-            cursor += len(shown) + 1
-        edge = {bisect.bisect_right(starts, item.start) - 1 for item in verdict.findings if item.code == rules.CODE_AI_LEAK and item.edge in (rules.EDGE_HEAD, rules.EDGE_TAIL)}      # 줄 번호가 아니라 글자 위치로 줄을 찾는다
-        drop = [view[index][0] for index in sorted(edge) if 0 <= index < len(view) and not view[index][0].labeled][:MAX_GREETING_REMOVALS - removed]
-        if not drop:
-            return verdict, lines, removed, text
-        gone = {id(line) for line in drop}
-        lines = [line for line in lines if id(line) not in gone]
-        removed += len(drop)
+    view = _view(lines, title)
+    text = "\n".join(shown for _line, shown in view)
+    verdict = _check(text, kind, target, request, profile, paths)
+    drop = _edge_lines(verdict, view, kind, target, request, profile, paths)
+    if not drop:
+        return verdict, lines, 0, text
+    gone = {id(line) for line in drop}
+    kept = [line for line in lines if id(line) not in gone]
+    kept_text = "\n".join(shown for _line, shown in _view(kept, title))
+    again = _check(kept_text, kind, target, request, profile, paths)
+    if again.blocked or _has_leak(again):
+        return verdict, lines, 0, text
+    return again, kept, len(drop), kept_text
 
 
 # ---- 제안 모양 --------------------------------------------------------------------------------------------------------------------------
@@ -557,6 +589,6 @@ def read_answer(text, request, *, profile=None, local_paths=()):
 
 
 __all__ = [
-    "Block", "CLEANED_LABELS", "Cleaned", "Counts", "MAX_ANSWER_CHARS", "MAX_GREETING_REMOVALS", "NOTE_KINDS", "Note", "PROPOSAL_LABELS", "Part", "Proposal", "Reading", "SHAPE_KINDS", "STATUSES",
+    "Block", "CLEANED_LABELS", "Cleaned", "Counts", "MAX_ANSWER_CHARS", "NOTE_KINDS", "Note", "PROPOSAL_LABELS", "Part", "Proposal", "Reading", "SHAPE_KINDS", "STATUSES",
     "STATUS_EMPTY", "STATUS_NOT_TEXT", "STATUS_OK", "STATUS_TOO_LONG", "STATUS_UNREADABLE", "ShapeIssue", "read_answer",
 ]
