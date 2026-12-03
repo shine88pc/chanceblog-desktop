@@ -19,7 +19,10 @@
 주지 않으면 분량은 `재지 못함(NO_CRITERION)`·구조(2)는 규칙이 없어 `재지 못함(NO_RULE)`·도입부의 '너무 긺' 규칙은 건너뛴다(알림 `PARAGRAPH_LIMIT_SKIPPED`). 제목 길이는 `Materials.title_max_chars`, 없으면 글 모델의 제목 상한(`content.model.MAX_TITLE`)이다.
 
 **큰 글·병적 입력**: 본문이나 제목이 `garbage.MAX_SCAN_CHARS`(10만 자)를 넘으면 분량(1)·제목(10)만 재고 나머지는 `재지 못함(TOO_LONG)` 이다. AI 흘림 표(6)는 `quality_rules` 의 큰 입력 가드를 그대로 따른다 — 글을 `REPLY_LIMIT_MAX` 자씩 줄 경계에서 나눠 걸고,
-`MAX_WHITESPACE_RUN` 자를 넘게 이어진 공백은 줄바꿈 둘로 접어 읽는다(AI 의 답을 막는 AI-4 와 달리 점검표는 글을 막지 않으므로 읽기를 계속한다). 비슷함(9)은 문단이 `MAX_PARAGRAPHS_COMPARED` 개를 넘는 글을 견주지 않는다
+`MAX_WHITESPACE_RUN` 자를 넘게 이어진 공백은 줄바꿈 둘로 접어 읽는다(AI 의 답을 막는 AI-4 와 달리 점검표는 글을 막지 않으므로 읽기를 계속한다). 제목 금칙표(10)는 제목의 공백을 하나로 접고 `quality_rules.reply_limit`(제목)
+이하일 때만 `title_ban_hits` 를 부른다(넘으면 알림 `TITLE_NOT_SCANNED`) — 금지 표현은 그 함수 안에서 제목에만 걸리고 본문에는 `forbidden_hits` 를 부르지 않는다. 그래서 AI-4 의 찾기 함수 셋(`leak_hits`·`title_ban_hits`·`forbidden_hits`)은 늘
+AI-4 두 가드의 한도(읽을 길이 — 제목은 `reply_limit`(제목)·본문은 상한 `REPLY_LIMIT_MAX` — 와 `MAX_WHITESPACE_RUN` 넘는 공백 이음)를 지킨 글만 받는다(정규화로 길어지는 합자 같은 글은 늘어난 뒤 길이가 한도를
+넘을 수 있으나 선형이다) — 시험이 호출마다 지켜본다. 비슷함(9)은 문단이 `MAX_PARAGRAPHS_COMPARED` 개를 넘는 글을 견주지 않는다
 (`check/similarity` 의 문단 모양 견주기가 문단 수에 제곱이라). 이 한계 안에서 시간은 글 길이에 선형이다(시험이 병적 입력으로 잰다).
 
 계약(AI-1b·AI-1c 가 부르는 것) — 이 파일 맨 아래 `__all__` 과 같다:
@@ -735,15 +738,17 @@ def _leak_count(text, markdown_like):
 
 
 def _m_ai_leak(ctx):
+    """AI 의 답을 거르려고 만든 표라 사용자가 일부러 쓴 말('죄송'·'[사진]'·'내용:' 줄 …)에도 걸릴 수 있다 — 그래서 걸려도 '부족' 이 아니라 `참고 신호`(확인해 보라는 뜻, 막지 않는다)이고 AI 도움에도 걸리지 않는다.
+    제목은 길이와 상관없이 같은 조각 읽기로 읽는다(`ctx.too_long` 이 이미 10만 자 위를 걸러 냈다) — 긴 제목을 읽지 않고 '충분' 으로 채우지 않는다."""
     if ctx.empty:
         return _unknown(AI_LEAK, REASON_EMPTY)
     if ctx.too_long:
         return _unknown(AI_LEAK, REASON_TOO_LONG)
     body_total, rules = _leak_count(ctx.body, ctx.markdown_like)
-    title_total, title_rules = _leak_count(ctx.title, ctx.markdown_like) if len(ctx.title) <= _rules.REPLY_LIMIT_MAX else (0, [])
+    title_total, title_rules = _leak_count(ctx.title, ctx.markdown_like)
     total = body_total + title_total
     numbers = sorted(set(rules) | set(title_rules))
-    return _result(AI_LEAK, STATE_LACKING if total else STATE_OK, LEVEL_WARN if total else LEVEL_NONE, gap=total, signals=[f"leak-{number:02d}" for number in numbers],
+    return _result(AI_LEAK, STATE_HINT if total else STATE_OK, gap=total, signals=[f"leak-{number:02d}" for number in numbers],
                    measured=(Value("leak_hits", total),), basis=(Value("quality_rules.AI_LEAK_RULES", len(_rules.AI_LEAK_RULES)),))
 
 

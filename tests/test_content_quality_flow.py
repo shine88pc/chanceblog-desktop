@@ -896,6 +896,88 @@ class PathologicalInputTest(unittest.TestCase):
         report = self.run_all(body)
         self.assertEqual(report.result(q.AI_LEAK).signals, ("leak-05",))
 
+    LOOSE_SECONDS = 8.0                      # 가드 없이 AI-4 의 찾기 함수를 부르면 아래 입력들이 20초 안팎이다 — 가드가 빠지면 잡히고 느린 PC 에서는 흔들리지 않는 느슨한 안전망
+
+    def test_the_two_inputs_that_made_the_other_lane_tables_quadratic_are_read_in_linear_time_through_the_sheet(self):
+        """AI-4 검증이 잰 사실: 줄바꿈이 길게 이어진 글(x 줄바꿈 n개 y)은 두 배마다 약 4배(4.8만 개에 19.7초), 표 11번 `[대상` 되풀이도 두 배마다 약 4배 — 점검표는 가드를 지켜 읽는다."""
+        flood_lines, flood_brackets = "x" + "\n" * 48_000 + "y", "[대상" * 24_000
+        cases = (("줄바꿈 이음", "제목", flood_lines), ("대괄호 되풀이", "제목", flood_brackets), ("제목의 줄바꿈 이음", flood_lines, S.markdown(3)), ("제목의 대괄호 되풀이", flood_brackets, S.markdown(3)),
+                 ("한도 위 줄바꿈 이음 반복", "제목", ("x" + "\n" * 300) * 300), ("한도 딱 맞는 줄바꿈 이음 반복", "제목", ("x" + "\n" * rules.MAX_WHITESPACE_RUN) * 400))
+        for name, title, body in cases:
+            for kind in (NAVER, PAGES):
+                with self.subTest(shape=name, kind=kind):
+                    started = time.perf_counter()
+                    report = q.assess(title, body, kind=kind)
+                    elapsed = time.perf_counter() - started
+                    self.assertLess(elapsed, self.LOOSE_SECONDS, f"{elapsed:.1f}초")
+                    self.assertEqual(len(report.results), 15)
+                    self.assertNotEqual(report.result(q.AI_LEAK).state, UNKNOWN)
+
+    def test_a_flood_of_characters_that_grow_when_normalized_is_read_in_linear_time_too(self):
+        """합자(한 글자가 열여덟 글자로 풀린다)를 읽을 길이 한도까지 채운 글 — 풀린 뒤 길이는 한도를 넘을 수 있어도 선형이다."""
+        started = time.perf_counter()
+        report = q.assess("제목", "ﷺ" * rules.REPLY_LIMIT_MAX + "\n죄송합니다. 다시 쓸게요")
+        self.assertLess(time.perf_counter() - started, self.LOOSE_SECONDS)
+        self.assertEqual(report.result(q.AI_LEAK).signals, ("leak-05",))
+
+    def watch_the_other_lane_tables(self, seen):
+        """AI-4 의 찾기 함수 셋을 그대로 부르되 받은 글을 적어 둔다 — `title_ban_hits` 안에서 `forbidden_hits` 가 받는 것(`TextView`)도 함께."""
+        def watch(real):
+            def wrapper(text, *args, **kwargs):
+                seen.append((real.__name__, text.text if isinstance(text, rules.TextView) else text))
+                return real(text, *args, **kwargs)
+            return wrapper
+        return (mock.patch.object(rules, "leak_hits", watch(rules.leak_hits)), mock.patch.object(rules, "title_ban_hits", watch(rules.title_ban_hits)),
+                mock.patch.object(rules, "forbidden_hits", watch(rules.forbidden_hits)))
+
+    def test_the_table_functions_of_the_other_lane_only_ever_get_a_text_that_kept_to_its_two_guards(self):
+        """AI-4 의 `leak_hits`·`title_ban_hits`·`forbidden_hits` 에는 길이·공백 가드가 없다(가드 `reply_limit`·`has_long_whitespace_run` 은 AI 의 답을 막는 쪽에만 있다) — 점검표는 글을 막지 않으므로 막는 대신
+        같은 한도로 접어서 부른다. 시간이 아니라 모양으로 본다: 부를 때마다 받은 글이 읽을 길이 이하이고 긴 공백 이음이 없어야 한다(느린 PC 에서도 흔들리지 않는다)."""
+        seen = []
+        fake = S.profile(forbidden_phrases=("충격적", "카나리아"))
+        title_limit = rules.reply_limit(rules.KIND_TITLE, None, fake)
+        floods = {"줄바꿈 이음": "x" + "\n" * 48_000 + "y", "대괄호 되풀이": "[대상" * 24_000, "한도 위 줄바꿈 이음 반복": ("x" + "\n" * 300) * 300, "서식 문자를 낀 공백 이음": ("x" + " ​" * 400) * 100,
+                  "줄바꿈 없는 한 줄": "가" * garbage.MAX_SCAN_CHARS, "한도 딱 맞는 이음 반복": ("x" + "\n" * rules.MAX_WHITESPACE_RUN) * 400, "탭과 공백": ("x" + " \t" * 300) * 160}
+        patches = self.watch_the_other_lane_tables(seen)
+        with patches[0], patches[1], patches[2]:
+            for name, flood in floods.items():
+                for place, title, body in (("본문", "제목", flood), ("제목", flood, S.markdown(3))):
+                    with self.subTest(shape=name, place=place):
+                        del seen[:]
+                        q.assess(title, body, profile=fake)
+                        self.assertTrue(any(function == "leak_hits" for function, _ in seen), "표를 한 번도 부르지 않았다 — 시험이 비어 있다")
+                        for function, got in seen:
+                            bound = rules.REPLY_LIMIT_MAX if function == "leak_hits" else title_limit
+                            self.assertLessEqual(len(got), bound, function)
+                            self.assertFalse(rules.has_long_whitespace_run(rules.normalize_for_rules(got)), function)
+
+    def test_a_title_over_the_title_reading_limit_is_not_given_to_the_title_table_at_all(self):
+        seen = []
+        fake = S.profile(forbidden_phrases=("충격적",))
+        patches = self.watch_the_other_lane_tables(seen)
+        with patches[0], patches[1], patches[2]:
+            title = "가" * (rules.reply_limit(rules.KIND_TITLE, None, fake) + 1)
+            report = q.assess(title, S.markdown(3), profile=fake)
+        self.assertEqual([function for function, _ in seen if function != "leak_hits"], [])
+        self.assertIn(q.NOTE_TITLE_NOT_SCANNED, report.result(q.TITLE).notes)
+        self.assertEqual(report.result(q.TITLE).state, LACKING)
+        self.assertIn("title_long", report.result(q.TITLE).signals)
+
+    def test_the_title_table_gets_the_title_in_one_line_and_the_body_never_goes_to_the_forbidden_phrase_table(self):
+        seen = []
+        fake = S.profile(forbidden_phrases=("충격적",))
+        patches = self.watch_the_other_lane_tables(seen)
+        body = S.markdown(3) + "\n\n충격적인 이야기가 본문에 있어요"
+        with patches[0], patches[1], patches[2]:
+            report = q.assess("제목\n\n  둘째 줄\t셋째", body, profile=fake)
+        titles = [got for function, got in seen if function in ("title_ban_hits", "forbidden_hits")]
+        self.assertTrue(titles)
+        for got in titles:
+            self.assertNotIn("\n", got)
+            self.assertNotIn("  ", got)
+            self.assertNotIn("충격적인 이야기", got)
+        self.assertEqual(report.result(q.TITLE).measure("forbidden_hits"), 0, "금지 표현은 제목에만 건다 — 본문에 있어도 제목 지표는 걸리지 않는다")
+
     def test_many_headings_and_many_paragraphs_do_not_make_the_similarity_step_quadratic(self):
         others = tuple(similarity.Comparable(f"다른 {n}", "\n\n".join("나" * (n + 1) for _ in range(900))) for n in range(5))
         started = time.perf_counter()
@@ -1166,7 +1248,7 @@ class DecisionRowTest(unittest.TestCase):
         """감추지 않는다 — 행이 적은 한계(전화·이메일·실명·주소 없음·AI 활용 표시 칸 없음·사용자 거짓 사실·기존 탐지기가 놓치는 비밀 모양)는 코드의 알림 코드·이유 코드·예외 규칙과 같은 말이다."""
         row = self.row()
         for clause in ("전화·이메일·실명·주소를 찾는 점검은 아직 없으며", "제로폭 글자로 가른 AWS 키", "사용자가 거짓 사실을 넣으면 걸리지 않는다", "표시 칸이 없어 늘 재지 못함", "모두 결과의 알림 코드로 알린다",
-                       "줄 끝(CRLF·CR)은 읽기 전에 모두 LF 로 통일한다"):
+                       "줄 끝(CRLF·CR)은 읽기 전에 모두 LF 로 통일한다", "자르는 곳에 걸친 표현은 놓칠 수 있다"):
             self.assertIn(clause, row, clause)
         report = q.assess("제목", S.paragraph(3))
         self.assertIn(q.NOTE_LIMIT_PERSONAL, report.result(q.PRIVACY).notes)
@@ -1175,6 +1257,24 @@ class DecisionRowTest(unittest.TestCase):
         self.assertEqual(q.assess("제목", body).result(q.NO_INVENT).state, LACKING)
         given = q.Materials(user_sentences=(S.CLAIM_VISIT,), experience_given=True)
         self.assertEqual(q.assess("제목", body, materials=given).result(q.NO_INVENT).state, OK)          # 사용자가 넣은 문장과 같은 문장은 따지지 않는다 — 행이 말한 한계다
+
+    def test_the_row_says_how_the_tables_of_the_other_lane_are_kept_inside_their_guards_and_the_code_does_it(self):
+        """AI-4 의 찾기 함수 셋에는 길이·공백 가드가 없다 — 행이 말한 대로 점검표 쪽에서 가드의 한도를 지켜 부르는지(소스에서 부르는 곳과 읽는 한도 상수를 센다)."""
+        row = self.row()
+        for clause in ("`leak_hits`·`title_ban_hits`·`forbidden_hits`", "`reply_limit`·`has_long_whitespace_run`", "`REPLY_LIMIT_MAX` 자 조각으로 나눠 읽고", "`MAX_WHITESPACE_RUN` 넘는 공백을 줄바꿈 둘로 접으며",
+                       "`reply_limit`(제목) 이하일 때만 `title_ban_hits` 를 부른다", "본문에는 쓰지 않는다", "시험은 8초 안전망"):
+            self.assertIn(clause, row, clause)
+        source = SOURCE.read_text(encoding="utf-8")
+        for call in ("_rules.leak_hits(", "_rules.title_ban_hits(", "_rules.reply_limit(_rules.KIND_TITLE", "_rules.REPLY_LIMIT_MAX", "_rules.MAX_WHITESPACE_RUN"):
+            self.assertIn(call, source, call)
+        self.assertNotIn("_rules.forbidden_hits(", source, "금지 표현 표는 `title_ban_hits` 안에서만 — 본문에 직접 걸지 않는다")
+        self.assertEqual(PathologicalInputTest.LOOSE_SECONDS, 8.0)
+
+    def test_the_row_says_the_ai_leak_row_is_only_a_hint_and_the_code_does_it(self):
+        row = self.row()
+        self.assertIn("걸려도 '부족'·'경고' 가 아니라 참고 신호(확인해 보라는 뜻, 막지 않는다)로만 보이고 AI 도움에는 걸리지 않는다", row)
+        item = q.assess("제목", S.paragraph(2) + "\n\n죄송합니다. 다시 쓸게요").result(q.AI_LEAK)
+        self.assertEqual((item.state, item.level, item.ai_help), (HINT, NONE, q.AI_NA))
 
     def test_the_numbers_in_the_row_are_the_numbers_in_the_code(self):
         from chanceblog_desktop.check import claims as existing_claims

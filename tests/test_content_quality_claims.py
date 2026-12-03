@@ -24,7 +24,8 @@ def result(metric, title="제목", body="", **kwargs):
 
 
 class AiLeakTest(unittest.TestCase):
-    """지표 6 — AI 흘림: AI-4 의 `AI_LEAK_RULES` 16줄을 걸고, 마크다운 글에서는 정상 서식인 두 줄(15 굵게·16 제목 줄)을 세지 않는다."""
+    """지표 6 — AI 흘림: AI-4 의 `AI_LEAK_RULES` 16줄을 걸고, 마크다운 글에서는 정상 서식인 두 줄(15 굵게·16 제목 줄)을 세지 않는다.
+    이 표는 AI 의 답을 거르려고 만든 것이라 사용자가 일부러 쓴 말에도 걸릴 수 있다 — 걸려도 `참고 신호`(확인해 보라는 뜻, 막지 않는다)이고 '부족' 도 '경고' 도 아니다."""
 
     def leak(self, body, title="제목", **kwargs):
         return result(q.AI_LEAK, title=title, body=body, **kwargs)
@@ -39,11 +40,30 @@ class AiLeakTest(unittest.TestCase):
             with self.subTest(number=number, bad=bad):
                 item = self.leak(S.paragraph(2) + "\n\n" + bad)
                 self.assertIn(code, item.signals)
-                self.assertEqual((item.state, item.level), (LACKING, WARN))
+                self.assertEqual((item.state, item.level), (HINT, NONE))
                 self.assertEqual(item.gap, item.measure("leak_hits"))
                 self.assertGreaterEqual(item.gap, 1)
                 self.assertNotIn(code, self.leak(S.paragraph(2) + "\n\n" + neighbour).signals)
         self.assertEqual(seen, set(range(1, 15)))
+
+    def test_a_hit_is_only_a_hint_never_a_shortfall_in_every_kind_and_in_the_title_too(self):
+        """사용자가 일부러 쓴 말('죄송'·'[사진]' 표시·'내용:' 줄)에도 걸리므로 '부족'·'경고' 로 올리지 않는다 — 어느 종류·본문·제목에서도 `참고 신호` 이고 AI 도움 보완에도 걸리지 않는다."""
+        wanted = ("죄송합니다. 다시 쓸게요", "사진은 [사진 1] 자리에 넣을 거예요", "내용: 오늘 한 일")
+        for kind in (NAVER, PAGES, BLOGGER):
+            for text in wanted:
+                with self.subTest(kind=kind, text=text):
+                    in_body = self.leak(S.paragraph(2) + "\n\n" + text, kind=kind)
+                    in_title = self.leak(S.paragraph(2), title=text, kind=kind)
+                    for item in (in_body, in_title):
+                        self.assertEqual((item.state, item.level), (HINT, NONE))
+                        self.assertTrue(item.signals)
+                        self.assertEqual(item.ai_help, q.AI_NA)
+        report = q.assess("죄송합니다. 다시 쓸게요", S.markdown(3) + "\n\n죄송합니다. 다시 쓸게요")
+        self.assertNotIn(q.AI_LEAK, report.with_state(LACKING))
+        self.assertIn(q.AI_LEAK, report.with_state(HINT))
+        self.assertNotIn(q.AI_LEAK, q.shortfall_order(report, include_hints=True))
+        self.assertNotIn(q.AI_LEAK, q.MODE_METRIC.values())
+        self.assertNotIn(q.AI_LEAK, [avail.metric for avail in q.mode_availability(report) if avail.available])
 
     def test_the_markdown_marks_count_only_in_a_plain_naver_body(self):
         bold = "**굵게** 쓴 문장"
@@ -70,7 +90,19 @@ class AiLeakTest(unittest.TestCase):
 
     def test_the_title_is_checked_too(self):
         item = self.leak(S.paragraph(3), title="죄송합니다. 다시 쓸게요")
-        self.assertEqual((item.state, item.signals), (LACKING, ("leak-05",)))
+        self.assertEqual((item.state, item.signals), (HINT, ("leak-05",)))
+
+    def test_a_title_longer_than_the_reading_limit_is_still_read_and_never_filled_in_as_sufficient(self):
+        """조각 읽기는 길이와 상관없이 선형이라 긴 제목도 읽는다 — 읽지 않고 '충분' 으로 채우면 제목에 흘림이 있어도 깨끗하다고 말하게 된다."""
+        for title in ("가" * (rules.REPLY_LIMIT_MAX + 500) + " 죄송합니다. 다시 쓸게요", "[대상" * (rules.REPLY_LIMIT_MAX // 3 + 500) + "]", "\n".join(["가" * 300] * (rules.REPLY_LIMIT_MAX // 300 + 5)) + "\nTODO: 나중에"):
+            with self.subTest(size=len(title)):
+                self.assertGreater(len(title), rules.REPLY_LIMIT_MAX)
+                self.assertLessEqual(len(title), garbage.MAX_SCAN_CHARS)
+                item = self.leak(S.paragraph(2), title=title)
+                self.assertEqual(item.state, HINT)
+                self.assertGreaterEqual(item.measure("leak_hits"), 1)
+        clean = self.leak(S.paragraph(2), title="가" * (rules.REPLY_LIMIT_MAX + 500))
+        self.assertEqual((clean.state, clean.measure("leak_hits")), (OK, 0))
 
     def test_several_hits_are_counted_and_the_rule_numbers_are_listed_once_in_order(self):
         body = S.paragraph(2) + "\n\n죄송합니다. 다시 쓸게요\n\nTODO: 나중에 채우기\n\n죄송합니다. 한 번 더"
@@ -99,6 +131,17 @@ class AiLeakTest(unittest.TestCase):
     def test_a_long_whitespace_run_is_folded_and_the_rest_is_still_read(self):
         body = S.paragraph(2) + " " * (rules.MAX_WHITESPACE_RUN * 3) + "\n죄송합니다. 다시 쓸게요"
         self.assertEqual(self.leak(body).signals, ("leak-05",))
+
+    def test_a_run_of_blanks_with_invisible_characters_between_is_one_run_and_the_rest_is_still_read(self):
+        """AI-4 의 `has_long_whitespace_run` 이 고른 모양의 글을 보는 이유와 같다 — 보이지 않는 서식 문자를 끼워 이음을 끊어 놓아도 접힌다(접은 뒤의 글에는 긴 이음이 없다)."""
+        body = S.paragraph(2) + "\n" + " ​" * (rules.MAX_WHITESPACE_RUN * 3) + "\n죄송합니다. 다시 쓸게요"
+        self.assertEqual(self.leak(body).signals, ("leak-05",))
+
+    def test_a_phrase_cut_in_two_by_a_piece_edge_inside_one_very_long_line_is_missed_as_the_row_admits(self):
+        """알려진 한계(결정 D-1117 ⑨) — 줄바꿈 없이 `REPLY_LIMIT_MAX` 자를 넘는 한 줄은 그 자리에서 잘라 읽어 자르는 곳에 걸친 표현은 놓친다. 줄 경계에서 자르는 보통의 글에는 일어나지 않는다."""
+        line = "가" * (rules.REPLY_LIMIT_MAX - 1) + "죄송합니다. 다시 쓸게요"
+        self.assertEqual(self.leak(line).state, OK)
+        self.assertEqual(self.leak("가" * (rules.REPLY_LIMIT_MAX - 1) + " 죄송합니다. 다시 쓸게요").signals, ("leak-05",))          # 자르는 자리가 표현 앞이면 읽힌다
 
     def test_the_basis_is_the_size_of_the_table(self):
         self.assertEqual(self.leak(S.paragraph(2)).basis_value("quality_rules.AI_LEAK_RULES"), len(rules.AI_LEAK_RULES))
