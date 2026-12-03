@@ -10,6 +10,10 @@
   4) 읽을 수 있는 길이를 넘는 답은 읽지 않는다(길이만 본다) — 수백만 자도 순식간.
   5) 금지 표현은 길이 상한(`MAX_FORBIDDEN_PHRASE_CHARS`)을 넘으면 버려진다 — 600자짜리 200개는 판정에 쓰이지 않고(상한이 없으면 수 초에서 십수 초가 걸린다) 상한 안의 것은 빨리 끝난다. 시간이 아니라 결과(`accepted_phrases` 가 비어 있다)로 지킨다.
   6) 이 모듈·`quality_rules`·`reply_gate` 의 설명이 '길이에 비례한다'고 쓰지 않고 '상한을 올리려면 다시 잰다'고 쓴다(비례하지 않는다 — 표 11번 `[대상` 되풀이와 NFKC 정규화는 제곱 꼴이다).
+  7) 시간 칸은 벽시계(`perf_counter`)가 아니라 이 프로세스가 실제로 쓴 CPU 시간(`time.process_time()`)으로 잰다 — 한도 숫자는 그대로다. 다른 프로세스가 CPU 를 나눠 써서 굶는 PC 에서는 벽시계만 부풀어 일이 늘지 않았는데도 거짓으로 빨개졌다
+     (실측: 같은 모양에서 벽시계 2.75초·CPU 0.06초 — 40배 넘게. 3.12 에서 `#newline` 한 칸이 벽시계 8.77초로 한도를 넘어 빨갰는데 같은 모양을 다시 재니 CPU 시간은 0.06~0.08초였다 — 100배가 넘는다.
+     144개 모양 가운데 CPU 시간이 가장 큰 것(`U+0F73`)도 0.6초 안팎이었다). `check_ai_reply` 는 잠자기도 입출력도 없는 순수 계산이라 CPU 시간이 곧 일의 양이다.
+     한계: CPU 시간은 잠자기·입출력 기다림을 못 잰다 — 이 함수에는 그런 것이 없어 지금은 문제가 아니고, 생기면 이 시간 칸으로는 그 멈춤을 못 잡는다. 윈도의 CPU 시간 눈금은 약 16밀리초라 짧은 호출은 0.0 으로 읽히기도 하지만 한도 비교에는 문제가 없다.
 """
 import sys
 import time
@@ -50,9 +54,10 @@ def shapes(size):
 
 
 def timed(reply, **kw):
-    start = time.perf_counter()
+    # 시간은 CPU 시간으로 잰다 — 머리 설명 7)
+    start = time.process_time()
     verdict = reply_gate.check_ai_reply(reply, **kw)
-    return time.perf_counter() - start, verdict
+    return time.process_time() - start, verdict
 
 
 class PathologicalInputsTest(unittest.TestCase):
@@ -117,10 +122,10 @@ class QuadraticShapesAreRefusedBeforeTheRegexTest(unittest.TestCase):
         # 이름의 'linear' 는 옛 이름이다(바꾸지 않는다 — 시험 id 가 그대로여야 한다). 재는 것은 길이에 비례함이 아니라 '가드가 허락하는 입력이면 찾기 함수만 불러도 상한 안에 끝남' 이다
         run = qr.MAX_WHITESPACE_RUN
         reply = ("가" + "\n" * (run - 1) + "제목: 나") * (BODY // (run + 8))
-        start = time.perf_counter()
+        start = time.process_time()
         hits = qr.leak_hits(reply)
         titles = qr.title_ban_hits(reply, forbidden=["나"])
-        self.assertLess(time.perf_counter() - start, LIMIT_SECONDS)
+        self.assertLess(time.process_time() - start, LIMIT_SECONDS)
         self.assertTrue(hits)
         self.assertTrue(titles)
 
@@ -139,10 +144,10 @@ class LongForbiddenPhraseTest(unittest.TestCase):
         text = "a" * 12000
         self.assertEqual(len(set(phrases)), qr.MAX_FORBIDDEN_PHRASES)
         self.assertEqual(qr.accepted_phrases(phrases), ())
-        start = time.perf_counter()
+        start = time.process_time()
         self.assertEqual(qr.forbidden_hits(text, phrases), ())
         _, verdict = timed(text, forbidden=phrases)
-        self.assertLess(time.perf_counter() - start, LIMIT_SECONDS)
+        self.assertLess(time.process_time() - start, LIMIT_SECONDS)
         self.assertNotIn(qr.CODE_FORBIDDEN, verdict.codes())
         self.assertEqual(verdict.verdict, qr.VERDICT_REVIEW)                                 # 한 문단이 12,000자 — 문단 길이 확인 권장만 걸린다
         self.assertEqual(verdict.codes(), (qr.CODE_STRUCTURE,))
