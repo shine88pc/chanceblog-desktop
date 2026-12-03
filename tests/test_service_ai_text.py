@@ -316,26 +316,31 @@ class AdapterTest(Case):
 class NoPartOfThePostTest(unittest.TestCase):
     """보내는 내용을 '글의 일부' 라고 말하는 글이 없다 — 승인은 요청 내용이고 글 문장은 넣지 않는다. 찾는 것은 철자 하나가 아니라 같은 뜻의 말이다: '글'·'본문'·'원고'·'초안'·'게시물'·'게시글'·'포스트' 다음에 (의·을·를·에서 와)
     띄어쓰기·NBSP·줄바꿈 하나·굵게·백틱·따옴표가 끼어도 '일부'·'부분'·'문단'·'단락'(사이에 '내용'·'문장' 이 끼어도)이 오면 걸린다. 승인 밖이라고 말하는 구절과 옛 철자를 이력으로 적은 구절은 `ALLOWED` 에 문장째 적어 두고
-    먼저 지운다 — 그 구절이 문서에서 없어지면 시험이 알려 준다. 이 파일은 찾는 목록에 없다."""
-    MARK = r"""[*_`'"]*"""                                         # 낱말 사이에 낀 굵게·밑줄·백틱·따옴표(`**글의** 일부`)
+    먼저 지운다 — 그 구절이 문서에서 없어지면 시험이 알려 준다. 이 파일은 찾는 목록에 없다.
+    같은 약속의 다른 면(12f) — '글 문장은 보내지 않는다' 가 접속을 말하는 자리(보안 문서 표 행·`net/endpoints.py` 주석·`capabilities.py` 주석·D-1110 ④)에 글자 그대로 있고, AI 를 말하는 줄('AI' 한 낱말이 든 줄과
+    요청서 문서의 모든 줄)에 글(본문)을 보낸다는 말이 없다는 것은 `test_the_places_that_say_what_the_connection_sends_…` 가 본다."""
+    MARK = r"""[*_`'"\u200b\u200c\u200d\u2060\ufeff]*"""                     # 낱말 사이에 낀 굵게·밑줄·백틱·따옴표·보이지 않는 공백(너비 0 — `**글의** 일부`·글\u200b의 일부)
     GAP = MARK + r"[^\S\r\n]*(?:\r?\n[^\S\r\n]*)?" + MARK            # 낱말 사이: 띄어쓰기·NBSP·탭·전각 공백 몇 칸과 줄바꿈 하나까지(빈 줄은 문단이 바뀐 것이라 넘지 않는다)
     HEAD = r"(?:(?<![가-힣])글|본문|원고|초안|게시물|게시글|포스트)"       # 낱말 '글'(앞에 한글이 붙은 '한글'·'머리글' 은 아니다)과 글을 뜻하는 말
-    BAD = re.compile(HEAD + MARK + r"(?:의|을|를|에서)?" + GAP + r"(?:(?:내용|문장)" + MARK + r"(?:의|을|를)?" + GAP + r")?(?:일부(?!러)|부분|문단|단락)")
+    BAD = re.compile(HEAD + MARK + r"(?:의|을|를|에서)?" + GAP + r"(?:(?:중에서|중|가운데)" + GAP + r")?(?:(?:내용|문장)" + MARK + r"(?:의|을|를)?" + GAP + r")?(?:일부(?!러)|부분|문단|단락)")
     ALLOWED = ("글 문단 보내기는 072 승인 밖이다", "글 문단 보내기는 072 승인 밖이라 새 번호가 필요하다", "글 문단 보내기는 072 승인 밖이라 하려면 새 번호가 필요하다",
                "글 문단을 보내는 일은 072 승인 밖이라 새 번호가 필요하다", "자동 전환·글 문단 보내기·의존성",
                "'글의 일부' 라고 적은 곳이 여덟 군데 있었다", "'글의 일부를 보낸다' 는 말이 없음", "이름표가 '글의 일부를 보낸다' 고 말하던 것")
     FILES = ("src/chanceblog_desktop/capabilities.py", "src/chanceblog_desktop/net/endpoints.py", "src/chanceblog_desktop/net/client.py", "src/chanceblog_desktop/service/connections.py",
              "src/chanceblog_desktop/service/quota.py", "src/chanceblog_desktop/service/format.py", "src/chanceblog_desktop/ui/adapters.py", "src/chanceblog_desktop/ui/core/text.py",
-             "src/chanceblog_desktop/ui/core/services.py", "src/chanceblog_desktop/ui/core/open_state.py", "packaging/pkgcommon.py", "docs/SECURITY.md", "docs/ARCHITECTURE.md",
+             "src/chanceblog_desktop/ui/core/services.py", "src/chanceblog_desktop/ui/core/open_state.py", "packaging/pkgcommon.py", "docs/SECURITY.md", "docs/ARCHITECTURE.md", "docs/AI_REQUEST.md",
              "README.md", "tests/test_ui_opencard.py", "tests/test_net_ai_assist_endpoint.py", "tests/test_service_gemini_ledger.py")
     SAYS = tuple(head + particle + gap + tail                    # 찾는 틀 자신의 시험 — 이 말들은 모두 걸려야 한다(찾는 글은 이어 붙여 만들어 이 파일 자신은 걸리지 않는다)
                  for head in ("글", "본문", "원고", "초안", "게시물", "게시글", "포스트")
                  for particle in ("", "의", "을", "를", "에서")
                  for gap in ("", " ", "  ", chr(0xA0), chr(0x3000), "\t", "\n", " \r\n  ")                      # 없음·한 칸·두 칸·NBSP·전각 공백·탭·줄바꿈·줄바꿈과 들여쓰기
-                 for tail in ("일부", "부분", "문단", "단락", "내용의 일부", "내용 부분", "문장 단락"))
-    MARKED = ("**글의** 일부", "`글` 일부", "'글'의 일부", '"글" 부분', "_글_ 문단", "**본문** 일부", "글**의** 부분", "글의 `일부`", "글의 **일부**", "포스트의 일부")
+                 for tail in ("일부", "부분", "문단", "단락", "내용의 일부", "내용 부분", "문장 단락")) + tuple(
+        head + " " + middle + " " + tail                        # 글 중 일부·글 가운데 부분 꼴(12f)
+        for head in ("글", "본문", "원고", "초안", "게시물", "게시글", "포스트") for middle in ("중", "중에서", "가운데") for tail in ("일부", "부분", "문단", "단락"))
+    MARKED = ("**글의** 일부", "`글` 일부", "'글'의 일부", '"글" 부분', "_글_ 문단", "**본문** 일부", "글**의** 부분", "글의 `일부`", "글의 **일부**", "포스트의 일부",
+              "글" + chr(0x200B) + "의 일부", "글의" + chr(0x200B) + " 일부", "본문" + chr(0x2060) + " 부분")                # 보이지 않는 공백이 끼어도(12f)
     FINE = ("글 문장은 넣지 않는다", "글 문장을 넣지 않는다", "'글 문장' 은 넣지 않는다", "글 내용은 보내지 않는다", "글에서 일부러 줄인 값", "한글 일부", "한글 부분", "머리글 단락", "글자 일부",
-            "글 목록의 일부", "일부 글", "(글) 일부", "글\n\n일부 항목")
+            "글 목록의 일부", "일부 글", "(글) 일부", "글\n\n일부 항목", "글 중심 부분", "한글 중 일부", "본문 중심 단락")
 
     @classmethod
     def found(cls, text):
@@ -353,7 +358,7 @@ class NoPartOfThePostTest(unittest.TestCase):
                 self.assertEqual(self.found(sentence), [])
                 self.assertFalse(("글" + " " + "일부") in sentence, "옛 철자는 허용하지 않는다")
                 self.assertNotEqual(self.found(sentence[:-1]), [], "허용 구절은 문장 끝까지 맞아야 한다 — 한 글자만 짧아도 걸린다")
-        self.assertTrue({"src/chanceblog_desktop/net/endpoints.py", "docs/SECURITY.md"} <= set(self.FILES))                # 소스 주석과 보안 문서 표는 찾는 목록에서 빠지지 않는다
+        self.assertTrue({"src/chanceblog_desktop/net/endpoints.py", "docs/SECURITY.md", "docs/AI_REQUEST.md"} <= set(self.FILES))                # 소스 주석·보안 문서 표·요청서 문서는 찾는 목록에서 빠지지 않는다
         for name in self.FILES:
             with self.subTest(file=name):
                 self.assertEqual(self.found((ROOT / name).read_text(encoding="utf-8")), [], name)                        # 글 전체를 오류 글에 싣지 않으려고 걸린 구절만 낸다
@@ -372,6 +377,63 @@ class NoPartOfThePostTest(unittest.TestCase):
         for sentence in self.ALLOWED:
             with self.subTest(allowed=sentence):
                 self.assertTrue(sentence in everything, "문서에서 없어진 구절은 허용 목록에서도 뺀다")
+
+    # ---- 접속(`ai_assist`)이 무엇을 보내는지 말하는 자리(12f, 안전·시험 검증 Q6) — 약속 절을 지우거나 '글 전체를 보낸다'·'본문을' 로 바꿔도 6개 모듈 224개 시험이 초록이던 틈 ----------------
+    PROMISES = (                                              # (파일, 그 자리를 찾는 줄 머리, 그 줄이 글자 그대로 가져야 하는 구절)
+        ("docs/SECURITY.md", "| `ai_assist` | `NET_AI_ASSIST` |", "요청 내용(주제·키워드·적어 둔 사실 등, 글 문장은 보내지 않는다)을 보내고 보완 글을 돌려받는다"),
+        ("src/chanceblog_desktop/net/endpoints.py", "# AI 보조(`ai_assist`, AI-2a", "Gemini 에 요청 내용(주제·키워드·적어 둔 사실 등, 글 문장은 넣지 않는다)을 보내 보완 글을 받는"),
+        ("src/chanceblog_desktop/net/endpoints.py", "# AI 보조(AI-2a, D-1110)", "Gemini 에 요청 내용(글 문장은 넣지 않는다)을 보내 보완 글을 받는다"),
+        ("src/chanceblog_desktop/capabilities.py", "AI 보조 접속 스위치 하나(`NET_AI_ASSIST`", "요청 내용(주제·키워드·소제목 이름·적어 둔 사실·시기 신호·세부 요청 글 — 글 문장은 넣지 않는다)을 Gemini 에 보내 보완 글을 받는"),
+        ("src/chanceblog_desktop/capabilities.py", "NET_AI_ASSIST = False", "요청 내용을 Gemini 에 보내 보완 글 받기 — 글 문장은 보내지 않는다"),
+    )
+    D1110_PROMISE = "이 길로 밖에 나가는 것은 사용자가 쓴 내용이다 — 주제·키워드·소제목 이름·적어 둔 사실·앱이 만든 시기 신호·세부 요청 글(글 문장은 넣지 않는다 — 072 승인 범위)"       # D-1110 ④ — 화면 글은 tests/test_ui_opencard.py 가 이미 같은 약속을 못박는다
+    AI_WORDS = re.compile(r"ai_assist|NET_AI_ASSIST|AI 보조|Gemini|(?<![A-Za-z])AI(?![A-Za-z])|제미나이|구글|요청서")                      # AI 를 말하는 줄(접속 틀 이름·'AI' 한 낱말·제미나이·구글·요청서) — 요청서 문서는 모든 줄을 본다
+    KIND = r"(?:전체|전문|내용|문장|문단|단락|일부|부분)"
+    POST_PARTICLE = r"(?:의|을|를|은|는|도)?"
+    TARGET = r"(?:(?:AI|Gemini|구글|제미나이|요청서?)" + MARK + r"(?:" + GAP + r"(?:에게|에|로|으로))?" + GAP + r")"
+    SEND = (r"(?:내보내|내보낸|보내|보낸|보냅|보낼|넘기|넘긴|넘겨|넘깁|넘길|전송|전달|넣|담|싣|실어)"
+            r"(?!지|으면 안|을 수 없|서는 안|선 안|면 안|는 (?:길|일|곳)(?:은|이) 없| 수(?:는)? 없| 일(?:은|이) 없)")                              # 부정('보내지 않는다'·'넣으면 안 된다'·'보내는 길은 없다'·'보낼 수 없다')은 지나간다
+    SENT = re.compile(HEAD + MARK + POST_PARTICLE + GAP + r"(?:" + KIND + MARK + POST_PARTICLE + GAP + r")?" + TARGET + r"?(?:그대로" + GAP + r")?" + SEND)
+    SENDS = ("글 전체를 보낸다", "본문을 보낸다", "본문을 Gemini 에 보낸다", "초안을 AI 에 그대로 보낸다", "원고 전체를 넘긴다", "글 문장을 넣는다", "글 전체를 AI 에게 전송한다", "게시글의 내용을 보내고",
+             "**본문**을 보낸다", "글\n전체를 보낸다", "글" + chr(0x200B) + " 전체를 보낸다", "초안 전문을 Gemini 에 전달한다", "포스트를 AI 에 담아 보낸다", "글 문단을 구글 로 내보낸다", "글 문장을 요청에 넣는다",
+             "글 전체를 보내고 보완 글을 돌려받는다", "글 전체를 AI 에 보냅니다", "본문 전체를 Gemini 에 보낼 수 있다", "초안 전체를 AI 에 넘깁니다", "글 전체를 AI 에 넘길 수 있다")
+    NOT_SENDS = ("글 문장은 보내지 않는다", "글 문장은 넣지 않는다", "글 문장은 보내지 않아요", "글 문장을 넣지 않는다", "글 내용은 보내지 않는다", "요청 내용을 보내고 보완 글을 돌려받는다", "보내는 본문은 길마다 한도",
+                 "JSON 본문 64 KiB 이하", "받는 본문 상한", "글을 밖으로 보내는 일 허용", "한글을 보낸다", "머리글을 넣는다", "글자를 보낸다", "글 문장을 넣으면 안 된다", "글 문장을 넣을 수 없다", "본문을 보내서는 안 된다",
+                 "본문이 있는 길의 Content-Type", "글 문장은 AI 에 보내지 않는다", "읽은 글을 AI 에 보내는 길은 없다", "글을 AI 에 보낼 수 없다", "글을 AI 에 보낼 수는 없다", "글을 AI 에 보낼 일은 없다",
+                 "글 전체를 AI 에 보내지 않습니다", "글 문장을 AI 에 넘기는 일은 없다", "글을 AI 에 보내선 안 된다")
+
+    @classmethod
+    def sent(cls, text):
+        """글(본문)을 보낸다·넣는다고 말하는 구절들(없으면 빈 목록) — 허용 구절은 먼저 지운다. 부정('보내지 않는다')은 지나간다."""
+        for sentence in cls.ALLOWED:
+            text = text.replace(sentence, chr(0))
+        return [match.group(0) for match in cls.SENT.finditer(text)]
+
+    def test_the_places_that_say_what_the_connection_sends_promise_no_post_sentences_and_none_says_the_post_is_sent(self):
+        self.assertEqual([said for said in self.SENDS if not self.sent(said)], [], "찾는 틀이 글을 보낸다는 말을 놓친다")
+        self.assertEqual([fine for fine in self.NOT_SENDS if self.sent(fine)], [], "찾는 틀이 약속이나 다른 말을 잘못 잡는다")
+        for name, head, promise in self.PROMISES:                  # ① 약속이 글자 그대로 있다 — 지우거나 '글 전체를 보낸다' 로 바꾸면 빨강
+            with self.subTest(file=name, head=head):
+                lines = [line for line in (ROOT / name).read_text(encoding="utf-8").split("\n") if head in line]
+                self.assertEqual(len(lines), 1, f"{name}: '{head}' 가 든 줄이 {len(lines)}개다 — 이 시험의 PROMISES 줄 머리와 문서·소스를 함께 맞춘다")
+                self.assertIn(promise, lines[0], f"{name}: 접속이 무엇을 보내는지 말하는 줄에서 '글 문장은 보내지(넣지) 않는다' 약속이 바뀌었거나 빠졌다 — 072 승인은 요청 내용이고 글 문장은 넣지 않는다: {lines[0].strip()[:90]}")
+        rows = {}
+        for line in (ROOT / "docs" / "DECISIONS.md").read_text(encoding="utf-8").split("\n"):
+            match = re.match(r"\| (D-111[0-2]) \|", line)
+            if match:
+                rows[match.group(1)] = line
+        self.assertIn(self.D1110_PROMISE, rows["D-1110"], "D-1110 ④ 의 약속('이 길로 밖에 나가는 것은 사용자가 쓴 내용이다 — … 글 문장은 넣지 않는다 — 072 승인 범위')이 바뀌었거나 빠졌다")
+        scanned = 0
+        for name in self.FILES:                                     # ② AI 를 말하는 줄(요청서 문서는 모든 줄)에는 글(본문)을 보낸다·넣는다는 말이 없다
+            for number, line in enumerate((ROOT / name).read_text(encoding="utf-8").split("\n"), 1):
+                if name == "docs/AI_REQUEST.md" or self.AI_WORDS.search(line):
+                    scanned += 1
+                    with self.subTest(file=name, line=number):
+                        self.assertEqual(self.sent(line), [], f"{name}:{number}: AI 를 말하는 줄이 글(본문)을 보낸다·넣는다고 말한다 — 072 승인은 요청 내용이고 글 문장은 넣지 않는다")
+        self.assertGreaterEqual(scanned, 300, "AI 를 말하는 줄을 거의 못 찾았다 — 이 시험의 AI_WORDS 와 FILES 를 함께 맞춘다")
+        for key, line in rows.items():
+            with self.subTest(row=key):
+                self.assertEqual(self.sent(line), [], f"docs/DECISIONS.md {key} 이(가) 글(본문)을 보낸다·넣는다고 말한다")
 
 
 class DocFactsTest(unittest.TestCase):
