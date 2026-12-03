@@ -529,7 +529,7 @@ D-18 은 14항목이고 아래는 이를 하위 기능까지 풀어 25줄로 적
 - **D-1066 되돌리기의 범위** — 고치는 동안 `처음 상태로`·Ctrl+Z 만. `처음 상태로` 는 고친 칸마다 한 번의 편집으로 바꾸므로 제목 칸과 본문 칸에서 **각각** Ctrl+Z 한 번에 그 칸의 방금 고친 글로 돌아간다(칸마다 따로 쌓이는 기록이라 한 번에 두 칸이 같이 돌아오지는 않는다). 저장 뒤 '이전 판으로' 는 하지 않는다(10-9). 근거: 변경 최소화(서비스에 읽는 길이 없다).
 - **D-1067 같은 제목 안내와 복제** — 10-6. 안내만 하고 막지 않는다. 근거: 사용자 선택을 막지 않는 안전한 기본값.
 - **D-1068 가짜 공급자와 허용 목록·감시 표** — 가짜 공급자가 같은 약속(거절 차례·되돌아가는 플랫폼·분량 숫자)을 지키는지 열세 상태×여덟 요청으로 견주고, 어댑터의 정확히 같음 허용 목록·감시 표·1b 문서의 '열다섯' 시험을 새 사실로 갱신했다(단언은 늘리기만). 근거: 회귀시험 우선.
-- **D-1069 하지 않은 것·병합 접점·한계** — 10-9. 지우기·되살리기·이전 판으로·진행 안내 막대·입력 칸 정리·초안에서 글 검토로 잇기·이동 규칙은 이 단계 밖이다. 이동 규칙(NAV)과 겹치는 곳은 `shell.py` 의 세 줄(`escape` 첫 줄·`drf_save_shortcut` 첫 줄·`_show_leave_choices` 첫 줄)과 `app_state.leave_guard` 한 곳뿐이다.
+- **D-1069 하지 않은 것·병합 접점·한계** — 10-9. 지우기·되살리기·이전 판으로·진행 안내 막대·입력 칸 정리·초안에서 글 검토로 잇기·이동 규칙은 이 단계 밖이다. 이동 규칙(NAV)과 겹치는 곳은 10-12 의 '더한 곳' 이 전부다 — `shell.py` 네 곳(`escape` 첫 줄·`drf_save_shortcut` 첫 줄·`_show_leave_choices` 첫 줄·`go()` 맨 위의 '저장이 도는 중이면 안내만' 한 블록)·`app_state.py` 의 `leave_guard` 한 갈래와 `nav` 의 '고친 곳이 있는데 `force` 가 아니면 가지 않는다'·`nav_root.py` 의 `surface_unsaved`·`root_dialog` 한 갈래씩과 `park_post`·`_posts` 의 `force=True`·`resume_open` 의 '고치는 글이 있으면 그대로' 한 줄.
 
 ### 10-11. 시험 매트릭스 (글 고치기)
 
@@ -561,6 +561,7 @@ D-18 은 14항목이고 아래는 이를 하위 기능까지 풀어 25줄로 적
 | E22 | 읽기 슬롯의 예상 못 한 오류에도 고친 글과 친 글이 남는다 — 오류 카드에서 다시 읽으면 편집 카드와 글이 돌아온다 · 고친 곳이 없던 편집은 전처럼 닫는다 | 컨트롤러 · 화면 | 글 고치기 | `PostEditRecoverQtTest` |
 | E23 | 문장이 가리키는 단추 이름이 그 문장이 뜨는 화면에 실제로 있다(승인된 글 화면·막힘 카드 화면·올리다 실패한 화면) | 화면 | 글 고치기 | `PostEditFixSentenceScreenQtTest` |
 | E24 | 메뉴 누름·Ctrl+S 가 확인창과 겹치는 곳 — 열린 저장 확인창 위의 두 번째 Ctrl+S 는 저장하지 않고 창이 그대로다 · 검토가 도는 중의 메뉴 누름은 고치기 보호가 막지 않는다 · 메뉴 확인창이 떠 있을 때의 창 닫기·승인 확인창 위의 창 닫기·닫기 모양 확인창의 Esc | 화면 · 셸 | 글 고치기 | `PostEditNavPressQtTest` |
+| E25 | 쓰기 세대 번호(NAV 의 `이어서 보기` 방어)를 글 고치기의 저장이 지킨다 — 끝나는 네 길(저장됨·저장 못 함·취소됨·예상 못 한 오류)마다 한 번 오르고 읽기에는 오르지 않는다 · 저장한 뒤에는 따로 둔 옛 검토 결과가 돌아오지 않고 한 줄이 이유를 말한다 · 검토 결과가 떠난 사이나 다른 글의 고치는 카드가 떠 있는 동안 도착해도 칸의 글·고친 표시·승인에 닿지 않는다 · 같은 글의 결과는 고치는 동안 승인을 못 열고 저장하면 사라진다 · 초안 만들기의 '만드는 중' 규칙(`surface_busy`)은 글 고치기에 걸리지 않는다 · 소스: 세 끝남이 갈래 전에 한 번 올리고 셸이 취소도 같은 끝남으로 보낸다 | 컨트롤러 · 소스 | 글 고치기 | `PostEditEpochTest` `PostEditNavArrivalTest` `PostEditNavMoveTest` `PostEditNavSourceTest` |
 
 ### 10-12. 이동 규칙(NAV)과 만나는 곳 — 어느 길로 나가든 고친 글은 한 번만 묻고 사라지지 않는다
 
@@ -571,12 +572,16 @@ D-18 은 14항목이고 아래는 이를 하위 기능까지 풀어 25줄로 적
 | 다른 메뉴를 누름 | `AppState.leave_guard`(셸 `go`) | `계속 고치기` — 아무것도 안 바뀐다(화면·칸의 글·선택 표시 그대로) · `저장 안 하고 나가기` — 고침을 버리고(서비스에 쓰지 않는다) 글을 읽기 모양으로 따로 두고 간다(`park_post` 가 `close_post(force=True)`) · `저장` — 저장이 끝난 뒤에 간다(되돌아갈 플랫폼은 확인창 글에 적혀 있어 한 번 더 묻지 않는다) | `PostEditNavAskTest` `PostEditNavMoveTest` `PostEditNavAskQtTest` `PostEditNavLeaveQtTest` |
 | 같은 메뉴를 다시 누름 | `AppState.root_guard`(셸 `go` — 다른 메뉴 질문이 없을 때만) | 같은 확인창 · `계속 고치기` 는 같다 · `저장 안 하고 나가기`·`저장` 뒤에는 목록으로 간다(`to_root` → `nav_root._posts` 가 `close_post(force=True)`) — `이어서 보기` 줄은 두지 않는다(일부러 목록으로 왔다) | `PostEditNavAskTest` `PostEditNavMoveTest` `PostEditNavAskQtTest` `PostEditNavLeaveQtTest` |
 | Esc | 셸 `escape()` 첫 줄(`post_edit_escape`) | 고치는 중이면 `취소` 와 같다: 고친 곳이 있으면 같은 세 갈래(확인창이 떠 있을 때의 Esc 는 `계속 고치기`)·없으면 편집 모드만 닫고 글 상세는 그대로 · 읽는 중이면 읽기를 그만둔다 · 고치지 않는 글 상세의 Esc 는 NAV 의 규칙대로 목록으로 간다 | `PostEditNavEscapeQtTest` |
-| `이어서 보기` | `nav_root.resume_open` | 따로 둔 글(`ResumePost`)에는 편집·승인 상태를 넣을 칸이 없다 — 늘 읽기 모양이고, 저장했으면 새 판에 승인은 풀린 채이며 옛 검토 결과는 없다. 고치는 글이 있으면 아무것도 열지 않는다(`busy`) | `PostEditNavMoveTest` `PostEditNavResumeGuardTest` `PostEditNavLeaveQtTest` `PostEditNavSourceTest` |
+| `이어서 보기` | `nav_root.resume_open` | 따로 둔 글(`ResumePost`)에는 편집·승인 상태를 넣을 칸이 없다 — 늘 읽기 모양이고, 저장했으면 새 판에 승인은 풀린 채이며 옛 검토 결과는 없다. 고치는 글이 있으면 아무것도 열지 않는다(`busy`). 받아 둔 검토 결과는 쓰기 세대 번호가 따로 둘 때와 같을 때만 되돌린다 — 글 고치기의 저장도 그 번호를 올린다(아래 '쓰기가 끝나는 곳과의 겹침') | `PostEditNavMoveTest` `PostEditNavResumeGuardTest` `PostEditNavLeaveQtTest` `PostEditNavSourceTest` `PostEditEpochTest` |
 | 저장이 도는 중 | 셸 `go` 첫 줄(`pending_edit`) | 어느 메뉴도(같은 메뉴 포함) 확인창 없이 안내('다른 일을 하는 중이에요. 끝난 뒤 다시 눌러 주세요.')만 한다 — 쓰는 도중의 글을 버리는 길이 없다. 끝난 뒤 다시 누른다(확인창의 `저장` 으로 시작한 저장은 끝나면 스스로 이어서 간다) | `PostEditNavLeaveQtTest` `PostEditNavSourceTest` |
 | 저장이 실패함 | 셸 `_show_posts_write_failed` | 움직이지 않는다 — 이유는 편집 카드 안에 남고 칸의 글은 그대로다. 나가려던 일은 그만두고(나중의 평범한 저장이 옛 '나가려던 일' 을 이어 하지 않는다) 고친 곳이 있으니 다음 누름은 다시 묻는다 | `PostEditNavMoveTest` `PostEditNavLeaveQtTest` |
 | 그 밖의 직접 호출 | `AppState.nav`·`to_root` | 고친 곳이 있는데 `force` 가 아니면 가지 않는다(False — 아무것도 바꾸지 않는다). `nav` 의 약속(옮겼나 — 같은 메뉴는 `force` 여도 False)은 그대로다. `force` 로만 가고 그때는 편집이 함께 끝난다 — 부른 쪽이 먼저 물었다는 뜻이다 | `PostEditNavAskTest` `PostEditNavMoveTest` `PostEditNavSourceTest` |
 
 **한 번만 묻는 순서.** 셸 `go()` 는 먼저 다른 메뉴 질문(`leave_guard`)을 보고 그것이 없을 때만 같은 메뉴 질문(`root_guard`)을 본다. 두 질문은 한 번의 누름에 하나만 답한다(시험이 여덟 메뉴 모두에서 둘 중 하나만 답하는지 본다). 확인창에서 고른 뒤의 이동은 `go(key, force=True)` 한 곳이라 다시 묻지 않는다. 글 고치기의 확인창에는 NAV 의 `root` 표시가 없어 셸이 Seed·블로그 확인창이 아니라 글 고치기의 것(`posts_edit`)으로 보낸다.
+
+**쓰기가 끝나는 곳과의 겹침.** NAV 의 `이어서 보기` 는 따로 둘 때와 **같은 쓰기 세대 번호**(`posts.epoch`)일 때만 받아 둔 검토 결과를 되돌린다 — 번호가 달라졌으면 되돌리지 않고 '그 사이 글이 바뀌었을 수 있어서 …' 한 줄(`navroot_resume_changed`)만 보인다. 그래서 새로 더하는 쓰기는 끝날 때 이 번호를 올려야 하고, 글 고치기의 저장도 끝나는 네 길 모두 한 번씩 올린다: 저장됨(`apply_write_ok`) · 저장 못 함(`apply_write_failed`) · 취소됨(셸의 `_on_posts_write_cancelled` 가 `apply_write_failed(None)` 으로 끝낸다) · 예상 못 한 오류(`apply_write_unexpected`). 읽기(목록·글·고치려고 원고를 읽기)에는 오르지 않는다.
+검토 결과가 도착하는 곳도 겹친다 — 보던 글을 떠난 사이나 다른 글을 열어 고치는 중에 먼저 보던 글의 검사가 끝나면 컨트롤러가 그 결과를 받지 않고 `navroot_review_away` 한 줄만 보이며, 고치던 칸·고친 표시·승인에는 닿지 않는다. 같은 글의 결과가 고치는 카드가 떠 있는 동안 닿으면(검토가 도는 중에는 `글 고치기` 가 시작되지 않으므로 일이 끝난 뒤 화면이 결과를 받기 전의 짧은 틈에서만 생긴다) 받아 두되 고치는 동안 승인은 시작되지 않고(`_start` 가 막는다) 저장하면 사라진다.
+NAV 의 '만드는 중이면 같은 메뉴를 다시 눌러도 첫 화면으로 가지 않는다'(`surface_busy`)는 초안 작성만 본다 — 글 고치기에서는 저장이 도는 중에도 막는 것이 '고친 곳이 있다'(`surface_unsaved`)와 셸의 첫 줄이다. 시험: `PostEditEpochTest` `PostEditNavArrivalTest` `PostEditNavMoveTest` `PostEditNavSourceTest`.
 
 **NAV 쪽에 더한 곳(이 갈래의 몫).** `shell.py` `go()` 맨 위의 '저장이 도는 중이면 안내만' 한 블록 · `app_state.py` `nav()` 의 '고친 곳이 있는데 `force` 가 아니면 가지 않는다' · `nav_root.py` 의 `surface_unsaved`·`root_dialog` 의 글 검토 한 갈래씩과 `park_post`·`_posts` 의 `force=True`·`resume_open` 의 '고치는 글이 있으면 그대로' 한 줄. NAV 의 첫 화면 규칙·`이어서 보기` 줄의 모양·Seed·블로그 확인창은 바꾸지 않았다.
 

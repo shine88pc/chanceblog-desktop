@@ -6,6 +6,7 @@
   3) 이 갈래의 결정 D-1060–D-1069 가 문서와 결정 기록에 하나씩 있고 자기 구간을 넘지 않는다.
   4) 문서가 말하는 사실이 코드와 같다: 밖으로 나간 상태 여섯·어댑터가 부르는 서비스 함수 열일곱·병합 접점이라고 적은 셸의 세 줄과 `leave_guard` 한 곳이 실제로 있다·옛 문서 줄이 사실대로 바로잡혔다.
   5) 이동 규칙(NAV)과 만나는 곳(10-12): 길마다 한 줄씩 있고 줄이 적은 시험 이름이 실제로 있는 시험 클래스다.
+  6) 10-12 의 '쓰기가 끝나는 곳과의 겹침' 문단(쓰기 세대 번호·도착하는 검토 결과)이 말하는 시험 클래스·컨트롤러 함수·셸 함수·안내 문장이 실제로 있다.
 """
 import ast
 import re
@@ -176,6 +177,27 @@ class PostEditDocumentFactsTest(unittest.TestCase):
                     self.assertGreaterEqual(classes[name][1], 1)
         self.assertIn("고친 곳이 저장되지 않았으면 어느 길로 나가려 해도 세 갈래 확인창", section)
         self.assertIn("한 번만 묻는다", section)
+
+    def test_the_write_generation_paragraph_of_the_contact_section_names_real_classes_functions_and_sentences(self):
+        """10-12 의 '쓰기가 끝나는 곳과의 겹침' 문단 — 말하는 시험 클래스·컨트롤러 함수·셸 함수·안내 문장이 실제로 있다(문서가 지어낸 이름이 없다)."""
+        section = self.doc[self.doc.index("### 10-12."):]
+        paragraph = section[section.index("**쓰기가 끝나는 곳과의 겹침.**"):].split("\n\n", 1)[0]
+        classes = defined_classes()
+        for name in ("PostEditEpochTest", "PostEditNavArrivalTest", "PostEditNavMoveTest", "PostEditNavSourceTest"):
+            self.assertIn(f"`{name}`", paragraph)
+            self.assertGreaterEqual(classes[name][1], 1, name)
+        controller = (ROOT / "src" / "chanceblog_desktop" / "ui" / "core" / "posts_view.py").read_text(encoding="utf-8")
+        for name in ("apply_write_ok", "apply_write_failed", "apply_write_unexpected"):
+            self.assertIn(f"`{name}`", paragraph)
+            self.assertIn(f"def {name}(", controller)
+        for needle in ("posts.epoch", "navroot_resume_changed", "navroot_review_away", "_on_posts_write_cancelled", "apply_write_failed(None)", "surface_busy", "surface_unsaved"):
+            self.assertIn(needle, paragraph)
+        self.assertIn("def _on_posts_write_cancelled(", (ROOT / "src" / "chanceblog_desktop" / "ui" / "qt" / "post_flow.py").read_text(encoding="utf-8"))
+        texts = (ROOT / "src" / "chanceblog_desktop" / "ui" / "core" / "nav_text.py").read_text(encoding="utf-8")
+        for key in ("navroot_resume_changed", "navroot_review_away"):
+            self.assertIn(f'"{key}"', texts)
+        resume_row = next(line for line in section.splitlines() if line.startswith("| `이어서 보기` |"))
+        self.assertIn("PostEditEpochTest", resume_row, "`이어서 보기` 줄이 세대 번호 시험도 가리킨다")
 
     def test_the_second_stage_design_paragraph_names_the_before_delete_copy_and_the_two_ways(self):
         paragraph = self.section.split("### 10-9.", 1)[1].split("### 10-10.", 1)[0]

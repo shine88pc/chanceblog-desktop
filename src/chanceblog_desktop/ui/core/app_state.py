@@ -235,7 +235,7 @@ class AppState:
 
     def close_guard(self):
         """앱을 닫을 때 초안의 고친 내용이나 블로그 관리·Seed 관리의 저장하지 않은 입력이 사라지면 확인창의 글(없으면 None) — 초안이 먼저, 이어서 블로그 관리, 마지막이 Seed 관리다(F025, D-535).
-        앞의 확인을 넘기면 셸이 남은 입력을 같은 차례로 이어서 묻는다(`_close_next`). 화면 이동(`leave_guard`)은 초안만 묻는다 — 블로그·Seed 입력은 컨트롤러에 남아 이동에 사라지지 않는다."""
+        앞의 확인을 넘기면 셸이 남은 입력을 같은 차례로 이어서 묻는다(`_close_next`). 화면 이동(`leave_guard`)은 초안과 저장하지 않은 고친 글(글 고치기)만 묻는다 — 블로그·Seed 입력은 컨트롤러에 남아 이동에 사라지지 않는다."""
         dialog = self.drafts.leave_dialog("close")
         if dialog is None:
             dialog = self.blogs.close_dialog()

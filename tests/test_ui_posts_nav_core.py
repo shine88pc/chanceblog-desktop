@@ -9,6 +9,9 @@
      저장했으면 `이어서 보기` 는 새 판을 보이고 승인은 풀린 채다(옛 검토 결과 0). 같은 메뉴는 목록으로 가고 `이어서 보기` 줄을 두지 않는다. 고친 곳이 없던 편집 모드는 묻지 않고 함께 닫는다.
   4) `계속 고치기`·저장 실패는 움직이지 않는다 — 칸의 글과 실패 이유가 그대로고, 고친 곳이 있으니 다음 누름도 다시 묻는다.
   5) (소스) 이 길들의 접점이 코드에 실제로 있다 — CI 에는 Qt 가 없어 이 읽기가 셸 쪽의 유일한 방어선이다.
+  6) **쓰기 세대 번호**(`posts.epoch` — NAV 의 `이어서 보기` 가 옛 검토 결과를 되돌릴지 정하는 번호)를 글 고치기의 저장이 지킨다: 저장이 끝나는 네 길(저장됨·저장 못 함·취소됨·예상 못 한 오류)마다 정확히 한 번 오르고 읽기에는 오르지 않으며,
+     저장한 뒤에는 그 전에 따로 둔 검토 결과가 돌아오지 않는다(`PostEditEpochTest`, 소스 쪽은 `PostEditNavSourceTest`).
+  7) **검토 결과가 도착하는 곳**(NAV 의 `navroot_review_away` 와 겹친다): 떠난 사이·다른 글의 고치는 카드가 떠 있는 동안 도착한 결과는 받지 않고 고치던 칸·고친 표시·승인에 닿지 않으며, 같은 글의 결과는 고치는 동안 승인을 열지 못하고 저장하면 사라진다(`PostEditNavArrivalTest`).
 """
 import ast
 import functools
@@ -20,9 +23,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_ui_nav_core import MENUS, OPEN_WORLD, at, loaded_state, world  # noqa: E402
+from test_ui_nav_core import MENUS, OPEN_WORLD, at, finish, loaded_state, press_resume, review_now, start_review, world  # noqa: E402
 from test_ui_nav_core import open_post as open_post_for_nav  # noqa: E402
-from test_ui_posts_edit_core import LONG, SHORT, begin_edit, drive, hold_calls, review_pages, save  # noqa: E402
+from test_ui_posts_edit_core import LONG, RAW, SHORT, begin_edit, drive, hold_calls, reload_detail, review_pages, save  # noqa: E402
 
 from chanceblog_desktop.content import status as st  # noqa: E402
 from chanceblog_desktop.ui.core import nav_root, post_fake, posts, text  # noqa: E402
@@ -70,6 +73,16 @@ def editing(dirty=True, body=SHORT, title="고칠 글", stage="", **provider_kwa
     assert kind == "edit", kind
     if dirty:
         state.posts.edit_text_changed(state.posts.edit_title, state.posts.edit_body + EDITED)
+    return state, project_id
+
+
+def opened(body=LONG, title="고칠 글", **provider_kwargs):
+    """글 검토에서 글 하나를 **열기만** 한 화면 상태(고치기는 시작하지 않았다) → (상태, 글 번호). `editing` 이 고치기 전에 거치는 자리와 같다."""
+    provider = post_fake.FakePostsProvider("empty", **provider_kwargs)
+    project_id = provider.add_post(title, body)
+    state = loaded_state(posts=provider)
+    at(state, "posts")
+    assert open_post_for_nav(state.posts, project_id) == "ok"
     return state, project_id
 
 
@@ -451,6 +464,24 @@ class PostEditNavMoveTest(unittest.TestCase):
         at(state, "posts")
         self.assertEqual((state.leave_guard("home"), state.root_guard("posts")), (None, None))
 
+    def test_the_busy_rule_of_the_first_screen_belongs_to_the_drafts_and_a_running_save_is_held_by_the_unsaved_rule(self):
+        """NAV 의 '만드는 중이면 같은 메뉴를 다시 눌러도 첫 화면으로 가지 않는다'(`surface_busy`)는 초안 작성의 것이다 — 글 고치기에서는 저장이 도는 중에도 막는 것은 '고친 곳이 있다'(`surface_unsaved`)와 셸의 첫 줄이고,
+        저장이 끝난 뒤의 이동은 이 규칙에 걸리지 않는다."""
+        state, _project_id = editing()
+        self.assertEqual((nav_root.surface_busy(state, "posts"), nav_root.surface_unsaved(state, "posts")), (False, True))
+        release, started = hold_calls(state.posts.provider, "edit_post")
+        status, job = state.posts.start_edit_save(state.posts.edit_title, state.posts.edit_body)
+        self.addCleanup(lambda: (release.set(), job.join(10)))
+        self.assertEqual(status, "started")
+        self.assertTrue(started.wait(10))
+        self.assertEqual((nav_root.surface_busy(state, "posts"), nav_root.surface_unsaved(state, "posts")), (False, True), "쓰는 중에도 막는 쪽은 '고친 곳' 이다 — 쓰는 도중의 글은 아직 고친 곳이 있는 글이다")
+        self.assertFalse(state.to_root("posts"))
+        self.assertEqual(state.posts.edit_mode, "editing")
+        state, _project_id = editing()
+        self.assertEqual(save(state.posts)[1], "ok")
+        self.assertEqual((nav_root.surface_busy(state, "posts"), nav_root.surface_unsaved(state, "posts")), (False, False))
+        self.assertTrue(state.to_root("posts"), "저장이 끝났으면 묻지도 막지도 않는다")
+
 
 class PostEditNavResumeGuardTest(unittest.TestCase):
     """`이어서 보기` 는 목록 위에서만 눌린다 — 그래도 규칙으로 막는다: 고치는 글이 있는데 다른 글을 열어 그 글을 떠나는 길은 없다."""
@@ -482,6 +513,172 @@ class PostEditNavResumeGuardTest(unittest.TestCase):
         self.assertEqual((state.posts.open_id, state.posts.edit_mode), (project_id, ""))
 
 
+class PostEditEpochTest(unittest.TestCase):
+    """쓰기 세대 번호(`posts.epoch`)를 글 고치기의 저장이 지킨다 — NAV 의 `이어서 보기` 는 따로 둘 때와 **같은 세대일 때만** 받아 둔 검토 결과를 되돌리므로, 새로 더하는 쓰기는 끝날 때 이 번호를 올려야 한다(안 올리면 옛 판의 결과로 승인이 열린다).
+    저장이 끝나는 길은 넷이고(저장됨·저장 못 함·취소됨·예상 못 한 오류) 길마다 정확히 한 번 오른다. 읽기(목록·글·고치려고 원고를 읽기)에는 오르지 않는다. NAV 쪽의 같은 약속은 `test_ui_nav_core` 의 `ResumeStaleTest`."""
+
+    def edited(self, **provider_kwargs):
+        state, project_id = editing(dirty=False, **provider_kwargs)
+        state.posts.edit_text_changed(state.posts.edit_title, state.posts.edit_body + EDITED)
+        return state, project_id
+
+    def held_save(self, state):
+        """저장을 시작하고 서비스를 부르는 곳에서 붙잡는다(시간이 아니라 신호) → (작업, 취소로 끝났다는 알림이 쌓이는 칸)."""
+        release, started = hold_calls(state.posts.provider, "edit_post")
+        cancelled = []
+        status, job = state.posts.start_edit_save(state.posts.edit_title, state.posts.edit_body, on_cancel=cancelled.append)
+        self.assertEqual(status, "started")
+        self.addCleanup(lambda: (release.set(), job.join(10)))
+        self.assertTrue(started.wait(10), "저장이 서비스를 부르는 곳까지 갔다")
+        return job, cancelled
+
+    def test_a_saved_edit_raises_it_exactly_once(self):
+        state, _project_id = self.edited()
+        generation = state.posts.epoch
+        self.assertEqual(save(state.posts)[1], "ok")
+        self.assertEqual(state.posts.epoch, generation + 1)
+
+    def test_a_save_that_could_not_be_done_raises_it_exactly_once_and_keeps_the_text(self):
+        failure = posts.PostFailure(T["post_fail_locked"], code="STORE_LOCKED", kind="locked")
+        state, _project_id = self.edited(fail={"edit_post": failure})
+        generation = state.posts.epoch
+        self.assertEqual(save(state.posts)[1], "failed")
+        self.assertEqual(state.posts.epoch, generation + 1)
+        self.assertEqual((state.posts.edit_mode, state.posts.edit_dirty, state.posts.edit_message), ("editing", True, T["post_fail_locked"]))
+
+    def test_a_cancelled_save_raises_it_exactly_once_through_the_failure_ending_and_keeps_the_text(self):
+        state, _project_id = self.edited()
+        job, cancelled = self.held_save(state)
+        generation = state.posts.epoch
+        job.cancel()                                                                   # 저장이 끝나기 전에 취소된다(창을 닫는 길처럼)
+        self.assertTrue(job.join(10))
+        self.assertEqual(len(cancelled), 1, "작업은 취소로 끝났다")
+        self.assertEqual(state.posts.epoch, generation, "세대는 컨트롤러가 끝을 받을 때 오른다 — 작업 스레드가 끝난 것만으로는 오르지 않는다")
+        self.assertEqual(state.posts.apply_write_failed(None), {}, "셸의 `_on_posts_write_cancelled` 가 취소를 보내는 길이다(소스 시험이 못박는다)")
+        self.assertEqual(state.posts.epoch, generation + 1)
+        self.assertEqual((state.posts.edit_mode, state.posts.edit_dirty, state.posts.edit_message, state.posts.pending_edit()), ("editing", True, T["post_fail_other"], False))
+
+    def test_an_unexpected_error_while_the_save_is_open_raises_it_exactly_once_and_keeps_the_text(self):
+        state, _project_id = self.edited()
+        self.held_save(state)
+        generation = state.posts.epoch
+        state.posts.apply_write_unexpected(RuntimeError("예상 못 한 오류"))
+        self.assertEqual(state.posts.epoch, generation + 1)
+        self.assertEqual((state.posts.edit_mode, state.posts.edit_dirty, state.posts.edit_message), ("editing", True, T["post_fail_other"]))
+
+    def test_reads_never_raise_it(self):
+        state, _project_id = opened()
+        generation = state.posts.epoch
+        listed = {}
+        state.posts.start_load(on_done=lambda result, _payload: listed.setdefault("ok", result)).join(10)
+        self.assertTrue(state.posts.apply_loaded(listed["ok"]))
+        reload_detail(state.posts)
+        self.assertEqual(begin_edit(state.posts)[0], "edit")
+        state.posts.edit_text_changed(state.posts.edit_title, state.posts.edit_body + EDITED)
+        self.assertEqual(state.posts.epoch, generation, "목록 읽기·글 읽기·고치려고 원고를 읽기·칸에 치기는 쓰기가 아니다 — 오르면 멀쩡한 검토 결과도 되돌아오지 않는다")
+
+    def test_after_a_saved_edit_the_review_parked_before_it_does_not_come_back_and_the_line_says_why(self):
+        """NAV 의 방어를 글 고치기의 저장 뒤에도 못박는다: 검토를 마친 글을 떠났다 돌아와 줄을 누르지 않고 그 글을 열어 고쳐 저장했다면, 그때 따로 둔 검토 결과(옛 판의 것)로 승인이 열리면 안 된다.
+        일부러 열고 닫으면 낡은 줄은 거둬지므로(NAV 검증 S F1) 줄이 어떻게든 남았다고 치고 세대 번호가 막는지만 본다 — NAV 의 `ResumeStaleTest` 가 쓰는 방법이다."""
+        state, project_id = opened()
+        review_pages(state.posts)
+        old_review = state.posts.review
+        self.assertIsNotNone(old_review)
+        self.assertTrue(state.nav("home"))
+        old = state.resume
+        self.assertEqual((old.project_id, old.review), (project_id, old_review), "떠날 때 검토 결과를 함께 따로 두었다")
+        at(state, "posts")
+        self.assertEqual(open_post_for_nav(state.posts, project_id), "ok")             # 줄을 누르지 않고 목록 줄로 그 글을 그냥 연다
+        self.assertEqual(begin_edit(state.posts)[0], "edit")
+        state.posts.edit_text_changed(state.posts.edit_title, state.posts.edit_body + EDITED)
+        self.assertEqual(save(state.posts)[1], "ok")
+        self.assertEqual((state.posts.review, state.posts.detail.revision), (None, 2))
+        state.posts.close_post()
+        self.assertIsNone(state.resume, "일부러 열고 닫았다 — 낡은 줄은 거둔다")
+        state.resume = old                                                             # 줄이 어떻게든 남아 있어도
+        self.assertEqual(press_resume(state), "started")
+        posts_ = state.posts
+        self.assertEqual((posts_.open_id, posts_.review, posts_.notice), (project_id, None, ("info", T["navroot_resume_changed"])), "옛 판의 결과는 되돌아오지 않고 왜 없는지 한 줄로 말한다")
+        self.assertEqual(posts_.approval(), (False, "post_approve_why_none"))
+        self.assertIsNone(posts_.approve_dialog())
+        self.assertEqual(posts_.start_approve()[0], "refused", "승인을 우회하는 길이 없다")
+        self.assertNotEqual(posts_.provider.projects[project_id].variants[posts.PAGES].status, st.APPROVED)
+
+
+class PostEditNavArrivalTest(unittest.TestCase):
+    """검토 결과가 **떠난 사이·다른 글의 고치는 카드가 떠 있는 동안** 도착하는 곳 — NAV 는 '받을 글 상세가 없을 때 도착한 결과는 받아 두지 않고 한 줄로 알린다'(`navroot_review_away`)를 더했고 이것이 글 고치기와 겹친다.
+    검토가 도는 중에는 `글 고치기` 가 시작되지 않는다(`start_edit` 이 `busy`) — 그래서 겹치는 장면은 일이 끝난 **뒤** 화면이 그 결과를 받기 **전**의 짧은 틈이다(일꾼은 이미 쉬고 있고 결과는 아직 컨트롤러에 닿지 않았다):
+    시험은 일꾼이 끝나기를 기다린 뒤 `글 고치기` 를 누르고 그다음에 결과를 넘긴다."""
+
+    def test_a_review_that_ends_while_you_are_away_is_dropped_and_the_post_can_then_be_edited_and_saved_with_no_approval_opening(self):
+        state, project_id = opened()
+        review_now(state, RAW)                                                         # 처음 검토 — 승인할 수 있다
+        job, results = start_review(state, RAW)                                        # 다시 검토가 도는 중에
+        self.assertTrue(state.nav("home"))                                             # 떠난다 — 글과 그때의 결과는 따로 둔다
+        finish(state, job, results)                                                    # 떠난 사이 끝난다
+        posts_ = state.posts
+        self.assertEqual((posts_.review, posts_.notice), (None, ("info", T["navroot_review_away"])), "받을 글 상세가 없다 — 받아 두지 않고 한 줄로 알린다")
+        at(state, "posts")
+        self.assertEqual(press_resume(state), "started")
+        self.assertEqual((posts_.open_id, posts_.review, posts_.notice), (project_id, None, ("info", T["navroot_resume_changed"])), "옛 결과는 되돌리지 않는다")
+        kind, _source = begin_edit(posts_)
+        self.assertEqual((kind, posts_.edit_mode, posts_.edit_dirty), ("edit", "editing", False), "이어서 본 글을 바로 고칠 수 있다")
+        self.assertIsNone(posts_.notice, "고치기를 시작하면 지난 안내는 거둔다 — 카드 위에 '다시 검토' 안내가 남지 않는다")
+        self.assertEqual((posts_.approval(), posts_.approve_dialog()), ((False, "post_res_lost"), None), "검토를 마친 글인데 결과가 없다 — 승인은 열리지 않는다(다시 검토)")
+        posts_.edit_text_changed(posts_.edit_title, posts_.edit_body + EDITED)
+        status, end, _todo = save(posts_)
+        self.assertEqual((status, end, posts_.edit_mode, posts_.review, posts_.approve_asked, posts_.detail.revision), ("started", "ok", "", None, None, 2))
+        self.assertEqual((posts_.approval(), posts_.approve_dialog()), ((False, "post_approve_why_none"), None))
+        self.assertEqual(posts_.start_approve()[0], "refused", "승인을 우회하는 길이 없다")
+        review_pages(posts_)
+        self.assertTrue(posts_.approval()[0], "다시 검토하면 승인할 수 있다")
+
+    def test_a_review_result_arriving_while_the_edit_card_of_another_post_is_open_is_dropped_and_the_edit_is_untouched(self):
+        provider = post_fake.FakePostsProvider("empty")
+        first, second = provider.add_post("먼저 본 글", LONG), provider.add_post("고칠 글", LONG)
+        state = loaded_state(posts=provider)
+        at(state, "posts")
+        self.assertEqual(open_post_for_nav(state.posts, first), "ok")
+        job, results = start_review(state, RAW)                                        # 먼저 본 글을 검토하는 중에
+        self.assertTrue(state.nav("home"))                                             # 떠났다가
+        at(state, "posts")
+        self.assertEqual(open_post_for_nav(state.posts, second), "ok")                 # 줄을 누르지 않고 다른 글을 열어
+        job.join(10)                                                                   # 일은 끝났다 — 화면이 결과를 받기 전의 틈이다(일꾼은 쉬고 있어 `글 고치기` 가 눌린다)
+        posts_ = state.posts
+        self.assertFalse(posts_.busy)
+        self.assertEqual(begin_edit(posts_)[0], "edit")
+        posts_.edit_text_changed(posts_.edit_title, posts_.edit_body + EDITED)
+        before, generation = snapshot(state), posts_.epoch
+        finish(state, job, results)                                                    # 이제 먼저 본 글의 결과가 도착한다
+        self.assertEqual(posts_.epoch, generation + 1, "쓰기가 끝났으니 세대 번호는 오른다")
+        self.assertEqual((posts_.review, posts_.notice), (None, ("info", T["navroot_review_away"])), "다른 글의 화면에 이 결과가 붙지 않고 한 줄로 알린다")
+        self.assertEqual(snapshot(state), before, "고치던 칸의 글·기준·고른 플랫폼·따로 둔 글이 모두 그대로다")
+        self.assertEqual((posts_.edit_mode, posts_.edit_dirty, posts_.edit_id), ("editing", True, second))
+        self.assertIsNotNone(state.leave_guard("home"), "고친 곳은 여전히 지켜진다")
+        self.assertEqual(provider.projects[second].revision, 1, "아무것도 저장되지 않았다")
+
+    def test_a_review_result_of_the_same_post_arriving_while_its_edit_card_is_open_opens_no_approval_and_is_gone_after_the_save(self):
+        state, project_id = opened()
+        job, results = start_review(state, RAW)
+        job.join(10)                                                                   # 일은 끝났다 — 화면이 결과를 받기 전의 틈이다
+        posts_ = state.posts
+        self.assertFalse(posts_.busy)
+        self.assertEqual(begin_edit(posts_)[0], "edit")
+        posts_.edit_text_changed(posts_.edit_title, posts_.edit_body + EDITED)
+        held = (posts_.edit_mode, posts_.edit_id, posts_.edit_title, posts_.edit_body, posts_.edit_original, posts_.edit_revision)
+        finish(state, job, results)                                                    # 이제 같은 글의 결과가 도착한다
+        self.assertIsNotNone(posts_.review, "같은 글·같은 판의 결과는 받는다")
+        self.assertEqual((posts_.edit_mode, posts_.edit_id, posts_.edit_title, posts_.edit_body, posts_.edit_original, posts_.edit_revision), held, "고치던 칸의 글·기준·판은 그대로다")
+        self.assertTrue(posts_.edit_dirty)
+        posts_.approve_dialog()                                                        # 화면에는 이 길이 없다(카드가 검토 구역을 대신한다) — 있어도 구조로 막힌다
+        self.assertIn(posts_.start_approve()[0], ("editing", "refused"))
+        self.assertNotIn("approve_post", posts_.provider.calls)
+        self.assertEqual(save(posts_)[1], "ok")
+        self.assertEqual((posts_.review, posts_.approve_asked), (None, None), "저장하면 그 결과는 사라진다 — 승인하려면 다시 검토한다")
+        self.assertEqual((posts_.approval(), posts_.approve_dialog()), ((False, "post_approve_why_none"), None))
+        self.assertEqual(posts_.provider.projects[project_id].revision, 2)
+
+
 class PostEditNavSourceTest(unittest.TestCase):
     """CI 에는 PySide6 가 없어 셸·이동 규칙의 소스를 읽는 이 시험이 접점의 유일한 방어선이다 — 접점이 실제로 있고 순서가 맞다."""
 
@@ -507,7 +704,8 @@ class PostEditNavSourceTest(unittest.TestCase):
         first = ast.unparse(body[0])
         for needle in ("not force", "self.state.page == 'posts'", "pending_edit()"):
             self.assertIn(needle, first)
-        self.assertEqual([ast.unparse(statement) for statement in body[0].body], ["self.notify(T['post_busy'])", "self._sync_nav_checks()", "return"])
+        self.assertEqual([ast.unparse(statement) for statement in body[0].body], ["self.notify(T['post_busy'])", "return"])
+        self.assertIn("_marks_follow_screen", [ast.unparse(decorator) for decorator in go.decorator_list], "사이드바의 선택 표시는 이 `return` 을 포함해 `go` 가 어느 길로 끝나든 덮개(NAV F5)가 지금 화면에 맞춘다 — 이 안내 길에 따로 부르는 줄은 없다")
         source = self.code_of(go)
         self.assertLess(source.index("pending_edit"), source.index("leave_guard"), "저장 중이면 확인창도 띄우지 않는다 — 확인창의 `저장 안 하고 나가기` 가 쓰는 도중의 글을 버리는 길이 없다")
 
@@ -557,6 +755,28 @@ class PostEditNavSourceTest(unittest.TestCase):
         self.assertEqual(fields[:3], ["project_id", "platform", "review"])
         self.assertEqual(set(fields) - {"project_id", "platform", "review", "epoch"}, set(), "따로 두는 글에는 편집·승인 확인 표시를 넣을 칸이 없다 — 되살릴 것이 없다(NAV 가 더하는 쓰기 세대 `epoch` 만 더 있을 수 있다)")
 
+    def test_the_three_write_endings_raise_the_write_generation_first_and_the_shell_sends_every_ending_of_the_edit_save_through_them(self):
+        """CI 에는 Qt 가 없다 — 저장이 끝나는 길마다 컨트롤러의 세 끝남(`apply_write_*`)을 지나고(취소도 `apply_write_failed(None)` 으로), 세 끝남은 어느 갈래로 가기 **전에** 세대 번호를 한 번 올린다."""
+        controller = self.tree(UI_DIR / "core" / "posts_view.py")
+        for name in ("apply_write_ok", "apply_write_failed", "apply_write_unexpected"):
+            function = self.function(controller, name, "PostsController")
+            raises = [index for index, node in enumerate(function.body) if isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Add) and ast.unparse(node.target) == "self.epoch" and ast.unparse(node.value) == "1"]
+            self.assertEqual(len(raises), 1, f"{name}: 끝날 때 조건 없이 한 번 오른다")
+            before = [ast.unparse(node) for node in function.body[:raises[0]] if isinstance(node, (ast.Return, ast.If, ast.For, ast.While, ast.Try, ast.With, ast.Raise))]
+            self.assertEqual(before, [], f"{name}: 오르기 전에 끝나는 길이 없다")
+        flow = self.tree(QT_DIR / "post_flow.py")
+
+        def code(name):
+            return self.code_of(self.function(flow, name, "PostFlowMixin"))
+        self.assertIn("posts.start_edit_save(card.title_text(), card.body_text(), **self.posts_write_bridge.callbacks())", code("_post_edit_start_save"), "저장은 글 쓰기 다리(`posts_write_bridge`)로 시작한다")
+        self.assertIn("('posts_write_bridge', self._on_posts_written, self._on_posts_write_failed, self._on_posts_write_cancelled)", code("_init_posts"))
+        self.assertEqual(code("_on_posts_written"), "self._guarded(self._show_posts_written, outcome, recover=self._recover_posts_write)")
+        self.assertEqual(code("_on_posts_write_failed"), "self._guarded(self._show_posts_write_failed, failure, recover=self._recover_posts_write)")
+        self.assertEqual(code("_on_posts_write_cancelled"), "self._guarded(self._show_posts_write_failed, None, recover=self._recover_posts_write)", "취소로 끝난 쓰기는 실패 끝남(`apply_write_failed(None)`)으로 간다 — 그래야 세대가 오른다")
+        self.assertIn("self.state.posts.apply_write_ok(outcome)", code("_show_posts_written"))
+        self.assertIn("self.state.posts.apply_write_failed(failure)", code("_show_posts_write_failed"))
+        self.assertIn("self.state.posts.apply_write_unexpected(error)", code("_recover_posts_write"))
+
     def test_the_document_names_the_contact_and_the_shell_lines_it_adds(self):
         doc = (ROOT / "docs" / "UI_POST_FLOW.md").read_text(encoding="utf-8")
         section = doc[doc.index("### 10-12."):]
@@ -565,7 +785,7 @@ class PostEditNavSourceTest(unittest.TestCase):
         self.assertTrue(re.search(r"(?m)^\| 같은 메뉴를 다시 누름 \|", section))
 
 
-in_both_worlds(PostEditNavAskTest, PostEditNavMoveTest, PostEditNavResumeGuardTest)
+in_both_worlds(PostEditNavAskTest, PostEditNavMoveTest, PostEditNavResumeGuardTest, PostEditEpochTest, PostEditNavArrivalTest)
 
 
 if __name__ == "__main__":
