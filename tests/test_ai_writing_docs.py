@@ -9,8 +9,10 @@
   5) 점검표 지표 15개의 이름·'AI 도움' 구분이 표와 3절에서 같고, 기준 숫자를 문서에 복제하지 않았다.
   6) 요청서 문서의 고정 지침 일곱·출력 표지·보내기 전 점검 P0–P8·실패 문장 표가 있다.
   7) 문서가 코드에 대해 하는 말(이름이 있다·경로가 있다·폴더가 없다)이 지금 소스 나무와 맞는다 — 코드가 생기면 이 시험이 알려 문서를 함께 고치게 한다.
-  8) 구현 갈래(AI-1a·AI-1b·AI-1c)가 병합돼 짝 파일이 생기면, 그 갈래가 맡은 행·문서의 '구현 전·계획이다·새로 만든다' 문장이 사실대로 고쳐졌는지 파일:줄 로 알려 준다(짝 파일이 없는 갈래 AI-4 는 알 수 없다).
+  8) 구현 갈래(AI-1a·AI-1b·AI-1c·관문 강화 AI-4)가 병합돼 짝 파일이 생기면, 그 갈래가 맡은 행·문서의 '구현 전·계획이다·새로 만든다' 문장이 사실대로 고쳐졌는지 파일:줄 로 알려 준다(AI-4 의 짝 파일은 `service/reply_gate.py` 이고 이 나무에 이미 병합돼 있다).
   9) 승인 경계 문장과 사용자에게 약속하는 문장은 글자 그대로 못 박는다 — 바꾸려면 근거(운영자 승인)와 함께 이 시험의 값도 고친다.
+  10) 관문 강화(AI-4)가 병합된 사실이 문서와 맞는다 — 문서가 '관문 함수 구현됨' 이라고 하는 곳에는 두 모듈과 공개 이름이 있고, '어느 화면·흐름에도 연결되지 않았다' 고 하는 곳에는 `reply_gate` 를 쓰는 소스가 없다(문법 나무로 센다).
+      AI-1b·AI-1c(·AI-2b)가 병합돼 연결 코드가 생기면 이 시험이 빨개져 고칠 문장을 파일:줄 로 알려 준다(AI-0 시험은 AI-4 를 몰랐다 — Ai4GateFactsTest 가 그 틈을 메운다).
 """
 import ast
 import hashlib
@@ -50,9 +52,9 @@ ROW_LANES = {
     "D-1100": ("AI-1a", "AI-1b", "AI-1c"), "D-1101": ("AI-1b", "AI-1c"), "D-1102": ("AI-1b",), "D-1103": ("AI-1c",), "D-1104": ("AI-1c",),
     "D-1105": ("AI-1b", "AI-1c"), "D-1106": ("AI-1a",), "D-1107": ("AI-1b", "AI-4"), "D-1108": ("AI-1b", "AI-1c"), "D-1109": ("AI-1c",),
 }
-LANE_PAIR_FILES = {"AI-1a": "content/quality.py", "AI-1b": "assist/request.py"}      # AI-4 는 짝 파일을 두지 않는다 — 소스를 읽는 다른 시험이 그 갈래 병합 때 빨개지지 않게
+LANE_PAIR_FILES = {"AI-1a": "content/quality.py", "AI-1b": "assist/request.py", "AI-4": "service/reply_gate.py"}      # AI-4(관문 강화)는 이 나무에 병합돼 짝 파일이 있다 — 문서가 'AI-4 구현 전' 이라고 말하면 빨강
 AI_1C_LABEL = "AI 자동 보완"                        # AI-1c(화면)는 짝 파일 이름을 모른다 — 화면 글자(체크박스 이름)가 소스의 문자열로 생기면 만들어진 것으로 본다
-LANE_EVIDENCE = {"AI-1a": "content/quality.py", "AI-1b": "assist/request.py", "AI-1c": "소스에 화면 글자 `AI 자동 보완`", "AI-4": "짝 파일 없음"}
+LANE_EVIDENCE = {"AI-1a": "content/quality.py", "AI-1b": "assist/request.py", "AI-1c": "소스에 화면 글자 `AI 자동 보완`", "AI-4": "service/reply_gate.py"}
 STALE_ENDS = "구현 전|계획이다|새로 만든다"
 
 # (갈래들, 파일, 문장, 이유) — 그 갈래 중 하나라도 만들어지면 이 문장은 낡은 말이다(없어져야 한다). 갈래가 모두 아직이면 문장이 있어야 한다(표가 정직한지 본다)
@@ -60,7 +62,9 @@ STALE_SENTENCES = (
     (("AI-1a",), "README.md", "지표 15개와 AI 도움 여부(설계 확정 — 구현 전)", "README 문서 표의 점검표 줄"),
     (("AI-1b",), "README.md", "보내기 전 점검(설계 확정 — 구현 전)", "README 문서 표의 요청서 줄"),
     (("AI-1a", "AI-1b", "AI-1c"), "README.md", "아직 구현 전입니다", "README 첫 문단"),
-    (("AI-1a",), "docs/AI_QUALITY.md", "상태: 설계 확정 — 구현 전, 구현 갈래 AI-1a(재기)와 AI-4(관문 강화)", "AI_QUALITY 상태 줄"),
+    (("AI-1a",), "docs/AI_QUALITY.md", "상태: 설계 확정 — 점검표는 구현 전, 구현 갈래 AI-1a(재기)", "AI_QUALITY 상태 줄"),
+    (("AI-4",), "docs/AI_QUALITY.md", "상태: 설계 확정 — 구현 전, 구현 갈래 AI-1a(재기)와 AI-4(관문 강화)", "AI_QUALITY 옛 상태 줄(AI-4 가 병합되기 전 판)"),
+    (("AI-4",), "docs/DECISIONS.md", "구현 전(구현 갈래 AI-1b·AI-4)", "D-1107 옛 상태 칸(AI-4 가 병합되기 전 판)"),
     (("AI-1a",), "docs/AI_QUALITY.md", "**아직 구현 전**이라", "AI_QUALITY 머리말"),
     (("AI-1a",), "docs/AI_QUALITY.md", "어림 규칙을 새로 만든다", "AI_QUALITY 3번 도입부 줄"),
     (("AI-1b", "AI-1c"), "docs/AI_REQUEST.md", "상태: 설계 확정 — 구현 전, 구현 갈래 AI-1b(요청서·답 읽기)와 AI-1c(화면)", "AI_REQUEST 상태 줄"),
@@ -355,7 +359,7 @@ def label_in_source(label):
 
 
 def detectable(lane):
-    """만들어졌는지 짝 파일이나 화면 글자로 알 수 있는 갈래인가 — AI-4(관문 강화)는 짝 파일을 두지 않아 알 수 없다(그 갈래가 병합돼도 이 시험은 모른다)."""
+    """만들어졌는지 짝 파일이나 화면 글자로 알 수 있는 갈래인가 — AI-1a·AI-1b·AI-4 는 짝 파일(LANE_PAIR_FILES), AI-1c 는 화면 글자."""
     return lane in LANE_PAIR_FILES or lane == "AI-1c"
 
 
@@ -386,6 +390,78 @@ def uses_leak_patterns(source):
         elif isinstance(node, ast.Constant) and node.value == "LEAK_PATTERNS" and id(node) not in skipped:
             return True
     return False
+
+
+def source_references(source, module, names=()):
+    """소스가 `module`(파일 이름 하나 — 예 `reply_gate`)을 가져오거나 `names` 를 쓰는 자리 — [(줄, 종류)]. 파이썬 문법 나무로 본다.
+    가져오기(`from … import module`·`from .module import …`·`import a.b.module`·`from x import 이름`)·이름·`모듈.이름`·문자열 상수(`importlib.import_module('a.module')`·`getattr(m, '이름')`)를 센다.
+    독스트링·주석·`module_like` 처럼 이름이 비슷한 다른 낱말은 세지 않는다."""
+    tree = ast.parse(source)
+    skipped = _docstring_ids(tree)
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if (node.module or "").split(".")[-1] == module or any(alias.name == module or alias.name in names for alias in node.names):
+                found.add((node.lineno, "from-import"))
+        elif isinstance(node, ast.Import):
+            if any(alias.name.split(".")[-1] == module for alias in node.names):
+                found.add((node.lineno, "import"))
+        elif isinstance(node, ast.Name) and node.id in names:
+            found.add((node.lineno, "name"))
+        elif isinstance(node, ast.Attribute) and (node.attr in names or node.attr == module):
+            found.add((node.lineno, "attribute"))
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skipped:
+            text = node.value
+            if text in names or text == module or ("." in text and text.split(".")[-1] == module):
+                found.add((node.lineno, "string"))
+    return sorted(found)
+
+
+GATE_OWNERS = {"reply_gate": "service/reply_gate.py", "quality_rules": "content/quality_rules.py"}
+
+
+@lru_cache(maxsize=None)
+def gate_users(module, names=()):
+    """앱 소스(src/chanceblog_desktop)에서 `module` 을 쓰는 파일 — {경로: [(줄, 종류)]}. 그 모듈 파일 자신은 뺀다."""
+    found = {}
+    for path in sorted(SRC.rglob("*.py")):
+        relative = path.relative_to(SRC).as_posix()
+        if relative == GATE_OWNERS[module]:
+            continue
+        text = path.read_text(encoding="utf-8")
+        if module not in text and not any(name in text for name in names):
+            continue
+        hits = source_references(text, module, names)
+        if hits:
+            found[relative] = hits
+    return found
+
+
+def module_all(tree):
+    """모듈의 `__all__`(문자열 목록 상수) — 없거나 읽을 수 없으면 None."""
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets):
+            try:
+                return tuple(ast.literal_eval(node.value))
+            except (ValueError, SyntaxError):
+                return None
+    return None
+
+
+def module_level_names(tree):
+    """모듈 맨 위 줄에서 정의하거나 가져온 이름."""
+    names = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                names.update(item.id for item in ast.walk(target) if isinstance(item, ast.Name))
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            names.add(node.target.id)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            names.update((alias.asname or alias.name).split(".")[0] for alias in node.names)
+    return names
 
 
 def hidden_characters(text):
@@ -486,11 +562,17 @@ class DecisionRowsTest(unittest.TestCase):
         found, _ = decision_rows()
         for number in NEW_IDS:
             self.assertIn("2026-12-03", found[number][:30])
-        # D-1110 이후는 다른 갈래(AI-2·AI-3·AI-4)의 번호다 — 이 묶음의 문서가 그 번호를 이미 있는 것처럼 인용하지 않는다
+        # D-1110 이후는 다른 갈래(AI-2·AI-3·AI-4)의 번호다 — 이 묶음의 문서가 그 번호를 이미 있는 것처럼 인용하지 않는다.
+        # 예외는 이미 병합돼 행이 있는 번호(D-1116 — 관문 강화 AI-4)뿐이고, 그 행은 정확히 한 번 있어야 인용할 수 있다
         later = re.compile(r"D-11(1\d)\b")
+        merged = {"D-1116": "관문 강화(AI-4)"}
+        _, order = decision_rows()
+        for number, lane in merged.items():
+            self.assertEqual(order.count(number), 1, f"{number}({lane}) 행이 정확히 한 번 있어야 이 묶음의 문서가 인용할 수 있다")
         for name, text in corpus():
             with self.subTest(place=name):
-                self.assertIsNone(later.search(text), "D-1110 이후 번호는 해당 구현 갈래가 쓴다 — 이 묶음의 글에서 인용하지 않는다")
+                cited = {f"D-11{tail}" for tail in later.findall(text)}
+                self.assertEqual(sorted(cited - set(merged)), [], "D-1110 이후 번호는 해당 구현 갈래가 쓴다 — 이 묶음의 글에서 인용하지 않는다(이미 병합된 번호만 예외)")
 
 
 class OldRowsStayTest(unittest.TestCase):
@@ -968,7 +1050,7 @@ class QualityDocTest(unittest.TestCase):
         self.assertIsNotNone(re.match(r"^상태: (설계 확정|구현됨)", line), f"{place}: 상태 줄은 '상태: 설계 확정' 이나 '상태: 구현됨' 으로 시작한다: {line}")
         if not built("AI-1a"):
             self.assertIn("구현 전", line, f"{place}: 점검표 계산 모듈({LANE_PAIR_FILES['AI-1a']})이 없는 동안 상태 줄은 '구현 전' 이라고 말한다: {line}")
-        # 모듈이 생긴 뒤에는 상태 줄의 글이 자유다(관문 강화 AI-4 는 만들어졌는지 이 시험이 알 수 없다) — 낡은 원문은 STALE_SENTENCES 가 잡는다
+        # 모듈이 생긴 뒤에는 상태 줄의 글이 자유다 — 낡은 원문은 STALE_SENTENCES 가 잡고, 관문 강화(AI-4)에 대한 말은 Ai4GateFactsTest 가 소스와 맞춰 본다
         self.assertIn("AI-1a", line)
 
     def test_criteria_numbers_are_read_from_code_and_not_copied_into_the_docs(self):
@@ -1155,6 +1237,8 @@ class DocClaimsMatchCodeTest(unittest.TestCase):
         ("security/scan.py", "scan_secrets", "AI_REQUEST"), ("security/shape.py", "looks_secret", "AI_REQUEST"), ("security/shape.py", "named_secret_spans", "AI_REQUEST"),
         ("content/photo_manifest.py", "personal_number_problem", "AI_REQUEST"), ("render/naver.py", "build_package", "AI_QUALITY"), ("render/naver.py", "ai_assisted", "AI_QUALITY"),
         ("ui/core/draft_rules.py", "UNCHANGED_BELOW", "DECISIONS"),
+        ("service/reply_gate.py", "check_ai_reply", "AI_QUALITY"), ("service/reply_gate.py", "check_ai_reply", "AI_REQUEST"), ("content/quality_rules.py", "structure_problems", "AI_QUALITY"),
+        ("content/quality_rules.py", "AI_LEAK_RULES", "AI_QUALITY"), ("content/quality_rules.py", "TITLE_BAN_RULES", "AI_QUALITY"), ("content/quality_rules.py", "reply_limit", "AI_REQUEST"),
     )
 
     def test_every_cited_name_exists_in_the_cited_file_and_in_the_citing_doc(self):
@@ -1250,6 +1334,201 @@ class DocClaimsMatchCodeTest(unittest.TestCase):
         naver = (SRC / "render" / "naver.py").read_text(encoding="utf-8")
         self.assertFalse(uses_leak_patterns(naver), "네이버 경로에도 AI 흘림 검사가 생겼다 — D-1107 ⑤ 와 AI_QUALITY 의 6번 줄·4절 문장을 사실대로 고친다")
         self.assertEqual(gate_users, [], f"LEAK_PATTERNS 를 쓰는 곳이 늘었다: {gate_users} — D-1107 ⑤ 의 'Pages 글 검사에만' 문장을 사실대로 고친다")
+
+
+# ---- 관문 강화(AI-4)가 병합된 나무의 사실 대조 — 문서가 관문 함수에 대해 하는 말이 소스와 맞는다 -------------------------------------------------
+# 문서가 '관문 함수는 구현·시험됐다' 고 말하는 자리 — (파일, 글자 그대로의 문장). docs/DECISIONS.md 의 문장은 D-1107 행 안에서 찾는다
+IMPLEMENTED_CLAIMS = (
+    ("docs/AI_QUALITY.md", "관문 강화(AI-4)는 관문 함수까지 구현·시험됐지만"),
+    ("docs/AI_QUALITY.md", "는 구현됐고 시험이 있다(D-1116)"),
+    ("docs/AI_QUALITY.md", "AI-4 가 규칙 함수까지 구현했다(D-1116)"),
+    ("docs/AI_QUALITY.md", "AI-4 가 표와 관문 함수까지 구현했다(D-1116)"),
+    ("docs/AI_QUALITY.md", "**구현됨 — 어느 화면·흐름에도 연결되지 않았다(D-1116).**"),
+    ("docs/AI_REQUEST.md", "로 구현·시험됐지만(D-1116)"),
+    ("docs/DECISIONS.md", "구현 갈래 AI-4 가 만들고 시험했다(그 결정 행은 D-1116)"),
+    ("docs/DECISIONS.md", "구현 갈래 AI-4 의 관문 함수는 구현·시험됐지만(D-1116)"),
+    ("docs/PLATFORM_POLICY.md", "관문 함수는 구현·시험된 단계이고"),
+)
+# 문서가 '관문 함수는 어느 화면·흐름에도 연결되지 않았다' 고 말하는 자리 — 소스에 연결 코드가 생기면(AI-1b·AI-1c·AI-2b 병합) 거짓이 되는 문장들(글자 그대로)
+NOT_CONNECTED_CLAIMS = (
+    ("docs/AI_QUALITY.md", "구현·시험됐지만 어느 화면·흐름에도 연결되지 않았다(D-1116)"),
+    ("docs/AI_QUALITY.md", "그러나 이 함수는 아직 어느 화면·흐름에도 연결되지 않았고 부르는 코드가 없다"),
+    ("docs/AI_QUALITY.md", "관문 함수는 어느 화면·흐름에도 연결되지 않았다"),
+    ("docs/AI_QUALITY.md", "**구현됨 — 어느 화면·흐름에도 연결되지 않았다(D-1116).**"),
+    ("docs/AI_REQUEST.md", "구현·시험됐지만 어느 화면·흐름에도 연결되지 않았다)"),
+    ("docs/AI_REQUEST.md", "구현·시험됐지만(D-1116) 어느 화면·흐름에도 연결되지 않았다"),
+    ("docs/DECISIONS.md", "그러나 이 함수는 어느 화면·흐름에도 연결되지 않았다"),
+    ("docs/DECISIONS.md", "구현·시험됐지만(D-1116) 어느 화면·흐름에도 연결되지 않았다"),
+    ("docs/PLATFORM_POLICY.md", "아직 어느 화면·흐름에도 연결되지 않았다"),
+)
+# 옛 거짓 문장 — AI-4 가 병합된 사실과 맞지 않는 말이라 문서에 다시 나오면 안 된다
+FALSE_AI4_SENTENCES = (
+    ("docs/AI_QUALITY.md", "큰 입력에서 선형 시간", "AI-4 시험 칸의 옛 말 — 관문의 비용은 길이에 비례하지 않는다(D-1116 ④·규모 시험)"),
+    ("docs/AI_QUALITY.md", "벤더 재고정과 앱 쪽 표(AI 흘림·제목 금칙·구조)를 네이버 경로에도 건다", "AI-4 옛 계획 문장 — 벤더 재고정은 필요 없고 네이버 글 경로에는 걸지 않았다(D-1116 ③·④)"),
+    ("docs/AI_QUALITY.md", "AI 의 답을 원래 글과 최근 글에 견주는 연결 | AI-4 |", "AI-4 가 하지 않은 일을 AI-4 의 몫으로 적은 옛 칸"),
+    ("docs/DECISIONS.md", "구조 관문을 거는 일과 프로필 데이터를 앱이 소유하는 일은 구현 갈래 AI-4 가 하며 그 결정 행은 그 갈래가 적는다", "D-1107 ⑤ 의 옛 약속 — AI-4 가 만들었고 결정 행은 D-1116 이다"),
+)
+GATE_LINE = re.compile(r"check_ai_reply|reply_gate|관문 함수")
+CONNECTED_CLAIM = re.compile(r"연결(?:됐|되었|된다|돼|됨)|적용(?:된다|됐|되었|됨)|(?:화면|흐름)에서 (?:쓰|부르|불리)|이미 (?:쓰이|걸려|부르)")
+
+
+def claim_text(rel):
+    """문장을 찾을 글 — docs/DECISIONS.md 는 D-1107 행 안에서만 찾는다(다른 행의 비슷한 말과 섞이지 않게)."""
+    return row("D-1107") if rel == "docs/DECISIONS.md" else read(rel)
+
+
+def claim_line(rel, needle):
+    """문장이 있는 줄 번호(없으면 0)."""
+    if rel == "docs/DECISIONS.md":
+        return row_line("D-1107") if needle in row("D-1107") else 0
+    return line_of(rel, needle)
+
+
+def where_to_fix(claims):
+    """고칠 곳 목록 — ['파일:줄', …](그 문장이 없으면 '파일:?')."""
+    return [f"{rel}:{claim_line(rel, needle) or '?'}" for rel, needle in claims]
+
+
+def gate_texts():
+    """관문 함수를 말하는 줄들 — [(자리, 줄)]. 세 문서는 줄 단위로, D-1107 은 행 하나."""
+    found = []
+    for rel in ("docs/AI_QUALITY.md", "docs/AI_REQUEST.md", "docs/PLATFORM_POLICY.md"):
+        found += [(f"{rel}:{number}", line) for number, line in enumerate(lines_of(rel), 1) if GATE_LINE.search(line)]
+    found.append((f"docs/DECISIONS.md:{row_line('D-1107')} D-1107", row("D-1107")))
+    return found
+
+
+def connected_claims_without_negation(text):
+    """관문 함수가 '연결됐다·적용된다' 꼴로 말하는데 부정(않·없·못·아니)이 없는 절 — 거짓 약속의 모양."""
+    return [clause for clause in clauses(text) if CONNECTED_CLAIM.search(clause) and not NEGATION.search(clause)]
+
+
+class Ai4GateFactsTest(unittest.TestCase):
+    """관문 강화(AI-4)가 병합된 나무에서 문서가 관문 함수에 대해 하는 말이 소스와 맞는다 — 구현됨·어느 화면·흐름에도 연결 안 됨·표는 관문 함수에서만 쓰임·답 하나만 본다.
+    AI-1b·AI-1c(·AI-2b)가 병합돼 연결 코드가 생기면 이 시험이 빨개져 고칠 문장을 파일:줄 로 알려 준다(AI-0 시험은 AI-4 를 몰랐다 — 이 시험이 그 틈을 메운다)."""
+
+    PUBLIC = {
+        "service/reply_gate.py": ("check_ai_reply",),
+        "content/quality_rules.py": ("AI_LEAK_RULES", "TITLE_BAN_RULES", "MAX_FORBIDDEN_PHRASE_CHARS", "accepted_phrases", "leak_scan", "reply_limit", "structure_problems"),
+    }
+
+    def test_the_lane_model_sees_the_gate_lane_as_built(self):
+        self.assertEqual(LANE_PAIR_FILES.get("AI-4"), "service/reply_gate.py")
+        self.assertTrue(detectable("AI-4"))
+        self.assertTrue(built("AI-4"), "service/reply_gate.py 가 없다 — 관문 강화(AI-4)가 빠졌다. 문서의 '구현됨' 문장과 D-1107 상태 칸을 함께 고친다")
+
+    def test_where_the_docs_say_implemented_the_two_modules_and_their_public_names_exist(self):
+        places = [f"{rel}:{claim_line(rel, needle)}" for rel, needle in IMPLEMENTED_CLAIMS if needle in claim_text(rel)]
+        self.assertTrue(places, "문서 어디에도 'AI-4 관문 함수 구현됨' 이라는 말이 없다 — 소스에 관문 함수(service/reply_gate.py)가 있으니 문서가 사실대로 말해야 한다(문서를 바꿨다면 IMPLEMENTED_CLAIMS 를 함께 고친다)")
+        where = ", ".join(places)
+        for rel, names in self.PUBLIC.items():
+            path = SRC / rel
+            self.assertTrue(path.is_file(), f"문서가 'AI-4 구현됨' 이라고 말하는데({where}) 소스 {rel} 이 없다 — 문서를 사실대로 고친다")
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            exported = module_all(tree)
+            self.assertIsNotNone(exported, f"{rel} 에 __all__ 이 없거나 문자열 목록이 아니다 — 공개 이름을 읽을 수 없다")
+            defined = module_level_names(tree)
+            for name in names:
+                with self.subTest(file=rel, name=name):
+                    self.assertIn(name, exported, f"문서가 'AI-4 구현됨' 이라고 말하는데({where}) {rel} 의 __all__ 에 {name} 이 없다 — 공개 이름이 빠졌다")
+                    self.assertIn(name, defined, f"{rel} 에 {name} 의 정의가 없다 — 문서가 'AI-4 구현됨' 이라고 말한다({where})")
+
+    def test_the_not_connected_sentences_hold_exactly_while_no_source_calls_the_gate(self):
+        callers = gate_users("reply_gate", ("check_ai_reply",))
+        where = ", ".join(where_to_fix(NOT_CONNECTED_CLAIMS))
+        for rel, needle in NOT_CONNECTED_CLAIMS:
+            with self.subTest(file=rel, sentence=needle[:30]):
+                present = needle in claim_text(rel)
+                if callers:
+                    found = ", ".join(f"{name}:{hits[0][0]}" for name, hits in sorted(callers.items()))
+                    self.assertFalse(present, f"{rel}:{claim_line(rel, needle)}: '어느 화면·흐름에도 연결되지 않았다' 고 말하는 문장인데 소스가 관문 함수를 쓴다({found} — AI-1b·AI-1c·AI-2b 병합) — 문장을 사실대로 고친다. 이 문장들: {where}")
+                else:
+                    self.assertTrue(present, f"{rel}: 문장 '{needle}' 이 없다 — 관문 함수를 쓰는 소스가 없는 동안 문서는 '어느 화면·흐름에도 연결되지 않았다' 고 말해야 한다(문서를 바꿨다면 NOT_CONNECTED_CLAIMS 를 함께 고친다)")
+
+    def test_the_reference_finder_sees_uses_and_not_docstrings(self):
+        """소스 훑기가 소리 없이 죽지 않게 — 가져오기·이름·`모듈.이름`·문자열 길은 걸리고 독스트링·주석·이름이 비슷한 낱말은 지나가는지 본다."""
+        hits = (
+            "from chanceblog_desktop.service import reply_gate\n",
+            "from . import reply_gate as gate\n",
+            "from .reply_gate import check_ai_reply\n",
+            "import chanceblog_desktop.service.reply_gate as rg\n",
+            "def f(x):\n    from chanceblog_desktop.service.reply_gate import check_ai_reply\n    return check_ai_reply(x)\n",
+            "import importlib\nm = importlib.import_module('chanceblog_desktop.service.reply_gate')\n",
+            "value = getattr(gate, 'check_ai_reply')\n",
+            "from somewhere import check_ai_reply as ok\n",
+            "from chanceblog_desktop import service\nservice.reply_gate.check_ai_reply('x')\n",
+        )
+        misses = (
+            '"""service/reply_gate.check_ai_reply 를 설명하는 독스트링."""\nvalue = 1\n',
+            "def f():\n    '''reply_gate 설명'''\n    return 1\n",
+            "# reply_gate 주석\nvalue = 1\n",
+            "value = 'reply_gate 가 글자로만 든 긴 문장'\n",
+            "from .other import thing\n",
+            "reply_gate_like = 1\ncheck_ai_reply_v2 = 2\n",
+        )
+        for source in hits:
+            with self.subTest(hit=source.splitlines()[0]):
+                self.assertTrue(source_references(source, "reply_gate", ("check_ai_reply",)), source)
+        for source in misses:
+            with self.subTest(miss=source.splitlines()[0]):
+                self.assertEqual(source_references(source, "reply_gate", ("check_ai_reply",)), [], source)
+
+    def test_the_rule_tables_are_used_only_by_the_gate_function(self):
+        """AI_QUALITY 4절 6번 줄의 '이 표는 관문 함수 안에서만 쓰이고' — 표 모듈(content/quality_rules.py)을 가져오는 소스가 관문 함수 파일 하나뿐이다."""
+        sentence = "이 표는 관문 함수(`check_ai_reply`) 안에서만 쓰이고"
+        self.assertIn(sentence, read("docs/AI_QUALITY.md"), "AI_QUALITY 4절 6번 줄의 문장이 바뀌었다 — 이 시험의 문장을 함께 고친다")
+        users = gate_users("quality_rules")
+        self.assertEqual(sorted(users), ["service/reply_gate.py"], f"docs/AI_QUALITY.md:{line_of('docs/AI_QUALITY.md', sentence)}: '표는 관문 함수 안에서만 쓰인다' 고 말하는데 표 모듈을 쓰는 파일이 달라졌다({sorted(users)}) — 문장을 사실대로 고친다")
+
+    def test_the_gate_judges_one_answer_alone_and_never_reaches_the_similarity_check(self):
+        """AI_QUALITY 4절 9번 줄의 '답 하나만 보고 원래 글·최근 글과 견주지 않으며' — 두 모듈이 유사도 검사(check/similarity)를 가져오지 않고 관문 함수의 인자에 다른 글을 받는 칸이 없다."""
+        sentence = "답 하나만 보고 원래 글·최근 글과 견주지 않으며"
+        self.assertIn(sentence, read("docs/AI_QUALITY.md"), "AI_QUALITY 4절 9번 줄의 문장이 바뀌었다 — 이 시험의 문장을 함께 고친다")
+        where = f"docs/AI_QUALITY.md:{line_of('docs/AI_QUALITY.md', sentence)}"
+        for rel in self.PUBLIC:
+            hits = source_references((SRC / rel).read_text(encoding="utf-8"), "similarity")
+            self.assertEqual(hits, [], f"{where}: '원래 글·최근 글과 견주지 않는다' 고 말하는데 {rel}:{hits[0][0] if hits else 0} 이 유사도 검사를 쓴다 — 문장을 사실대로 고친다")
+        tree = ast.parse((SRC / "service" / "reply_gate.py").read_text(encoding="utf-8"))
+        function = next((node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "check_ai_reply"), None)
+        self.assertIsNotNone(function, "service/reply_gate.py 에 check_ai_reply 가 없다")
+        params = [arg.arg for arg in function.args.posonlyargs + function.args.args + function.args.kwonlyargs]
+        for word in ("origin", "recent", "previous", "other", "compare", "similar"):
+            self.assertEqual([name for name in params if word in name], [], f"{where}: 관문 함수에 다른 글을 받는 인자가 생겼다({params}) — '답 하나만 본다' 문장을 사실대로 고친다")
+
+    def test_no_sentence_about_the_gate_function_claims_it_is_connected_without_a_negation(self):
+        for place, text in gate_texts():
+            with self.subTest(place=place):
+                self.assertEqual(connected_claims_without_negation(text), [], f"{place}: 관문 함수를 '연결됐다·적용된다' 고 부정 없이 말하는 절이 있다 — 연결 코드가 없는 동안 그렇게 쓰지 않는다(AI-1b·AI-1c·AI-2b 병합 뒤에는 이 시험의 NOT_CONNECTED_CLAIMS 와 함께 고친다)")
+
+    def test_the_connected_claim_finder_catches_false_promises_and_lets_honest_sentences_pass(self):
+        bad = ("관문 함수는 이미 화면에 연결됐다.", "이 함수가 AI 의 답에 적용된다.", "관문이 결과에 적용됐다.", "관문 함수는 흐름에서 쓰인다.")
+        good = (
+            "관문 함수는 아직 어느 화면·흐름에도 연결되지 않았다.", "연결은 뒤따르는 구현 갈래가 한다.", "AI 의 답에 관문을 건다고 말하는 문장은 연결되기 전까지 계획이다.",
+            "(예외는 8절의 관문 함수 하나뿐이다 — 구현·시험됐지만 어느 화면·흐름에도 연결되지 않았다)", "글에 잇는 일은 아직 없다.",
+        )
+        for text in bad:
+            with self.subTest(bad=text):
+                self.assertNotEqual(connected_claims_without_negation(text), [], text)
+        for text in good:
+            with self.subTest(good=text):
+                self.assertEqual(connected_claims_without_negation(text), [], text)
+
+    def test_old_false_sentences_about_the_gate_lane_do_not_come_back(self):
+        for rel, sentence, why in FALSE_AI4_SENTENCES:
+            with self.subTest(file=rel, sentence=sentence[:30]):
+                if sentence in read(rel):
+                    self.fail(f"{rel}:{line_of(rel, sentence)}: {why} — 옛 문장 '{sentence}' 이 다시 나왔다")
+
+    def test_the_fix_pointers_name_the_real_lines(self):
+        """실패 문장이 알려 주는 '파일:줄' 이 진짜 그 문장이 있는 줄인지 — 문장이 없으면 '파일:?' 로 알린다."""
+        for rel, needle in IMPLEMENTED_CLAIMS + NOT_CONNECTED_CLAIMS:
+            with self.subTest(file=rel, sentence=needle[:30]):
+                number = claim_line(rel, needle)
+                self.assertGreater(number, 0, f"{rel}: 문장 '{needle}' 을 찾지 못했다")
+                self.assertIn(needle, lines_of(rel)[number - 1])
+        self.assertEqual(where_to_fix([("docs/AI_QUALITY.md", "이 문장은 문서에 없다 — 시험용 가짜 문장")]), ["docs/AI_QUALITY.md:?"])
+        for pointer in where_to_fix(NOT_CONNECTED_CLAIMS):
+            self.assertIsNotNone(re.match(r"^docs/[A-Z_]+\.md:\d+$", pointer), pointer)
 
 
 if __name__ == "__main__":
