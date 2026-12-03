@@ -414,6 +414,162 @@ class PostEditBlockedOnStateTest(Base):
         self.assertEqual(self.provider.approve_post(posts.ApproveRequest(project_id, PAGES, 2), SAFE, NEVER).detail.platform(PAGES).status, st.APPROVED)
 
 
+class PostEditRealServiceRoundTest(Base):
+    """고침 라운드 1(R2·R3·R5·R6) — 독립 검증 Q 가 변이로 놓친 곳을 **진짜 서비스**(임시 폴더·가짜 백엔드)로 못박는다. 컨트롤러(순수)가 실제 공급자를 부리는 길 그대로다(위젯 없음)."""
+
+    RAW = {"category": "생활정보", "lang": "ko", "image_url": "https://images.example.invalid/a.jpg", "tags": "", "description": ""}
+    BODY = ss.ko_text(1500)
+
+    def opened(self, project_id):
+        controller = posts_view.PostsController(self.provider, jobs.JobRunner())
+        controller.apply_loaded(self.provider.load_posts(SAFE, NEVER))
+        results = {}
+        controller.start_open(project_id, on_done=lambda result, _payload: results.setdefault("ok", result))[1].join(30)
+        self.assertTrue(controller.apply_detail(results["ok"]))
+        return controller
+
+    def begin(self, controller):
+        """`글 고치기` — 원고를 읽어 칸에 채운 것으로 친다 → (결과 종류, 원고)."""
+        results = {}
+        status, job = controller.start_edit("body_start", on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
+        self.assertEqual(status, "started")
+        job.join(30)
+        return controller.apply_source(results["ok"])
+
+    def reread(self, controller):
+        results = {}
+        controller.reload_detail(keep_notice=True, on_done=lambda result, _payload: results.setdefault("ok", result)).join(30)
+        self.assertTrue(controller.apply_detail(results["ok"]))
+
+    def drive(self, controller, starter):
+        """쓰기를 시작해 끝까지 기다리고 결과를 컨트롤러에 넘긴다 → (시작 상태, 끝, 셸이 할 일)."""
+        results = {}
+        status, job = starter(on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
+        if job is None:
+            return status, "none", None
+        job.join(30)
+        if "ok" in results:
+            return status, "ok", controller.apply_write_ok(results["ok"])
+        return status, "failed", controller.apply_write_failed(results["failed"])
+
+    def save(self, controller, title, body):
+        controller.edit_text_changed(title, body)
+        controller.edit_save_dialog()                                                         # 되돌아갈 플랫폼이 있으면 확인창을 먼저 본 것으로 친다(없으면 아무 일도 없다)
+        return self.drive(controller, lambda **cb: controller.start_edit_save(title, body, **cb))
+
+    def stored(self, project_id):
+        return projects.show_project(self.ctx, project_id)
+
+    def edit_round(self, controller, project_id, more):
+        """`글 고치기` → 글 끝에 한 줄 더함 → 저장 → 저장 전의 서비스 판. 칸의 글을 읽은 판은 그때 서비스의 판이어야 한다."""
+        kind, source = self.begin(controller)
+        self.assertEqual(kind, "edit")
+        before = self.stored(project_id).revision
+        self.assertEqual((controller.edit_revision, source.revision), (before, before), "글을 읽은 판은 저장소의 그때 판이다 — 늘 1 이 아니다")
+        status, end, _todo = self.save(controller, source.title, controller.edit_body + "\n\n" + more)
+        self.assertEqual((status, end), ("started", "ok"), more)
+        self.assertEqual(self.stored(project_id).revision, before + 1, more)
+        return before
+
+    def test_the_same_post_is_saved_every_time_it_is_edited_again_even_with_a_review_and_an_approval_between(self):
+        """R2(변이 QM16: 읽은 원고의 판을 받지 않고 늘 1) — 고쳐 저장한 글을 다시 `글 고치기` 로 열면 **그때 읽은 판**으로 저장한다: 판 1→2→3, 검토·승인을 끼워도(승인한 글은 확인창이 먼저) 4→5 까지 된다.
+        읽은 판을 잊으면 두 번째 고침부터 '글이 그 사이에 바뀌었어요' 거절이 영영 되풀이된다."""
+        project_id = self.new_post("여러 번 고칠 글", self.BODY)
+        controller = self.opened(project_id)
+        rounds = [self.edit_round(controller, project_id, "첫 번째로 더한 글."), self.edit_round(controller, project_id, "두 번째로 더한 글.")]
+        self.assertEqual(rounds, [1, 2], "연달아 고쳐도 두 번째 저장이 낡음으로 막히지 않는다")
+        self.assertEqual(self.drive(controller, lambda **cb: controller.start_review(PAGES, dict(self.RAW), **cb))[:2], ("started", "ok"))
+        self.assertEqual(controller.approval(), (True, ""), "막힘 없음")
+        self.assertIsNotNone(controller.approve_dialog())
+        self.assertEqual(self.drive(controller, lambda **cb: controller.start_approve(**cb))[:2], ("started", "ok"))
+        self.assertEqual(self.status(project_id), st.APPROVED)
+        rounds += [self.edit_round(controller, project_id, "승인 뒤에 더한 글."), self.edit_round(controller, project_id, "네 번째로 더한 글.")]
+        self.assertEqual(rounds, [1, 2, 3, 4])
+        stored = self.stored(project_id)
+        self.assertEqual(stored.revision, 5)
+        for more in ("첫 번째로", "두 번째로", "승인 뒤에", "네 번째로"):
+            self.assertIn(more, stored.source_content, "더한 글이 네 번 모두 들어 있다")
+        self.assertEqual(self.status(project_id), st.DRAFT_GENERATED, "승인한 글을 고쳐 저장하면 승인이 풀린다")
+
+    def test_a_save_made_from_an_old_read_never_overwrites_an_outside_change_even_after_the_post_is_read_again(self):
+        """R3(변이 QM12: 저장 요청이 읽은 판 대신 상세의 판을 싣는다) — 글을 고치는 동안 앱 밖(명령줄과 같은 서비스 길)에서 같은 글이 저장되면 내 저장은 낡음으로 거절되고 칸의 글은 남는다.
+        안내대로 글을 다시 읽어도(상세의 판은 새 판이 된다) 칸의 글은 **옛 판에서 읽은 것**이므로 다시 저장해도 낡음이다 — 밖의 글을 덮어쓰는 길이 없다."""
+        project_id = self.new_post("원래 제목", self.BODY)
+        controller = self.opened(project_id)
+        kind, source = self.begin(controller)
+        mine = source.body + "\n\n내가 고친 글 " + "가" * 600
+        controller.edit_text_changed(source.title, mine)
+        outside = self.provider.edit_post(posts.EditRequest(project_id, 1, "밖에서 바꾼 제목", self.BODY + "\n\n밖의 사람이 바꾼 글 " + "나" * 600), SAFE, NEVER)
+        self.assertEqual(outside.detail.revision, 2, "앱 밖에서 먼저 저장됐다")
+        status, end, todo = self.drive(controller, lambda **cb: controller.start_edit_save(source.title, mine, **cb))
+        self.assertEqual((status, end, todo), ("started", "failed", {"reload": True}), "첫 저장은 낡음으로 거절되고 글을 다시 읽으라고 한다")
+        self.assertEqual((controller.edit_mode, controller.edit_body, controller.edit_message), ("editing", mine, T["post_fail_edit_stale"]))
+        self.reread(controller)
+        self.assertEqual((controller.detail.revision, controller.edit_revision), (2, 1), "상세는 새 판이 됐지만 칸의 글은 옛 판에서 읽은 것이다")
+        status, end, todo = self.drive(controller, lambda **cb: controller.start_edit_save(source.title, mine, **cb))
+        self.assertEqual((status, end, todo), ("started", "failed", {"reload": True}), "다시 읽은 뒤에도 같은 글로는 저장되지 않는다 — 밖의 글을 덮어쓰지 않는다")
+        stored = self.stored(project_id)
+        self.assertEqual((stored.revision, stored.title), (2, "밖에서 바꾼 제목"))
+        self.assertIn("밖의 사람이 바꾼 글", stored.source_content)
+        self.assertNotIn("내가 고친 글", stored.source_content)
+        self.assertEqual((controller.edit_mode, controller.edit_body), ("editing", mine), "고친 글은 칸에 그대로 있다")
+
+    def test_a_whitespace_only_edit_is_a_new_revision_in_the_body_and_no_change_in_the_title(self):
+        """R6(변이 QM02: '고친 곳이 있다' 를 앞뒤 공백을 무시하고 판단한다 — 지금 꼴은 `edit_same` 이 본문도 떼는 것) — 진짜 서비스는 본문에 공백·줄바꿈 하나만 더해도 새 판으로 저장하고, 제목은 앞뒤 공백을 떼고 견주어 같으면 저장하지 않는다.
+        화면의 '고친 곳' 도 **같은 견줌**이어야 한다: 본문의 공백 고침이 '고친 곳 없음' 이 되어 저장 못 하면 안 되고, 제목 공백만 고쳤는데 저장 단추가 켜지면 안 된다(저장하면 '바뀐 곳이 없어서' 가 되므로)."""
+        cases = (
+            ("본문 끝에 공백 하나", lambda title: title, lambda body: body + " ", True),
+            ("본문 끝에 줄바꿈 하나", lambda title: title, lambda body: body + "\n", True),
+            ("본문 앞에 줄바꿈 하나", lambda title: title, lambda body: "\n" + body, True),
+            ("제목 안 공백 둘로", lambda title: title.replace(" ", "  "), lambda body: body, True),
+            ("제목 끝에 공백 하나", lambda title: title + " ", lambda body: body, False),
+            ("제목 앞뒤 공백", lambda title: "  " + title + "  ", lambda body: body, False),
+            ("아무것도 안 고침", lambda title: title, lambda body: body, False),
+        )
+        for index, (label, retitle, rebody, saved) in enumerate(cases):
+            with self.subTest(label):
+                project_id = self.new_post(f"원래 제목 {index}", self.BODY)
+                controller = self.opened(project_id)
+                kind, source = self.begin(controller)
+                title, body = retitle(source.title), rebody(source.body)
+                controller.edit_text_changed(title, body)
+                editor = controller.view()["detail"]["editor"]
+                self.assertEqual((controller.edit_dirty, editor["dirty"], editor["save"]["enabled"]), (saved, saved, saved), "저장 단추는 서비스가 새 판으로 볼 고침일 때만 켜진다")
+                self.assertEqual(controller.has_unsaved(), saved, "나갈 때 묻는 것도 같은 견줌이다")
+                status, end, _todo = self.drive(controller, lambda **cb: controller.start_edit_save(title, body, **cb))
+                stored = self.stored(project_id)
+                if saved:
+                    self.assertEqual((status, end, stored.revision, stored.source_content, stored.title), ("started", "ok", 2, body, title.strip()), "한 글자의 공백도 서비스는 새 판으로 저장한다")
+                else:
+                    self.assertEqual((status, end, stored.revision, stored.source_content, stored.title), ("unchanged", "none", 1, self.BODY, source.title), "서비스를 부르지도 않았다")
+
+    def test_every_block_that_only_a_changed_text_can_lift_gets_the_edit_button_and_the_how_sentence_in_the_real_review_card(self):
+        """R5(변이 QM06·QM07: 고칠 코드 목록에서 `LOCAL_PATH`·`NAMED_SECRET` 이 빠진다) — 진짜 서비스 관문이 글에 대해 내는 막힘마다 실제 검토 카드의 막힘 칸에 `이 글 고치기` 단추와 '어떻게 고치나' 꼬리가 붙는다(빠지면 막다른 길이다).
+        각 글이 **정말 그 코드로 막혔는지**(`gate_codes`)도 함께 본다 — 막히지 않은 글로 시험이 헛돌지 않게."""
+        secret = "비밀번호: " + "Zx9Qw7Lm" + "2Rt5Vb8N" + "c3Hy4Kp6" + "Jd1Fs0Aa"
+        cases = {
+            "LOCAL_PATH": self.BODY + "\n\n내 파일은 C:\\Users\\hong\\Desktop\\메모.txt 에 있어요.",
+            "NAMED_SECRET": self.BODY + "\n\n" + secret,
+            "RAW_HTML": self.BODY + "\n\n<div>태그</div>",
+            "LEN_BODY": "에너지 절약은 작은 습관에서 시작돼요. " * 12,
+            "INVISIBLE": self.BODY + "\u200b" * 80,
+            "LIQUID": self.BODY + "\n\n{{ 값 }}",
+            "UNSAFE_URL": self.BODY + "\n\n[링크](javascript:alert(1))",
+        }
+        for code, body in cases.items():
+            with self.subTest(code=code):
+                project_id = self.new_post(f"막힘 {code}", body)
+                controller = self.opened(project_id)
+                self.assertEqual(self.drive(controller, lambda **cb: controller.start_review(PAGES, dict(self.RAW), **cb))[:2], ("started", "ok"))
+                self.assertIn(code, controller.review.gate_codes, "이 글이 정말 그 코드로 막혔다")
+                gates = {item["key"]: item for item in controller.view()["detail"]["review"]["panel"]["result"]["sections"]}["gates"]
+                self.assertEqual((gates["fix"] or {}).get("text"), T["post_edit_fix"], "막힘 칸에 `이 글 고치기` 단추가 있다")
+                self.assertGreaterEqual(len(gates["lines"]), 2)
+                for line in gates["lines"][1:]:
+                    self.assertTrue(line.endswith(T["post_fix_edit"]), f"막힌 항목마다 '어떻게 고치나' 꼬리가 붙는다: {line}")
+                self.assertTrue(rules.needs_text_fix(controller.review)["gates"])
+
+
 class PostEditFakeMatchesRealTest(Base):
     """가짜 공급자와 실제 공급자가 같은 일에 같은 결과를 낸다 — 가짜가 실제와 다르게 굴지 않게."""
 

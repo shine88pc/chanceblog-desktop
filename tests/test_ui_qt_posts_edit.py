@@ -11,6 +11,7 @@
   7) 필수 창 크기 여섯에서 가로 스크롤이 없고 모든 단추·칸이 접근 이름을 가진다. 켠 세계(Pages 구역이 있는 판)에서도 고치는 동안 올리기 구역은 그려지지 않는다.
 """
 import importlib.util
+import re
 import sys
 import tempfile
 import unittest
@@ -287,6 +288,56 @@ class PostEditCardTest(Base):
         self.settle(3)
         self.assertTrue(card.body_text().startswith("바뀐 본문"), "처음 상태로 도 한 번의 편집이라 Ctrl+Z 로 방금 고친 글로 돌아간다")
         self.assertTrue(card.save_button.isEnabled())
+        card.title_input.setFocus(Qt.OtherFocusReason)
+        QTest.keyClick(card.title_input, Qt.Key_Z, Qt.ControlModifier)
+        self.settle(3)
+        self.assertEqual(card.title_text(), "바뀐 제목", "제목 칸도 한 번의 편집으로 바뀌어서 그 칸의 Ctrl+Z 한 번에 방금 고친 제목으로 돌아간다(`setText` 는 되돌리기 기록을 지운다 — M-1)")
+        self.assertEqual(window.state.posts.edit_title, "바뀐 제목", "되돌린 제목을 컨트롤러도 받아 두었다")
+
+    def test_reset_then_ctrl_z_brings_back_a_typed_title_and_a_typed_body_each_in_its_own_box(self):
+        """M-1 — `처음 상태로` 의 약속('Ctrl+Z 로 다시 되돌릴 수 있어요')은 제목 칸과 본문 칸 각각에서 지켜진다. 글자를 실제 키 입력으로 치고(제목 칸은 키 입력으로 친 글도 되돌리기 기록에 있다)
+        눌러 본다: 처음 상태로 → 제목 칸에서 Ctrl+Z → 방금 친 제목 · 본문 칸에서 Ctrl+Z → 방금 친 본문. 되돌리면 고친 곳이 다시 있고 저장 단추가 켜진다."""
+        window, provider, project_id = self.with_post(SHORT, title="원래 제목")
+        card = self.start_edit(window)
+        card.title_input.setFocus(Qt.OtherFocusReason)
+        card.title_input.end(False)
+        QTest.keyClicks(card.title_input, " XY")
+        card.body_input.setFocus(Qt.OtherFocusReason)
+        card.body_input.moveCursor(QTextCursor.End)
+        QTest.keyClicks(card.body_input, " end")
+        self.settle(3)
+        typed = (card.title_text(), card.body_text())
+        self.assertEqual(typed, ("원래 제목 XY", SHORT + " end"))
+        self.assertTrue(window.state.posts.edit_dirty)
+        card.reset_button.click()
+        self.settle(3)
+        self.assertEqual((card.title_text(), card.body_text()), ("원래 제목", SHORT))
+        self.assertFalse(window.state.posts.edit_dirty)
+        self.assertFalse(card.save_button.isEnabled())
+        card.title_input.setFocus(Qt.OtherFocusReason)
+        QTest.keyClick(card.title_input, Qt.Key_Z, Qt.ControlModifier)
+        self.settle(3)
+        self.assertEqual((card.title_text(), card.body_text()), ("원래 제목 XY", SHORT), "제목 칸의 Ctrl+Z 한 번 — 방금 친 제목이 돌아오고 본문은 그대로다")
+        self.assertTrue(window.state.posts.edit_dirty and card.save_button.isEnabled(), "되돌렸으니 고친 곳이 다시 있다")
+        card.body_input.setFocus(Qt.OtherFocusReason)
+        QTest.keyClick(card.body_input, Qt.Key_Z, Qt.ControlModifier)
+        self.settle(3)
+        self.assertEqual((card.title_text(), card.body_text()), typed, "본문 칸의 Ctrl+Z 한 번 — 방금 친 본문도 돌아와 처음 상태로 를 누르기 전 글이 모두 돌아왔다")
+        self.assertEqual((window.state.posts.edit_title, window.state.posts.edit_body), typed, "컨트롤러가 받아 둔 글도 같다")
+
+    def test_reset_with_only_the_title_edited_leaves_the_body_history_alone(self):
+        """칸마다 한 번의 편집이라는 약속에서 — 이미 처음 글인 칸은 건드리지 않아 되돌리기 기록에 아무것도 달라지지 않는 걸음이 쌓이지 않는다(제목만 고쳤으면 본문 칸의 Ctrl+Z 는 본문에 아무 일도 하지 않는다)."""
+        window, provider, project_id = self.with_post(SHORT, title="원래 제목")
+        card = self.start_edit(window)
+        card.title_input.setFocus(Qt.OtherFocusReason)
+        card.title_input.end(False)
+        QTest.keyClicks(card.title_input, " XY")
+        self.settle(2)
+        self.assertFalse(card.body_input.document().isUndoAvailable(), "본문은 친 적이 없다")
+        card.reset_button.click()
+        self.settle(3)
+        self.assertEqual(card.title_text(), "원래 제목")
+        self.assertFalse(card.body_input.document().isUndoAvailable(), "처음 글이던 본문 칸은 처음 상태로 가 건드리지 않았다 — 되돌릴 걸음이 없다")
 
     def test_a_screen_redraw_while_editing_puts_the_held_text_back_in_the_boxes(self):
         window, provider, project_id = self.with_post(SHORT, title="원래 제목")
@@ -787,6 +838,316 @@ class PostEditWorldsTest(Base):
 
     def test_a_merge_pending_post_has_only_the_copy_button_in_the_open_world(self):
         self.run_pending(True)
+
+
+class PostEditFixSentenceScreenQtTest(Base):
+    """F1 — 문장이 가리키는 단추 이름은 **그 문장이 뜨는 화면에 실제로 있다**(글자표 안 글자만 보지 않는다). 올리기 실패 문장 다섯이 `이 글 고치기` 를 가리켰는데 그 문장이 뜨는 승인된 글 화면에는
+    제목 줄의 `글 고치기` 만 있었다(`이 글 고치기` 는 막힘 카드 안에만 있다)."""
+
+    FIVE = ("pg_fail_check_failed", "pg_fail_secret", "bg_fail_check", "bg_fail_secret", "bg_fail_secret_plain")
+
+    def names(self, window):
+        return set(self.buttons(window.screen_widget))
+
+    def quoted(self, key):
+        found = re.findall(r"'([^']+)'", T[key])
+        self.assertTrue(found, f"{key}: 가리키는 단추 이름이 따옴표 안에 있다")
+        return found
+
+    def approve(self, window):
+        self.pages_review(window)
+        self.buttons(window.screen_widget)[T["post_approve"]].click()
+        self.settle(4)
+        self.dialog_buttons(window)[T["post_confirm_ok"]].click()
+        self.wait_write(window)
+        self.assertEqual(window.state.posts.detail.platform(posts.PAGES).status, st.APPROVED)
+
+    def test_the_five_upload_failure_sentences_name_a_button_that_is_on_the_approved_post_screen(self):
+        window, provider, project_id = self.with_post(LONG)
+        self.approve(window)
+        names = self.names(window)
+        self.assertIn(T["post_edit_open"], names, "승인된 글의 제목 줄에는 `글 고치기` 가 있다")
+        self.assertNotIn(T["post_edit_fix"], names, "`이 글 고치기` 는 막힘 카드 안에만 있다 — 승인된 글 화면에는 없다")
+        for key in self.FIVE:
+            with self.subTest(key=key):
+                for name in self.quoted(key):
+                    self.assertIn(name, names, f"{key} 이 가리키는 `{name}` 단추가 이 화면에 없다")
+
+    def test_the_same_sentences_and_the_card_sentence_name_buttons_that_are_on_the_blocked_card_screen(self):
+        window, provider, project_id = self.with_post(SHORT)
+        self.pages_review(window)
+        names = self.names(window)
+        gates = [frame for frame in window.screen_widget.findChildren(QWidget) if frame.property("post_part") == "section:gates"][0]
+        self.assertEqual(gates.badge.text(), T["post_badge_block"])
+        self.assertTrue({T["post_edit_open"], T["post_edit_fix"]} <= names, "막힘 카드 화면에는 제목 줄의 `글 고치기` 와 카드 안의 `이 글 고치기` 가 둘 다 있다")
+        self.assertTrue([line for line in self.labels(gates) if line.endswith(T["post_fix_edit"])])
+        for key in ("post_fix_edit",) + self.FIVE:
+            with self.subTest(key=key):
+                for name in self.quoted(key):
+                    self.assertIn(name, names, f"{key} 이 가리키는 `{name}` 단추가 이 화면에 없다")
+
+    def test_the_two_pages_sentences_shown_after_a_failed_upload_name_a_button_on_that_very_screen(self):
+        """실제 화면에서: 승인된 글을 `GitHub 에 올리기` 로 올리다 발행 전 검사·키 모양에 걸리면 그 실패 문장이 올리기 구역에 뜬다 — 그 화면의 단추로 문장이 가리키는 이름을 찾는다."""
+        import test_ui_qt_pages as pages_qt
+        from chanceblog_desktop.ui.core.pages import PagesFailure
+        for key, code in (("pg_fail_check_failed", "CHECK_FAILED"), ("pg_fail_secret", "SECRET_IN_TEXT_BLOCKED")):
+            with self.subTest(key=key):
+                provider = post_fake.FakePostsProvider("empty")
+                project_id = pages_qt.make_post(provider, st.APPROVED)
+                pages = pages_qt.LinkedPages(provider, connected=True)
+                pages.titles[project_id] = "올릴 글"
+                pages.fail["publish"] = PagesFailure(T[key], code=code, kind="fix_post")
+                window = shell_module.AppShell(services.FakeHomeProvider(), posts=provider, pages=pages, folder_picker=lambda parent, title: pages_qt.PICKED, clipboard=lambda value: True, autoload=False)
+                window.state.pages.read_open = lambda: pages_qt.ALL_OPEN
+                window.resize(1366, 768)
+                window.show()
+                self.addCleanup(window.close)
+                self.settle()
+                window.activateWindow()
+                window.go("posts")
+                self.wait_for(lambda: window.state.posts.state != "loading" and not window.state.posts.loading)
+                self.wait_for(lambda: window.state.pages.conn_state == "ready")
+                window.post_open(project_id)
+                self.wait_for(lambda: window.state.posts.detail_state == "normal")
+                window.render()
+                self.settle(8)
+                area = [widget for widget in window.screen_widget.findChildren(QWidget) if str(widget.property("pages_part") or "").startswith("area:")][0]
+                area.buttons["publish"].click()
+                self.wait_for(lambda: window.dialog.is_open)
+                self.dialog_buttons(window)[T["pg_pub_ok"]].click()
+                self.wait_for(lambda: not window.state.pages.busy and window.state.pages.pending is None and not window.state.pages.planning and not window.state.posts.loading)
+                self.settle(10)
+                self.assertIn(T[key], self.labels(window.screen_widget), "그 실패 문장이 올리기 구역에 보인다")
+                names = self.names(window)
+                for name in self.quoted(key):
+                    self.assertIn(name, names, f"{key} 이 가리키는 `{name}` 단추가 그 문장이 뜬 화면에 없다")
+
+
+class PostEditRecoverQtTest(Base):
+    """M-2 — 고치는 중에 읽기 슬롯(상세를 화면에 올리는 곳)에서 예상 못 한 예외가 나도 **고친 글은 사라지지 않는다**: 오류 화면이 '입력한 내용은 그대로 남아 있어요' 라고 말하므로 사실이어야 한다."""
+
+    def dirty(self, body=LONG, **kwargs):
+        window, provider, project_id = self.with_post(body, title="원래 제목", **kwargs)
+        card = self.start_edit(window)
+        card.title_input.setFocus(Qt.OtherFocusReason)
+        card.title_input.end(False)
+        QTest.keyClicks(card.title_input, " XY")
+        card.body_input.insertPlainText("고친 글. ")
+        self.settle(3)
+        self.assertTrue(window.state.posts.edit_dirty)
+        return window, provider, project_id, (card.title_text(), card.body_text())
+
+    def boom_once(self, window, name):
+        calls = []
+        original = getattr(window, name)
+
+        def boom(*args):
+            calls.append(1)
+            setattr(window, name, original)
+            raise RuntimeError("시험용 예외")
+        setattr(window, name, boom)
+        return calls
+
+    def test_a_read_slot_exception_while_editing_keeps_the_typed_text_and_the_retry_brings_the_card_back(self):
+        window, provider, project_id, typed = self.dirty()
+        calls = self.boom_once(window, "_show_post_detail_loaded")
+        window.post_reload_detail()
+        self.wait_for(lambda: bool(calls), 10)
+        self.settle(8)
+        controller = window.state.posts
+        self.assertEqual((controller.edit_mode, (controller.edit_title, controller.edit_body), controller.edit_dirty, controller.open_id), ("editing", typed, True, project_id), "고친 글을 컨트롤러가 그대로 쥐고 있다")
+        self.assertIsNone(window._post_edit_card(), "편집 카드는 오류 화면에 가려져 있다")
+        shown = self.labels(window.screen_widget)
+        self.assertIn(T["job_failed"], shown, "오류 화면의 문장('입력한 내용은 그대로 남아 있어요')이 이제 사실이다")
+        self.assertIn(T["post_retry"], self.buttons(window.screen_widget))
+        self.assertEqual(self.errors, [], "예외는 복구 길이 받았다(화면 슬롯 밖으로 새지 않았다)")
+        self.buttons(window.screen_widget)[T["post_retry"]].click()
+        self.wait_for(lambda: window.state.posts.detail_state == "normal" and window._post_edit_card() is not None, 20)
+        self.settle(6)
+        card = window._post_edit_card()
+        self.assertEqual((card.title_text(), card.body_text()), typed, "다시 읽으면 편집 카드와 친 글이 돌아온다")
+        self.assertTrue(card.save_button.isEnabled())
+        self.assertEqual(provider.calls.count("edit_post"), 0, "아무것도 저장하지 않았다")
+
+    def test_a_read_slot_exception_while_editing_nothing_closes_the_edit_as_before(self):
+        window, provider, project_id = self.with_post(LONG)
+        self.start_edit(window)
+        calls = self.boom_once(window, "_show_post_detail_loaded")
+        window.post_reload_detail()
+        self.wait_for(lambda: bool(calls), 10)
+        self.settle(8)
+        self.assertEqual((window.state.posts.edit_mode, window.state.posts.open_id), ("", None), "고친 곳이 없으면 잃을 글이 없다 — 글과 함께 닫힌다")
+        self.assertIsNone(window._post_edit_card())
+
+
+class PostEditHiddenCardQtTest(Base):
+    """R-3·R-1 — 편집 카드가 화면에서 숨은 동안(고치는 중 글 읽기가 실패해 오류 카드가 보인다) `저장` 은 이유를 한 줄로 말한다. 그리고 확인창이 떠 있는 동안 가려진 `저장` 이 눌려도 저장하지 않는다."""
+
+    NOTICE = T["post_edit_no_card"].format(retry=T["post_retry"])
+
+    def dirty(self, body=LONG, reviewed=False, **kwargs):
+        window, provider, project_id = self.with_post(body, title="원래 제목", **kwargs)
+        if reviewed:
+            self.pages_review(window)
+        card = self.start_edit(window)
+        card.body_input.insertPlainText("고친 글. ")
+        self.settle(3)
+        return window, provider, project_id, (card.title_text(), card.body_text())
+
+    def hide_the_card(self, window, provider):
+        provider.fail = {"load_post": posts.PostFailure("읽을 수 없어요", kind="offline")}
+        window.post_reload_detail()
+        self.wait_for(lambda: not window.state.posts.busy and window.state.posts.detail_state == "error", 20)
+        self.settle(6)
+        self.assertIsNone(window._post_edit_card(), "편집 카드가 화면에 없다")
+        self.assertEqual(window.state.posts.edit_mode, "editing")
+
+    def toast(self, window):
+        return window.toast.text() if window.toast.isVisible() else None
+
+    def test_the_three_way_save_choice_says_why_it_cannot_save_and_that_the_move_did_not_happen(self):
+        window, provider, project_id, typed = self.dirty()
+        self.hide_the_card(window, provider)
+        window.nav_buttons["home"].click()
+        self.settle(4)
+        self.assertTrue(window.dialog.is_open, "고친 곳이 있으니 다른 메뉴로 가려면 묻는다")
+        self.dialog_key(window, "save").click()
+        self.settle(6)
+        self.assertEqual((window.dialog.is_open, window.state.page, window.state.posts.edit_mode, provider.calls.count("edit_post")), (False, "posts", "editing", 0), "저장도 이동도 하지 않았다")
+        self.assertEqual(self.toast(window), self.NOTICE + T["post_edit_no_card_after"], "이유와 '이어서 하려던 일도 하지 않았다' 를 말한다")
+        provider.fail = {}
+        self.buttons(window.screen_widget)[T["post_retry"]].click()
+        self.wait_for(lambda: window._post_edit_card() is not None, 20)
+        self.settle(6)
+        card = window._post_edit_card()
+        self.assertEqual((card.title_text(), card.body_text()), typed, "고친 글은 그대로 남아 있었다")
+        QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier)
+        self.wait_write(window)
+        self.assertEqual((provider.calls.count("edit_post"), provider.projects[project_id].revision), (1, 2), "카드가 돌아오면 같은 저장이 된다")
+
+    def test_the_close_window_path_with_the_card_hidden_keeps_the_window_open_and_says_why(self):
+        window, provider, project_id, typed = self.dirty()
+        self.hide_the_card(window, provider)
+        closed = window.close()
+        self.settle(4)
+        self.assertFalse(closed)
+        self.assertTrue(window.dialog.is_open and window.isVisible())
+        self.dialog_key(window, "save").click()
+        self.settle(6)
+        self.assertEqual((window.isVisible(), window.dialog.is_open, provider.calls.count("edit_post"), window.state.posts.edit_mode), (True, False, 0, "editing"), "창은 닫히지 않았고 저장도 하지 않았다")
+        self.assertEqual(self.toast(window), self.NOTICE + T["post_edit_no_card_after"])
+
+    def test_ctrl_s_with_the_card_hidden_is_handled_and_says_why(self):
+        window, provider, project_id, typed = self.dirty()
+        self.hide_the_card(window, provider)
+        QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier)
+        self.settle(4)
+        self.assertEqual((window.dialog.is_open, provider.calls.count("edit_post"), window.state.posts.edit_mode), (False, 0, "editing"))
+        self.assertEqual(self.toast(window), self.NOTICE, "이어서 하려던 일이 없으니 그 말은 붙지 않는다")
+
+    def test_a_covered_save_button_pressed_while_the_three_way_dialog_is_open_saves_nothing(self):
+        """R-1 — 접근성 동작으로는 확인창 뒤의 단추도 눌린다(실제 마우스는 scrim 이, 키보드는 포커스 가둠이 막는다). 눌려도 저장 확인을 건너뛰고 저장하지 않고, 확인창은 그대로 남는다."""
+        for reviewed in (True, False):
+            with self.subTest(reviewed=reviewed):
+                window, provider, project_id, typed = self.dirty(SHORT, reviewed=reviewed)
+                card = window._post_edit_card()
+                window.nav_buttons["home"].click()
+                self.settle(4)
+                self.assertTrue(window.dialog.is_open)
+                title = [label.plain_text() for label in window.dialog.findChildren(UI.Label)][0]
+                card.save_button.click()
+                self.settle(4)
+                self.assertEqual((provider.calls.count("edit_post"), provider.projects[project_id].revision, window.state.posts.edit_confirm), (0, 1, None))
+                self.assertTrue(window.dialog.is_open and [label.plain_text() for label in window.dialog.findChildren(UI.Label)][0] == title, "처음의 세 갈래 확인창이 그대로 열려 있다")
+                self.dialog_key(window, "stay").click()
+                self.settle(3)
+                self.assertEqual((window.dialog.is_open, window.state.posts.edit_mode), (False, "editing"))
+
+    def test_a_covered_save_button_pressed_while_the_save_confirmation_is_open_does_not_skip_it_either(self):
+        window, provider, project_id, typed = self.dirty(SHORT, reviewed=True)
+        card = window._post_edit_card()
+        card.save_button.click()
+        self.settle(4)
+        self.assertTrue(window.dialog.is_open, "검토 중인 글의 저장은 확인창이 먼저다")
+        mark = window.state.posts.edit_confirm
+        self.assertIsNotNone(mark)
+        card.save_button.click()
+        self.settle(4)
+        self.assertEqual((provider.calls.count("edit_post"), window.state.posts.edit_confirm, window.dialog.is_open), (0, mark, True), "열려 있는 확인창이 그대로고 확인 표시도 그대로다")
+        self.dialog_buttons(window)[T["post_edit_save_ok"]].click()
+        self.wait_write(window)
+        self.assertEqual((provider.calls.count("edit_post"), provider.projects[project_id].revision), (1, 2), "확인창의 `저장` 으로는 한 번 저장된다")
+
+
+class PostEditReadBackQtTest(Base):
+    """R1·R-2 — '고친 곳' 의 기준은 **칸에서 다시 읽은 글**이고, 제목은 앞뒤 공백을 뗀 글로 견준다(본문은 떼지 않는다). 평문 칸은 글을 조금 바꿔 돌려준다(줄바꿈이 아닌 공백 글자는 공백으로·줄 구분 글자는 줄바꿈으로·
+    맨 앞의 보이지 않는 글자는 없앤다) — 한 글자도 안 쳤는데 '고친 곳 있음' 이 되어 저장 단추가 켜지고 저장하면 새 판이 오르던 길을 막는다."""
+
+    ODD = "\ufeff줄 구분\u2028글자와\u2029공백\u00a0글자가 든 글이에요.\n\n둘째 줄이에요."
+
+    def test_a_post_the_box_rewrites_starts_clean_and_ctrl_s_saves_nothing_and_asks_nothing(self):
+        for reviewed in (False, True):
+            with self.subTest(reviewed=reviewed):
+                window, provider, project_id = self.with_post(self.ODD, title="원래 제목")
+                if reviewed:
+                    self.pages_review(window)
+                card = self.start_edit(window)
+                self.assertNotEqual(card.body_text(), self.ODD, "이 환경의 평문 칸은 글을 조금 바꿔 돌려준다 — 그렇지 않다면 이 시험이 지키는 것이 없다")
+                controller = window.state.posts
+                self.assertEqual((controller.edit_dirty, card.save_button.isEnabled(), card.reset_button.isEnabled(), card.state.plain_text()), (False, False, False, T["post_edit_state_clean"]))
+                QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier)
+                self.settle(4)
+                self.assertEqual((provider.calls.count("edit_post"), window.dialog.is_open, provider.projects[project_id].revision), (0, False, 1), "안 쳤으니 저장도 확인창도 없다")
+                self.assertTrue(window.toast.isVisible())
+                QTest.keyClick(window, Qt.Key_Escape)
+                self.settle(4)
+                self.assertEqual((window.dialog.is_open, controller.edit_mode), (False, ""), "고친 곳이 없으니 Esc 는 묻지 않고 닫는다")
+
+    def test_a_redraw_with_nothing_typed_keeps_the_read_back_baseline(self):
+        window, provider, project_id = self.with_post(self.ODD, title="원래 제목")
+        card = self.start_edit(window)
+        window.render()
+        self.settle(6)
+        again = window._post_edit_card()
+        self.assertIsNot(again, card)
+        self.assertEqual((window.state.posts.edit_dirty, again.save_button.isEnabled()), (False, False))
+
+    def test_one_typed_character_makes_a_change_and_the_saved_text_has_the_box_rewrites_too(self):
+        """한 글자만 고쳐도 칸이 돌려주는 글이 저장되므로 다른 곳의 보이지 않는 글자·특수 공백이 조용히 바뀐다 — 알려진 한계(결정 D-1066 에 적었다)."""
+        window, provider, project_id = self.with_post(self.ODD, title="원래 제목")
+        card = self.start_edit(window)
+        card.body_input.moveCursor(QTextCursor.End)
+        QTest.keyClicks(card.body_input, " end")
+        self.settle(3)
+        typed = card.body_text()
+        self.assertTrue(window.state.posts.edit_dirty)
+        QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier)
+        self.wait_write(window)
+        stored = provider.projects[project_id].source_content
+        self.assertEqual((provider.projects[project_id].revision, stored), (2, typed))
+        self.assertNotIn("\u00a0", stored)
+        self.assertNotIn("\u2028", stored)
+
+    def test_a_title_with_only_a_space_added_is_not_a_change_but_a_newline_in_the_body_is(self):
+        window, provider, project_id = self.with_post(SHORT, title="원래 제목")
+        card = self.start_edit(window)
+        card.title_input.setFocus(Qt.OtherFocusReason)
+        card.title_input.end(False)
+        QTest.keyClicks(card.title_input, " ")
+        self.settle(3)
+        controller = window.state.posts
+        self.assertEqual((card.title_text(), controller.edit_dirty, card.save_button.isEnabled(), card.state.plain_text()), ("원래 제목 ", False, False, T["post_edit_state_clean"]))
+        QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier)
+        self.settle(4)
+        self.assertEqual((provider.calls.count("edit_post"), window.dialog.is_open), (0, False))
+        card.body_input.setFocus(Qt.OtherFocusReason)
+        card.body_input.moveCursor(QTextCursor.End)
+        QTest.keyClick(card.body_input, Qt.Key_Return)
+        self.settle(3)
+        self.assertEqual((controller.edit_dirty, card.save_button.isEnabled()), (True, True), "본문에 줄바꿈 하나만 더해도 서비스는 새 판으로 본다 — 본문은 떼지 않는다")
+        QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier)
+        self.wait_write(window)
+        self.assertEqual((provider.projects[project_id].revision, provider.projects[project_id].source_content), (2, SHORT + NL))
 
 
 def open_pages():

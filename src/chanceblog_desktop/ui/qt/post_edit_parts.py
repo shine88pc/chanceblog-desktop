@@ -35,12 +35,20 @@ class EditCard:
         return self.body_input.toPlainText() if self.body_input is not None else ""
 
     def replace_text(self, title, body):
-        """`처음 상태로` — 칸의 글을 바꾼다. 본문은 **한 번의 편집으로** 바꿔(전체 선택 뒤 끼워 넣기) Ctrl+Z 한 번으로 방금 고친 글로 돌아갈 수 있다."""
+        """`처음 상태로` — 칸의 글을 바꾼다. 제목 칸·본문 칸 모두 **한 번의 편집으로** 바꿔(전체 선택 뒤 끼워 넣기) 칸마다 Ctrl+Z 한 번으로 그 칸의 방금 고친 글로 돌아갈 수 있다
+        (`QLineEdit.setText` 는 되돌리기 기록을 지운다 — 그래서 제목도 `insert` 로 바꾼다). 이미 같은 글이면 그 칸은 건드리지 않는다(되돌려도 달라지는 것이 없는 되돌리기 한 걸음이 쌓이지 않게)."""
         if self.title_input is None:
             return
-        self.title_input.setText(title)
-        self.body_input.selectAll()
-        self.body_input.insertPlainText(body)
+        if self.title_input.text() != title:
+            self.title_input.blockSignals(True)                                  # `insert` 는 `textEdited` 를 보낸다 — 컨트롤러는 이미 처음 글을 쥐고 있어서 (처음 제목, 고친 본문) 을 되돌려 받지 않게 막는다
+            try:
+                self.title_input.selectAll()
+                self.title_input.insert(title)
+            finally:
+                self.title_input.blockSignals(False)
+        if self.body_input.toPlainText() != body:
+            self.body_input.selectAll()
+            self.body_input.insertPlainText(body)
 
     def focus_for(self, where):
         """처음 포커스 — 제목 칸이거나 본문 칸의 앞·끝(분량이 모자라 열었으면 글을 이어 쓰도록 끝)이다."""

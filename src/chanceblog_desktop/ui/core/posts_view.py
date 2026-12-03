@@ -181,13 +181,20 @@ class PostsController:
         self.state = "error"
 
     def apply_unexpected(self, error, when=None):
-        """화면 스레드의 슬롯에서 예상하지 못한 예외가 났다 — 받아 둔 값을 버리고 오류 상태로(쉬운 문장 + 예외 이름만 진단 정보에). 대화상자의 입력은 칸에 남는다."""
+        """화면 스레드의 슬롯에서 예상하지 못한 예외가 났다 — 받아 둔 값을 버리고 오류 상태로(쉬운 문장 + 예외 이름만 진단 정보에). 대화상자의 입력은 칸에 남는다.
+        **고친 곳이 있는 편집은 지우지 않는다**(글 고치기, 고침 라운드 1 의 M-2 — 오류 화면이 '입력한 내용은 그대로 남아 있어요' 라고 말하므로 사실이어야 한다): 편집과 받아 둔 글은 그대로 두고 상세만 오류 상태로 둔다.
+        `다시 시도`(그 글을 다시 읽기)가 편집 카드와 친 글을 되돌린다 — 정상적인 읽기 실패(`apply_detail_failed`)·쓰기 슬롯의 예외(`apply_write_unexpected`)와 같다. 고친 곳이 없는 편집은 잃을 글이 없어 글과 함께 닫는다."""
         from .app_state import clean_failure
         self.data, self.pending = None, None
         self.epoch += 1                                      # 받아 둔 값을 모두 버렸다 — 아직 오고 있는 읽기 결과도 받지 않는다
         self.close_record()
-        self.close_post(force=True)
-        self.failure, self.failed_at = clean_failure(JobFailure(T["job_failed"], code=type(error).__name__)), when
+        failure = clean_failure(JobFailure(T["job_failed"], code=type(error).__name__))
+        if self.edit_dirty:
+            self.review, self.approve_asked = None, None
+            self.detail_failure, self.detail_failed_at, self.detail_state = failure, when, "error"
+        else:
+            self.close_post(force=True)
+        self.failure, self.failed_at = failure, when
         self.state = "error"
 
     def apply_cancelled(self):
@@ -607,8 +614,8 @@ class PostsController:
 
     @property
     def edit_dirty(self):
-        """고친 곳이 있나 — 지금 칸의 글이 읽은 그대로의 글과 다르다."""
-        return self.edit_mode == "editing" and self.edit_original is not None and (self.edit_title, self.edit_body) != self.edit_original
+        """고친 곳이 있나 — 지금 칸의 글이 읽은 그대로의 글과 **저장하면 달라지는** 글이다(`rules.edit_same` — 제목은 앞뒤 공백을 뗀 글로, 본문은 그대로 견준다. 저장할 때의 '바뀐 곳 없음' 과 같은 견줌)."""
+        return self.edit_mode == "editing" and self.edit_original is not None and not rules.edit_same((self.edit_title, self.edit_body), self.edit_original)
 
     def pending_edit(self):
         """글 고치기 저장이 도는 중인가."""
@@ -681,6 +688,18 @@ class PostsController:
             return False
         self._hold_edit_text(title, body)
         self.edit_message, self.edit_confirm = "", None
+        return True
+
+    def edit_adopt_readback(self, title, body):
+        """칸에 읽은 글을 채운 **직후** 칸에서 다시 읽은 글을 '고친 곳' 의 기준으로 삼는다 → 기준이 바뀌었으면 True. 칸(평문 편집기)은 글을 조금 바꿔 돌려준다(줄바꿈이 아닌 공백 글자는 공백으로,
+        줄 구분 글자는 줄바꿈으로, 맨 앞의 보이지 않는 글자는 없앤다) — 기준을 읽은 글 그대로 두면 한 글자도 안 쳤는데 '고친 곳 있음' 이 되어 저장 단추가 켜지고 저장하면 새 판이 오른다.
+        아직 고치지 않았을 때만 바꾼다(받아 둔 글이 기준 그대로일 때 — 이미 친 글이 있으면 기준은 건드리지 않는다). 칸이 돌려준 글이 곧 저장되는 글이므로 한 글자라도 고치면 이 변환은 저장되는 글에도 그대로 남는다."""
+        if self.edit_mode != "editing" or self.edit_original is None or not isinstance(title, str) or not isinstance(body, str):
+            return False
+        if (self.edit_title, self.edit_body) != self.edit_original or (title, body) == self.edit_original:
+            return False
+        self.edit_original = (title, body)
+        self._hold_edit_text(title, body)
         return True
 
     def edit_reset_text(self):

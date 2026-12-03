@@ -2,14 +2,17 @@
 
 지키는 것:
   1) **서비스 규칙 그대로**: 고치면 되돌아가는 플랫폼(`resets`)은 모델(`ContentProject.edit`)이 실제로 되돌리는 것과 같고, 밖으로 나간 상태(`OUTBOUND`)가 하나라도 있는 글은 고치지 않는다 — 서비스에 새 상태가 생기면 이 시험이 빨개져 정하게 한다.
-  2) 분량 줄의 숫자는 모두 공급자(`measure_body` — 서비스의 `readable_chars`·`LENGTH_MIN`)에서 오고, 화면 층의 규칙에는 숫자가 없다(공급자의 기준표를 바꾸면 줄이 따라 바뀐다).
+  2) 분량 줄의 숫자는 모두 공급자(`measure_body` — 서비스의 `readable_chars`·`LENGTH_MIN`)에서 오고, 화면의 규칙·상태 모듈 둘(`post_rules`·`posts_view`)의 코드에는 그 숫자가 없다(공급자의 기준표를 바꾸면 줄이 따라 바뀐다). 쉼표가 든 숫자는 그 시험이 못 잡아, 글자표의 안내 문장 하나(`post_gate_len_body`)는 기준표와 따로 견준다.
   3) 편집 모드: 원고를 읽는 중 → 고치는 중(고친 곳이 있나)·저장(되돌아가는 플랫폼이 있으면 확인창이 먼저)·취소·세 갈래 확인창. 저장이 끝나면 **승인 쪽 상태(검토 결과·승인 확인 표시)를 버려** 옛 결과로 승인할 수 없다. 저장하지 못해도 고친 글은 그대로다.
   4) 올라간 글은 `글 고치기` 가 숨고 `복제해서 새 글로 가져오기` 가 대신 있다. 걸린 글의 안내는 고칠 수 있는 글에서 '이 글 고치기', 올라간 글에서 '복제해서 새 글로 가져오기' 를 가리킨다.
 가짜 비밀은 조립한 문자열이고 실제 글·블로그 이름은 어디에도 없다.
 """
+import ast
 import dataclasses
+import functools
 import re
 import sys
+import types
 import unittest
 from pathlib import Path
 
@@ -201,13 +204,24 @@ class PostEditAmountTest(unittest.TestCase):
         self.assertEqual((line["tone"], line["enough"]), ("red", False))
 
     def test_the_numbers_come_from_the_measure_not_from_the_screen_rules(self):
-        """화면 규칙(`post_rules`·`posts_view`·`post_text`)에는 분량 기준 숫자(1000·1500·100000)가 없다 — 기준은 공급자가 서비스에서 가져온 값이다."""
+        """화면의 규칙·상태 모듈 둘(`post_rules`·`posts_view`)의 **코드**에는 분량 기준 숫자(1000·1500·100000)가 없다 — 기준은 공급자가 서비스에서 가져온 값이다.
+        이 정규식은 쉼표가 든 숫자(`1,000`)를 **못 잡고** 글자표(`post_text`)는 훑지 않는다 — 글자표의 안내 문장 하나(`post_gate_len_body`)는 기준표의 값을 쉼표로 적으므로 그 하나는 다음 시험이 따로 견준다."""
         for name in ("post_rules.py", "posts_view.py"):
             source = (ROOT / "src" / "chanceblog_desktop" / "ui" / "core" / name).read_text(encoding="utf-8")
             code = "\n".join(line.split("#", 1)[0] for line in source.splitlines())
             self.assertNotRegex(code, r"(?<![\d.])(?:1000|1500|100_?000)(?![\d])", f"{name}: 분량 기준 숫자를 화면 층에 복제하지 않는다")
         changed = rules.amount_line(posts.BodyMeasure(300, (("ko", 400), ("en", 600)), 5), posts.PAGES, "ko")
         self.assertEqual(changed["text"], "한글 300자 · 400자까지 100자 남았어요", "공급자의 기준표를 바꾸면 줄이 따라 바뀐다")
+
+    def test_the_one_sentence_of_the_text_table_that_names_the_minimums_agrees_with_the_services_table(self):
+        """위 시험의 정규식은 쉼표가 든 숫자(`1,000`)를 못 잡고 글자표(`post_text`)는 훑지 않는다 — 글자표에는 기준표의 값을 쉼표로 적는 안내 문장이 하나 있다(`post_gate_len_body`).
+        그 하나가 서비스 기준표(`gate.LENGTH_MIN`)와 어긋나지 않게 따로 견준다 — 표를 바꾸면 이 시험이 빨개져 문장을 고치게 한다."""
+        from chanceblog_desktop.service import gate
+        sentence = T["post_gate_len_body"]
+        for lang, minimum in gate.LENGTH_MIN.items():
+            with self.subTest(lang=lang):
+                self.assertIn(f"{minimum:,}자", sentence)
+        self.assertEqual(len(re.findall(r"\d[\d,]*자", sentence)), len(gate.LENGTH_MIN), "문장에는 기준표의 숫자만 있다")
 
 
 class PostEditSameTitleTest(unittest.TestCase):
@@ -268,6 +282,22 @@ class PostEditFixSentenceTest(unittest.TestCase):
                 self.assertEqual(rules.gate_sentence_fixed(code, "post_fix_edit"), rules.gate_sentence(code), "검토 값을 고쳐야 풀리는 막힘에는 '이 글 고치기' 를 붙이지 않는다")
         self.assertEqual(rules.gate_sentence_fixed("LEN_BODY", ""), rules.gate_sentence("LEN_BODY"))
 
+    def test_the_body_codes_are_exactly_the_blocks_that_only_a_changed_text_can_lift(self):
+        """R5(변이 QM06·QM07) — 위 시험은 `BODY_CODES` 를 그대로 돌기만 해서 코드가 빠져도 모른다. 서비스 관문이 **글(제목·본문)** 에 대해 내는 코드를 여기에 따로 적어 견준다 — 빠지면 그 막힘에는
+        `이 글 고치기` 와 꼬리가 사라져 막다른 길이 된다(진짜 검토 카드로 보는 시험은 `test_ui_posts_edit_adapter.PostEditRealServiceRoundTest`). 서비스에 새 글 코드가 생기면 여기와 `BODY_CODES` 를 같이 정한다.
+        검토 값(머리말·분야)을 고쳐야 풀리는 `LABELS`·`HEADER*` 와 언어 `LANG` 은 글을 고쳐서는 풀리지 않는다."""
+        text_codes = {"LEN_BODY", "LEN_SHORT", "LEN_LONG", "LEAK", "RAW_HTML", "LIQUID", "KRAMDOWN", "UNSAFE_URL", "AD_SCRIPT", "INVISIBLE", "BODY", "LOCAL_PATH", "NAMED_SECRET", "SECRET_SHAPE_FOUND"}
+        self.assertEqual(rules.BODY_CODES, frozenset(text_codes))
+        none = posts.ReviewReport("p", posts.PAGES, 1, st.REVIEW_REQUIRED, True, (), (), (), (), None, rules.health_of("a", "b"), ())
+        for code in sorted(text_codes):
+            with self.subTest(code=code):
+                self.assertEqual(rules.gate_sentence_fixed(code, "post_fix_edit"), rules.gate_sentence(code) + " " + T["post_fix_edit"])
+                self.assertTrue(rules.needs_text_fix(dataclasses.replace(none, gate_ok=False, gate_codes=(code,)))["gates"], "이 막힘이 있으면 `이 글 고치기` 를 보인다")
+        for code in ("LABELS", "HEADER_VALUE", "HEADER", "LANG"):
+            with self.subTest(value_code=code):
+                self.assertNotIn(code, rules.BODY_CODES)
+                self.assertFalse(rules.needs_text_fix(dataclasses.replace(none, gate_ok=False, gate_codes=(code,)))["gates"])
+
     def test_the_body_codes_are_known_gate_codes_with_their_own_sentence(self):
         for code in rules.BODY_CODES:
             self.assertNotEqual(rules.gate_sentence(code), T["post_gate_other"], code)
@@ -284,10 +314,13 @@ class PostEditFixSentenceTest(unittest.TestCase):
         self.assertIn(f"'{T['post_copy_new']}'", T["post_fail_edit_locked"])
 
     def test_the_upload_failure_sentences_of_pages_and_blogger_point_to_the_real_button_too(self):
-        """Pages·Blogger 올리기 실패 문장 다섯('글을 고쳐 다시 검토해 주세요')도 이제 고칠 칸이 있으니 단추 이름을 가리킨다 — 이름은 실제 글자표(`post_edit_fix`)와 같은 글자다."""
+        """Pages·Blogger 올리기 실패 문장 다섯('글을 고쳐 다시 검토해 주세요')도 단추 이름을 가리킨다 — 그 문장이 뜨는 곳은 승인된 글 화면이고, 거기에는 제목 줄의 `글 고치기`(`post_edit_open`)만 있다
+        (`이 글 고치기`(`post_edit_fix`)는 막힘 카드 안에만 있다). 그래서 다섯 문장은 **`글 고치기`** 를 가리킨다. 글자표 안의 글자만 보는 시험이다 — 그 이름의 단추가 그 화면에 실제로 있는지는 위젯 시험
+        (`test_ui_qt_posts_edit.PostEditFixSentenceScreenQtTest`)이 본다."""
         for key in ("pg_fail_check_failed", "pg_fail_secret", "bg_fail_check", "bg_fail_secret", "bg_fail_secret_plain"):
             with self.subTest(key=key):
-                self.assertIn(f"'{T['post_edit_fix']}'", T[key])
+                self.assertIn(f"'{T['post_edit_open']}'", T[key])
+                self.assertNotIn(f"'{T['post_edit_fix']}'", T[key], "그 문장이 뜨는 화면에는 `이 글 고치기` 단추가 없다")
                 self.assertNotIn("글을 고쳐 다시", T[key])
                 self.assertTrue(T[key].endswith("다시 검토해 주세요."))
 
@@ -471,6 +504,22 @@ class PostEditStateMachineTest(unittest.TestCase):
         open_post(controller, other)
         self.assertEqual(controller.apply_source(results["late"]), ("ignored", None), "다른 글을 열었으면 늦게 온 원고는 받지 않는다")
 
+    def test_opening_another_post_ends_an_edit_with_no_changes_so_its_card_does_not_stay_on_the_other_post(self):
+        """R4(변이 QM01) — `start_open` 의 '다른 글을 열면 고친 곳 없는 편집 모드를 함께 끝낸다' 한 줄. 이 줄이 없으면 글 A 의 편집 카드가 글 B 의 상세에 남는다 — 저장은 `start_edit_save` 첫 줄(열린 글과 고치던 글이 다르면 거절)이
+        막아 엉뚱한 글에 쓰이지는 않지만, 저장할 수 없는 남의 글 카드가 화면에 남는 막다른 길이다(막는 장치가 둘이라 그 하나가 시험 없이 남아 있었다)."""
+        controller, first = make(SHORT, title="첫째 글")
+        second = controller.provider.add_post("둘째 글", LONG)
+        controller.apply_loaded(controller.provider.load_posts(SAFE, NEVER))
+        open_post(controller, first)
+        begin_edit(controller)
+        self.assertEqual((controller.edit_mode, controller.edit_dirty, controller.edit_id), ("editing", False, first))
+        open_post(controller, second)
+        self.assertEqual((controller.open_id, controller.edit_mode, controller.edit_id, controller.edit_original), (second, "", None, None), "고친 곳이 없던 편집은 다른 글을 여는 순간 끝난다")
+        detail = controller.view()["detail"]
+        self.assertIsNone(detail.get("editor"), "둘째 글의 상세에 첫째 글의 편집 카드가 없다")
+        self.assertTrue(detail["edit_row"]["edit"]["visible"], "둘째 글은 읽기 모양이고 `글 고치기` 가 있다")
+        self.assertEqual(controller.start_edit_save("첫째 글", SHORT + "!"), ("state", None), "저장 길도 고치는 중이 아니라고 답한다")
+
     def test_a_failed_read_leaves_the_detail_as_it_was_with_an_easy_sentence(self):
         controller, project_id = make(SHORT, fail={"load_source": posts.PostFailure(T["post_fail_io_read"], code="X", kind="io")})
         open_post(controller, project_id)
@@ -483,6 +532,110 @@ class PostEditStateMachineTest(unittest.TestCase):
         open_post(controller, project_id)
         self.assertEqual(begin_edit(controller)[0], "gone")
         self.assertEqual((controller.open_id, controller.view()["mode"], controller.view()["notice"]), (None, "list", {"level": "warning", "text": T["post_detail_gone"]}))
+
+    def test_a_title_with_only_its_surrounding_whitespace_changed_is_not_a_change_and_the_body_is_never_stripped(self):
+        """R-2 — '고친 곳' 은 저장했을 때의 '바뀐 곳 없음' 과 같은 견줌이다: 제목은 앞뒤 공백을 뗀 글로 견주고(저장 쪽이 그렇게 저장한다), **본문은 한 글자도 만지지 않고** 견준다(본문의 공백·줄바꿈 고침은 서비스도 새 판으로 본다)."""
+        controller, project_id = make(SHORT, title="원래 제목")
+        open_post(controller, project_id)
+        begin_edit(controller)
+        for title in ("원래 제목 ", "  원래 제목", "\u3000원래 제목\t"):
+            with self.subTest(title=title):
+                controller.edit_text_changed(title, SHORT)
+                editor = controller.view()["detail"]["editor"]
+                self.assertEqual((controller.edit_dirty, editor["dirty"], editor["save"]["enabled"], editor["reset"]["enabled"], editor["state_text"]), (False, False, False, False, T["post_edit_state_clean"]))
+                self.assertIsNone(controller.edit_leave_dialog(), "공백만 더한 제목은 나갈 때 묻지 않는다")
+                self.assertEqual(controller.start_edit_save(title, SHORT), ("unchanged", None))
+        controller.edit_text_changed("원래  제목", SHORT)
+        self.assertTrue(controller.edit_dirty, "제목 안의 공백은 진짜 고침이다 — 앞뒤만 뗀다")
+        controller.edit_text_changed("원래 제목", SHORT + "\n")
+        self.assertTrue(controller.edit_dirty, "본문 끝의 줄바꿈만 더해도 서비스는 새 판으로 본다 — 본문은 떼지 않는다")
+        controller.edit_text_changed("원래 제목", " " + SHORT)
+        self.assertTrue(controller.edit_dirty, "본문 앞의 공백도 마찬가지다")
+        controller.edit_text_changed("원래 제목", SHORT.replace("\n\n", "\n"))
+        self.assertTrue(controller.edit_dirty)
+        self.assertEqual(rules.edit_same(("제목 ", "본문"), ("제목", "본문")), True)
+        self.assertEqual(rules.edit_same(("제목", "본문 "), ("제목", "본문")), False)
+
+    def test_a_whitespace_only_body_edit_is_saved_as_a_new_version_and_a_whitespace_only_title_edit_is_not(self):
+        """R6 의 짝(순수) — 본문 끝에 줄바꿈 하나만 더한 고침은 저장되어 판이 오르고(가짜 공급자도 모델의 `edit` 가 심판), 제목 앞뒤 공백만 더한 고침은 저장 길까지 가지 않는다."""
+        controller, project_id = make(SHORT, title="원래 제목")
+        open_post(controller, project_id)
+        begin_edit(controller)
+        self.assertEqual(save(controller, "원래 제목 ", SHORT, confirm=False)[0], "unchanged")
+        self.assertEqual(controller.provider.projects[project_id].revision, 1)
+        status, end, _todo = save(controller, "원래 제목", SHORT + "\n", confirm=False)
+        self.assertEqual((status, end), ("started", "ok"))
+        stored = controller.provider.projects[project_id]
+        self.assertEqual((stored.revision, stored.source_content), (2, SHORT + "\n"), "본문의 줄바꿈 하나도 저장된다")
+
+    def test_a_source_the_boxes_would_rewrite_starts_clean_once_the_read_back_is_the_baseline(self):
+        """R1 — 평문 칸은 글을 조금 바꿔 돌려준다(줄바꿈이 아닌 공백 글자는 공백으로·줄 구분 글자는 줄바꿈으로·맨 앞의 보이지 않는 글자는 없앤다). 읽은 글을 기준으로 두면 한 글자도 안 쳤는데
+        '고친 곳 있음' 이 되어 저장 단추가 켜지고 저장하면 새 판이 올랐다. **칸에서 다시 읽은 글을 기준으로** 삼으면 그렇지 않다(칸이 돌려주는 모양을 여기서 흉내 낸다 — 진짜 칸은 위젯 시험이 본다)."""
+        body = "\ufeff줄 구분\u2028글자와\u2029공백\u00a0글자가 든 글이에요.\n\n둘째 줄이에요."
+        readback = "줄 구분\n글자와\n공백 글자가 든 글이에요.\n\n둘째 줄이에요."
+        controller, project_id = make(body, title="원래 제목")
+        open_post(controller, project_id)
+        begin_edit(controller)
+        self.assertFalse(controller.edit_dirty, "받은 직후는 읽은 글 그대로라 고친 곳이 없다")
+        controller.edit_text_changed("원래 제목", readback)
+        self.assertTrue(controller.edit_dirty, "기준을 칸이 돌려준 모양으로 바꾸기 전에는 건드리지 않았는데도 달라 보인다(R1 의 증상)")
+        self.assertEqual(controller.edit_adopt_readback("원래 제목", readback), False, "이미 칸의 글을 받아 둔 뒤라 기준을 바꾸지 않는다(친 글로 보지 않을 방법이 없다)")
+        controller.edit_reset()
+        begin_edit(controller)
+        self.assertTrue(controller.edit_adopt_readback("원래 제목", readback), "칸을 채운 직후 읽은 글을 기준으로 삼는다")
+        self.assertEqual((controller.edit_dirty, controller.view()["detail"]["editor"]["save"]["enabled"], controller.has_unsaved()), (False, False, False))
+        controller.edit_text_changed("원래 제목", readback)
+        self.assertEqual((controller.edit_dirty, controller.start_edit_save("원래 제목", readback)), (False, ("unchanged", None)), "안 건드리고 저장해도 서비스를 부르지 않는다")
+        self.assertEqual(controller.provider.projects[project_id].revision, 1)
+        self.assertEqual(controller.edit_reset_text(), ("원래 제목", readback), "처음 상태로 도 칸이 돌려주는 모양으로 돌아간다")
+        controller.edit_text_changed("원래 제목", readback + "한 글자")
+        self.assertTrue(controller.edit_dirty, "한 글자만 쳐도 고친 곳이 있다")
+
+    def test_the_read_back_baseline_is_taken_only_while_nothing_is_typed_and_only_when_it_differs(self):
+        controller, project_id = make(SHORT, title="원래 제목")
+        self.assertFalse(controller.edit_adopt_readback("원래 제목", SHORT), "고치는 중이 아니면 아무 일도 하지 않는다")
+        open_post(controller, project_id)
+        begin_edit(controller)
+        self.assertFalse(controller.edit_adopt_readback("원래 제목", SHORT), "칸이 같은 글을 돌려주면 바꿀 것이 없다")
+        self.assertFalse(controller.edit_adopt_readback(None, SHORT))
+        self.assertFalse(controller.edit_adopt_readback("원래 제목", 7))
+        controller.edit_text_changed("원래 제목", SHORT + " 쳤어요")
+        self.assertFalse(controller.edit_adopt_readback("원래 제목", "다른 글"), "이미 친 글이 있으면 기준은 건드리지 않는다")
+        self.assertEqual((controller.edit_original, controller.edit_body), (("원래 제목", SHORT), SHORT + " 쳤어요"))
+
+    def test_an_unexpected_read_slot_error_keeps_an_edit_that_has_changes_and_the_typed_text(self):
+        """M-2 — 화면 스레드의 읽기 슬롯에서 예상 못 한 예외가 나도 **고친 곳이 있는 편집은 지우지 않는다**(쓰기 슬롯의 `apply_write_unexpected`·정상 읽기 실패의 `apply_detail_failed` 와 같다).
+        오류 화면이 '입력한 내용은 그대로 남아 있어요' 라고 말하므로 사실이어야 한다 — 다시 읽으면 편집 카드와 친 글이 돌아온다."""
+        controller, project_id = make(LONG, title="원래 제목")
+        open_post(controller, project_id)
+        begin_edit(controller)
+        controller.edit_text_changed("바뀐 제목", LONG + " 쳐 둔 글")
+        controller.apply_unexpected(RuntimeError("시험용 예외"), "now")
+        self.assertEqual((controller.edit_mode, controller.edit_title, controller.edit_body, controller.edit_dirty, controller.open_id), ("editing", "바뀐 제목", LONG + " 쳐 둔 글", True, project_id))
+        self.assertEqual((controller.state, controller.data, controller.detail_state), ("error", None, "error"), "받아 둔 목록은 버리고 상세는 오류 상태다")
+        view = controller.view()
+        self.assertEqual((view["mode"], view["detail"]["state"], view["detail"]["error"]["desc"]), ("detail", "error", T["job_failed"]), "그 문장('입력한 내용은 그대로 남아 있어요')이 이제 사실이다")
+        self.assertNotIn("editor", view["detail"], "카드는 오류 화면에 가려져 있다")
+        self.assertTrue(controller.has_unsaved(), "나갈 때는 여전히 묻는다")
+        self.assertNotIn("바뀐 제목", repr(controller.failure) + repr(controller.detail_failure), "진단 정보에는 글이 없다")
+        reload_detail(controller)
+        editor = controller.view()["detail"]["editor"]
+        self.assertEqual((editor["title_value"], editor["body_value"], editor["dirty"], editor["save"]["enabled"]), ("바뀐 제목", LONG + " 쳐 둔 글", True, True), "다시 읽으면 편집 카드와 친 글이 돌아온다")
+
+    def test_an_unexpected_read_slot_error_closes_an_edit_with_no_changes_as_before(self):
+        """고친 곳이 없는 편집(읽는 중 포함)은 잃을 글이 없다 — 지금까지처럼 글과 함께 닫는다."""
+        controller, project_id = make(LONG, title="원래 제목")
+        open_post(controller, project_id)
+        begin_edit(controller)
+        controller.apply_unexpected(RuntimeError("시험용 예외"), "now")
+        self.assertEqual((controller.edit_mode, controller.open_id, controller.state, controller.view()["mode"]), ("", None, "error", "list"))
+        reading, rid = make(LONG)
+        open_post(reading, rid)
+        status, job = reading.start_edit("body_start", on_done=lambda result, _payload: None, on_error=lambda failure, _payload: None)
+        self.assertEqual((status, reading.edit_mode), ("started", "reading"))
+        reading.apply_unexpected(RuntimeError("시험용 예외"), "now")
+        self.assertEqual((reading.edit_mode, reading.open_id), ("", None))
+        job.join(10)
 
 
 class PostEditSaveTest(unittest.TestCase):
@@ -860,6 +1013,158 @@ class PostEditCopyTest(unittest.TestCase):
         self.assertEqual(len(controller.provider.projects), 2)
         self.assertEqual(controller.provider.projects[project_id].variants[posts.PAGES].status, st.MERGE_PENDING, "원래 글은 그대로다")
         self.assertNotEqual(controller.open_id, project_id)
+
+
+FLOW_SOURCE = ROOT / "src" / "chanceblog_desktop" / "ui" / "qt" / "post_flow.py"
+FLOW_METHODS = ("post_edit_save", "post_edit_shortcut", "_post_edit_no_card", "_post_edit_start_save")
+
+
+def flow_namespace(*names):
+    """셸(`PostFlowMixin`)의 글 고치기 메서드의 **실제 소스**를 뽑아 돌릴 수 있게 한다 — PySide6 가 없는 환경(CI 의 한 칸)에서도 셸의 길을 가짜 `self` 로 시험한다(위젯·창 0). 뽑은 함수가 쓰는 바깥 이름은 `T` 와 `apply_status` 뿐이다."""
+    source = FLOW_SOURCE.read_text(encoding="utf-8")
+    found = {}
+    for cls in ast.walk(ast.parse(source)):
+        if isinstance(cls, ast.ClassDef) and cls.name == "PostFlowMixin":
+            for item in cls.body:
+                if isinstance(item, ast.FunctionDef) and item.name in names:
+                    found[item.name] = ast.get_source_segment(source, item)
+    assert set(found) == set(names), set(names) - set(found)
+    namespace = {"T": T, "apply_status": lambda card, vm: None}
+    for code in found.values():
+        exec(code, namespace)    # noqa: S102 — 이 저장소의 소스 파일에서 뽑은 메서드뿐이다
+    return namespace
+
+
+def fake_shell(controller, card=None, dialog_open=False, page="posts"):
+    """셸이 `self` 로 쓰는 것만 가진 가짜 — 알림·확인창·저장 시작이 기록된다. 메서드는 실제 소스를 그대로 빌려 온다."""
+    log = types.SimpleNamespace(notes=[], dialogs=[], renders=0)
+    shell = types.SimpleNamespace(state=types.SimpleNamespace(posts=controller, page=page, save_blocked=lambda: False), dialog=types.SimpleNamespace(is_open=dialog_open),
+                                  _post_edit_card=lambda: card, notify=log.notes.append, _notify_restoring=lambda: log.notes.append("restoring"), show_dialog=lambda *args, **kwargs: log.dialogs.append((args, kwargs)),
+                                  posts_write_bridge=types.SimpleNamespace(callbacks=lambda: {}), render=lambda: None, _post_edit_after=None)
+    namespace = flow_namespace(*FLOW_METHODS)
+    for name in FLOW_METHODS:
+        setattr(shell, name, functools.partial(namespace[name], shell))
+    return shell, log
+
+
+def card_of(controller):
+    """칸이 있는 것처럼 — 칸의 글은 컨트롤러가 받아 둔 글이다(진짜 칸은 위젯 시험이 본다)."""
+    return types.SimpleNamespace(title_text=lambda: controller.edit_title, body_text=lambda: controller.edit_body)
+
+
+def hidden_editor(body=LONG, title="원래 제목", status=None):
+    """고치는 중에 상세 읽기가 (예외가 아니라) 정상적인 실패로 끝나 편집 카드가 화면에서 사라진 상태 — 컨트롤러는 편집과 친 글을 쥔 채 상세 상태만 `error` 다."""
+    controller, project_id = make(body, title)
+    open_post(controller, project_id)
+    if status == "reviewed":
+        review_pages(controller)
+    begin_edit(controller)
+    controller.edit_text_changed(title + " 고침", body + "\n\n친 글 끝")
+    controller.provider.fail = {"load_post": posts.PostFailure("읽을 수 없어요", code="X", kind="offline")}
+    results = {}
+    job = controller.reload_detail(on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
+    job.join(10)
+    assert controller.apply_detail_failed(results["failed"]) == "error"
+    return controller, project_id
+
+
+class PostEditShellRoutesTest(unittest.TestCase):
+    """셸의 `저장`·Ctrl+S 길(순수 — 실제 메서드 소스를 가짜 `self` 로 돌린다): R-3(칸이 없을 때 이유를 말한다)·R-1(다른 확인창이 떠 있으면 저장하지 않는다)·Ctrl+S 의 보호막."""
+
+    NOTICE = T["post_edit_no_card"].format(retry=T["post_retry"])
+
+    def test_the_texts_for_a_save_with_no_card_say_why_and_where_to_read_again(self):
+        self.assertIn("'{retry}'", T["post_edit_no_card"], "다시 읽는 단추의 이름은 글자표의 이름(`post_retry`)을 끼워 넣는다 — 글자를 되풀이하지 않는다")
+        self.assertIn(f"'{T['post_retry']}'", self.NOTICE)
+        self.assertNotRegex(self.NOTICE + T["post_edit_no_card_after"], r"\d", "새 글에는 숫자가 없다")
+
+    def test_the_three_way_save_choice_with_the_card_hidden_says_why_keeps_the_text_and_says_the_move_did_not_happen(self):
+        """R-3 — 읽기가 실패해 편집 카드가 화면에서 숨은 동안 세 갈래 확인창의 `저장` 은 칸에서 글을 읽을 수 없어 저장하지 못한다: 조용히 끝나지 않고 이유를 한 줄로 말하고, 이어서 하려던 이동도 하지 않았다고 말한다."""
+        controller, project_id = hidden_editor()
+        before = (controller.edit_title, controller.edit_body, controller.edit_mode)
+        self.assertEqual((controller.detail_state, controller.edit_dirty), ("error", True))
+        for kind in ("leave", "list", "close"):
+            with self.subTest(after=kind):
+                shell, log = fake_shell(controller)
+                moved = []
+                result = shell.post_edit_save(after=(kind, lambda: moved.append(kind)), by_choice=True)
+                self.assertEqual((result, moved, log.notes, log.dialogs), ("no-card", [], [self.NOTICE + T["post_edit_no_card_after"]], []))
+                self.assertEqual((controller.edit_title, controller.edit_body, controller.edit_mode, controller.edit_ask), (*before, False))
+                self.assertEqual(controller.provider.calls.count("edit_post"), 0, "저장을 시작하지 않았다")
+
+    def test_save_with_the_card_hidden_says_why_and_ctrl_s_still_answers_that_it_handled_the_key(self):
+        controller, project_id = hidden_editor()
+        shell, log = fake_shell(controller)
+        self.assertEqual(shell.post_edit_save(), "no-card")
+        self.assertEqual(log.notes, [self.NOTICE], "이어서 하려던 일이 없으면 그 말은 붙지 않는다")
+        log.notes.clear()
+        self.assertIs(shell.post_edit_shortcut(), True, "Ctrl+S 는 처리했다고 답한다(키가 다른 곳으로 새지 않는다) — 이유는 알림이 말한다")
+        self.assertEqual((log.notes, controller.provider.calls.count("edit_post"), controller.edit_mode), ([self.NOTICE], 0, "editing"))
+
+    def test_the_save_that_follows_the_confirmation_dialog_also_says_why_when_the_card_is_gone(self):
+        controller, project_id = hidden_editor(status="reviewed")
+        shell, log = fake_shell(controller)
+        self.assertEqual(shell._post_edit_start_save(("close", None)), "no-card")
+        self.assertEqual(log.notes, [self.NOTICE + T["post_edit_no_card_after"]])
+        self.assertEqual(shell._post_edit_start_save(None), "no-card")
+        self.assertEqual(log.notes[-1], self.NOTICE)
+
+    def test_the_card_coming_back_makes_the_same_save_work_again(self):
+        controller, project_id = hidden_editor()
+        results = {}
+        controller.provider.fail = {}
+        job = controller.reload_detail(on_done=lambda result, _payload: results.setdefault("ok", result))
+        job.join(10)
+        self.assertTrue(controller.apply_detail(results["ok"]))
+        shell, log = fake_shell(controller, card_of(controller))
+        result = shell.post_edit_save()
+        self.assertEqual((result, log.notes), ("started", []), "카드가 돌아오면 저장이 시작된다")
+        controller.runner.cancel_all()
+
+    def test_a_covered_save_while_another_dialog_is_open_saves_nothing_and_keeps_the_open_dialogs_mark(self):
+        """R-1 — 확인창이 떠 있는 동안 접근성 동작으로 가려진 `저장` 이 눌려도 저장 확인을 건너뛰고 저장하지 않는다. 열려 있는 확인창이 쓰는 확인 표시도 건드리지 않는다."""
+        controller, project_id = hidden_editor(status="reviewed")
+        results = {}
+        controller.provider.fail = {}
+        controller.reload_detail(on_done=lambda result, _payload: results.setdefault("ok", result)).join(10)
+        controller.apply_detail(results["ok"])
+        card = card_of(controller)
+        shell, log = fake_shell(controller, card, dialog_open=True)
+        self.assertEqual(shell.post_edit_save(), "dialog-open")
+        self.assertEqual((log.notes, log.dialogs, controller.edit_confirm, controller.provider.calls.count("edit_post")), ([], [], None, 0), "확인 표시가 서지 않았다 — 저장은 확인창을 거쳐야 한다")
+        self.assertEqual(controller.start_edit_save(card.title_text(), card.body_text()), ("unconfirmed", None), "컨트롤러의 방어도 그대로다")
+        controller.edit_save_dialog()                                                          # 저장 확인창이 떠 있는 때 — 그 창이 세운 표시가 있다
+        mark = controller.edit_confirm
+        self.assertEqual(shell.post_edit_save(), "dialog-open")
+        self.assertEqual(controller.edit_confirm, mark, "열려 있는 확인창의 표시는 그대로다")
+        closed, closed_log = fake_shell(controller, card, dialog_open=False)
+        controller.discard_edit_confirm()
+        self.assertEqual(closed.post_edit_save(), "asked", "확인창이 없을 때는 같은 `저장` 이 확인창을 먼저 띄운다")
+        self.assertEqual((len(closed_log.dialogs), controller.edit_confirm is not None), (1, True))
+
+    def test_a_save_choice_of_the_three_way_dialog_is_not_stopped_by_the_dialog_that_is_still_closing(self):
+        controller, project_id = hidden_editor(status="reviewed")
+        results = {}
+        controller.provider.fail = {}
+        controller.reload_detail(on_done=lambda result, _payload: results.setdefault("ok", result)).join(10)
+        controller.apply_detail(results["ok"])
+        shell, log = fake_shell(controller, card_of(controller), dialog_open=True)
+        self.assertEqual(shell.post_edit_save(by_choice=True), "started", "세 갈래 확인창의 `저장` 은 확인창이 아직 열린 채로 와도 저장한다(그 창이 같은 말을 이미 담았다)")
+        controller.runner.cancel_all()
+
+    def test_ctrl_s_does_not_even_try_to_save_while_a_dialog_is_open_or_when_not_editing(self):
+        """`post_edit_shortcut` 의 보호막 — 확인창이 떠 있으면 저장 길을 부르지도 않는다(`post_edit_save` 안의 둘째 방어와 따로 본다)."""
+        controller, project_id = hidden_editor()
+        for dialog_open, page, expected in ((True, "posts", True), (False, "posts", True), (False, "home", False)):
+            with self.subTest(dialog_open=dialog_open, page=page):
+                shell, log = fake_shell(controller, card_of(controller), dialog_open=dialog_open, page=page)
+                calls = []
+                shell.post_edit_save = lambda after=None, by_choice=False: calls.append((after, by_choice))
+                self.assertIs(shell.post_edit_shortcut(), expected)
+                self.assertEqual(calls, [] if dialog_open or page != "posts" else [(None, False)])
+        controller.edit_reset()
+        shell, log = fake_shell(controller, None)
+        self.assertIs(shell.post_edit_shortcut(), False, "고치는 중이 아니면 Ctrl+S 는 처리하지 않는다")
 
 
 class PostEditTextTest(unittest.TestCase):
