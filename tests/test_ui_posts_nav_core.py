@@ -510,7 +510,7 @@ class PostEditNavSourceTest(unittest.TestCase):
 
     def test_the_shell_asks_the_other_menu_question_first_and_the_same_menu_question_only_when_it_found_nothing(self):
         go = self.function(self.tree(QT_DIR / "shell.py"), "go", "AppShell")
-        source = self.code_of(go).replace("(not force)", "not force")
+        source = re.sub(r"lambda\s*:", "lambda:", self.code_of(go).replace("(not force)", "not force"))      # 3.10 의 ast.unparse 는 인자 없는 람다를 `lambda :` 로 쓴다
         self.assertIn("dialog = None if force else self.state.leave_guard(key)", source)
         self.assertIn("if dialog is None and not force:\n    dialog = self.state.root_guard(key)", source, "한 번의 누름에는 둘 중 하나만 묻는다")
         self.assertEqual(source.count("root_guard"), 1)
