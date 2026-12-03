@@ -8,11 +8,12 @@
        한 줄이 한 문단·소제목·목록 항목이다. **`제목:`·`라벨:`·`내용:` 으로 시작하는 줄은 AI 흘림으로 막힌다** — 표지를 걷지 않은 채 넘기지 않는다.
        `kind`: `KIND_BODY`(본문에 들어갈 글, 기본)·`KIND_TITLE`(제목 후보 — 한 줄이 후보 하나, 줄마다 제목 금칙을 건다). 모르는 값이면 ValueError(부르는 쪽의 실수).
        `profile`: `NaverProfile`(또는 같은 이름의 속성이 있는 것, 없어도 된다) — 금지 표현(`forbidden_phrases`)·문단 길이(`paragraph_max_chars`)·제목 길이(`max_title_chars`)·글 길이 상한(`max_chars`)을 읽는다.
-       `forbidden`: 프로필 말고 더 얹을 금지 표현. `experience_given`·`user_sentences`: 사용자가 입력한 경험 문장은 '직접 겪은 듯한 말'에서 뺀다(`check/claims.py` 와 같은 규칙).
-       `local_paths`: 이 PC 의 데이터 폴더·연결한 저장소 폴더(`service/gate.local_path_problem` 에 그대로 넘긴다).
+       `forbidden`: 프로필 말고 더 얹을 금지 표현(목록이나 글 하나). `experience_given`·`user_sentences`: 사용자가 입력한 경험 문장은 '직접 겪은 듯한 말'에서 뺀다(`check/claims.py` 와 같은 규칙).
+       `local_paths`: 이 PC 의 데이터 폴더·연결한 저장소 폴더(목록이나 글 하나 — `service/gate.local_path_problem` 에 넘긴다. 글 하나를 목록으로 착각해 글자 하나씩 읽어 이 검사가 조용히 꺼지는 일이 없게 하나짜리 목록으로 본다).
        `grounded_numbers`: **근거가 되는 숫자들**(요청서 재료에 있던 숫자 — `quality_rules.number_keys(재료 글)` 이나 숫자 목록). None(기본)이면 숫자 관문을 건너뛴다. 주면 그 밖의 숫자가 한 군데라도 있으면 막는다(줄 머리 '1.' 같은 목록 번호는 뺀다).
        `target_chars`: 이 답의 목표 분량(글자 수). 읽을 수 있는 길이 상한은 그 3배(`reply_limit`)다 — 없으면 프로필의 글 길이 상한(본문)·제목 길이 상한(제목)을 목표로 본다.
-  출력  `ReplyVerdict(verdict, findings, chars, limit, truncated)`. 예외를 내지 않는다(위의 ValueError 와 `user_sentences` 모양 오류 CONTENT_INVALID 만 부르는 쪽 실수로 낸다). 같은 입력이면 늘 같은 결과다.
+  출력  `ReplyVerdict(verdict, findings, chars, limit, truncated)`. 예외를 내지 않는다(부르는 쪽 실수만 낸다 — `kind`·`target_chars` 모양 오류와 `forbidden`·`local_paths`·`grounded_numbers` 가 글도 목록도 아닌 경우의 ValueError,
+       `user_sentences` 모양 오류의 CONTENT_INVALID; 답이 글이 아닌 것은 실수가 아니라 막힘 NOT_TEXT 다). 같은 입력이면 늘 같은 결과다.
        `findings` 는 막힘 먼저·위치 순이며 각 `ReplyFinding` 에 이유 코드(`CODE_*`)·세부·쉬운 한국어 이름·원문 위치(`start`~`end`, 줄 번호)가 있다. **걸린 글은 담지 않는다** — 필요하면 원문을 `start`~`end` 로 잘라 보인다.
   막힘(`VERDICT_BLOCK`): 글이 아님·빈 답·너무 김·공백이 너무 길게 이어짐 · 키 같은 비밀 모양 · 이 PC 의 폴더 경로 · 주민등록번호·카드 번호 모양 · AI 흘림(표 16줄) · 제목 금칙(제목 종류만, 표 14줄) · 사용자 금지 표현 ·
        직접 겪은 듯한 말 일곱 가지 · 글 모양 깨짐 여섯 가지(깨진 글자·보이지 않는 글자·제어 문자·HTML 표시·코드 블록 표시·자리표시) · (선택)근거 없는 숫자.
@@ -24,6 +25,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 
 from ..check import claims, garbage
 from ..content import quality_rules as rules
@@ -36,6 +38,17 @@ MAX_LOCALIZE_LINES = 400                       # 글 전체에서 걸린 검사�
 _NEWLINE = re.compile(r"\r\n|\n|\r")           # `security.scan` 이 줄을 세는 방식
 _LABEL = re.compile(r"^[ \t]*(?P<name>소제목|문단|목록)[ \t]*[:：][ \t]*")
 _REPEATS = ("dup_word", "dup_sentence")
+
+
+def _listing(value, name):
+    """글 하나는 하나짜리 목록으로, None 은 빈 목록으로, 목록 같은 것은 목록으로 — 낱말·경로 하나를 글자 하나하나로 쪼개 읽어 검사가 조용히 꺼지는 실수를 막는다. 글도 목록도 아니면 ValueError(부르는 쪽의 실수)."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (bytes, bytearray)) or not isinstance(value, Iterable):
+        raise ValueError(f"{name} 는 글이나 목록이어야 한다")
+    return list(value)
 
 
 def _finding(view, code, detail, label, start, end, *, short="", edge=""):
@@ -176,6 +189,9 @@ def _structure_findings(view, kind, profile):
 def check_ai_reply(reply, *, kind=rules.KIND_BODY, profile=None, forbidden=(), experience_given=False, user_sentences=(), local_paths=(), grounded_numbers=None, target_chars=None):
     """AI 가 준 답(글 조각) 하나를 통과·막힘·확인 권장으로 가른다 — 계약은 이 파일 맨 위 설명."""
     limit = rules.reply_limit(kind, target_chars, profile)
+    extra = _listing(forbidden, "forbidden")                                   # 인자 모양은 답을 보기 전에 가린다 — 답 내용에 따라 실수가 나왔다 안 나왔다 하지 않게
+    paths = _listing(local_paths, "local_paths")
+    grounded = grounded_numbers if grounded_numbers is None or isinstance(grounded_numbers, str) else _listing(grounded_numbers, "grounded_numbers")
     if not isinstance(reply, str):
         return _whole(rules.CODE_NOT_TEXT, 0, limit)
     chars = len(reply)
@@ -186,10 +202,9 @@ def check_ai_reply(reply, *, kind=rules.KIND_BODY, profile=None, forbidden=(), e
         return _whole(rules.CODE_EMPTY, chars, limit)
     if rules.has_long_whitespace_run(view.norm):
         return _whole(rules.CODE_WHITESPACE, chars, limit)                    # 줄 머리 규칙이 제곱 시간이 되는 모양 — 읽지 않는다
-    base = getattr(profile, "forbidden_phrases", ()) if profile is not None else ()
-    phrases = tuple(base or ()) + ((forbidden,) if isinstance(forbidden, str) else tuple(forbidden or ()))
+    phrases = (_listing(getattr(profile, "forbidden_phrases", None), "forbidden_phrases") if profile is not None else []) + extra
     found = _secret_findings(view)
-    for start, end in _located(view, lambda part: local_path_problem(part, local_paths)):
+    for start, end in _located(view, lambda part: local_path_problem(part, paths)):
         found.append(_finding(view, rules.CODE_LOCAL_PATH, "path", rules.CODE_LABELS[rules.CODE_LOCAL_PATH], start, end))
     for start, end in _located(view, lambda part: personal_number_problem(part) is not None):
         found.append(_finding(view, rules.CODE_PERSONAL_NUMBER, "number", rules.CODE_LABELS[rules.CODE_PERSONAL_NUMBER], start, end))
@@ -197,8 +212,8 @@ def check_ai_reply(reply, *, kind=rules.KIND_BODY, profile=None, forbidden=(), e
     found += _phrase_findings(view, kind, phrases)
     found += _claim_findings(view, experience_given, user_sentences)
     found += _shape_findings(view, kind)
-    if grounded_numbers is not None:
-        found += _number_findings(view, grounded_numbers)
+    if grounded is not None:
+        found += _number_findings(view, grounded)
     found += _structure_findings(view, kind, profile)
     return rules.make_verdict(found, chars, limit)
 

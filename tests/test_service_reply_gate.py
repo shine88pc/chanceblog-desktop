@@ -11,6 +11,7 @@
 import inspect
 import json
 import sys
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -131,6 +132,40 @@ class InputGuardsTest(unittest.TestCase):
                     check("가", target_chars=bad)
         with self.assertRaises(ValueError):
             check(None, kind="poem")
+
+    def test_one_string_for_a_list_argument_is_one_item_not_its_letters(self):
+        # 글 하나를 목록 자리에 넘기면 글자 하나씩 읽혀 '이 PC 의 폴더' 검사가 조용히 꺼지던 틈 — 하나짜리 목록으로 본다
+        reply = "문단: 자료는 D:/work/data/x.txt 에 있어요"
+        for name, given in (("목록", ["D:/work/data"]), ("튜플", ("D:/work/data",)), ("글 하나", "D:/work/data"), ("집합", {"D:/work/data"})):
+            with self.subTest(local_paths=name):
+                self.assertEqual(check(reply, local_paths=given).codes(), (qr.CODE_LOCAL_PATH,))
+        spread = "문단: 회의는 zo 와 om 으로 나눠 적었어요"                  # 'zoom' 이 없는 글 — 글자 하나씩 읽으면 z·o·m 이 각각 금지 표현이 된다
+        for name, verdict in (("인자 글 하나", check(spread, forbidden="zoom")), ("프로필 글 하나", check(spread, profile=types.SimpleNamespace(forbidden_phrases="zoom")))):
+            with self.subTest(source=name):
+                self.assertEqual(verdict.verdict, qr.VERDICT_PASS)
+        self.assertEqual(details(check("문단: 이건 zoom 입니다", profile=types.SimpleNamespace(forbidden_phrases="zoom"))), ["forbidden-1"])
+
+    def test_none_for_a_list_argument_means_no_items(self):
+        reply = "문단: 자료는 D:/work/data/x.txt 에 있어요"
+        for name in ("forbidden", "local_paths"):
+            with self.subTest(argument=name):
+                self.assertEqual(check(reply, **{name: None}), check(reply))
+        self.assertEqual(check(reply, grounded_numbers=None), check(reply))
+        self.assertEqual(check(reply, profile=types.SimpleNamespace(forbidden_phrases=None)), check(reply))
+
+    def test_a_list_argument_that_is_neither_text_nor_a_list_is_the_callers_mistake(self):
+        for name in ("forbidden", "local_paths", "grounded_numbers"):
+            for bad in (5, 2.5, True, b"x", object()):
+                with self.subTest(argument=name, value=repr(bad)):
+                    with self.assertRaises(ValueError) as caught:
+                        check("가", **{name: bad})
+                    self.assertIn(name, str(caught.exception))
+        with self.assertRaises(ValueError):
+            check(None, local_paths=5)                                    # 답이 글이 아니어도 인자 실수는 먼저 가린다 — 답 내용에 따라 달라지지 않는다
+        with self.assertRaises(ValueError):
+            check("가" * 5_000_000, grounded_numbers=5)
+        with self.assertRaises(ValueError):
+            check("가", profile=types.SimpleNamespace(forbidden_phrases=5))
 
 
 class BlockedBySecurityShapeTest(unittest.TestCase):
