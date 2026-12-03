@@ -56,7 +56,7 @@ class PagesController:
         self.conn_state = "unread"                           # unread · ready · error — 읽기 상태(처음 읽기 전에는 '읽는 중' 모습)
         self.conn_failure = None
         self.conn_notice = None                              # (수준, 글) — 마지막 연결 동작의 결과
-        self.epoch = 0                                       # 쓰기가 끝날 때마다 오른다 — 그 전에 시작한 읽기의 결과는 낡은 것이라 받지 않는다
+        self.epoch = 0                                       # 이 컨트롤러 자신의 읽기 세대 번호 — 쓰기가 끝날 때마다 오른다(그 전에 시작한 Pages 읽기의 결과는 낡은 것이라 받지 않는다). 글 검토의 `posts.epoch`(이어서 보기가 견준다 — D-1054)와는 따로이고 그쪽은 `posts_changed` 가 올린다
         self.load_count = 0
         # 계획·결과(글 번호가 같을 때만 보인다)
         self.plan = None
