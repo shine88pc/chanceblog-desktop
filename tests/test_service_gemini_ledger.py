@@ -440,6 +440,23 @@ class LedgerTest(GeminiCase):
         self.assertEqual(view.ledger.last_success, stamp(NOW + timedelta(minutes=12)))
         self.assertEqual(self.counted("day"), 7)
 
+    def test_the_success_count_of_the_sliding_day_follows_the_call_time_and_the_call_count_and_never_passes_the_attempt_count(self):
+        """미끄럼 하루 창의 성공 수는 호출을 잡은 때(초 단위)부터 정확히 1,440분 뒤에 빠지고(시도 수는 분 묶음이라 최대 59초 늦게 빠진다) 한 번에 잡은 호출 개수만큼 늘며, 어느 때에도 시도 수를 넘지 않는다."""
+        self.gemini()
+        lease = self.lease(calls=2)                                                                        # 한 번에 둘을 잡는 호출(틀이 지원하는 모양) — 분 창 한도 2 를 다 쓴다
+        self.guard.report(lease, q.OK, status=200)
+        moments = ((NOW, 2, 2),                                                                            # (시각, 시도 수, 성공 수)
+                   (NOW + timedelta(minutes=1439, seconds=59), 2, 2),                                      # 24시간 1초 전 — 아직 둘 다 그대로
+                   (NOW + timedelta(minutes=1440), 2, 0),                                                  # 정확히 24시간 뒤 — 성공은 빠졌고 묶음은 아직 남았다
+                   (datetime(2026, 11, 3, 1, 30, 59, tzinfo=UTC), 2, 0),
+                   (datetime(2026, 11, 3, 1, 31, 0, tzinfo=UTC), 0, 0))                                    # 묶음(01:30)이 빠진다
+        for moment, attempts, successes in moments:
+            with self.subTest(moment=stamp(moment)):
+                self.at(moment)
+                ledger = self.guard.usage(PURPOSE)[0].ledger
+                self.assertEqual((ledger.day_attempts, ledger.day_successes), (attempts, successes))
+                self.assertLessEqual(ledger.day_successes, ledger.day_attempts)
+
     def test_the_token_total_is_written_to_the_call_row_only_when_the_reply_gave_a_real_count(self):
         self.gemini()
         cases = ((321, True), (0, True), (10 ** 9, True), (None, False), (-5, False), (True, False), ("12", False), (1.5, False), (10 ** 9 + 1, False))
