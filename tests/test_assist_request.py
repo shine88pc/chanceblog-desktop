@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from chanceblog_desktop.assist import request as R  # noqa: E402
 from chanceblog_desktop.content import quality_rules as rules  # noqa: E402
+from chanceblog_desktop.service import reply_gate  # noqa: E402
 
 # 시험용 가짜 비밀·번호 — 소스에 모양이 그대로 남지 않게 실행할 때 이어 붙인다(저장소 훑기 시험이 모양을 본다).
 GOOGLE_KEY = "AIza" + "Xy" * 18
@@ -212,6 +213,14 @@ class ValueCharsetAndLimitsTest(Base):
                 beyond = self.ok(beyond)
                 self.assertNotIn("가" * (limit + 1), beyond.text, name)
                 self.assertEqual(len(beyond.dropped), 1, name)
+
+    def test_the_numbers_the_decisions_and_the_other_lanes_rely_on_are_these(self):
+        """D-1109(프롬프트 300자)·D-1118(요청서 8,000자·보완 항목 6)·AI-3 가 맞춰 줄을 채우는 시기 신호(3줄·줄마다 100자) — 값이 바뀌면 결정 문서·화면·다른 갈래와 어긋난다.
+        걸린 자리를 줄마다 찾는 줄 수 상한은 AI 답 관문과 같은 값을 쓴다(둘이 따로 놀지 않게). 다른 시험은 이 값들을 상수 이름으로 견주므로 값 자체는 여기서 못박는다."""
+        self.assertEqual((R.MAX_ASK_CHARS, R.MAX_REQUEST_CHARS, R.MAX_ITEMS), (300, 8_000, 6))
+        self.assertEqual((R.MAX_TIMING_LINES, R.MAX_TIMING_CHARS), (3, 100))
+        self.assertEqual(R._MAX_LOCALIZE_LINES, reply_gate.MAX_LOCALIZE_LINES)
+        self.assertEqual(len(R.IMPROVEMENT_KINDS), R.MAX_ITEMS)                                   # 보완 항목은 종류마다 하나라 상한이 종류 수와 같다
 
     def test_list_counts_are_capped_and_extra_entries_are_recorded_as_dropped(self):
         request = self.ok(build(R.Structure(tuple(f"소제목 {n}" for n in range(1, 16))), R.Taboo(tuple(f"금지 {n}" for n in range(1, 16)), tuple(f"주제 {n}" for n in range(1, 16))),
@@ -693,6 +702,14 @@ class ImprovementItemsTest(Base):
         named = self.ok(build(R.Improvements((length_item(), intro_item()))))
         self.assertIn("소제목 「고르는 기준」, 「관리 방법」 아래에 문단을 1–2개씩 더 쓰세요.", named.text)
         self.assertNotIn("소제목 줄은", named.text)
+
+    def test_a_length_item_names_at_most_five_valid_headings_once_each(self):
+        names = tuple(f"소제목 {n}" for n in range(1, 8))
+        request = self.ok(build(R.Improvements((length_item(headings=names + ("소제목 3", "나쁜 <이름>")), intro_item()))))
+        self.assertEqual(request.items[0].headings, names[:5])
+        self.assertIn("소제목 「소제목 1」, 「소제목 2」, 「소제목 3」, 「소제목 4」, 「소제목 5」 아래에 문단을 1–2개씩 더 쓰세요.", request.text)
+        self.assertNotIn("「소제목 6」", request.text)
+        self.assertNotIn("나쁜", request.text)
 
     def test_blocked_kinds_add_one_line_with_names_only(self):
         request = self.ok(build(R.BlockedKinds((rules.CODE_EXPERIENCE, rules.CODE_EXPERIENCE, rules.CODE_UNGROUNDED_NUMBER, "NOT_A_CODE", 5, None)), R.Improvements((length_item(),))))

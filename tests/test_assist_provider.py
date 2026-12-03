@@ -388,6 +388,11 @@ class FailureValueTest(unittest.TestCase):
         self.assertEqual(P.normalize(P.Answer("가" * (P.MAX_ANSWER_TEXT + 1))), P.Failure(P.FAIL_ERROR, "too_long"))
         self.assertEqual(P.normalize(P.Answer("가" * P.MAX_ANSWER_TEXT)).text, "가" * P.MAX_ANSWER_TEXT)
 
+    def test_the_provider_answer_cap_is_pinned_and_is_above_what_the_reader_will_read(self):
+        """공급자가 준 답의 상한은 읽는 쪽 상한(72,000)보다 커야 한다 — 그래야 너무 긴 답이 읽기 단계에서 '너무 길어요' 로 닫힌다. 다른 단언은 상수 이름으로 견주므로 값 자체는 여기서 못박는다."""
+        self.assertEqual(P.MAX_ANSWER_TEXT, 200_000)
+        self.assertGreater(P.MAX_ANSWER_TEXT, RP.MAX_ANSWER_CHARS)
+
 
 class NothingHappensOnCreationTest(unittest.TestCase):
     """설계서 K-5 — 만들거나 가져오는 것만으로는 요청서를 준비하지도 공급자를 부르지도 않는다(단추를 눌렀을 때만)."""
