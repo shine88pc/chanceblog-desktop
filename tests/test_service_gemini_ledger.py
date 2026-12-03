@@ -25,6 +25,7 @@ import net_support as ns  # noqa: E402
 import outgoing_support as og  # noqa: E402
 import service_support as ss  # noqa: E402
 
+from chanceblog_desktop.errors import AppError  # noqa: E402
 from chanceblog_desktop.net import errors  # noqa: E402
 from chanceblog_desktop.security import scan  # noqa: E402
 from chanceblog_desktop.service import connections as cn  # noqa: E402
@@ -600,6 +601,42 @@ class FileTest(GeminiCase):
         self.at(NOW - timedelta(minutes=4), auth=False)
         self.lease()
         self.assertEqual(self.bucket()["audit"]["last_seen"], stamp(NOW), "마지막으로 본 시각은 뒤로 돌아가지 않는다")
+
+    def test_a_lock_held_by_another_window_denies_with_the_fixed_sentence_and_counts_nothing(self):
+        """다른 창이 사용량을 기록하는 중이면(잠금) 기다리지 않고 건너뛴다 — 호출하지 않고 시도로도 세지 않으며, 잠금이 풀리면 바로 된다."""
+        self.gemini()
+        with cn.locked(self.ctx, "quota-state"):
+            got = self.guard.acquire(PURPOSE, priority=q.CRITICAL)
+        self.assert_closed(got, "busy", cause="다른 창이 사용량을 기록하는 중")
+        self.assertFalse(self.path.exists())
+        self.lease()
+        self.assertEqual(self.counted("minute"), 1)
+
+    def test_a_state_file_that_cannot_be_written_denies_the_call_and_counts_nothing(self):
+        """기록을 못 남기면 호출하지 않는다(실패 열림 없음) — 시도가 파일에 남지 않았으니 센 것도 없고, 이미 있던 파일은 그대로다."""
+        self.gemini()
+        with mock.patch.object(q, "write_json", side_effect=AppError("FILE_WRITE_FAILED", {"경로": "x"})):
+            got = self.denied()
+        self.assertEqual((got.code, got.reason, got.degraded, got.use_cache), ("unavailable", FIXED, True, False))
+        self.assertIn("사용량 기록을 읽거나 쓰지 못해 이번 호출은 건너뜁니다", got.cause)
+        self.assertFalse(self.path.exists())
+        self.lease()
+        self.assertEqual(self.counted("minute"), 1)
+        before = self.path.read_bytes()
+        with mock.patch.object(q, "write_json", side_effect=AppError("DISK_FULL", {"경로": "x"})):
+            got = self.denied()
+        self.assertEqual((got.code, got.reason), ("unavailable", FIXED))
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_a_new_guard_over_the_same_files_keeps_counting_as_after_a_restart(self):
+        """프로그램을 다시 켜도(같은 파일 위의 새 한도 틀) 세는 곳은 파일 하나다 — 0 에서 다시 시작하지 않고, 틀이 둘이어도 한 개수를 나눠 쓴다."""
+        self.gemini()
+        self.lease()
+        second = q.QuotaGuard(self.ctx, lock_wait=0)
+        self.assertIsInstance(second.acquire(PURPOSE, priority=q.CRITICAL), q.Lease)
+        self.assert_closed(self.denied(), "exhausted", cause="최근 1분 내부 한도(2회)를 다 썼습니다")
+        self.assert_closed(q.QuotaGuard(self.ctx, lock_wait=0).acquire(PURPOSE, priority=q.CRITICAL), "exhausted")
+        self.assertEqual(self.counted("minute"), 2)
 
 
 class FlowTest(GeminiCase):
