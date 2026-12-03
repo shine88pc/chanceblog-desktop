@@ -314,6 +314,7 @@ class MarkerPolicyTest(Base):
         self.assertNotes(reading, [(RP.NOTE_EMPTY_BLOCK, 1), (RP.NOTE_EMPTY_BLOCK, 2)])
 
     def test_notes_are_capped_so_a_flood_of_markers_cannot_grow_the_list(self):
+        self.assertEqual(RP.MAX_NOTES, 60)                                                   # 아래 단언은 상수 이름으로 견주므로 값 자체는 여기서 못박는다(화면이 한 줄씩 보이는 목록의 길이)
         started = time.perf_counter()
         reading = self.read("[[끝 1]]\n" * 8000 + GOOD)
         self.assertEqual((len(reading.notes), reading.counts.notes), (RP.MAX_NOTES, RP.MAX_NOTES))
