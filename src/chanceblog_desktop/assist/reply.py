@@ -14,8 +14,9 @@ AI-1c(화면)가 그대로 쓰는 계약이다 — 계약표는 보고서에 있
     그 줄만 지운 글로 관문을 다시 불러 AI 흘림도 막힘도 없을 때에만 걷은 글을 쓴다. 본문 속·여러 줄에 걸친 흘림·겹쳐 쌓인 인사이거나 걷은 뒤에도 막히면 걷지 않은 글과 처음 판정 그대로 둔다(막힘 = 반려).
   · 제안마다 종류에 맞는 모양을 지켜야 한다(분량·사용자 부탁은 소제목 이름 또는 `소제목: (없음)` 아래 문단, 도입부·시기는 맨 앞 문단, 구조는 새 소제목과 문단, 제목 후보는 한 줄씩). 어긋나면 `ShapeIssue` 를 달고 선택할 수 없다.
   · 제안은 관문을 거친다 — 막힘이 있으면 선택할 수 없다. 확인 권장은 선택할 수 있고 사람이 본다(D-1107).
-  · 관문은 AI-4 의 `check_ai_reply` 에 이 패키지가 셋을 더한다(D-1118 ⑫ — D-1116 ⑥ 이 'AI-1b 가 얹는다' 고 넘긴 것): 건강 효과 단정(막힘 — 앱의 판정기 `topics.safety.check_text` 를 문장마다 따로 부른다, 새 낱말표 없음)·
-    요청서에 없던 인용(막힘 — 따옴표 안 글이 재료에 글자 그대로 없을 때, 공백을 뺀 10자 이상만)·요청서에 없던 기관·사람 이름 같은 말(확인 권장 — 접미사 고정 표, 막지 않는다). 셋 모두 걸린 글은 담지 않고 위치만 알린다.
+  · 관문은 AI-4 의 `check_ai_reply` 에 이 패키지가 셋을 더한다(D-1118 ⑫ — D-1116 ⑥ 이 'AI-1b 가 얹는다' 고 넘긴 것): 건강 효과(앱의 판정기 `topics.safety.check_text` 를 문장마다 따로 부른다, 새 낱말표 없음 — 단계가 중지면 막힘·'근거 확인 필요' 면 확인 권장)·
+    요청서에 없던 인용(막힘 — 따옴표 안 글이 재료에 글자 그대로 없을 때, 공백을 뺀 10자 이상만)·요청서에 없던 기관·사람 이름 같은 말(확인 권장 — 접미사 고정 표, 막지 않는다).
+    줄 바꿈으로 쪼갠 문장·인용은 라벨 없는 줄을 앞 줄에 이은 글로 한 번 더 본다. 셋 모두 걸린 글은 담지 않고 위치만 알린다.
   · 읽은 글은 해석하거나 렌더링하지 않고 글자 그대로 담는다 — 날 HTML 태그·`javascript:` 링크·마크다운 링크는 걷지도 표시하지도 않는다(관문이 신호를 주지 않는 것은 화면과 글에 넣는 길의 점검 몫, D-1118 ⑪).
 """
 from __future__ import annotations
@@ -379,13 +380,15 @@ _JOSA_END = "은는이가을를에의도로와과서만"                       #
 _AFTER = r"(?=(?:" + "|".join(_JOSA) + r")|[^가-힣]|\Z)"      # 접미사 바로 뒤: 조사이거나 한글이 아닌 글자이거나 줄 끝 — 접미사 뒤에 한글이 더 이어지면(대표적·의사소통) 다른 낱말이다
 _ORG = re.compile("(?:" + "|".join(ORG_SUFFIXES) + ")" + _AFTER)
 _TITLE = re.compile("(?:" + "|".join(TITLE_SUFFIXES) + ")" + _AFTER)
-_MARKS = re.compile("[\"'「」『』]")
-_CLOSER_OF = {"「": "」", "『": "』"}
-_QUOTE_DROP = str.maketrans("", "", "\"'「」『』")
+_MARKS = re.compile("[\"'「」『』«»‹›„〝〞]")
+_CLOSER_OF = {"「": "」", "『": "』", "«": "»", "‹": "›", "„": '"', "〝": "〞"}     # 여는 따옴표 → 닫는 따옴표. `„` 는 `“`·`”` 로 닫는데 고른 모양에서 그 둘은 곧은 `"` 가 된다. 《 》·〈 〉 는 책·기사 제목 표시라 일부러 넣지 않는다
+_CLOSERS = "」』»›〞"
+_QUOTE_DROP = str.maketrans("", "", "\"'「」『』«»‹›„〝〞")
 _EDGE_PUNCT = ".,!?…·:;\x7e-"
 _UNREAD = (rules.CODE_NOT_TEXT, rules.CODE_EMPTY, rules.CODE_TOO_LONG, rules.CODE_WHITESPACE)   # AI-4 가 글을 읽지 않고 닫은 이유들 — 이 글에는 이 패키지의 셋도 걸지 않는다(같은 상한)
 GATE_LABELS = {
     req.CODE_HEALTH_CLAIM: ("건강 효과를 단정한 말이 있어요", "건강 단정"),
+    req.CODE_HEALTH_EVIDENCE: ("건강 효과 말이 있어요 — 근거를 확인해 주세요", "건강 근거 확인"),
     req.CODE_UNGROUNDED_QUOTE: ("요청에 없던 인용문이 있어요", "근거 없는 인용"),
     req.CODE_UNGROUNDED_NAME: ("요청에 없던 기관·사람 이름 같은 말이 있어요", "이름 확인"),
 }
@@ -428,15 +431,15 @@ def fold(text):
 
 
 def quoted_texts(line):
-    """고른 모양의 한 줄에서 닫힌 따옴표 쌍마다 (여는 자리, 닫는 자리 다음, 안쪽 글) — 한 번 훑는다(겹침 깊이 `MAX_QUOTE_DEPTH`). 곧은 따옴표 `"` `'` 와 낫표 `「」` `『』` 를 읽는다(굽은 따옴표는 고른 모양에서 이미 곧은 것이다).
-    열기만 하고 닫지 않았거나 짝이 안 맞는 따옴표, 영문 줄임표의 `'`(don't·it's), 숫자 바로 뒤에서 열려는 `"`·`'`(인치·피트 표시)는 읽지 않는다. 줄 하나 안에서만 짝을 찾는다."""
+    """고른 모양의 한 줄에서 닫힌 따옴표 쌍마다 (여는 자리, 닫는 자리 다음, 안쪽 글) — 한 번 훑는다(겹침 깊이 `MAX_QUOTE_DEPTH`). 곧은 따옴표 `"` `'`·낫표 `「」` `『』`·말을 옮기는 따옴표 `«»` `‹›` `„“`(고른 모양에서 `“`·`”` 는 곧은 `"` 라 `„"` 로 읽는다)·`〝〞` 를 읽는다(굽은 따옴표는 고른 모양에서 이미 곧은 것이다).
+    책·기사 제목 표시 `《》` `〈〉`·백틱·`>` 인용 블록·콜론 발언은 인용으로 읽지 않는다(제목을 막지 않으려고, 나머지는 알려진 한계). 열기만 하고 닫지 않았거나 짝이 안 맞는 따옴표, 영문 줄임표의 `'`(don't·it's), 숫자 바로 뒤에서 열려는 `"`·`'`(인치·피트 표시)는 읽지 않는다. 줄 하나 안에서만 짝을 찾는다."""
     found, stack = [], []
     for match in _MARKS.finditer(line):
         mark, at = match.group(), match.start()
-        if mark in "「『":
+        if mark in _CLOSER_OF:
             if len(stack) < MAX_QUOTE_DEPTH:
                 stack.append((_CLOSER_OF[mark], at))
-        elif mark in "」』":
+        elif mark in _CLOSERS:
             for depth in range(len(stack) - 1, -1, -1):
                 if stack[depth][0] == mark:
                     opened = stack[depth][1]
@@ -493,9 +496,14 @@ def health_pieces(text):
     return tuple(pieces)
 
 
+def health_stage(piece):
+    """글 조각 하나의 건강 효과 판정 단계(`safety.STAGE_*` — 중지 stop·근거 확인 필요 evidence·표시 mark·일반 general) — 앱의 판정기 `topics.safety.check_text` 를 그대로 부른다(새 낱말표를 만들지 않는다). 앱의 초안·글 검토 복사 관문(`ui/core/drafts.review_health`)과 같은 결과다."""
+    return safety.check_text([piece]).stage
+
+
 def health_stop(piece):
-    """글 조각 하나가 건강 효과 단정(의료·효과 단정 위험 — 중지 단계)인가 — 앱의 판정기 `topics.safety.check_text` 를 그대로 부른다(새 낱말표를 만들지 않는다). 앱의 초안·글 검토 복사 관문(`ui/core/drafts.review_health`)과 같은 결과다."""
-    return safety.check_text([piece]).stage == safety.STAGE_STOP
+    """글 조각 하나가 건강 효과 단정(의료·효과 단정 위험 — 중지 단계)인가."""
+    return health_stage(piece) == safety.STAGE_STOP
 
 
 def _grounds(request):
@@ -523,8 +531,11 @@ def _health_findings(view):
                 label = rules.CODE_LABELS[rules.CODE_TOO_LONG]
                 found.append(rules.make_finding(rules.CODE_TOO_LONG, "health_units", label, base + at, base + at + size, index + 1))
                 return found
-            if health_stop(piece):
+            stage = health_stage(piece)
+            if stage == safety.STAGE_STOP:
                 found.append(_gate_finding(req.CODE_HEALTH_CLAIM, "health_stop", base + at, base + at + size, index + 1))
+            elif stage == safety.STAGE_EVIDENCE:                  # 앱의 승인 검토가 '근거를 확인해 주세요' 로 보이는 문장 — 막지 않고 확인 권장 하나(표시 mark 단계는 신호를 주지 않는다)
+                found.append(_gate_finding(req.CODE_HEALTH_EVIDENCE, "health_evidence", base + at, base + at + size, index + 1))
     return found
 
 
@@ -553,10 +564,36 @@ def _name_findings(view, grounds):
     return found
 
 
-def _extra_findings(text, request):
+_CONTINUATION = re.compile(r"[\n\u2028\u2029](?![ \t]*(?:소제목|문단|목록)[ \t]*[:：])")      # 줄 바꿈(·U+2028·U+2029) 뒤에 라벨(`소제목`·`문단`·`목록`)이 오지 않으면 앞 줄에 이어 쓴 문장이다
+
+
+def _covers(item, other):
+    """`item` 이 `other` 가 알린 곳을 이미 알렸는가 — 자리가 겹치고 종류가 같거나, `item` 이 건강 효과 단정(막힘)이고 `other` 가 같은 곳의 근거 확인(확인 권장)이다."""
+    same = item.code == other.code or (item.code == req.CODE_HEALTH_CLAIM and other.code == req.CODE_HEALTH_EVIDENCE)
+    return same and item.start < other.end and other.start < item.end
+
+
+def _joined_findings(view, grounds, kind):
+    """줄 바꿈으로 쪼갠 문장·인용을 다시 본다 — 라벨로 시작하지 않는 줄을 앞 줄에 공백으로 이은 글(글자 수가 그대로라 위치가 같다)에 건강·인용 점검을 한 번 더 건다.
+    걸림의 줄 번호는 원문 줄이다. 제목 후보는 줄 하나가 후보 하나라 이어 보지 않는다."""
+    if kind == rules.KIND_TITLE:
+        return []
+    joined = _CONTINUATION.sub(" ", view.text)
+    if joined == view.text:
+        return []
+    other = rules.TextView(joined)
+    found = _health_findings(other) + _quote_findings(other, grounds)
+    return [dataclasses.replace(item, line=view.line_of(item.start) + 1) for item in found]
+
+
+def _extra_findings(text, request, kind=rules.KIND_BODY):
     view = rules.TextView(text)
     grounds = _grounds(request)
-    return _health_findings(view) + _quote_findings(view, grounds) + _name_findings(view, grounds)
+    found = _health_findings(view) + _quote_findings(view, grounds)
+    for item in _joined_findings(view, grounds, kind):
+        if not any(_covers(old, item) for old in found):
+            found = [old for old in found if not _covers(item, old)] + [item]       # 이어 본 글에서만 걸린 것을 더하고, 그것이 이미 알린 약한 걸림은 뺀다
+    return found + _name_findings(view, grounds)
 
 
 def _order(finding):
@@ -587,7 +624,7 @@ def _check(text, kind, target, request, profile, paths, extras=True):
                                  local_paths=paths, grounded_numbers=request.materials_text, target_chars=target)
         if not extras or any(code in _UNREAD for code in verdict.codes(rules.VERDICT_BLOCK)):
             return verdict
-        return _merge(verdict, _extra_findings(text, request))
+        return _merge(verdict, _extra_findings(text, request, kind))
     except Exception:
         return _failed_verdict(text)
 

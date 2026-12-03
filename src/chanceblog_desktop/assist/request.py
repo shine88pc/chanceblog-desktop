@@ -132,12 +132,14 @@ _FORMAT_LINES = {
 }
 
 # 이 패키지(AI-1b)가 AI-4 의 이유 코드 17개에 **더하는** 이유 코드 셋(결정 D-1118 ⑫) — AI-4 파일(`content/quality_rules.py`·`service/reply_gate.py`)은 한 줄도 바꾸지 않고 코드·판정은 `assist/reply.py` 가 소유한다.
-# 건강 효과 단정과 요청서에 없던 인용은 막힘, 요청서에 없던 기관·사람 이름 같은 말은 확인 권장(막지 않는다). 막힘 둘만 `REASON_NAMES` 에 이름이 있다(확인 권장은 `추가 보완` 요청서의 '넣지 못한 이유' 재료가 아니다).
+# 건강 효과 단정과 요청서에 없던 인용은 막힘, 건강 효과 말의 근거 확인(앱의 판정기가 '근거 확인 필요' 로 보는 문장)과 요청서에 없던 기관·사람 이름 같은 말은 확인 권장(막지 않는다) — 이유 코드 넷이다(결정 D-1118 ⑫).
+# 막힘 둘만 `REASON_NAMES` 에 이름이 있다(확인 권장은 `추가 보완` 요청서의 '넣지 못한 이유' 재료가 아니다).
 CODE_HEALTH_CLAIM = "HEALTH_CLAIM"
+CODE_HEALTH_EVIDENCE = "HEALTH_EVIDENCE"
 CODE_UNGROUNDED_QUOTE = "UNGROUNDED_QUOTE"
 CODE_UNGROUNDED_NAME = "UNGROUNDED_NAME"
 EXTRA_BLOCK_CODES = (CODE_HEALTH_CLAIM, CODE_UNGROUNDED_QUOTE)
-EXTRA_REVIEW_CODES = (CODE_UNGROUNDED_NAME,)
+EXTRA_REVIEW_CODES = (CODE_UNGROUNDED_NAME, CODE_HEALTH_EVIDENCE)
 
 # `추가 보완` 요청서에 한 줄로 더해지는 '앞 제안이 관문에 걸린 종류의 이름' — AI 에게 피하라고 이를 때와 사용자에게 보일 때 같은 말을 쓴다(걸린 문장은 넣지 않는다). 키는 막힘 이유 코드 전부다 — AI-4 의 13개와 이 패키지가 더한 둘(`EXTRA_BLOCK_CODES`)
 REASON_NAMES = {
@@ -162,7 +164,8 @@ _LANDLINE = re.compile(r"(?<![0-9])(?:02|0[3-6][1-5]|070)" + _SEP + r"[0-9]{3,4}
 _INTERNATIONAL = re.compile(r"(?<![0-9A-Za-z])(?:\+|00)[1-9][0-9]{0,2}(?:[ \t" + _DASHES + r"]{0,3}\(?[0-9]{1,4}\)?){2,4}(?![0-9])")        # +82 10-1234-5678·+1 (415) 555-2671(숫자 8–15개일 때만)
 _KOREA_CODE = re.compile(r"(?<![0-9A-Za-z])82(?:[ \t]{0,2}[" + _DASHES + r"][ \t]{0,2}|[ \t]{1,2})(?:\(0\)|0)?\(?(?:1[016789]|2|[3-6][1-5]|70)\)?" + _SEP + r"[0-9]{3,4}" + _SEP + r"[0-9]{4}(?![0-9])")  # 82-10-1234-5678·82 (0)10-…(+ 없이 쓰는 국가 번호 — 82 뒤에 구분이 꼭 있어야 한다)
 _EMAIL = re.compile(r"(?<![\w.+\-])[\w.+\-]{1,64}@[\w\-]{1,63}(?:\.[\w\-]{1,63}){1,5}(?![\w\-])")                            # local@domain.tld(점이 없는 `a@b` 는 걸지 않는다 — 'A@B 비교'·'10개@2,000원' 같은 글이 많다)
-_FOLD = {**{code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}, 0x3000: 0x20, 0xFE6B: 0x40}     # 전각 영문·숫자·기호(＋ － ． ＠ 포함)와 전각 공백·작은 골뱅이(U+FE6B)를 반각으로 — 글자 수가 그대로라 위치가 같다
+_SPACES = {code: 0x20 for code in (0xA0, 0x1680, *range(0x2000, 0x200B), 0x202F, 0x205F)}         # 줄바꿈 없는 공백 U+00A0·U+2000–U+200A(너비가 다른 공백)·U+202F·U+205F 와 NFKC 가 접지 못하는 U+1680 — 웹 표에서 복사한 번호에 흔하다(앞의 넷은 `security/mask.py` 가 접는 공백 구역과 같다)
+_FOLD = {**{code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}, **_SPACES, 0x3000: 0x20, 0xFE6B: 0x40}     # 전각 영문·숫자·기호(＋ － ． ＠ 포함)와 전각 공백·여러 모양의 공백·작은 골뱅이(U+FE6B)를 반각·보통 공백으로 — 글자 수가 그대로라 위치가 같다
 _POSIX_HOME = re.compile(r"(?<![A-Za-z0-9_.:/\-" + _TILDE + r"])/(?:home|Users)/[^\s/\"'<>|]{1,64}")  # /home/이름/… ·/Users/이름/… — 공용 관문(`local_path_problem`)이 보지 않는 사용자 폴더 모양
 _HIDDEN_EXTRA = re.compile("[\\u202a-\\u202e\\u2066-\\u2069\\u2028\\u2029\\ufff9-\\ufffc]")  # `check.garbage` 가 못 잡는 방향 제어·줄 구분자·주석 표시 글자(눈에 보이지 않거나 글 순서를 뒤집는다)
 _MARKER = re.compile(r"\[\[[ \t]*(?:보완|끝)[ \t]*[0-9]{0,3}[ \t]*\]\]")                                                      # 답 표지 모양
@@ -867,7 +870,7 @@ def recheck(request, *, local_paths=()):
 
 
 __all__ = [
-    "BlockedKinds", "CODE_HEALTH_CLAIM", "CODE_OWNED", "CODE_UNGROUNDED_NAME", "CODE_UNGROUNDED_QUOTE", "EXCLUDED_ALWAYS", "EXTRA_BLOCK_CODES", "EXTRA_REVIEW_CODES", "FIXED_RULES", "FRONT_KINDS", "IMPROVEMENT_KINDS", "IMPROVEMENT_LABELS", "IMP_FREE", "IMP_INTRO", "IMP_LENGTH", "IMP_STRUCTURE", "IMP_TIMING",
+    "BlockedKinds", "CODE_HEALTH_CLAIM", "CODE_HEALTH_EVIDENCE", "CODE_OWNED", "CODE_UNGROUNDED_NAME", "CODE_UNGROUNDED_QUOTE", "EXCLUDED_ALWAYS", "EXTRA_BLOCK_CODES", "EXTRA_REVIEW_CODES", "FIXED_RULES", "FRONT_KINDS", "IMPROVEMENT_KINDS", "IMPROVEMENT_LABELS", "IMP_FREE", "IMP_INTRO", "IMP_LENGTH", "IMP_STRUCTURE", "IMP_TIMING",
     "IMP_TITLE", "Improvement", "Improvements", "ItemSpec", "MATERIAL_NAMES", "MAX_ASK_CHARS", "MAX_ITEMS", "MAX_REQUEST_CHARS", "MaterialKind", "NO_HEADING_TEXT", "PLACEHOLDER_LINES", "PROBLEM_KINDS",
     "PROBLEM_LABELS", "PostInfo", "Problem", "REASON_NAMES", "ROLE_TEXT", "Refusal", "Request", "SENSITIVE_KINDS", "Structure", "Taboo", "TimingSignals", "UserAsk", "UserFacts", "assemble_prompt",
     "build_request", "check_ask", "check_user_text", "contact_spans", "recheck", "scan_text",
