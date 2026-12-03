@@ -299,10 +299,13 @@ def check_all(key, raw_values, extra_tags=()):
 OVERLAP_TEXT = {"priority_keywords": "bf_err_overlap_priority_keywords", "exclude_keywords": "bf_err_overlap_exclude_keywords"}
 
 
-def problem_text(spec, problem, raw=None):
-    """문제 이름 → 칸 옆에 보일 쉬운 문장. `raw` 는 입력한 글(길이를 알려 주려고만 쓰고 문장에 되풀이하지 않는다)."""
+def problem_text(spec, problem, raw=None, kind=None):
+    """문제 이름 → 칸 옆에 보일 쉬운 문장. `raw` 는 입력한 글(길이를 알려 주려고만 쓰고 문장에 되풀이하지 않는다). `kind` 는 블로그 종류(없으면 종류를 가리지 않는 문장) —
+    GitHub 주소가 `bad_ref`(공백·계정 정보·# 뒤의 글)로 걸리면 '블로그 ID' 가 아니라 사이트 주소 기준의 문장을 쓴다(고침 라운드 1 — S 검증 F5)."""
     if not problem:
         return ""
+    if problem == "bad_ref" and kind == "github":
+        return T["bf_err_ref_github_bad"]
     typed = normalize(spec, raw) if raw is not None else None
     if problem == "too_long":
         return T["bf_err_too_long"].format(limit=spec.limit, now=len(typed) if isinstance(typed, str) else 0)

@@ -27,9 +27,10 @@ import key_leak_support as leak  # noqa: E402
 import service_support as ss  # noqa: E402
 
 from chanceblog_desktop.ui import keys_adapter  # noqa: E402
-from chanceblog_desktop.ui.core import blog_options as bo, keys, seeds, services, text  # noqa: E402
+from chanceblog_desktop.ui.core import blog_options as bo, blogs, keys, seeds, services, text  # noqa: E402
 from test_ui_inputs_drafts import LIMITS  # noqa: E402,I001
 from test_ui_keys_adapter import box_of  # noqa: E402,I001
+from test_ui_keys_core import FAKE_SECRETS, REAL_SHAPED_IDS  # noqa: E402,I001
 from test_ui_nav_core import OPEN_WORLD, world  # noqa: E402,I001
 from test_ui_qt_keys import KEY, NEEDLES  # noqa: E402,I001
 
@@ -42,12 +43,13 @@ if HAVE:
     from PySide6.QtWidgets import QAbstractButton, QApplication, QLineEdit, QWidget
     from chanceblog_desktop.ui.qt import components as UI
     from chanceblog_desktop.ui.qt import photo_screen
+    from test_ui_qt_blogs import Base as BlogsBase  # noqa: E402,I001
     from test_ui_qt_drafts import Base as DraftBase  # noqa: E402,I001
     from test_ui_qt_keys import Base as KeysBase  # noqa: E402,I001
     from test_ui_qt_photo import PhotoBase, fake_path  # noqa: E402,I001
     from test_ui_qt_seeds import Base as SeedBase  # noqa: E402,I001
 else:
-    SeedBase = KeysBase = DraftBase = PhotoBase = unittest.TestCase
+    SeedBase = KeysBase = DraftBase = PhotoBase = BlogsBase = unittest.TestCase
 
 T = text.T
 
@@ -203,6 +205,42 @@ class SeedDrawerTest(SeedBase):
         self.assertTrue(visible_to(self.dui(window).fields["reason"], window.drawer), "오류가 있으면 열려 있다")
         self.assertTrue(self.dui(window).fields["reason"].error.plain_text(), "오류 글이 보인다")
 
+    def test_a_chip_keeps_the_typed_new_name_and_the_new_chip_brings_it_back_in_the_box(self):
+        """S 검증 F3 — 직접 쓴 글이 칩으로 바뀌어 들어가도 '새로 적기' 를 다시 누르면 입력 칸에 돌아온다(기억은 화면 상태에만 있다). 사용자가 누르는 길 그대로다."""
+        window = self.open_new()
+        major = self.dui(window).fields["major"]
+        major.custom_chip.click()
+        self.settle(4)
+        self.type_into(window, "major", "내가 쓴 새 대분류")
+        self.assertEqual(window.state.seeds.new_values["major"], "내가 쓴 새 대분류")
+        major.chips["예시 대분류 둘"].click()
+        self.settle(4)
+        self.assertEqual((window.state.seeds.new_values["major"], major.edit.text()), ("예시 대분류 둘", "예시 대분류 둘"), "칩이 글을 대신한다")
+        self.assertFalse(visible_to(major.edit, major), "칩을 고르면 입력 칸은 다시 닫힌다")
+        major.custom_chip.click()
+        self.settle(4)
+        self.assertEqual((window.state.seeds.new_values["major"], major.edit.text()), ("내가 쓴 새 대분류", "내가 쓴 새 대분류"), "새로 적기를 다시 열면 쓴 글이 돌아온다")
+        self.assertTrue(visible_to(major.edit, major))
+        self.assertIs(window.focusWidget(), major.edit, "돌아온 글을 바로 고칠 수 있게 포커스가 간다")
+
+    def test_the_fold_buttons_accessible_name_follows_open_and_closed(self):
+        """S 검증 F2 — 접힘 단추의 접근 이름이 상태를 따라간다(닫혀 있으면 기존 이름 그대로, 열려 있으면 '접기' 이름). 다시 그려도 지금 상태의 이름으로 만들어진다."""
+        window = self.open_new()
+        button = self.fold_button(window)
+        closed, opened = T["sf_fold_a11y"], T["sf_fold_a11y_open"]
+        self.assertNotEqual(closed, opened)
+        self.assertEqual((button.text(), button.accessibleName()), (T["sf_fold_show"], closed), "닫힌 이름은 그대로다")
+        button.click()
+        self.settle(3)
+        self.assertEqual((button.text(), button.accessibleName()), (T["sf_fold_hide"], opened), "펼치면 이름이 바뀐다")
+        window.seed_edit("scope", "common")                                                      # 칸 구성이 바뀌어 서랍을 다시 그린다 — 열려 있는 채로 만들어진다
+        self.settle(8)
+        again = self.fold_button(window)
+        self.assertEqual((again.text(), again.accessibleName()), (T["sf_fold_hide"], opened), "다시 그려도 열려 있는 이름이다")
+        again.click()
+        self.settle(3)
+        self.assertEqual((again.text(), again.accessibleName()), (T["sf_fold_show"], closed), "다시 접으면 닫힌 이름으로 돌아온다")
+
     def test_registering_a_seed_with_the_chips_needs_only_one_typed_box(self):
         provider = seeds.FakeSeedsProvider()
         window = self.open_new(provider=provider)
@@ -247,6 +285,59 @@ class SeedDrawerTest(SeedBase):
 
 # ---- 설정: 아직 앱이 쓰지 않는 연결(준비 중) 구역 -----------------------------------------------------------------------------------------------
 UNUSED_IN_SAMPLE = ("naver_apihub", "naver_searchad", "ai_assist")           # 예시 화면에서 호출 코드가 없는 용도 — 예시의 이미지 공급자는 호출 코드가 있는 것으로 보여 제자리에 남는다(실제 서비스 표에서는 네 용도 모두 없다 — test_ui_inputs_settings)
+
+
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class BlogFoldNameQtTest(BlogsBase):
+    def fold_button(self, window):
+        return next(item for item in window.screen_widget.findChildren(QAbstractButton) if item.property("focus_key") == "blogs:fold:topic")
+
+    def test_the_fold_buttons_accessible_name_follows_open_and_closed(self):
+        """S 검증 F2 — 블로그 관리 '고급' 구역의 접힘 단추도 접근 이름이 상태를 따라간다(닫힌 이름은 그대로, 열린 이름은 '접기'). 다른 블로그로 갔다 와서 다시 그려도 지금 상태의 이름이다."""
+        window = self.make()
+        button = self.fold_button(window)
+        title = T["blogs_sec_topic"]
+        closed, opened = T["bf_fold_a11y"].format(title=title), T["bf_fold_a11y_open"].format(title=title)
+        self.assertNotEqual(closed, opened)
+        self.assertIn(title, opened)
+        self.assertEqual((button.text(), button.accessibleName()), (T["bf_fold_show"], closed), "닫힌 이름은 그대로다")
+        button.click()
+        self.settle(3)
+        self.assertEqual((button.text(), button.accessibleName()), (T["bf_fold_hide"], opened), "펼치면 이름이 바뀐다")
+        window.blog_select("naver_b")                                                            # 다른 블로그로 갔다 오면 구역을 새로 만든다 — 이 블로그의 펼침은 기억되어 있다
+        self.settle(4)
+        self.assertEqual((self.fold_button(window).text(), self.fold_button(window).accessibleName()), (T["bf_fold_show"], closed), "다른 블로그의 구역은 닫혀 있다")
+        window.blog_select("naver_a")
+        self.settle(4)
+        again = self.fold_button(window)
+        self.assertEqual((again.text(), again.accessibleName()), (T["bf_fold_hide"], opened), "다시 그려도 열려 있는 이름이다")
+        again.click()
+        self.settle(3)
+        self.assertEqual((again.text(), again.accessibleName()), (T["bf_fold_show"], closed), "다시 접으면 닫힌 이름으로 돌아온다")
+
+
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class BlogTypedTextQtTest(BlogsBase):
+    def test_a_choice_chip_keeps_the_typed_own_words_and_the_own_words_chip_brings_them_back_in_the_box(self):
+        """S 검증 F3 — 블로그 관리의 보기 칸(문체)도 같다: 직접 입력에 쓴 글이 보기 칩으로 바뀌어도 '직접 입력' 을 다시 누르면 돌아온다. 사용자가 누르는 길 그대로다."""
+        window = self.make(blogs.FakeBlogsProvider("empty"))                                       # 연결한 블로그가 없는 예시 — 새 네이버 폼이 빈 슬롯에 열린다
+        self.add_blog(window)
+        view = self.ui(window).fields["tone"]
+        choice = next(iter(view.chips))
+        values = lambda: window.state.blogs.values(window.state.blogs.selected)["tone"]            # noqa: E731
+        view.custom_chip.click()
+        self.settle(4)
+        self.type_into(window, "tone", "내가 쓴 문체")
+        self.assertEqual(values(), "내가 쓴 문체")
+        view.chips[choice].click()
+        self.settle(4)
+        self.assertEqual((values(), view.edit.text()), (choice, choice), "보기 칩이 글을 대신한다")
+        self.assertFalse(view.edit.isVisibleTo(window), "보기를 고르면 입력 칸은 다시 닫힌다")
+        view.custom_chip.click()
+        self.settle(4)
+        self.assertEqual((values(), view.edit.text()), ("내가 쓴 문체", "내가 쓴 문체"), "직접 입력을 다시 열면 쓴 글이 돌아온다")
+        self.assertTrue(view.edit.isVisibleTo(window))
+        self.assertIs(QApplication.focusWidget(), view.edit, "돌아온 글을 바로 고칠 수 있게 포커스가 간다")
 
 
 def open_blogger_input(test):
@@ -413,6 +504,68 @@ class ReadableFieldsQtTest(SettingsBase):
         self.assertEqual((form.draft.alias, form.alias_edit.text()), ("한글", "한글"), "칩이 같은 값을 넣는다")
         self.click(form.cancel_button)
         self.assertEqual({name: edit.text() for name, edit in form.secret_edits.items()}, {"client_id": "", "client_secret": ""})
+
+    def test_a_secret_shape_typed_into_the_text_id_field_is_refused_cleared_with_its_undo_history_and_taken_off_the_clipboard(self):
+        """고침 라운드 1(S 검증 F4) — 글자로 보이는 칸에 비밀 키 모양을 붙여 넣으면 '다음' 에서 막고, 칸을 비우고(되돌리기 기록까지), 같은 글이 클립보드에 있으면 비운다. 가려진 칸은 그대로다."""
+        provider, window = self.make_real()
+        wiped = []
+        window._clipboard_wipe = lambda texts: wiped.append(list(texts)) or True
+        for purpose in ("naver_apihub", "blogger"):
+            with self.subTest(purpose=purpose):
+                wiped.clear()
+                form = self.open_register(window, purpose)
+                fake = FAKE_SECRETS[0]
+                self.type_key(form, fake, name="client_id")
+                self.type_key(form, KEY, name="client_secret")
+                edit = form.secret_edits["client_id"]
+                self.assertEqual(edit.text(), fake)
+                self.assertTrue(edit.isUndoAvailable(), "시험 조건: 친 글에는 되돌리기 기록이 있다")
+                self.click(form.next_button)
+                self.assertEqual((form.draft.step, form.draft.problems), ("input", {"client_id": "keyish"}), "다음 단계로 가지 않는다")
+                self.assertEqual(edit.text(), "")
+                self.assertFalse(edit.isUndoAvailable() or edit.isRedoAvailable(), "되돌리기로 키가 되살아나지 않는다")
+                error = form.errors["client_id"]
+                self.assertTrue(error.isVisibleTo(form))
+                self.assertEqual(error.plain_text(), T["keys_problem_keyish"].format(field="클라이언트 ID"), "고정 문장이고 입력한 글을 되풀이하지 않는다")
+                self.assertEqual(wiped, [[fake]], "같은 글이 클립보드에 있으면 비운다(비우는 함수가 그 글 하나로 불렸다)")
+                self.assertEqual(form.secret_edits["client_secret"].text(), KEY, "가려지는 칸은 그대로다")
+                self.assertEqual(leak.widget_hits(window, leak.needles(fake)), [], "어느 부품에도 그 글이 없다")
+                self.click(form.cancel_button)
+
+    def test_a_real_shaped_id_in_the_text_field_goes_on_to_the_confirm_step_and_a_secret_shape_in_a_masked_field_is_left_alone(self):
+        provider, window = self.make_real()
+        wiped = []
+        window._clipboard_wipe = lambda texts: wiped.append(list(texts)) or True
+        for purpose, ident in (("blogger", REAL_SHAPED_IDS[0]), ("naver_apihub", REAL_SHAPED_IDS[2])):
+            with self.subTest(purpose=purpose):
+                wiped.clear()
+                form = self.open_register(window, purpose)
+                self.type_key(form, ident, name="client_id")
+                self.type_key(form, FAKE_SECRETS[0], name="client_secret")
+                self.click(form.next_button)
+                self.assertEqual((form.draft.step, form.draft.problems), ("confirm", {}), "아이디 모양은 막지 않고 가려진 칸의 비밀 모양도 정상이다")
+                self.assertEqual(wiped, [], "아무것도 비우지 않았다")
+                self.assertEqual(form.secret_edits["client_id"].text(), ident)
+                self.click(form.confirm_cancel)
+
+    def test_save_refuses_a_secret_shape_left_in_the_text_field_even_when_the_next_step_check_was_skipped(self):
+        provider, window = self.make_real()
+        wiped = []
+        window._clipboard_wipe = lambda texts: wiped.append(list(texts)) or True
+        form = self.open_register(window, "naver_apihub")
+        self.type_key(form, REAL_SHAPED_IDS[2], name="client_id")
+        self.type_key(form, KEY, name="client_secret")
+        self.click(form.next_button)
+        self.assertEqual(form.draft.step, "confirm")
+        fake = FAKE_SECRETS[1]
+        form.secret_edits["client_id"].setText(fake)                                           # 확인 단계에서 다른 길로 글이 들어왔다고 본다
+        self.assertFalse(form.save())
+        self.assertEqual((form.draft.step, form.draft.submitted, form.draft.problems), ("input", False, {"client_id": "keyish"}), "저장하지 않고 입력 단계로 돌아간다")
+        self.assertTrue(window.dialog.is_open)
+        self.assertEqual(form.secret_edits["client_id"].text(), "")
+        self.assertEqual(wiped, [[fake]])
+        self.assertEqual(self.rows(window, "naver_apihub"), [], "키가 저장되지 않았다")
+        self.click(form.cancel_button)
 
     def test_the_rename_window_offers_the_two_names_the_taken_one_is_off_and_a_chip_renames_through_the_real_path(self):
         provider, window = self.make_real()

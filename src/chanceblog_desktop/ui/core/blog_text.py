@@ -113,11 +113,12 @@ BLOG_T = {
     "bf_err_ref_naver": "네이버 블로그 아이디(영문·숫자와 _ - 만)나 blog.naver.com 주소를 적어 주세요.",
     "bf_err_ref_blogger": "주소가 아니라 숫자예요. 숫자만 적어 주세요.",
     "bf_err_ref_github": "https 로 시작하는 사이트 주소를 적어 주세요.",
+    "bf_err_ref_github_bad": "https 로 시작하는 사이트 주소를 공백 없이 적어 주세요. 계정 정보나 # 뒤의 글은 쓸 수 없어요.",
     "bf_note_extracted_naver": "붙여 넣은 주소에서 아이디만 뽑았어요.", "bf_note_extracted_blogger": "붙여 넣은 주소에서 번호만 뽑았어요.",
     "bf_warn_ref_naver": "저장된 값이 네이버 블로그 아이디 모양이 아니에요. 이대로는 ‘네이버 글쓰기 열기’ 와 네이버 글 검토를 쓸 수 없을 수 있어요.",
     "bf_warn_ref_blogger": "저장된 값이 숫자가 아니에요. Blogger 연결에는 숫자만 쓸 수 있어요.",
     "bf_hint_main_topics_naver": "네이버 글 검토의 태그가 되는 낱말이에요. 1개 이상 필요해요. 제안에서 골라요({count}개까지). 없는 주제는 ‘직접 추가’ 를 눌러 쉼표로 나눠 적어요(낱말마다 {limit}자까지).",
     "bf_need_one": "1개 이상 필요해요", "bf_warn_topics_naver": "비워 두면 네이버 글 검토가 ‘빠진 항목이 있어요: 태그’ 라며 멈춰요. 1개 이상 골라 주세요.",
     "bf_custom_words": "직접 추가", "bf_custom_words_a11y": "{label} 직접 추가",
-    "bf_fold_show": "펼치기", "bf_fold_hide": "접기", "bf_fold_a11y": "{title} 펼치거나 접기",
+    "bf_fold_show": "펼치기", "bf_fold_hide": "접기", "bf_fold_a11y": "{title} 펼치거나 접기", "bf_fold_a11y_open": "{title} 접기",
 }

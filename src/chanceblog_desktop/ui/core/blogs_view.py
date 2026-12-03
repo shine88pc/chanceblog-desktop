@@ -46,6 +46,7 @@ class BlogsController:
         self.return_to = None                                # 새 블로그 폼을 열기 전에 폼에 열려 있던 카드 — 새 블로그 '취소' 뒤에 돌아가는 자리(없거나 사라졌으면 첫 카드)
         self.seeded = {}                                     # 슬롯 → 앱이 미리 넣은 제안 별명(새 블로그 폼·복제한 블로그) — 사용자가 친 것이 아니라서 앱 닫기 확인이 세지 않는다
         self.custom_open = set()                             # (슬롯, 칸 이름) — '직접 입력'·'직접 추가' 를 눌러 입력 칸을 연 칸들
+        self.custom_typed = {}                               # (슬롯, 칸 이름) → 칩이 대신 들어가기 전에 '직접 입력' 칸에 쓴 글 — '직접 입력' 을 다시 열면 되살린다(화면 상태에만 있고 파일에 쓰지 않는다)
         self.auto_intro = set()                              # 앱이 소개글을 고른 값으로 만들어 미리 넣어 둔 새 블로그 슬롯 — 사용자가 소개글을 고치면 빠진다(앱 닫기 확인이 세지 않는다)
         self.ref_notes = {}                                  # 슬롯 → 블로그 ID 또는 주소 칸 아래 알림(붙여 넣은 주소에서 아이디·번호만 뽑았어요)
         self.folds_open = set()                              # (슬롯, 구역) — 사용자가 펼쳐 둔 접힌 구역
@@ -165,6 +166,7 @@ class BlogsController:
             names -= {"display_name", "alias"}
         if key in self.auto_intro and "intro" not in self.touched.get(key, set()):
             names.discard("intro")
+        names |= {name for (slot, name), text in self.custom_typed.items() if slot == key and bf.clean_line(text)}      # 칩이 대신해 칸에는 안 보여도 '직접 입력' 으로 되살릴 수 있게 기억해 둔 글도 사용자가 친 입력이다(닫을 때 말없이 사라지지 않게)
         return names
 
     def close_dialog(self):
@@ -198,13 +200,14 @@ class BlogsController:
     def _pop_input(self, key):
         """그 슬롯에 대한 입력 상태(초안·고친 칸·저장 시도·직접 입력 칸·서비스가 알린 문제)를 꺼내 지운다 → 꺼낸 것(옮길 때 쓴다)."""
         taken = {"touched": self.touched.pop(key, None), "problems": self.service_problems.pop(key, None), "submitted": key in self.submitted, "seeded": self.seeded.pop(key, None),
-                 "custom": {name for slot, name in self.custom_open if slot == key}, "auto_intro": key in self.auto_intro}
+                 "custom": {name for slot, name in self.custom_open if slot == key}, "typed": {name: text for (slot, name), text in self.custom_typed.items() if slot == key}, "auto_intro": key in self.auto_intro}
         self.auto_intro.discard(key)
         self.ref_notes.pop(key, None)
         self.folds_open = {item for item in self.folds_open if item[0] != key}
         self.drafts.pop(key, None)
         self.submitted.discard(key)
         self.custom_open = {item for item in self.custom_open if item[0] != key}
+        self.custom_typed = {item: text for item, text in self.custom_typed.items() if item[0] != key}
         return taken
 
     def _carry_input(self, old, target, effective, taken):
@@ -227,6 +230,7 @@ class BlogsController:
         if taken["submitted"]:
             self.submitted.add(target)
         self.custom_open |= {(target, name) for name in taken["custom"]}
+        self.custom_typed.update({(target, name): text for name, text in taken["typed"].items()})
         if self.selected == old:
             self.selected = target
 
@@ -252,7 +256,7 @@ class BlogsController:
             self.selected = None
             self._normalize_selection(self.return_to)
         listed = set(self.listed_keys())
-        gone = {key for key in (*self.drafts, *self.touched, *self.service_problems, *self.submitted, *(slot for slot, _ in self.custom_open)) if key not in listed}
+        gone = {key for key in (*self.drafts, *self.touched, *self.service_problems, *self.submitted, *(slot for slot, _ in self.custom_open), *(slot for slot, _ in self.custom_typed)) if key not in listed}
         lost = any(self.drafts.get(key) for key in gone)
         for key in gone:
             self._pop_input(key)
@@ -394,22 +398,34 @@ class BlogsController:
         return False if new is None else self.edit(name, new)
 
     def choose_option(self, name, value):
-        """보기가 있는 한 줄 칸(채널 역할·대상 독자·문체)에서 보기 하나를 고른다 — 이미 고른 보기를 다시 누르면 비운다. '직접 입력' 이 열려 있었다면 닫고 그 보기를 고른다."""
+        """보기가 있는 한 줄 칸(채널 역할·대상 독자·문체)에서 보기 하나를 고른다 — 이미 고른 보기를 다시 누르면 비운다. '직접 입력' 이 열려 있었다면 닫고 그 보기를 고른다.
+        그 칸에 직접 쓴 글이 있었다면 보기가 대신하기 전에 따로 기억해 둔다(`custom_typed` — 화면 상태에만 있다): '직접 입력' 을 다시 열면 되살아난다(고침 라운드 1 — S 검증 F3)."""
         spec = bf.SPEC.get(name)
         if spec is None or not spec.choices or value not in spec.choices or self.data is None or self.busy or self.selected is None:
             return False
         key = self.selected
         was_custom = (key, name) in self.custom_open
         self.custom_open.discard((key, name))
-        same = bf.clean_line(self.values(key).get(name)) == value
+        current = self.values(key).get(name)
+        typed = bf.clean_line(current)
+        if typed and typed not in spec.choices:
+            self.custom_typed[(key, name)] = current                                                      # 보기가 직접 쓴 글을 대신하기 전에 따로 기억한다 — 보기를 다시 눌러 비워도 그대로 남는다
+        same = typed == value
         return self.edit(name, "" if same and not was_custom else value)
 
     def open_custom(self, name):
-        """'직접 입력' 을 눌렀다 — 그 보기 칸의 입력 칸을 연다(쓴 글은 그대로 두고 입력 칸만 보인다)."""
+        """'직접 입력' 을 눌렀다 — 그 보기 칸의 입력 칸을 연다(쓴 글은 그대로 두고 입력 칸만 보인다). 보기가 직접 쓴 글을 대신했던 칸(`custom_typed`)이면 칸이 비었거나 보기가 들어 있을 때
+        그 글을 되살린다(다른 글이 이미 있으면 덮어쓰지 않는다)."""
         spec = bf.SPEC.get(name)
         if spec is None or not (spec.choices or (spec.kind == "words" and spec.suggest)) or self.data is None or self.busy or self.selected is None:
             return False
         self.custom_open.add((self.selected, name))
+        remembered = self.custom_typed.get((self.selected, name))
+        if remembered is not None and spec.choices:
+            now = bf.clean_line(self.values(self.selected).get(name))
+            if not now or now in spec.choices:
+                del self.custom_typed[(self.selected, name)]
+                self.edit(name, remembered)
         return True
 
     def suggestion_text(self, name, key=None):
@@ -586,7 +602,7 @@ class BlogsController:
         problem = shown.get(spec.name, "")
         raw = values.get(spec.name)
         view = {"name": spec.name, "kind": spec.kind, "label": spec.label, "required": spec.required, "required_text": T["blogs_required"] if spec.required else "", "value": raw, "hint": spec.hint(),
-                "error": bf.problem_text(spec, problem, raw) if problem else "", "warning": "", "options": [], "extra": "", "disabled": self.busy, "disabled_reason": "", "placeholder": "",
+                "error": bf.problem_text(spec, problem, raw, kind=bf.KIND_KEY.get(key)) if problem else "", "warning": "", "options": [], "extra": "", "disabled": self.busy, "disabled_reason": "", "placeholder": "",
                 "changed": spec.name in dirty_names, "custom": False, "suggestion": None, "assist": spec.assist, "readonly": spec.kind == "path"}
         if spec.kind in ("line", "ref"):
             view["placeholder"] = T.get("bf_placeholder_" + spec.name, "")
@@ -656,7 +672,7 @@ class BlogsController:
             title = T["blogs_sec_" + section]
             sections.append({"key": section, "title": title, "desc": T["blogs_sec_" + section + "_desc"], "fields": fields, "fold": fold,
                              "open": (not fold) or (key, section) in self.folds_open or any(field["error"] for field in fields),
-                             "fold_show": T["bf_fold_show"], "fold_hide": T["bf_fold_hide"], "fold_a11y": T["bf_fold_a11y"].format(title=title)})
+                             "fold_show": T["bf_fold_show"], "fold_hide": T["bf_fold_hide"], "fold_a11y": T["bf_fold_a11y"].format(title=title), "fold_a11y_open": T["bf_fold_a11y_open"].format(title=title)})
         clone_ok, clone_reason, clone_target = self.clone_info(key)
         can_clear = self.can_clear(key)
         busy = self.busy

@@ -278,10 +278,15 @@ class FormScroll(QScrollArea):
         return QSize(super().sizeHint().width(), K.LAYOUT["form_scroll_min_h"])
 
 
-def fold_box(part, *, opened, show, hide, a11y, focus_key, on_flip, spacing):
-    """접어 두는 칸들의 펼침·접기 단추와 칸이 들어갈 상자 — 단추 글은 지금 상태에 맞고, 누를 때마다 `on_flip(열림)` 이 불린다(펼침만 기억한다 — 파일에 닿지 않는다). 칸이 들어갈 레이아웃을 돌려준다(안 보여도 칸은 만들어져 있다)."""
+def fold_box(part, *, opened, show, hide, a11y, focus_key, on_flip, spacing, a11y_open=None):
+    """접어 두는 칸들의 펼침·접기 단추와 칸이 들어갈 상자 — 단추 글과 **접근 이름**은 지금 상태에 맞고(닫혀 있으면 `a11y`, 열려 있으면 `a11y_open`; 비워 두면 늘 `a11y` — 기존 `Disclosure.flip` 과 같은 규칙),
+    누를 때마다 `on_flip(열림)` 이 불린다(펼침만 기억한다 — 파일에 닿지 않는다). 칸이 들어갈 레이아웃을 돌려준다(안 보여도 칸은 만들어져 있다)."""
     state = {"open": bool(opened)}
-    button = UI.Button("secondary", hide if state["open"] else show, size="sm", accessible=a11y, focus_key=focus_key)
+
+    def name():
+        return (a11y_open or a11y) if state["open"] else a11y
+
+    button = UI.Button("secondary", hide if state["open"] else show, size="sm", accessible=name(), focus_key=focus_key)
     box = QWidget()
     inner = QVBoxLayout(box)
     inner.setContentsMargins(0, 0, 0, 0)
@@ -292,6 +297,7 @@ def fold_box(part, *, opened, show, hide, a11y, focus_key, on_flip, spacing):
         state["open"] = not state["open"]
         box.setVisible(state["open"])
         button.setText(hide if state["open"] else show)
+        button.setAccessibleName(name())
         on_flip(state["open"])
 
     button.clicked.connect(flip)

@@ -56,7 +56,7 @@ SEED_T = {
     "sf_label_keyword": "Seed 낱말", "sf_label_major": "대분류", "sf_label_minor": "중분류", "sf_label_seed_type": "중요도", "sf_label_target_type": "대상 유형", "sf_label_scope": "소속",
     "sf_label_sponsor_tag": "협찬 가능 분야",
     "sf_hint_priority": "켜면 같은 조건에서 앞쪽에 놓여요.", "sf_hint_excluded_keywords": "이 Seed 에서 만든 후보에 들어가면 안 되는 낱말을 골라요({count}개까지). 없는 낱말은 ‘직접 추가’ 를 눌러 적어요(낱말마다 {limit}자까지).",
-    "sf_hint_priority_keywords": "후보를 만들 때 먼저 붙이고 싶은 낱말을 골라요({count}개까지). 없는 낱말은 ‘직접 추가’ 를 눌러 적어요(낱말마다 {limit}자까지).",
+    "sf_hint_priority_keywords": "후보를 만들 때 먼저 붙이고 싶은 낱말을 골라요({count}개까지). 없는 낱말은 ‘직접 추가’ 를 눌러 적어요(낱말마다 {limit}자까지). 지금은 저장만 해요.",
     "sf_hint_allowed_channels": "공통 Seed 는 하나 이상 골라야 해요. 사용 중인 Seed 의 채널을 바꾸면 그 채널의 후보 생성에 바로 반영돼요.",
     "sf_hint_reason": "왜 이 Seed 가 필요한지 한 줄로 적어요({limit}자까지). 안 적어도 돼요.",
     "sf_hint_keyword": "후보 주제의 출발이 되는 낱말이에요({limit}자까지). 등록한 뒤에는 고칠 수 없어요. 지역 이름이 들어가야 하면 낱말에 {region} 을 적어요 — 지역을 정하는 곳이 아직 앱에 없어서, 지역 값이 없으면 그 Seed 로는 후보를 만들지 않아요.",
@@ -65,7 +65,7 @@ SEED_T = {
     "sf_hint_sponsor_tag": "협찬 가능 Seed 는 분야를 하나 골라야 해요.", "sf_placeholder_words": "쉼표로 나눠서 적어요", "sf_placeholder_keyword": "예) 겨울 난방비", "sf_placeholder_name": "예) 분류 이름",
     "sf_placeholder_reason": "예) 이런 글감이 필요해서",
     "sf_custom_new": "새로 적기", "sf_custom_new_a11y": "{label} 새로 적기 — 목록에 없는 이름을 적는 칸을 열어요",
-    "sf_fold_show": "더 적기(선택)", "sf_fold_hide": "더 적기 닫기", "sf_fold_a11y": "더 적기(선택) 칸 펼치거나 접기",
+    "sf_fold_show": "더 적기(선택)", "sf_fold_hide": "더 적기 닫기", "sf_fold_a11y": "더 적기(선택) 칸 펼치거나 접기", "sf_fold_a11y_open": "더 적기(선택) 칸 접기",
     # 칸 옆의 오류·주의 문장(블로그 관리와 같은 문장은 `bf_err_*` 를 함께 쓴다)
     "sf_err_overlap": "제외 키워드에 있는 낱말은 우선 키워드로 쓸 수 없어요.", "sf_err_no_letters": "글자나 숫자가 하나는 있어야 해요.", "sf_err_claim": "결과를 약속하는 표현은 쓸 수 없어요.",
     "sf_err_same_word": "같은 소속에 같은 낱말이 이미 있어요.", "sf_err_channels_none": "허용 채널을 하나 이상 골라 주세요.", "sf_err_tag_needed": "협찬 가능 Seed 는 분야를 하나 골라야 해요.",

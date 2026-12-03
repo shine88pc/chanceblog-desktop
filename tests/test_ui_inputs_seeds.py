@@ -11,6 +11,7 @@
 실제 Seed 낱말·블로그 이름은 이 시험에 없다(예시 낱말뿐).
 """
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -143,6 +144,89 @@ class NewFormPickTest(unittest.TestCase):
         self.assertEqual((field["custom"], field["value"]), (False, "예시 중분류 하나"))
         self.assertFalse(controller.open_custom("keyword"), "칩이 없는 칸에는 직접 쓰기 칩이 없다")
         self.assertFalse(controller.open_custom("seed_type"))
+
+    def test_a_chip_keeps_what_was_typed_in_the_new_box_and_opening_the_box_again_brings_it_back_without_touching_a_file(self):
+        """S 검증 F3 — 직접 쓴 글이 칩으로 바뀌어 들어가도 '새로 적기' 를 다시 열면 돌아온다. 기억은 화면 상태에만 있고 파일에는 아무것도 쓰지 않는다."""
+        real = controller_with(self, seed_list((1, "예시 대분류 하나", "예시 중분류 하나"), (2, "예시 대분류 둘", "예시 중분류 둘")))
+        controller, before = real.controller, real.tree()
+        controller.open_new()
+        controller.open_custom("major")
+        controller.edit("major", "내가 쓴 대분류")
+        controller.open_custom("minor")
+        controller.edit("minor", "내가 쓴 중분류")
+        self.assertTrue(controller.choose_option("major", "예시 대분류 둘"))
+        field = fields_of(controller)["major"]
+        self.assertEqual((field["value"], field["custom"]), ("예시 대분류 둘", False), "고른 칩이 들어가고 입력 칸은 닫힌다")
+        field = fields_of(controller)["minor"]
+        self.assertEqual((field["value"], field["custom"]), ("내가 쓴 중분류", True), "다른 칸은 그대로다")
+        self.assertTrue(controller.open_custom("major"))
+        field = fields_of(controller)["major"]
+        self.assertEqual((field["value"], field["custom"]), ("내가 쓴 대분류", True), "새로 적기를 다시 열면 쓴 글이 돌아온다")
+        self.assertEqual(fields_of(controller)["minor"]["value"], "내가 쓴 중분류", "다른 칸의 글과 섞이지 않는다")
+        self.assertEqual(controller.custom_typed, {}, "되살린 뒤에는 기억을 비운다 — 입력 칸이 그 글을 들고 있다")
+        self.assertTrue(controller.open_custom("major"))
+        self.assertEqual(fields_of(controller)["major"]["value"], "내가 쓴 대분류", "다시 눌러도 그대로다")
+        self.assertEqual(real.tree(), before, "기억은 화면 상태에만 있다 — 저장 폴더는 한 바이트도 달라지지 않는다")
+
+    def test_pressing_the_same_chip_again_clears_the_field_and_the_typed_text_still_comes_back(self):
+        controller = new_controller()
+        controller.open_new()
+        controller.open_custom("major")
+        controller.edit("major", "내가 쓴 대분류")
+        controller.choose_option("major", "예시 대분류 둘")
+        controller.choose_option("major", "예시 대분류 둘")
+        self.assertEqual(controller.new_values["major"], "", "같은 칩을 다시 누르면 비운다")
+        controller.open_custom("major")
+        self.assertEqual(controller.new_values["major"], "내가 쓴 대분류", "칩을 다시 눌러 비운 뒤에도 쓴 글을 되살린다")
+
+    def test_nothing_is_remembered_for_blank_text_or_a_word_that_is_itself_a_chip_and_other_text_is_never_overwritten(self):
+        controller = new_controller()
+        controller.open_new()
+        controller.open_custom("major")
+        controller.edit("major", "   ")
+        controller.choose_option("major", "예시 대분류 둘")
+        controller.open_custom("major")
+        controller.edit("major", "예시 대분류 하나")                                              # 칩과 같은 글을 손으로 쳤다
+        controller.choose_option("major", "예시 대분류 둘")
+        self.assertEqual(controller.custom_typed, {}, "빈 글과 칩과 같은 글은 기억하지 않는다 — 칩 자체가 되살린다")
+        controller.open_custom("major")
+        controller.edit("major", "내가 쓴 대분류")
+        controller.choose_option("major", "예시 대분류 둘")
+        controller.edit("major", "다른 길로 들어온 글")                                           # 어떤 길로든 칸에 다른 글이 있으면
+        controller.open_custom("major")
+        self.assertEqual(controller.new_values["major"], "다른 길로 들어온 글", "되살리다가 있는 글을 덮어쓰지 않는다")
+        self.assertEqual(controller.custom_typed, {(("new", None), "major"): "내가 쓴 대분류"}, "기억은 남는다")
+
+    def test_the_remembered_text_counts_as_unsaved_input_and_discarding_the_form_forgets_it(self):
+        controller = new_controller()
+        controller.open_new()
+        self.assertFalse(controller.has_unsaved() or controller.surface_unsaved())
+        controller.open_custom("major")
+        controller.edit("major", "내가 쓴 대분류")
+        controller.choose_option("major", "예시 대분류 둘")
+        controller.choose_option("major", "예시 대분류 둘")
+        self.assertEqual(controller.new_values["major"], "", "칸 값은 처음과 같다(칩으로 비웠다)")
+        self.assertTrue(controller.new_dirty() and controller.has_unsaved() and controller.surface_unsaved(), "그래도 기억해 둔 글은 사용자가 친 입력이다 — 닫을 때 말없이 사라지지 않는다")
+        self.assertIsNotNone(controller.close_dialog())
+        self.assertTrue(controller.discard_surface())
+        self.assertEqual((controller.custom_typed, controller.new_dirty(), controller.has_unsaved()), ({}, False, False), "버리면 기억도 지운다")
+
+    def test_a_registered_seed_never_carries_the_remembered_text_and_the_form_starts_clean_after_it(self):
+        controller = new_controller()
+        controller.open_new()
+        controller.open_custom("major")
+        controller.edit("major", "내가 쓴 대분류")
+        controller.choose_option("major", "예시 대분류 둘")
+        controller.edit("keyword", "예시 새 낱말")
+        controller.edit("target_type", "product")
+        controller.edit("scope", "naver_a")
+        controller.choose_option("minor", "예시 중분류 하나")
+        self.assertEqual(controller.custom_typed, {(("new", None), "major"): "내가 쓴 대분류"})
+        self.assertEqual(drive(controller, controller.start_create)[:2], ("started", "ok"))
+        made = controller.by_id()["M001"]
+        self.assertEqual((made.major, made.minor), ("예시 대분류 둘", "예시 중분류 하나"), "등록되는 것은 칸에 있던 칩의 값이다")
+        self.assertNotIn("내가 쓴 대분류", json.dumps(sd.seeds_to_dict([made]), ensure_ascii=False), "기억한 글은 서비스로 가지 않는다")
+        self.assertEqual(controller.custom_typed, {}, "등록하고 나면 기억이 남지 않는다")
 
     def test_chips_do_not_change_the_field_list_so_the_drawer_is_redrawn_only_in_place(self):
         controller = new_controller()
@@ -285,6 +369,7 @@ class FoldTest(unittest.TestCase):
         controller.open_new()
         fold = controller.drawer_view()["fold"]
         self.assertEqual((fold["fields"], fold["open"], fold["show"], fold["hide"]), (["reason"], False, "더 적기(선택)", "더 적기 닫기"))
+        self.assertEqual((fold["a11y"], fold["a11y_open"]), ("더 적기(선택) 칸 펼치거나 접기", "더 적기(선택) 칸 접기"), "접근 이름이 닫힌 때와 열린 때 다르다(S 검증 F2) — 닫힌 이름은 그대로")
         self.assertEqual(sf.FOLDED, ("reason",))
         controller.open_detail("EX001")
         self.assertIsNone(controller.drawer_view()["fold"], "이유가 적힌 씨앗은 접지 않는다 — 적혀 있는 글을 숨기지 않는다")
@@ -356,6 +441,26 @@ class TextTest(unittest.TestCase):
         self.assertNotIn("블로그 관리", hint)
         self.assertEqual(fields_of(controller)["keyword"]["placeholder"], "예) 겨울 난방비")
 
+    def test_the_priority_keywords_hint_says_it_is_only_saved_and_no_candidate_code_reads_that_field_yet(self):
+        """S 검증 N14 — 우선 키워드는 후보 생성이 읽지 않는다(D-110·D-241): 블로그 쪽 같은 칸처럼 칸 안내가 '지금은 저장만 해요' 라고 말한다(제외 키워드는 후보를 거르므로 그 말이 없다).
+        읽는 코드가 생기면 이 시험이 빨개져 문장을 함께 고치게 한다."""
+        controller = new_controller()
+        controller.open_new()
+        new_form = fields_of(controller)
+        controller.open_detail("EX001")
+        detail = fields_of(controller)
+        for form in (new_form, detail):
+            self.assertIn("지금은 저장만 해요", form["priority_keywords"]["hint"])
+            self.assertNotIn("저장만", form["excluded_keywords"]["hint"], "제외 키워드는 후보를 거른다 — 저장만 한다고 말하면 거짓이다")
+        readers = []
+        for path in sorted((ROOT / "src" / "chanceblog_desktop").rglob("*.py")):
+            relative = path.relative_to(ROOT / "src" / "chanceblog_desktop").as_posix()
+            if relative.startswith("ui/") or relative in ("topics/seeds.py", "topics/channels.py"):
+                continue                                                                          # 칸 정의·저장·화면 칸 표(씨앗·채널 프로필 칸 정의와 입출력)는 읽는 곳이 아니다
+            if re.search(r"\.priority_keywords\b|\[[\"']priority_keywords[\"']\]", path.read_text(encoding="utf-8")):
+                readers.append(relative)
+        self.assertEqual(readers, [], "후보 생성 쪽에서 우선 키워드를 읽는 코드가 생겼다 — 칸 안내('지금은 저장만 해요')와 D-110·D-241 을 함께 고친다")
+
     def test_no_hint_or_sentence_keeps_an_unfilled_placeholder_such_as_the_limit_or_the_count(self):
         controller = new_controller()
         sentences = []
@@ -375,7 +480,7 @@ class TextTest(unittest.TestCase):
         self.assertEqual(T["seeds_import"], "제안 파일 불러오기")
 
     def test_the_new_texts_are_easy_words_and_none_of_them_promises_a_result(self):
-        for key in ("sf_custom_new", "sf_custom_new_a11y", "sf_fold_show", "sf_fold_hide", "sf_fold_a11y", "sf_hint_major", "sf_hint_minor", "sf_hint_excluded_keywords", "sf_hint_priority_keywords", "sf_hint_reason", "sf_hint_keyword", "seeds_sub", "seeds_info_region"):
+        for key in ("sf_custom_new", "sf_custom_new_a11y", "sf_fold_show", "sf_fold_hide", "sf_fold_a11y", "sf_fold_a11y_open", "sf_hint_major", "sf_hint_minor", "sf_hint_excluded_keywords", "sf_hint_priority_keywords", "sf_hint_reason", "sf_hint_keyword", "seeds_sub", "seeds_info_region"):
             self.assertIn(key, seed_text.SEED_T, key)
             for word in text.FORBIDDEN:
                 self.assertNotIn(word, T[key], key)

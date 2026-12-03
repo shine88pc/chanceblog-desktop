@@ -286,7 +286,7 @@ def seed_drawer(shell, vm):
         ui.fields[field["name"]] = view
         if fold is not None and field["name"] in fold["fields"]:                                                   # 접어 두는 칸(제안 이유) — '더 적기(선택)' 아래에 있다(안 보여도 칸은 만들어져 있다)
             if folded is None:
-                folded = fold_box(layout, opened=fold["open"], show=fold["show"], hide=fold["hide"], a11y=fold["a11y"], focus_key="seeds:fold", on_flip=shell.seed_fold, spacing=K.SPACE["4"])
+                folded = fold_box(layout, opened=fold["open"], show=fold["show"], hide=fold["hide"], a11y=fold["a11y"], a11y_open=fold["a11y_open"], focus_key="seeds:fold", on_flip=shell.seed_fold, spacing=K.SPACE["4"])
             folded.addWidget(view)
         else:
             layout.addWidget(view)

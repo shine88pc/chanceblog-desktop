@@ -29,7 +29,7 @@ from chanceblog_desktop.ui import blogs_adapter  # noqa: E402
 from chanceblog_desktop.ui.core import blog_form as bf  # noqa: E402
 from chanceblog_desktop.ui.core import blogs, blogs_view, jobs, text  # noqa: E402
 from test_ui_blogs_add import fields_of, fill_elsewhere  # noqa: E402,I001
-from test_ui_blogs_core import drive, load, new_controller, start_new  # noqa: E402,I001
+from test_ui_blogs_core import NEVER, SAFE, drive, load, new_controller, start_new  # noqa: E402,I001
 
 T = text.T
 SECRET = "AK" + "IA" + "ABCDEFGHIJKLMNOP"
@@ -196,6 +196,22 @@ class RefKindTest(RealBase):
             self.assertEqual(controller.provider.calls, calls, "칸에 문제가 있으면 서비스를 부르지 않는다")
             self.assertEqual(fields_of(controller)["blog_ref"]["error"], T[easy], key)
 
+    def test_a_github_address_the_service_refuses_is_told_in_words_of_an_address_and_never_of_a_blog_id(self):
+        """S 검증 F5 — 사이트 주소 칸의 오류 문장에 '블로그 ID' 가 나오면 안 된다(계정 정보·# 뒤의 글·공백은 서비스 판정 `bad_ref` 이고 https 로 시작하므로 종류 규칙은 통과한다)."""
+        for typed in ("https://user:pw@example.github.io/", "https://example.github.io/#top", "https://example.github.io/a b"):
+            controller = new_controller("empty")
+            start_new(controller, "github")
+            controller.edit("blog_ref", typed)
+            error = fields_of(controller)["blog_ref"]["error"]
+            self.assertEqual(error, T["bf_err_ref_github_bad"], typed)
+            self.assertNotIn("블로그 ID", error, typed)
+            self.assertNotIn(typed, error, "입력한 글을 문장에 되풀이하지 않는다")
+            self.assertEqual(controller.start_save(), ("invalid", {"blog_ref": "bad_ref"}), typed)
+            self.assertEqual(fields_of(controller)["blog_ref"]["error"], T["bf_err_ref_github_bad"], typed)
+        spec = bf.SPEC["blog_ref"]
+        for kind in (None, "naver", "blogger"):
+            self.assertEqual(bf.problem_text(spec, "bad_ref", "a b", kind=kind), T["bf_err_ref"], f"다른 종류의 문장은 그대로다: {kind}")
+
     def test_a_right_shape_for_each_kind_is_saved(self):
         for kind, good in (("naver", "example-blog"), ("blogger", "2468013579"), ("github", "https://example.github.io/")):
             controller = self.controller()
@@ -335,6 +351,7 @@ class AdvancedFoldTest(RealBase):
         self.assertEqual(list(sections), ["basic", "more", "look", "topic"])
         self.assertEqual([sections[key]["fold"] for key in sections], [False, False, False, True])
         self.assertEqual((sections["topic"]["title"], sections["topic"]["open"]), ("고급(선택)", False))
+        self.assertEqual((sections["topic"]["fold_a11y"], sections["topic"]["fold_a11y_open"]), ("고급(선택) 펼치거나 접기", "고급(선택) 접기"), "접근 이름이 닫힌 때와 열린 때 다르다(S 검증 F2) — 닫힌 이름은 그대로")
         self.assertEqual([field["name"] for field in sections["topic"]["fields"]], ["priority_keywords", "exclude_keywords", "preferred_post_types"])
         self.assertTrue(sections["topic"]["desc"].startswith("아직 앱이 쓰지 않아요."), "안 쓰는 칸이라는 것을 접힌 곳의 설명이 먼저 말한다")
         self.assertTrue(all(sections[key]["open"] for key in ("basic", "more", "look")))
@@ -509,6 +526,142 @@ class GapsOfTheFormTest(RealBase):
         self.assertEqual(fields_of(controller)["blog_ref"]["extra"], T["bf_note_extracted_naver"])
         self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
         self.assertEqual(fields_of(controller)["blog_ref"]["extra"], "", "저장하고 나면 알림이 남지 않는다")
+
+
+# ---- 7) 칩이 대신한 직접 쓴 글(고침 라운드 1 — S 검증 F3) ---------------------------------------------------------------------------------
+class TypedTextKeptTest(RealBase):
+    """보기 칩을 누르면 '직접 입력' 에 쓴 글이 칩 값으로 바뀌어 들어가던 것 — 쓴 글을 화면 상태에만 따로 기억했다가 '직접 입력' 을 다시 열면 되살린다(파일에는 아무것도 쓰지 않는다)."""
+
+    def test_a_choice_keeps_what_was_typed_in_the_own_words_box_and_opening_the_box_again_brings_it_back_without_touching_a_file(self):
+        controller = self.controller()
+        before = self.stored()
+        start_new(controller, "naver")
+        role, audience = bf.SPEC["channel_role"].choices[0], bf.SPEC["audience"].choices[0]
+        controller.open_custom("channel_role")
+        controller.edit("channel_role", "내가 쓴 역할")
+        controller.open_custom("audience")
+        controller.edit("audience", "내가 쓴 독자")
+        self.assertTrue(controller.choose_option("channel_role", role))
+        form = fields_of(controller)
+        self.assertEqual((form["channel_role"]["value"], form["channel_role"]["custom"]), (role, False), "고른 보기가 들어가고 입력 칸은 닫힌다")
+        self.assertEqual((form["audience"]["value"], form["audience"]["custom"]), ("내가 쓴 독자", True), "다른 칸은 그대로다")
+        self.assertTrue(controller.open_custom("channel_role"))
+        form = fields_of(controller)
+        self.assertEqual((form["channel_role"]["value"], form["channel_role"]["custom"]), ("내가 쓴 역할", True), "직접 입력을 다시 열면 쓴 글이 돌아온다")
+        self.assertEqual(form["audience"]["value"], "내가 쓴 독자", "다른 칸의 글과 섞이지 않는다")
+        self.assertEqual(controller.custom_typed, {}, "되살린 뒤에는 기억을 비운다 — 입력 칸이 그 글을 들고 있다")
+        self.assertTrue(controller.open_custom("channel_role"))
+        self.assertEqual(fields_of(controller)["channel_role"]["value"], "내가 쓴 역할", "다시 눌러도 그대로다")
+        self.assertEqual(self.stored(), before, "기억은 화면 상태에만 있다 — 저장 파일은 그대로다")
+
+    def test_pressing_the_same_choice_again_clears_the_field_and_the_typed_words_still_come_back(self):
+        controller = new_controller("empty")
+        start_new(controller, "naver")
+        tone = bf.SPEC["tone"].choices[0]
+        controller.open_custom("tone")
+        controller.edit("tone", "내가 쓴 문체")
+        controller.choose_option("tone", tone)
+        controller.choose_option("tone", tone)
+        self.assertEqual(fields_of(controller)["tone"]["value"], "", "같은 보기를 다시 누르면 비운다")
+        controller.open_custom("tone")
+        self.assertEqual(fields_of(controller)["tone"]["value"], "내가 쓴 문체", "칩을 다시 눌러 비운 뒤에도 쓴 글을 되살린다")
+
+    def test_nothing_is_remembered_for_blank_words_for_a_word_that_is_itself_a_choice_and_other_words_are_never_overwritten(self):
+        controller = new_controller("empty")
+        key = start_new(controller, "naver")
+        first, second = bf.SPEC["tone"].choices[:2]
+        controller.open_custom("tone")
+        controller.edit("tone", "   ")
+        controller.choose_option("tone", first)
+        controller.open_custom("tone")
+        controller.edit("tone", second)                                                          # 보기와 같은 글을 손으로 쳤다
+        controller.choose_option("tone", first)
+        self.assertEqual(controller.custom_typed, {}, "빈 글과 보기와 같은 글은 기억하지 않는다 — 보기 자체가 되살린다")
+        controller.open_custom("tone")
+        controller.edit("tone", "내가 쓴 문체")
+        controller.choose_option("tone", first)
+        controller.edit("tone", "다른 길로 들어온 글")                                              # 어떤 길로든 칸에 다른 글이 있으면
+        controller.open_custom("tone")
+        self.assertEqual(controller.values(key)["tone"], "다른 길로 들어온 글", "되살리다가 있는 글을 덮어쓰지 않는다")
+        self.assertEqual(controller.custom_typed, {(key, "tone"): "내가 쓴 문체"}, "기억은 남는다")
+
+    def test_the_remembered_words_count_as_unsaved_input_and_a_revert_forgets_them(self):
+        controller = new_controller("empty")
+        key = start_new(controller, "naver")
+        self.assertFalse(controller.has_unsaved(), "미리 넣은 이름뿐이면 입력이 아니다")
+        tone = bf.SPEC["tone"].choices[0]
+        controller.open_custom("tone")
+        controller.edit("tone", "내가 쓴 문체")
+        controller.choose_option("tone", tone)
+        controller.choose_option("tone", tone)
+        self.assertNotIn("tone", controller.dirty_names(key), "문체 칸의 값은 처음과 같다(칩으로 비웠다)")
+        self.assertEqual(controller._typed_names(key), {"tone"}, "그래도 기억해 둔 글은 사용자가 친 입력이다")
+        self.assertTrue(controller.has_unsaved() and controller.surface_unsaved(), "앱을 닫을 때·첫 화면으로 갈 때 확인이 뜬다")
+        self.assertIsNotNone(controller.close_dialog())
+        self.assertTrue(controller.revert())
+        self.assertEqual(controller.custom_typed, {}, "되돌리면 기억도 지운다")
+        self.assertFalse(controller.has_unsaved())
+
+    def test_the_memory_is_per_blog_and_a_second_blog_never_gets_the_text_of_the_first(self):
+        controller = new_controller("empty")
+        first = start_new(controller, "naver")
+        second = start_new(controller, "naver")
+        self.assertEqual((first, second), ("naver_a", "naver_b"))
+        choice = bf.SPEC["tone"].choices[0]
+        controller.select(first)
+        controller.open_custom("tone")
+        controller.edit("tone", "내가 쓴 문체")
+        controller.choose_option("tone", choice)
+        controller.select(second)
+        controller.open_custom("tone")
+        self.assertEqual(fields_of(controller)["tone"]["value"], "", "다른 블로그의 칸에는 되살아나지 않는다")
+        controller.select(first)
+        controller.open_custom("tone")
+        self.assertEqual(fields_of(controller)["tone"]["value"], "내가 쓴 문체", "원래 블로그로 돌아와 열면 되살아난다")
+
+    def test_the_memory_follows_the_form_when_it_moves_to_another_free_slot(self):
+        controller = new_controller("empty")
+        first = start_new(controller, "naver")
+        controller.edit("blog_ref", "example-new-blog")
+        controller.open_custom("tone")
+        controller.edit("tone", "내가 쓴 문체")
+        controller.choose_option("tone", bf.SPEC["tone"].choices[0])
+        self.assertEqual(controller.custom_typed, {(first, "tone"): "내가 쓴 문체"})
+        fill_elsewhere(controller, first, display_name="다른 쪽 블로그", blog_ref="example-other-blog", alias="다른 쪽 별명", intro="다른 쪽 소개")
+        self.assertEqual(drive(controller, controller.start_save), ("started", "failed", True), "낡은 판이라 서비스가 첫 저장을 거절한다")
+        load(controller)                                                                         # 셸이 하듯 최신 내용을 다시 읽는다 — 입력은 같은 종류의 다른 빈 자리로 옮겨 간다
+        moved = controller.selected
+        self.assertNotEqual(moved, first)
+        self.assertEqual(controller.custom_typed, {(moved, "tone"): "내가 쓴 문체"}, "기억도 옮겨 간 폼으로 따라간다(남의 블로그에는 남지 않는다)")
+        controller.open_custom("tone")
+        self.assertEqual(fields_of(controller)["tone"]["value"], "내가 쓴 문체", "옮겨 간 폼에서도 쓴 글이 되살아난다")
+
+    def test_the_memory_of_a_blog_emptied_elsewhere_goes_away_even_when_nothing_else_was_edited(self):
+        controller = new_controller()
+        fill_elsewhere(controller, "naver_b", tone="")
+        load(controller)                                                                         # 문체가 빈 저장된 블로그 — 칩으로 비운 뒤의 칸 값이 저장된 값과 같아진다
+        controller.select("naver_b")
+        choice = bf.SPEC["tone"].choices[0]
+        controller.open_custom("tone")
+        controller.edit("tone", "내가 쓴 문체")
+        controller.choose_option("tone", choice)
+        controller.choose_option("tone", choice)
+        self.assertFalse(controller.drafts.get("naver_b"), "시험 조건: 고친 칸이 하나도 남지 않았다 — 기억만 남아 있다")
+        self.assertEqual(controller.custom_typed, {("naver_b", "tone"): "내가 쓴 문체"})
+        controller.provider.clear_blog("naver_b", str(controller.provider.revision), SAFE, NEVER)               # 다른 곳이 그 블로그를 지웠다
+        load(controller)
+        self.assertNotIn("naver_b", controller.listed_keys())
+        self.assertEqual(controller.custom_typed, {}, "카드가 사라진 블로그의 기억은 남지 않는다 — 다음 새 블로그 폼에 되살아나지 않는다")
+
+    def test_a_dangling_memory_for_a_slot_with_no_card_and_no_other_input_is_dropped_on_reload(self):
+        """고친 칸·'고쳤다' 표시가 하나도 없이 기억만 남은 슬롯(카드도 새 블로그 폼도 아니다)은 다시 읽을 때 정리된다 — 그 슬롯에 다음 새 블로그가 열려도 남의 글이 되살아나지 않는다."""
+        controller = new_controller()
+        load(controller)
+        self.assertNotIn("blogger_en", controller.listed_keys())
+        controller.custom_typed[("blogger_en", "tone")] = "남은 글"                                   # 다른 입력 상태는 하나도 없다
+        self.assertEqual((controller.drafts, controller.touched, controller.custom_open), ({}, {}, set()))
+        load(controller)
+        self.assertEqual(controller.custom_typed, {})
 
 
 if __name__ == "__main__":

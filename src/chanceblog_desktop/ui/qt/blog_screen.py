@@ -125,7 +125,7 @@ def _picker(shell, vm, ui):
 
 def _fold(shell, section, part):
     """접어 두는 구역의 펼침·접기 단추와 칸들이 들어갈 상자 — 단추 글은 지금 상태에 맞고, 누를 때마다 셸이 펼침만 기억한다(파일에 닿지 않는다). 칸이 들어갈 레이아웃을 돌려준다."""
-    return fold_box(part, opened=section["open"], show=section["fold_show"], hide=section["fold_hide"], a11y=section["fold_a11y"], focus_key="blogs:fold:" + section["key"],
+    return fold_box(part, opened=section["open"], show=section["fold_show"], hide=section["fold_hide"], a11y=section["fold_a11y"], a11y_open=section["fold_a11y_open"], focus_key="blogs:fold:" + section["key"],
                     on_flip=lambda opened: shell.blog_fold(section["key"], opened), spacing=K.SPACE["5"])
 
 
