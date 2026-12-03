@@ -190,6 +190,12 @@ class HealthTest(Base):
             RP._health_findings(rules.TextView("\n\n   \n한 줄이에요.\n"))
             self.assertEqual(spy.call_count, 1)
 
+    def test_a_piece_the_splitter_changed_is_pointed_at_by_its_whole_line(self):
+        line = "이 약을 먹으면 병이 낫습니다 그리고 좋아요."
+        with mock.patch.object(RP, "health_pieces", return_value=("나눈 조각이 줄 안에 없는 글",)), mock.patch.object(RP, "health_stop", return_value=True):
+            found = RP._health_findings(rules.TextView(line))
+        self.assertEqual([(item.code, item.start, item.end, item.line) for item in found], [(R.CODE_HEALTH_CLAIM, 0, len(line), 1)])       # 나누기가 글을 바꿔 조각이 줄에서 찾아지지 않으면 자리를 지어내지 않고 줄 전체를 알린다
+
     def test_a_judge_that_breaks_closes_the_gate_as_blocked_without_leaking_text(self):
         with mock.patch.object(safety, "check_text", side_effect=RuntimeError(HEALTH)):
             item = first(answer(P1 + " " + CALM_SENTENCES[0]), self.request)
