@@ -150,6 +150,35 @@ class SimilarTest(unittest.TestCase):
         self.assertNotEqual(item.state, UNKNOWN)
         self.assertEqual((item.measure("compared"), item.measure("skipped"), q.NOTE_OTHERS_SKIPPED in item.notes), (1, 0, False))
 
+    def test_the_paragraph_limit_is_three_hundred_for_my_post_and_for_another_post_and_a_skipped_post_never_reaches_the_comparison(self):
+        """WIP8 — 한도를 1,000개에서 300개로 낮췄다(D-1117 ⑨). 위의 시험들은 상수 이름으로 경계를 보므로 상수를 바꾸면 경계가 따라 움직여 잡지 못한다 — 여기서는 숫자 그대로 못박는다: 정확히 300 문단은 견주고 301 문단은 견주지 않는다
+        (내 글이면 `재지 못함(TOO_LONG)`, 다른 글이면 그 글만 건너뛰고 알림 `OTHER_POSTS_SKIPPED`). 견주지 않은 글은 문단 모양을 견주는 `similarity.compare` 를 부르지도 않는다(견줌 수가 아니라 호출 수로 본다)."""
+        self.assertEqual(q.MAX_PARAGRAPHS_COMPARED, 300)
+        real, calls = similarity.compare, []
+
+        def spy(first, second, thresholds):
+            calls.append((first.title, second.title))
+            return real(first, second, thresholds)
+
+        def paragraphs(count, mark):
+            return "\n\n".join(f"{mark} {number}" for number in range(count))
+
+        other = comparable(2)
+        with mock.patch.object(similarity, "compare", spy):
+            for count, compared in ((299, True), (300, True), (301, False)):
+                with self.subTest(post="mine", paragraphs=count):
+                    del calls[:]
+                    item = result(q.SIMILAR, title="내 글", body=paragraphs(count, "가"), materials=q.Materials(other_posts=(other,)))
+                    if compared:
+                        self.assertEqual((item.state != UNKNOWN, item.measure("compared"), len(calls)), (True, 1, 1))
+                    else:
+                        self.assertEqual((item.state, item.reason, len(calls)), (UNKNOWN, q.REASON_TOO_LONG, 0))
+                with self.subTest(post="other", paragraphs=count):
+                    del calls[:]
+                    big = similarity.Comparable("큰 글", paragraphs(count, "나"), date="2026-01-01")
+                    item = self.similar((big, other))
+                    self.assertEqual((item.measure("compared"), item.measure("skipped"), q.NOTE_OTHERS_SKIPPED in item.notes, len(calls)), (2, 0, False, 2) if compared else (1, 1, True, 1))
+
     def test_it_is_the_same_for_every_kind_of_post(self):
         for kind in (NAVER, PAGES, BLOGGER):
             with self.subTest(kind=kind):

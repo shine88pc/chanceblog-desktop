@@ -137,6 +137,18 @@ class AiLeakTest(unittest.TestCase):
         body = S.paragraph(2) + "\n" + " ​" * (rules.MAX_WHITESPACE_RUN * 3) + "\n죄송합니다. 다시 쓸게요"
         self.assertEqual(self.leak(body).signals, ("leak-05",))
 
+    def test_a_whitespace_run_is_folded_into_a_paragraph_break_only_when_it_is_longer_than_the_limit(self):
+        """WIP8 T-2(Q N-5) — 긴 공백 접기(`_LONG_WHITESPACE`)의 문턱 경계를 시간이 아니라 모양으로 못박는다: 공백(탭 섞인 것도)만 `MAX_WHITESPACE_RUN` 개 이어진 뒤의 '제목:' 은 줄 머리가 아니라서 AI 흘림(12번)에 걸리지 않고,
+        하나만 더 길어지면(한도+1·한도+2) 줄바꿈 둘로 접혀 줄 머리가 되어 걸린다 — 문턱을 한도+2 로 올리거나(변이 X02) 한도로 내리면(X03) 이 시험이 빨개진다. 본문과 제목 둘 다."""
+        limit = rules.MAX_WHITESPACE_RUN
+        for filler_name, filler in (("공백", " "), ("공백과 탭", " \t")):
+            for run, folded in ((limit - 1, False), (limit, False), (limit + 1, True), (limit + 2, True)):
+                gap = (filler * run)[:run]
+                self.assertEqual(len(gap), run)
+                with self.subTest(filler=filler_name, run=run):
+                    for place, item in (("본문", self.leak(S.paragraph(2) + "\n\n가" + gap + "제목: 안내")), ("제목", self.leak(S.paragraph(2), title="가" + gap + "제목: 안내"))):
+                        self.assertEqual((item.state, item.signals), (HINT, ("leak-12",)) if folded else (OK, ()), place)
+
     def test_a_phrase_cut_in_two_by_a_piece_edge_inside_one_very_long_line_is_missed_as_the_row_admits(self):
         """알려진 한계(결정 D-1117 ⑨) — 줄바꿈 없이 `REPLY_LIMIT_MAX` 자를 넘는 한 줄은 그 자리에서 잘라 읽어 자르는 곳에 걸친 표현은 놓친다. 줄 경계에서 자르는 보통의 글에는 일어나지 않는다."""
         line = "가" * (rules.REPLY_LIMIT_MAX - 1) + "죄송합니다. 다시 쓸게요"
@@ -417,6 +429,17 @@ class PrivacyTest(unittest.TestCase):
         item = self.privacy(two)
         self.assertEqual((item.state, item.signals, item.measure("secret_findings"), item.gap), (LACKING, ("secret",), 2, 2))
         self.assertEqual(self.privacy(S.paragraph(2) + " " + second).measure("secret_findings"), 1)
+
+    def test_a_token_and_an_aws_key_in_one_post_are_two_findings_because_the_token_detector_is_called(self):
+        """WIP8 T-1(Q N-1) — 표본을 하나씩만 넣는 시험은 토큰도 AWS 키도 '하나' 라서 토큰 머리 탐지기(`scan.scan_secrets`)의 호출을 빼도 모양 검사(`looks_secret`)가 하나로 메워 초록이었다.
+        둘이 한 글에 함께 있으면 둘로 센다 — 호출을 빼면 하나가 되어 빨개진다(제목에 하나·본문에 하나여도 합쳐 둘이다). 값은 실행 때 조각을 이어 만든다."""
+        from chanceblog_desktop.security import scan, shape
+        body = S.paragraph(2) + " " + S.fake_token() + " " + S.paragraph(1, 9) + " " + S.fake_aws_key()
+        self.assertEqual((len(scan.scan_secrets(body)), len(shape.named_secret_spans(body))), (2, 0))
+        item = self.privacy(body)
+        self.assertEqual((item.state, item.signals, item.measure("secret_findings"), item.gap), (LACKING, ("secret",), 2, 2))
+        split = self.privacy(S.paragraph(3) + " " + S.fake_aws_key(), title="제목 " + S.fake_token())
+        self.assertEqual((split.signals, split.measure("secret_findings"), split.gap), (("secret",), 2, 2))
 
     def test_a_secret_in_the_title_is_found_too(self):
         item = self.privacy(S.paragraph(3), title="제목 " + S.fake_token())

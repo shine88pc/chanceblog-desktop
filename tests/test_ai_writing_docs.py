@@ -1025,6 +1025,21 @@ class QualityDocTest(unittest.TestCase):
         self.assertEqual([found[number][0] for number in range(1, 16)], list(self.NAMES))
         self.assertIn("15", row("D-1106"))
 
+    def test_the_limit_parentheses_of_the_sheet_rows_name_what_the_sheet_does_and_the_names_are_defined_in_the_code(self):
+        """WIP8(Q N-4·DM16) — 점검표가 한 일을 적은 한계 괄호가 사실이다: 9번 줄(비슷함·중복)은 문단 상한을 넘는 글을 견주지 않고(내 글 `REASON_TOO_LONG`·다른 글 `NOTE_OTHERS_SKIPPED`) 다른 글은 `MAX_OTHER_POSTS` 편까지만(`NOTE_OTHERS_TRIMMED`)
+        견준다 — 이 문서는 기준 숫자를 적지 않는다(이름만). 3번 줄(도입부)·10번 줄(제목)의 괄호도 같은 모양으로 못박는다. 이름은 점검표 소스에 정의돼 있어야 한다."""
+        found = self.table()
+        similar_cell = found[9][2]
+        self.assertIn("(점검표는 문단이 `MAX_PARAGRAPHS_COMPARED` 개를 넘는 글을 견주지 않는다 — 내 글이면 이유 `REASON_TOO_LONG`, 다른 글이면 그 글만 건너뛰고 알림 `NOTE_OTHERS_SKIPPED` — "
+                      "다른 글은 `MAX_OTHER_POSTS` 편까지만 견주고 넘으면 알림 `NOTE_OTHERS_TRIMMED`, D-1117 ⑨)", similar_cell)
+        self.assertIsNone(re.search(r"\d", similar_cell.split("(점검표는")[1].split("D-1117")[0]), "이 문서는 기준 숫자를 적지 않는다")
+        source = (SRC / "content" / "quality.py").read_text(encoding="utf-8")
+        for name in ("MAX_PARAGRAPHS_COMPARED", "MAX_OTHER_POSTS", "REASON_TOO_LONG", "NOTE_OTHERS_SKIPPED", "NOTE_OTHERS_TRIMMED"):
+            with self.subTest(name=name):
+                self.assertIsNotNone(re.search(rf"^{name} = ", source, re.M), f"content/quality.py 에 {name} 의 정의가 없다 — 문서의 이름을 함께 고친다")
+        self.assertIn("(점검표는 첫 문단의 길이·핵심 키워드·상투구만 잼 — 독자 상황을 재는 점검과 그 알림은 없다, D-1117 ⑨)", found[3][2])
+        self.assertIn("(점검표는 제목 길이와 금칙 표(`TITLE_BAN_RULES`)·프로필 금지 표현만 잼 — 제목과 본문의 일치는 알림 `NOTE_PROMISE_UNCHECKED` 로만 알린다, D-1117 ⑨)", found[10][2])
+
     def test_the_ai_help_column_matches_the_agreed_split(self):
         found = self.table()
         for number, expected in self.HELP.items():

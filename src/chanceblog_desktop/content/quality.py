@@ -22,13 +22,13 @@
 `MAX_WHITESPACE_RUN` 자를 넘게 이어진 공백은 줄바꿈 둘로 접어 읽는다(AI 의 답을 막는 AI-4 와 달리 점검표는 글을 막지 않으므로 읽기를 계속한다). 제목 금칙표(10)는 제목의 공백을 하나로 접고 `quality_rules.reply_limit`(제목)
 이하일 때만 `title_ban_hits` 를 부른다(넘으면 알림 `TITLE_TABLE_SKIPPED`) — 금지 표현은 그 함수 안에서 제목에만 걸리고 본문에는 `forbidden_hits` 를 부르지 않는다. 그래서 AI-4 의 찾기 함수 셋(`leak_hits`·`title_ban_hits`·`forbidden_hits`)은 늘
 AI-4 두 가드의 한도(읽을 길이 — 제목은 `reply_limit`(제목)·본문은 상한 `REPLY_LIMIT_MAX` — 와 `MAX_WHITESPACE_RUN` 넘는 공백 이음)를 지킨 글만 받는다(정규화로 길어지는 합자 같은 글은 늘어난 뒤 길이가 한도를
-넘을 수 있으나 선형이다) — 시험이 호출마다 지켜본다. 비슷함(9)은 문단이 `MAX_PARAGRAPHS_COMPARED` 개를 넘는 글을 견주지 않고 다른 글은 `MAX_OTHER_POSTS` 편까지만 견준다
+넘을 수 있으나 선형이다) — 시험이 호출마다 지켜본다. 비슷함(9)은 문단이 `MAX_PARAGRAPHS_COMPARED` 개를 넘는 글을 견주지 않고(내 글이면 `재지 못함(TOO_LONG)`, 다른 글이면 그 글만 건너뛰고 알림 `OTHER_POSTS_SKIPPED`) 다른 글은 `MAX_OTHER_POSTS` 편까지만 견준다
 (`check/similarity` 의 문단 모양 견주기가 문단 수에 제곱이라). 그래서 점검표의 시간은 글 길이와 견주는 다른 글의 수에는 선형이지만 비슷함(9)만은 문단 수의 제곱이다(병적 입력 시험이 재는 것은 선형인 쪽이다).
-상한 안에서도 문단 `MAX_PARAGRAPHS_COMPARED` 개인 글을 같은 크기의 다른 글 `MAX_OTHER_POSTS` 편과 견주는 최악의 `assess` 한 번이 개발 PC 에서 약 50초에서 80초(CPU 시간, 다른 글 한 편에 0.24초에서 0.4초 — PC 가 바쁘면 한 편에 0.7초로 2분 남짓, 시험이 지키지 않는 참고 측정)다.
-**그래서 부르는 쪽은 `assess` 를 화면 스레드 밖에서 부른다.** 상한을 낮추는 것은 견주지 않는 글이 늘어나는 동작 변경이라 문장이 아니라 새 결정으로 한다(D-1117 ⑨).
+상한 안에서도 문단 `MAX_PARAGRAPHS_COMPARED` 개인 글을 같은 크기의 다른 글 `MAX_OTHER_POSTS` 편과 견주는 최악의 `assess` 한 번이 개발 PC 에서 약 6초에서 22초(CPU 시간 — 다른 글 한 편에 0.03초에서 0.11초이고 글자 수가 10만 자에 가까운 글이 오래 걸리는 쪽이다, 시험이 지키지 않는 참고 측정)다.
+상한이 1,000 개이던 때는 같은 최악이 약 50초에서 80초여서 300 개로 낮췄다(D-1117 ⑨). **그래도 부르는 쪽은 `assess` 를 화면 스레드 밖에서 부른다.** 상한을 더 낮추는 것은 견주지 않는 글이 늘어나는 동작 변경이라 문장이 아니라 새 결정으로 한다(D-1117 ⑨).
 
 계약(AI-1b·AI-1c 가 부르는 것) — 이 파일 맨 아래 `__all__` 과 같다:
-  `assess(title, body, *, kind=KIND_NAVER, profile=None, materials=None)` → `QualityReport`. 글(str)이 아니거나 `kind`·`profile`·재료 모양이 틀리면 ValueError(고정 문구, 입력한 글은 담지 않는다 — 견줄 다른 글의 칸 모양과 오늘 날짜의 `YYYY-MM-DD` 모양도 본다). 글 내용 때문에 예외가 나지 않는다.
+  `assess(title, body, *, kind=KIND_NAVER, profile=None, materials=None)` → `QualityReport`. 글(str)이 아니거나 `kind`·`profile`·재료 모양이 틀리면 ValueError(고정 문구, 입력한 글은 담지 않는다 — 견줄 다른 글의 칸 모양과 오늘 날짜의 `YYYY-MM-DD` 모양도 본다). 프로필 칸 값의 모양은 보지 않는다: 이름 맞는 속성에 엉뚱한 값이 들어 있으면 원시 오류가 그 값을 되풀이할 수 있다(설정 값이며 글 문장은 아니다). 글 내용 때문에 예외가 나지 않는다.
   `compare(before, after)` → `Comparison`(지표마다 나아짐·그대로·나빠짐·새로 생김·비교 못함 + 숫자 변화). '이런 부분이 보완됐어요' 문장의 **유일한 재료**다(AI 의 자기 설명을 쓰지 않는다).
   `shortfall_order(report, *, include_hints=False)` → 번호 튜플 — AI 도움이 예·조건부이고 상태가 `부족` 인 지표를 단계(경고 먼저)·`SHORTFALL_ORDER`·지표 번호 순으로(줄이기만 하면 풀리는 걸림 `REDUCE_ONLY_SIGNALS` 뿐인 지표는 뺀다).
   `mode_availability(report)` → `ModeAvailability` 다섯(자동·분량·구조·도입부·제목)의 쓸 수 있음·이유(없음·재지 못함·해당 없음·넘침).
@@ -144,7 +144,7 @@ SHORTFALL_ORDER = (USER_FACTS, STRUCTURE, INTRO, LENGTH, SIMILAR, TITLE, SEASON)
 # 소제목 적음·문단 너무 김·목록 필요·분량 모자람은 '모자람'이라 켠다.
 REDUCE_ONLY_SIGNALS = MappingProxyType({STRUCTURE: (_rules.STRUCT_HEADINGS_MANY,), LENGTH: (SIG_LENGTH_HIGH,)})
 MAX_OTHER_POSTS = 200                # 견주는 다른 글의 수 — 넘으면 날짜가 최근인 글부터(입력 순서와 상관없이 같은 글들)
-MAX_PARAGRAPHS_COMPARED = 1000       # 문단이 이보다 많은 글은 비슷함을 견주지 않는다 — `check/similarity` 의 문단 모양 견주기가 문단 수에 제곱이다
+MAX_PARAGRAPHS_COMPARED = 300        # 문단이 이보다 많은 글은 비슷함을 견주지 않는다(전에는 1,000 — D-1117 ⑨) — `check/similarity` 의 문단 모양 견주기가 문단 수에 제곱이다
 MAX_USER_SENTENCES = 200             # 견주는 사용자 문장의 수 — 넘는 문장은 견주지 않는다(정렬한 차례로 앞 200개 — 입력 순서와 상관없이 같다)
 MAX_MARK_RUN = 30                    # 결합 글자(악센트·모음 표시 등)가 연달아 이어질 수 있는 길이 — 유니코드 '스트림 안전 형식'의 한도다. 넘게 이어진 곳은 넘는 글자를 버리고 읽는다: 기존 검사들의 정규화(NFKC)가 이런 이음에서 제곱 시간이다(D-322)
 LEAK_RULES_MARKDOWN_OK = (15, 16)    # 마크다운 글에서는 정상 서식인 AI 흘림 표 줄(`**` 굵게·`#` 제목 줄) — 평문 글(네이버 초안)에서만 흘림으로 센다
