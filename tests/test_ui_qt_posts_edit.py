@@ -14,6 +14,7 @@ import importlib.util
 import re
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -25,6 +26,7 @@ import service_support as support  # noqa: E402
 from chanceblog_desktop.content import status as st  # noqa: E402
 from chanceblog_desktop.ui import posts_adapter  # noqa: E402
 from chanceblog_desktop.ui.core import app_state, post_fake, post_rules, posts, services, text  # noqa: E402
+from chanceblog_desktop.ui.core.jobs import JobCancelled  # noqa: E402
 
 HAVE = importlib.util.find_spec("PySide6") is not None
 if HAVE:
@@ -70,6 +72,25 @@ class Base(unittest.TestCase):
 
     def wait_for(self, condition, seconds=15):
         self.assertTrue(ui_offscreen.wait_until(self.app, condition, seconds), f"{seconds}초 안에 기다린 상태가 되지 않았다")
+
+    def hold_calls(self, provider, *names):
+        """시간(`delay`) 대신 **신호**로 '일이 도는 동안' 을 붙잡는다 — 가짜 공급자의 `delay` 는 PC 부하가 시험의 확인 단계보다 길어지면 일이 먼저 끝나 시험이 빨개진다(공용 PC 에서 실제로 났다).
+        이름이 든 공급자 일(`edit_post`·`review_post`·`load_source` …)은 돌려받은 `release` 를 `set()` 하기 전에는 끝나지 않고(그 일이 취소되면 멈춘다), 시작하면 `started` 가 선다.
+        시험이 끝날 때는(실패해도) 풀어서 일꾼이 매달리지 않게 한다 — 이 등록이 창 닫기보다 나중이라 먼저 돈다."""
+        release, started = threading.Event(), threading.Event()
+        original = provider._enter
+
+        def held(name, cancelled):
+            if name in names:
+                started.set()
+                while not release.wait(0.02):
+                    if cancelled():
+                        raise JobCancelled()
+            original(name, cancelled)
+
+        provider._enter = held
+        self.addCleanup(release.set)
+        return release, started
 
     def make(self, provider, size=(1366, 768)):
         window = shell_module.AppShell(services.FakeHomeProvider(), posts=provider, file_picker=lambda parent, title, filters: "C:/예시 폴더/내 글.md", autoload=False)
@@ -167,7 +188,7 @@ class PostEditButtonsTest(Base):
 
     def test_the_buttons_are_off_while_another_write_runs(self):
         window, provider, project_id = self.with_post(LONG)
-        provider.delay = 0.8                                                                 # 읽기가 끝난 뒤에 느리게 — 쓰기(검토 시작)가 도는 동안을 본다
+        release, started = self.hold_calls(provider, "review_post")                          # 읽기가 끝난 뒤 쓰기(검토 시작)가 도는 동안을 신호로 붙잡는다(시간이 아니라 신호 — PC 부하와 상관없다)
         self.buttons(window.screen_widget)[T["post_review_start"]].click()
         self.settle()
         form = window.post_pages_form
@@ -175,8 +196,10 @@ class PostEditButtonsTest(Base):
             form.inputs[name].setText(value)
         form.start_button.click()
         self.wait_for(lambda: window.state.posts.busy)
+        self.wait_for(started.is_set)
         self.settle(6)
         self.assertFalse(self.ui(window).edit_button.isEnabled())
+        release.set()
         self.wait_write(window)
         self.assertTrue(self.ui(window).edit_button.isEnabled())
 
@@ -416,13 +439,18 @@ class PostEditSaveQtTest(Base):
         self.assertIsNone(window.state.posts.edit_confirm, "취소로 닫은 확인창은 더 믿지 않는다")
 
     def test_ctrl_s_saves_and_a_second_press_while_saving_does_nothing_more(self):
-        window, provider, project_id = self.with_post(SHORT, delay=0.3)
+        window, provider, project_id = self.with_post(SHORT)
         card = self.start_edit(window)
         card.body_input.insertPlainText("한 줄 더. ")
         self.settle(3)
+        release, started = self.hold_calls(provider, "edit_post")                            # 저장을 신호로 붙잡는다(시간이 아니라 신호 — 두 번째 누름은 늘 저장이 도는 중에 일어난다)
         QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier)
         self.wait_for(lambda: window.state.posts.busy)
+        self.wait_for(started.is_set)
         QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier)
+        self.settle(4)
+        self.assertTrue(window.state.posts.pending_edit(), "두 번째 누름 뒤에도 저장은 아직 도는 중이다 — 이 시험이 뜻을 가진다")
+        release.set()
         self.wait_write(window)
         self.assertEqual(provider.projects[project_id].revision, 2)
         self.assertEqual(provider.calls.count("edit_post"), 1, "두 번 눌러도 한 번만 저장된다")
@@ -577,17 +605,20 @@ class PostEditLeaveQtTest(Base):
         window.state.posts.edit_discard()                                                    # 시험이 끝날 때 창을 닫는 길이 다시 묻지 않게
 
     def test_the_cancel_button_while_saving_does_nothing(self):
-        window, provider, project_id = self.with_post(SHORT, delay=0.5)
+        window, provider, project_id = self.with_post(SHORT)
         card = self.start_edit(window)
         card.body_input.insertPlainText("저장 중. ")
         self.settle(3)
+        release, started = self.hold_calls(provider, "edit_post")                            # 저장이 도는 동안을 신호로 붙잡는다(`delay` 는 PC 부하가 `settle` 보다 길어지면 저장이 먼저 끝나 카드가 사라져 시험이 빨개졌다)
         card.save_button.click()
         self.wait_for(lambda: window.state.posts.busy)
+        self.wait_for(started.is_set)
         self.settle(4)
         busy_card = window._post_edit_card()
         self.assertTrue(busy_card.body_input.isReadOnly() and busy_card.title_input.isReadOnly())
         self.assertFalse(busy_card.cancel_button.isEnabled())
         self.assertEqual(window.post_edit_cancel(), "busy")
+        release.set()
         self.wait_write(window)
 
 

@@ -310,9 +310,10 @@ class PostEditNavLeaveQtTest(Base):
         card = self.start_edit(window)
         self.type_more(window)
         asked = self.spy(window)
-        provider.delay = 1.5                                                                         # 읽기가 끝난 뒤에 느리게 — 저장이 도는 동안을 본다
+        release, started = self.hold_calls(provider, "edit_post")                                    # 저장이 도는 동안을 신호로 붙잡는다 — 시간(`delay`)이 아니라 신호라 PC 부하와 상관없다
         card.save_button.click()
         self.wait_for(lambda: window.state.posts.pending_edit())
+        self.wait_for(started.is_set)
         for key, mouse in (("home", False), ("posts", True), ("settings", False)):
             with self.subTest(route=key):
                 window.toast._expire()                                                               # 같은 글이 이미 떠 있으면 새로 보이지 않고 시간만 늘어난다 — 누를 때마다 처음 상태에서 시작한다
@@ -321,6 +322,7 @@ class PostEditNavLeaveQtTest(Base):
                 self.assertEqual((window.state.page, window.dialog.is_open, window.state.posts.edit_mode, self.marks(window)), ("posts", False, "editing", ["posts"]), "저장이 도는 동안은 아무 메뉴도 옮기지 않는다")
                 self.assertEqual((window.toast.isVisible(), window.toast.text()), (True, T["post_busy"]))
         self.assertEqual(asked, [], "저장 중에는 확인창도 띄우지 않는다 — `저장 안 하고 나가기` 가 쓰는 도중의 글을 버리는 길이 없다")
+        release.set()
         self.wait_write(window)
         self.assertEqual((provider.projects[project_id].revision, window.state.posts.edit_mode, window.state.page), (2, "", "posts"), "저장은 끝까지 끝난다")
 
@@ -359,15 +361,17 @@ class PostEditNavPressQtTest(Base):
         self.assertIsNotNone(form)
         for name, value in RAW_FIELDS.items():
             form.inputs[name].setText(value)
-        provider.delay = 1.5
+        release, started = self.hold_calls(provider, "review_post")                                  # 검토가 도는 동안을 신호로 붙잡는다(시간이 아니라 신호 — PC 부하와 상관없다)
         form.start_button.click()
         self.wait_for(lambda: window.state.posts.busy)
+        self.wait_for(started.is_set)
         self.assertFalse(window.state.posts.pending_edit(), "도는 쓰기는 검토다 — 고치기 저장이 아니다")
         window.toast._expire()
         window.nav_buttons["history"].click()
         self.settle(6)
         shown = window.toast.text() if window.toast.isVisible() else ""
         self.assertEqual((window.state.page, shown == T["post_busy"]), ("history", False), "검토가 도는 중에는 메뉴가 그냥 간다 — 고치기 저장처럼 안내로 막지 않는다")
+        release.set()
         self.wait_for(lambda: not window.state.posts.busy)
         self.settle(8)
 
@@ -467,11 +471,14 @@ class PostEditNavEscapeQtTest(Base):
         self.assertEqual(window.state.posts.open_id, None, "그 다음 Esc 는 목록으로")
 
     def test_escape_while_the_original_is_still_being_read_gives_up_the_reading_and_a_late_result_is_ignored(self):
-        window, provider, project_id = self.with_post(SHORT, title="원래 제목", delay=0.7)
+        window, provider, project_id = self.with_post(SHORT, title="원래 제목")
+        release, started = self.hold_calls(provider, "load_source")                                  # 원고 읽기를 신호로 붙잡는다(시간이 아니라 신호 — PC 부하와 상관없다)
         self.ui(window).edit_button.click()
         self.wait_for(lambda: window.state.posts.edit_mode == "reading")
+        self.wait_for(started.is_set)
         self.escape(window)
         self.assertEqual((window.state.posts.edit_mode, window.state.posts.open_id, window.dialog.is_open), ("", project_id, False), "읽는 중의 Esc 는 읽기를 그만둔다 — 확인창도 목록 이동도 없다")
+        release.set()                                                                                # 읽기가 이제야 끝난다(취소되지 않았다면 늦게 온 원고다)
         self.wait_for(lambda: not window.state.runner.running("posts-source"))
         self.settle(8)
         self.assertEqual((window.state.posts.edit_mode, self.ui(window).editor), ("", None), "늦게 온 원고가 편집 카드를 다시 열지 않는다")

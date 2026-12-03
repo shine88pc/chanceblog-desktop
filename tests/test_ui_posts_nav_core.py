@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_ui_nav_core import MENUS, OPEN_WORLD, at, loaded_state, world  # noqa: E402
 from test_ui_nav_core import open_post as open_post_for_nav  # noqa: E402
-from test_ui_posts_edit_core import LONG, SHORT, begin_edit, drive, review_pages, save  # noqa: E402
+from test_ui_posts_edit_core import LONG, SHORT, begin_edit, drive, hold_calls, review_pages, save  # noqa: E402
 
 from chanceblog_desktop.content import status as st  # noqa: E402
 from chanceblog_desktop.ui.core import nav_root, post_fake, posts, text  # noqa: E402
@@ -216,13 +216,16 @@ class PostEditNavAskTest(unittest.TestCase):
         self.assertIn(T["post_edit_leave_body"], other["body"])
 
     def test_a_save_in_flight_keeps_the_move_refused(self):
-        state, _project_id = editing(delay=0.4)
+        state, _project_id = editing()
+        release, _held = hold_calls(state.posts.provider, "edit_post")                                  # 저장이 도는 동안을 신호로 붙잡는다(시간이 아니라 신호 — PC 부하와 상관없다)
+        self.addCleanup(release.set)
         status, job = state.posts.start_edit_save(state.posts.edit_title, state.posts.edit_body)
         self.assertEqual(status, "started")
         self.assertTrue(state.posts.pending_edit())
         self.assertFalse(state.nav("home"), "쓰는 중인 고침은 아직 고친 곳이 있는 글이다")
         self.assertFalse(state.to_root("posts"))
         self.assertEqual(state.page, "posts")
+        release.set()
         job.join(10)
 
 

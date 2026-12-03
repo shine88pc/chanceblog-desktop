@@ -12,6 +12,7 @@ import dataclasses
 import functools
 import re
 import sys
+import threading
 import types
 import unittest
 from pathlib import Path
@@ -42,6 +43,25 @@ def make(body=SHORT, title="고칠 글", **kwargs):
     controller = posts_view.PostsController(provider, jobs.JobRunner())
     controller.apply_loaded(provider.load_posts(SAFE, NEVER))
     return controller, project_id
+
+
+def hold_calls(provider, *names):
+    """시간(`delay`)이 아니라 **신호**로 '쓰기가 도는 동안' 을 붙잡는다 — `delay` 는 PC 가 시험의 확인 단계보다 오래 멈추면 일이 먼저 끝나 시험이 빨개진다(공용 PC 에서 Qt 시험이 실제로 그랬다).
+    이름이 든 공급자 일(`edit_post`·`review_post`·`import_post` …)은 돌려받은 `release` 를 `set()` 하기 전에는 끝나지 않고(그 일이 취소되면 멈춘다), 시작하면 `started` 가 선다 → (release, started).
+    시험은 `addCleanup(release.set)` 으로 실패해도 풀어서 일꾼이 매달리지 않게 한다."""
+    release, started = threading.Event(), threading.Event()
+    original = provider._enter
+
+    def held(name, cancelled):
+        if name in names:
+            started.set()
+            while not release.wait(0.02):
+                if cancelled():
+                    raise jobs.JobCancelled()
+        original(name, cancelled)
+
+    provider._enter = held
+    return release, started
 
 
 def open_post(controller, project_id):
@@ -467,14 +487,17 @@ class PostEditStateMachineTest(unittest.TestCase):
         begin_edit(controller)
         self.assertEqual(controller.start_edit()[0], "editing")
         controller.edit_reset()
-        provider = post_fake.FakePostsProvider("empty", delay=0.4)
+        provider = post_fake.FakePostsProvider("empty")
         busy_id = provider.add_post("느린 글", SHORT)
         slow = posts_view.PostsController(provider, jobs.JobRunner())
         slow.apply_loaded(provider.load_posts(SAFE, NEVER))
         open_post(slow, busy_id)
+        release, _held = hold_calls(provider, "review_post")                                    # 쓰기(검토)가 도는 동안을 신호로 붙잡는다(시간이 아니라 신호 — PC 부하와 상관없다)
+        self.addCleanup(release.set)
         started, review_job = slow.start_review(posts.NAVER_A, None)
         self.assertEqual(started, "started")
         self.assertEqual(slow.start_edit()[0], "busy", "쓰기가 도는 동안 원고를 읽으러 가지 않는다")
+        release.set()
         review_job.join(10)
 
     def test_while_editing_no_other_write_can_start(self):
@@ -782,19 +805,22 @@ class PostEditSaveTest(unittest.TestCase):
         self.assertEqual(controller.provider.projects[project_id].revision, 1, "아무것도 저장하지 않았다")
 
     def test_while_saving_the_inputs_are_read_only_and_cancel_is_not_possible(self):
-        provider = post_fake.FakePostsProvider("empty", delay=0.4)
+        provider = post_fake.FakePostsProvider("empty")
         project_id = provider.add_post("글", LONG)
         controller = posts_view.PostsController(provider, jobs.JobRunner())
         controller.apply_loaded(provider.load_posts(SAFE, NEVER))
         open_post(controller, project_id)
         begin_edit(controller)
         controller.edit_text_changed("제목", LONG + "!")
+        release, _held = hold_calls(provider, "edit_post")                                      # 저장이 도는 동안을 신호로 붙잡는다(시간이 아니라 신호 — PC 부하와 상관없다)
+        self.addCleanup(release.set)
         status, job = controller.start_edit_save("제목", LONG + "!")
         self.assertEqual(status, "started")
         editor = controller.view()["detail"]["editor"]
         self.assertEqual((editor["readonly"], editor["saving"], editor["cancel"]["enabled"], editor["reset"]["enabled"], editor["save"]["enabled"]), (True, T["post_edit_saving"], False, False, False))
         self.assertEqual(controller.request_cancel_edit(), "busy")
         self.assertEqual(controller.start_edit_save("제목", LONG + "!"), ("busy", None), "한 번에 하나 — 두 번 눌러도 한 번만 저장된다")
+        release.set()
         job.join(10)
 
     def test_a_restore_in_progress_blocks_the_save_and_says_why(self):
@@ -971,11 +997,13 @@ class PostEditSectionsTest(unittest.TestCase):
         open_post(controller, project_id)
         review_pages(controller)
         self.assertEqual(self.sections(controller)["gates"]["fix"]["enabled"], True)
-        provider.delay = 0.4                                                                    # 느린 쓰기(가져오기)가 도는 동안 검토 결과는 그대로 보이고 단추만 꺼진다
+        release, _held = hold_calls(provider, "import_post")                                    # 쓰기(가져오기)가 도는 동안 검토 결과는 그대로 보이고 단추만 꺼진다 — 도는 동안을 신호로 붙잡는다(시간이 아니라 신호)
+        self.addCleanup(release.set)
         controller.open_import()
         started, job = controller.start_import("다른 글", LONG)
         self.assertEqual(started, "started")
         self.assertEqual(self.sections(controller)["gates"]["fix"]["enabled"], False)
+        release.set()
         job.join(10)
 
 
