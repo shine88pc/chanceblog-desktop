@@ -4,13 +4,14 @@
 운영자 원칙: 글을 받는 칸은 결정표에 있는 것만 있어야 한다. 표에 없는 칸이 화면에 생기거나, 보여야 할 칸이 사라지거나, 접어 둔 칸이 처음부터 펼쳐지면 이 시험이 빨개진다.
 
 지키는 것:
-  1) 화면 상태마다(주제 후보·초안 작성·사진 정리·Seed 관리·새 Seed·블로그 관리의 새 블로그 셋·설정의 키 등록과 별칭 바꾸기·문체 참고값·참고 글 보관함) 글 받는 부품의 종류·이름(포커스 열쇠)·처음 보임('보임'·'접힘')이 표와 같다.
+  1) 화면 상태마다(주제 후보·초안 작성·사진 정리·Seed 관리·새 Seed·블로그 관리의 새 블로그 셋·설정의 키 등록과 별칭 바꾸기·문체 참고값·참고 글 보관함·글 검토의 글 고치기 카드) 글 받는 부품의 종류·이름(포커스 열쇠)·처음 보임('보임'·'접힘')이 표와 같다.
      검색광고의 '키 등록' 창은 열 수 있는 때가 없어(키가 있어야 보이는 용도이고 키는 하나만 둔다) 표에는 부품 없음 자리로 있고, 열 수 없다는 사실을 따로 못박는다.
   2) 표의 상태 이름은 이 시험이 만드는 상태와 같다(표에만 있거나 시험에만 있는 상태는 없다).
   3) 설정 화면의 상태는 스위치가 모두 꺼진 세계(기본)와 켜기 묶음 여섯이 켜진 세계에서 같은 표를 따른다(Blogger 키 입력만 연 빌드와 모두 연 빌드).
 """
 import contextlib
 import importlib.util
+import re
 import sys
 import tempfile
 import unittest
@@ -27,7 +28,7 @@ import service_support as ss  # noqa: E402
 from chanceblog_desktop.ui import keys_adapter  # noqa: E402
 from chanceblog_desktop.ui.core import blogs, services  # noqa: E402
 from chanceblog_desktop.ui.core.text import T  # noqa: E402
-from test_ui_inputs_pin import doc_tables, section  # noqa: E402,I001
+from test_ui_inputs_pin import doc_tables, labelled_pieces, section  # noqa: E402,I001
 from test_ui_inputs_settings import searchad_box  # noqa: E402,I001
 from test_ui_keys_adapter import box_of  # noqa: E402,I001
 from test_ui_nav_core import OPEN_WORLD, world  # noqa: E402,I001
@@ -41,10 +42,11 @@ if HAVE:
     from test_ui_qt_blogs import Base as BlogsBase  # noqa: E402,I001
     from test_ui_qt_keys import Base as KeysBase  # noqa: E402,I001
     from test_ui_qt_photo import PhotoBase, fake_path  # noqa: E402,I001
+    from test_ui_qt_posts_edit import Base as PostEditBase  # noqa: E402,I001
     from test_ui_qt_references import Base as RefsBase  # noqa: E402,I001
     from test_ui_qt_seeds import Base as SeedBase  # noqa: E402,I001
 else:
-    BlogsBase = KeysBase = PhotoBase = RefsBase = SeedBase = unittest.TestCase
+    BlogsBase = KeysBase = PhotoBase = PostEditBase = RefsBase = SeedBase = unittest.TestCase
 
 SHOWN, FOLDED = "보임", "접힘"
 
@@ -230,6 +232,25 @@ class ReferencePinTest(PinCheck, RefsBase):
         self.pin("설정 › 참고 글 보관함", window.references_form, window)
 
 
+# ---- 글 검토 › 글 고치기(POSTEDIT 가 만든 편집 카드 — 결정 T58·T59) -------------------------------------------------------------------------------
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class PostEditPinTest(PinCheck, PostEditBase):
+    """글 상세 안의 편집 카드는 글 고치기를 시작한 뒤에야 그려진다(읽는 중에는 자리 표시와 `취소` 뿐이라 글 받는 부품이 없다). 카드의 글 받는 부품은 제목 칸과 본문 칸 둘이고, 표(3-2·결정표 1-5)가 말한 사실을 실제 카드로 확인한다."""
+
+    def test_the_edit_card_has_the_title_box_and_the_body_box_and_nothing_else_that_takes_text(self):
+        window, _provider, _project_id = self.with_post()
+        self.start_edit(window)
+        self.pin("글 검토 › 글 고치기", window.screen_widget, window)
+
+    def test_the_title_box_stops_at_the_limit_the_decision_row_names_and_the_body_box_is_a_plain_text_box_that_tab_moves_on_from(self):
+        sentence = next(piece for number, piece in labelled_pieces(doc_tables()) if number == "T58")
+        window, _provider, _project_id = self.with_post()
+        card = self.start_edit(window)
+        self.assertEqual(card.title_input.maxLength(), int(re.match(r"(\d+)자까지", sentence).group(1)), "T58 의 문장이 말한 한도가 칸이 실제로 받는 글자 수와 다르다")
+        self.assertIsInstance(card.body_input, QPlainTextEdit)
+        self.assertTrue(card.body_input.tabChangesFocus(), "T59 의 이유가 말한 대로 Tab 은 글자가 아니라 다음 칸으로 간다")
+
+
 class OpenWorldMixin:
     """같은 시험을 스위치 여섯이 모두 켜진 세계(켜기 묶음)에서 한 번 더 돌린다 — 닫힌 세계(기본)와 결과가 같아야 한다(NAV 의 `world()` 도우미 — 시험 안에서만 켜고 끝나면 되돌린다)."""
 
@@ -250,7 +271,8 @@ class TableCoversTheStatesTest(unittest.TestCase):
 
     STATES = {"주제 후보", "초안 작성", "초안 작성 › 만드는 방법 펼침", "사진 정리(사진 한 장)", "Seed 관리", "Seed 관리 › 새 Seed 등록", "Seed 관리 › Seed 고치기",
               "블로그 관리 › 새 블로그(네이버)", "블로그 관리 › 새 블로그(Blogger)", "블로그 관리 › 새 블로그(GitHub Pages)", "설정", "설정 › 키 등록(AI 보조)", "설정 › 키 등록(이미지 공급자)",
-              "설정 › 키 등록(NAVER API HUB)", "설정 › 키 등록(Blogger)", "설정 › 별칭 바꾸기(AI 보조)", "설정 › 별칭 바꾸기(Blogger)", "설정 › 내 글 문체 참고값", "설정 › 참고 글 보관함"}
+              "설정 › 키 등록(NAVER API HUB)", "설정 › 키 등록(Blogger)", "설정 › 별칭 바꾸기(AI 보조)", "설정 › 별칭 바꾸기(Blogger)", "설정 › 내 글 문체 참고값", "설정 › 참고 글 보관함",
+              "글 검토 › 글 고치기"}
 
     def test_the_states_in_the_doc_table_are_the_ones_this_module_makes_plus_the_places_where_no_part_exists(self):
         in_doc = scenarios_in_doc()
