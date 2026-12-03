@@ -255,6 +255,11 @@ class QuoteTest(Base):
         self.assertTrue(found)
         self.assertLessEqual(len(found), RP.MAX_QUOTE_DEPTH)
 
+    def test_the_straight_quote_nesting_depth_is_capped_too(self):
+        deep = "\"'" * 10                                       # 큰·작은 따옴표를 번갈아 스무 개 — 열린 쪽은 16단까지만 읽고 그 뒤의 열기는 읽지 않는다(닫는 쪽은 열린 것과 짝이 맞을 때만 닫는다)
+        self.assertEqual([(opened, closed) for opened, closed, _inner in RP.quoted_texts(deep)], [(15, 18), (14, 19), (13, 20)])
+        self.assertEqual(RP.quoted_texts("\"'" * 4), [])           # 상한 안(여덟 개)에서는 번갈아 열기만 해서 닫히는 짝이 없다 — 위 결과는 상한 때문이다
+
     def test_fold_ignores_quote_shape_spacing_edge_punctuation_and_hidden_characters(self):
         base = RP.fold(QUOTE)
         for shape in (f"“{QUOTE}”", f"'{QUOTE}'", f"「{QUOTE}」", "침구는   계절마다\n바꿔 덮는 편이 좋다", f"{QUOTE}.", f"{QUOTE}…", chr(0x7E) + QUOTE + "!", QUOTE.replace("계절마다", "계절" + chr(0x200B) + "마다")):
@@ -403,9 +408,22 @@ class NameTest(Base):
         for line in ("서울대학교병원", "서울대학교병원.", "서울대학교병원,", "서울대학교병원(서울)", "서울대학교병원은", "서울대학교병원에서", "서울대학교병원의", "서울대학교병원 앞", "서울대학교병원입니다"):
             self.assertEqual(phrases(line), [("org", "서울대학교병원")], line)
 
+    def test_a_title_suffix_followed_by_more_hangul_is_another_word_even_after_a_name(self):
+        for line in ("김철수박사학위를 받았다", "김철수 대표적인 사례예요", "김철수 교수법을 배웠다", "김철수 기자단이 모였다", "김철수 의사소통이 중요해요", "김철수 원장실에서 만났다"):
+            self.assertEqual(phrases(line), [], line)                                       # 이름처럼 읽히는 말이 앞에 있어도 직함 뒤에 조사 아닌 한글이 이어지면 다른 낱말이다
+        for line in ("김철수 박사는 말했다", "김철수 대표가 왔다", "김철수 교수님이 오셨다"):
+            self.assertEqual([kind for kind, _text in phrases(line)], ["title"], line)           # 조사(는·가)나 '님' 이 붙은 것은 직함이다
+
     def test_a_title_after_a_josa_ended_word_is_not_a_name(self):
         for line in ("병원에서 의사가 설명했어요", "나는 의사다", "그는 원장이 아니다", "집에서 기자를 만났다", "회사의 대표가 왔다"):
             self.assertEqual([item for item in phrases(line) if item[0] == "title"], [], line)
+
+    def test_an_org_name_may_hold_latin_letters_and_digits_but_a_person_name_is_hangul_only(self):
+        for line, expected in (("ABC병원에서 말했다", ("org", "ABC병원")), ("3M제약이 만든 약이에요", ("org", "3M제약")), ("서울ABC연구소는 발표했다", ("org", "서울ABC연구소")),
+                               ("mayo클리닉협회에서 밝혔다", ("org", "mayo클리닉협회"))):
+            self.assertEqual(phrases(line), [expected], line)
+        self.assertEqual(phrases("A병원에서 말했다"), [], "앞이 한 글자뿐이면 영문이어도 이름이 아니다")
+        self.assertEqual(phrases("John Smith 박사가 말했다"), [], "영문으로 쓴 사람 이름은 읽지 않는다 — 놓치는 쪽이다(D-1118 ⑫ 라)")
 
     def test_a_title_may_be_one_space_after_the_name_and_an_org_may_not(self):
         self.assertEqual(phrases("김철수 박사"), [("title", "김철수 박사")])
