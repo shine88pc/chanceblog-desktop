@@ -593,6 +593,31 @@ class FileTest(GeminiCase):
         self.assertEqual(view.notice, q.LOST_NOTICE)
         self.assertTrue(view.ledger.stopped)
 
+    def test_a_call_row_with_a_shape_other_than_the_known_one_makes_the_file_unreadable_and_closes_the_gate(self):
+        """호출 기록의 모양은 닫혀 있다 — 열두 칸에 선택 칸 `usage_total`(0 이상 10억 이하 정수) 하나까지만 믿는다. 손으로 고친 파일처럼 합계가 이상하거나 모르는 칸이 있으면 믿을 수 없는 파일로 보고 멈추며, 고치거나 지우지 않는다(모르는 칸에는 글이나 키가 실려 올 수 있다)."""
+        self.gemini()
+        self.lease()
+        original = self.state()
+        bucket_name = q.bucket_key(self.entry)
+
+        def with_extra(extra):
+            state = json.loads(json.dumps(original))
+            state["buckets"][bucket_name]["audit"]["ledger"][0].update(extra)
+            return json.dumps(state, ensure_ascii=False)
+
+        wrong = (("합계가 음수", {"usage_total": -1}), ("합계가 참·거짓", {"usage_total": True}), ("합계가 글자", {"usage_total": "12"}), ("합계가 소수", {"usage_total": 1.5}),
+                 ("합계가 10억을 넘음", {"usage_total": 10 ** 9 + 1}), ("합계가 비어 있음", {"usage_total": None}), ("모르는 칸 하나", {"memo": "x"}),
+                 ("옛 이름의 칸", {"tokens": 5}), ("선택 칸과 모르는 칸이 함께", {"usage_total": 5, "memo": "x"}))
+        for label, extra in wrong:
+            with self.subTest(label):
+                text = with_extra(extra)
+                self.path.write_text(text, encoding="utf-8")
+                self.assert_closed(self.denied(), "unverifiable", cause="사용량 기록 파일을 읽을 수 없어")
+                self.assertEqual(self.path.read_text(encoding="utf-8"), text, "믿을 수 없는 파일도 스스로 고치거나 지우지 않는다")
+        self.path.write_text(with_extra({"usage_total": 12}), encoding="utf-8")                        # 같은 손질에서 모양만 맞으면(선택 칸 하나) 그대로 읽는다 — 위 거절이 모양 때문임을 보여 주는 짝
+        self.lease()
+        self.assertEqual(self.counted("minute"), 2)
+
     def test_a_clock_that_went_back_more_than_five_minutes_stops_the_calls(self):
         self.gemini()
         self.lease()
