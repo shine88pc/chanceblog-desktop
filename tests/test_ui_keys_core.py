@@ -10,6 +10,7 @@
   7) 삭제 도중 파일 쓰기가 실패하면(키 저장소의 키는 이미 지워졌을 수 있다) '바뀐 것은 없어요' 라고 하지 않고 어느 쪽이어도 참인 문장을 보이며 목록을 바로 다시 읽는다 — 다른 쓰기의 같은 실패 문장은 그대로다(독립 검증 M1, `DeleteFailureTest`).
 """
 import dataclasses
+import json
 import re
 import sys
 import threading
@@ -117,6 +118,81 @@ class RulesTest(unittest.TestCase):
     def test_constants_match_the_service(self):
         self.assertEqual(key_rules.ALIAS_MAX, cn.MAX_NAME_CHARS)
         self.assertEqual((key_rules.ALIAS_MAX, key_rules.DEFAULT_ALIAS, key_rules.SECRET_MIN), (40, "기본", 8))
+
+
+BODY = "aB3dE5gH7jK9mN1pQ3rS5tU7vW9xYz2C4eF6"
+FAKE_SECRETS = (                                      # 접두사가 있는 가짜 비밀 — 시험 안에서만 이어 붙여 만든다(소스에 한 덩어리로 두지 않는다)
+    "GOCSPX" + "-" + BODY[:28], "gh" + "p_" + BODY, "github" + "_pat_" + "A1b2C3d4E5f6G7h8I9j0K1_" + BODY[:30], "AK" + "IA" + "ABCDEFGHIJKLMNOP", "AI" + "za" + "Sy" + BODY[:33],
+    "s" + "k-" + BODY + "A1b2C3d4", "s" + "k-proj-" + BODY + "A1b2C3d4", "xo" + "xb-" + "1234567890-1234567890123-" + BODY[:24])
+REAL_SHAPED_IDS = (                                   # 비밀이 아닌 아이디 모양 — 막히면 안 된다(거짓 양성 표)
+    "123456789012-abcdefghij0123456789abcdefghij01.apps.googleusercontent.com", "1234567890123-a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6.apps.googleusercontent.com",
+    "aBcDeFgHiJ0123456789", BODY[:32], "A1b2C3d4" * 16, "0123456789abcdef" * 4, "1234567", "12345678", "my-client_id-01", "client.id.example-01", "akiaz-client-id-01", "skate-client-id-123456")
+
+
+class OpenFieldGuardTest(unittest.TestCase):
+    """고침 라운드 1(S 검증 F4) — 글자로 보이는(비밀이 아닌) 키 칸에 접두사가 있는 비밀 키 모양이 들어오면 막고 비운다. 가려지는 칸은 이 검사를 받지 않는다."""
+
+    def info(self):
+        spec = cn.PURPOSES["naver_apihub"]
+        fields = tuple(services.FieldInfo(item.name, item.label, item.min_len, item.secret, item.example) for item in spec.entered_fields())
+        return dataclasses.replace(next(item for item in services.sample_connections() if item.key == "naver_apihub"), fields=fields, entries=())          # 키가 아직 없는 모습(자리가 있어야 '다음' 으로 갈 수 있다)
+
+    def test_prefixed_secret_shapes_are_keyish_and_real_shaped_ids_are_not(self):
+        for text in FAKE_SECRETS:
+            with self.subTest(secret=text[:5]):
+                self.assertEqual(key_rules.open_field_problem(key_rules.clean_secret(text)), "keyish")
+                self.assertEqual(key_rules.open_field_problem(key_rules.clean_secret("  " + text + chr(10))), "keyish", "앞뒤 공백·줄바꿈이 낀 것도")
+        self.assertEqual(key_rules.open_field_problem("123456789012-abc " + FAKE_SECRETS[0]), "keyish", "아이디 뒤에 비밀을 이어 붙인 것도")
+        for text in REAL_SHAPED_IDS:
+            with self.subTest(real=text[:10]):
+                self.assertEqual(key_rules.open_field_problem(key_rules.clean_secret(text)), "", "비밀이 아닌 아이디 모양은 막지 않는다")
+        self.assertEqual(key_rules.open_field_problem(""), "")
+
+    def test_the_known_limit_a_short_secret_without_a_prefix_is_not_caught(self):
+        """알려진 한계(D-1097) — 접두사가 없는 짧은 비밀(네이버 시크릿 10자 같은 것)은 아이디와 구별할 수 없어 걸러지지 않는다. 그렇다고 아이디 모양을 막지는 않는다."""
+        for text in ("aB3dE5gH7j", "Zk9Qw2Er5T", "CANARY_" + BODY):
+            self.assertEqual(key_rules.open_field_problem(text), "", text[:6])
+
+    def test_the_open_field_is_blocked_with_a_fixed_sentence_that_never_repeats_the_input_and_is_marked_for_clearing(self):
+        draft = keys_view.RegisterDraft(self.info())
+        for secret_text in FAKE_SECRETS:
+            problems, clear = draft.field_problems({"client_id": secret_text, "client_secret": BODY[:20]})
+            self.assertEqual((problems, clear), ({"client_id": "keyish"}, {"client_id"}), secret_text[:5])
+            self.assertFalse(draft.go_confirm(problems))
+            self.assertEqual(draft.step, "input", "다음 단계로 가지 않는다")
+            view = draft.vm()
+            shown = {field["name"]: field["error"] for field in view["fields"]}
+            self.assertEqual(shown, {"client_id": T["keys_problem_keyish"].format(field="클라이언트 ID"), "client_secret": ""})
+            self.assertNotIn(secret_text, json.dumps(view, ensure_ascii=False), "입력한 글은 화면 글 어디에도 없다")
+            self.assertNotIn(secret_text, repr(draft.__dict__), "초안에도 없다")
+            self.assertNotIn(secret_text, shown["client_id"])
+        self.assertIn("비웠어요", T["keys_problem_keyish"])
+        self.assertFalse([word for word in FORBIDDEN if word in T["keys_problem_keyish"]])
+        for key, sentence in T.items():
+            if key.startswith("keys_problem_"):
+                self.assertIn("{field}", sentence, "칸 옆 문장은 모두 어느 칸 얘기인지 칸 이름 자리를 가진다 — " + key)
+
+    def test_masked_fields_are_never_checked_for_a_secret_shape_and_a_real_id_goes_on(self):
+        draft = keys_view.RegisterDraft(self.info())
+        for secret_text in FAKE_SECRETS:
+            self.assertEqual(draft.field_problems({"client_id": REAL_SHAPED_IDS[2], "client_secret": secret_text}), ({}, set()), "가려지는 칸의 비밀 모양은 정상이다")
+        problems, clear = draft.field_problems({"client_id": REAL_SHAPED_IDS[2], "client_secret": FAKE_SECRETS[0]})
+        self.assertTrue(draft.go_confirm(problems))
+        self.assertEqual(draft.step, "confirm")
+
+    def test_the_other_checks_still_run_on_an_open_field_and_a_secret_shape_wins_over_them(self):
+        draft = keys_view.RegisterDraft(self.info())
+        self.assertEqual(draft.field_problems({"client_id": "", "client_secret": "1234567"}), ({"client_id": "empty", "client_secret": "short"}, set()))
+        self.assertEqual(draft.field_problems({"client_id": "ab cdefgh", "client_secret": BODY[:20]}), ({"client_id": "hidden"}, set()))
+        self.assertEqual(draft.field_problems({"client_id": FAKE_SECRETS[3], "client_secret": ""}), ({"client_id": "keyish", "client_secret": "empty"}, {"client_id"}))
+        self.assertEqual(draft.field_problems({"client_id": "123456789012-abc " + FAKE_SECRETS[0], "client_secret": BODY[:20]}), ({"client_id": "keyish"}, {"client_id"}),
+                         "아이디 뒤에 비밀을 공백으로 이어 붙여도 '숨은 글자' 가 아니라 비밀 키 문장이 뜨고 칸을 비운다(비밀 모양이 다른 검사보다 먼저다)")
+
+    def test_a_field_without_a_secret_flag_is_masked_so_the_guard_does_not_apply_to_it(self):
+        """`FieldInfo.secret` 의 기본값은 가림이다 — 표시가 없는 칸에는 이 검사가 없다(가려지는 칸이라)."""
+        draft = keys_view.RegisterDraft(self.info())
+        draft.info = dataclasses.replace(draft.info, fields=(services.FieldInfo("client_id", "클라이언트 ID", 8), services.FieldInfo("client_secret", "클라이언트 시크릿", 8)))
+        self.assertEqual(draft.field_problems({"client_id": FAKE_SECRETS[0], "client_secret": FAKE_SECRETS[1]}), ({}, set()))
 
 
 class SecretBoxTest(unittest.TestCase):

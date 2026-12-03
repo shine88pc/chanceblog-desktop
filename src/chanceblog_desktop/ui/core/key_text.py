@@ -58,6 +58,7 @@ KEY_T = {
     "keys_problem_empty": "{field} 칸이 비어 있어요.", "keys_problem_hidden": "{field} 칸에 공백이나 눈에 안 보이는 글자가 있어요. 다시 복사해서 붙여 넣어 주세요.",
     "keys_problem_short": "{field} 칸이 너무 짧아요. 끝까지 복사됐는지 확인해 주세요.", "keys_problem_min": "{field} 칸이 너무 짧아요(최소 {n}자). 끝까지 복사됐는지 확인해 주세요.",
     "keys_problem_long": "{field} 칸이 너무 길어요. 설명 글이나 여러 줄이 함께 붙지 않았는지 확인해 주세요.", "keys_problem_chars": "{field} 칸에 키에 쓸 수 없는 글자가 있어요. 따옴표·괄호·한글 같은 설명 글이 함께 붙지 않았는지 확인해 주세요.",
+    "keys_problem_keyish": "{field} 칸에 비밀 키처럼 보이는 글이 있어서 칸을 비웠어요. 이 칸은 글자로 보이는 칸이라 비밀이 아닌 값만 적어요. 비밀 키는 점으로 가려지는 칸에 넣어 주세요.",
     "keys_problem_unprintable": "{field} 칸에 표시할 수 없는 글자가 있어요. 다시 복사해서 붙여 넣어 주세요.", "keys_problem_other": "{field} 칸을 다시 확인해 주세요.",
     "keys_alias_empty": "별칭을 적어 주세요.", "keys_alias_long": "별칭이 너무 길어요({n}자까지 쓸 수 있어요).", "keys_alias_hidden": "별칭에 줄바꿈이나 눈에 안 보이는 글자가 있어요.",
     "keys_alias_keyish": "별칭에 키처럼 보이는 글이 있어요. 별칭에는 키를 적지 않아요.", "keys_alias_value": "별칭에 저장한 키가 그대로 들어 있어요. 별칭에는 키를 적지 않아요.",

@@ -151,6 +151,22 @@ class RegisterDraft:
             return "duplicate"
         return code
 
+    def field_problems(self, texts):
+        """입력 칸들의 검사(고침 라운드 1, S 검증 F4) — `texts` = {칸 이름: 다듬은 글}(입력 칸에서 막 읽은 것이고 이 함수는 글을 보관하거나 되풀이하지 않는다).
+        → (`{칸 이름: 문제 이름}`, 비워야 할 칸 이름들). 글자로 보이는(비밀이 아닌) 칸에 접두사가 있는 비밀 키 모양이 들어 있으면 문제 `keyish` 이고 그 칸은 비워야 한다(눈에 보이는 칸에 키가 남지 않게).
+        가려지는 칸은 길이·숨은 글자만 본다 — 거기에는 비밀 모양이 있는 것이 정상이다."""
+        open_names = {item.name for item in self.info.fields if not getattr(item, "secret", True)}
+        problems, clear = {}, set()
+        for name, text in texts.items():
+            if name in open_names and rules.open_field_problem(text):
+                problems[name] = "keyish"
+                clear.add(name)
+                continue
+            code = rules.secret_problem(text)
+            if code:
+                problems[name] = code
+        return problems, clear
+
     def go_confirm(self, secret_problems):
         """'다음' — 별칭 검사와 입력 칸 검사(`secret_problems` = {칸 이름: 문제 이름}, 입력 칸에서 키 글을 직접 검사해 문제 이름만 넘긴 것)에 문제가 없으면 확인 단계로 간다. 문제가 있으면 입력 단계에 남고 칸 옆에 문장이 보인다."""
         problems = dict(secret_problems)

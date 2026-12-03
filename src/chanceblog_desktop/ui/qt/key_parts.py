@@ -377,14 +377,14 @@ class KeyDialog(QWidget):
 
     def go_next(self):
         """'다음' — 입력 칸을 검사한다(글은 이 순간 읽어 문제 이름만 남긴다). 문제가 없으면 확인 단계로 간다(키 칸의 글은 그대로 칸에 둔다)."""
-        problems = {}
+        texts = {}
         for name, edit in self.secret_edits.items():
             cleaned = rules.clean_secret(edit.text())
             if cleaned != edit.text():
                 edit.setText(cleaned)                                                          # 줄바꿈·앞뒤 공백을 지운 글을 칸에 돌려놓는다(칸은 마스킹이라 점으로만 보인다)
-            code = rules.secret_problem(cleaned)
-            if code:
-                problems[name] = code
+            texts[name] = cleaned
+        problems, clear = self.draft.field_problems(texts)
+        self._drop_open_texts(clear)                                                            # 글자로 보이는 칸에 비밀 키 모양이 있으면 비운다(되돌리기 기록·같은 글의 클립보드까지) — 고침 라운드 1, F4
         self.draft.set_alias(self.alias_edit.text())
         moved = self.draft.go_confirm(problems)
         self.refresh()
@@ -403,6 +403,14 @@ class KeyDialog(QWidget):
         """'저장' — 칸의 글을 이 순간 통에 담고 칸을 비운 뒤 대화상자를 닫고 컨트롤러에 넘긴다. 약관 확인이 필요한데 안 했으면 아무 일도 하지 않는다."""
         if not self.draft.can_save():
             return False
+        problems, clear = self.draft.field_problems({name: rules.clean_secret(edit.text()) for name, edit in self.secret_edits.items()})
+        if clear:                                                                               # 확인 단계까지 왔는데 글자로 보이는 칸에 비밀 키 모양이 있다('다음' 을 거치지 않은 길) — 저장하지 않고 비운 뒤 입력 단계로 돌아간다
+            self._drop_open_texts(clear)
+            self.draft.back()
+            self.draft.problems = {name: code for name, code in problems.items() if name in clear}
+            self.refresh()
+            self.focus_start()
+            return False
         box = SecretBox()
         for name, edit in self.secret_edits.items():
             box.put(name, rules.clean_secret(edit.text()))
@@ -415,6 +423,15 @@ class KeyDialog(QWidget):
 
     def cancel(self):
         self.shell.key_cancel()
+
+    def _drop_open_texts(self, names):
+        """글자로 보이는 칸 몇 개를 비운다 — `wipe_input`(되돌리기·다시 하기 기록까지 지운다)이고, 같은 글이 클립보드에 있으면 클립보드도 비운다. 글은 어디에도 옮겨 적지 않는다."""
+        names = [name for name in names if name in self.secret_edits]
+        texts = [rules.clean_secret(self.secret_edits[name].text()) for name in names if self.secret_edits[name].text()]
+        if texts:
+            self.shell.wipe_clipboard(texts)
+        for name in names:
+            UI.wipe_input(self.secret_edits[name])
 
     def wipe(self):
         """키 입력 칸을 모두 비운다 — 붙여 넣은 글과 같은 글이 클립보드에 있으면 클립보드도 비운다. 여러 번 불러도 같다."""
