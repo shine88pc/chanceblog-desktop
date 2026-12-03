@@ -291,7 +291,7 @@ class RealResumeTest(unittest.TestCase):
         self.addCleanup(gate.set)
 
         def slow(name, progress, cancelled):
-            gate.wait(60)
+            gate.wait(WAIT_LIMIT)
             return original(name, progress, cancelled)
 
         results = {}
@@ -396,7 +396,7 @@ class RealResumeTest(unittest.TestCase):
         self.addCleanup(gate.set)
 
         def slow(name, progress, cancelled):
-            gate.wait(60)
+            gate.wait(WAIT_LIMIT)
             return original(name, progress, cancelled)
 
         before = self.state.posts.epoch
@@ -469,7 +469,7 @@ class RealResumeTest(unittest.TestCase):
                 self.addCleanup(gate.set)
 
                 def slow(request, progress, cancelled, gate=gate, original=original):
-                    gate.wait(60)
+                    gate.wait(WAIT_LIMIT)
                     return original(request, progress, cancelled)
 
                 epoch = self.state.posts.epoch

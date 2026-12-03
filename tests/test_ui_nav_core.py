@@ -54,6 +54,7 @@ MENUS = [key for key, _label, _icon in app_state.NAV]
 SWITCHES = tuple(capabilities.SWITCH_NAMES)
 OPEN_WORLD = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT")      # 켜기 묶음(D-950)이 켜는 여섯 — 켠 세계
 WAIT_LIMIT = 120                                                       # 작업 스레드가 끝나기를 기다리는 상한(초) — 끝나면 곧바로 돌아오므로 평소 시간은 그대로고, PC 가 꽉 차 낮은 우선순위로 도는 시험이 굶는 때를 견딘다
+HOLD_LIMIT = WAIT_LIMIT                                                # 가짜 공급자가 시험이 문을 열어 주기를 기다리는 상한(초) — 시험 쪽 기다림(`WAIT_LIMIT`)보다 짧지 않게 그 값에서 파생한다(굶는 PC 에서 시험 본문이 느려져도 문이 먼저 상한에 닿아 거짓 빨강이 나지 않게)
 
 
 @contextlib.contextmanager
@@ -1019,8 +1020,8 @@ def in_both_worlds(test):
 
 
 def hold(gate, cancelled):
-    """시험이 `gate` 를 열어 줄 때까지 기다린다 — 시간에 기대지 않고 '도는 중' 을 확실히 본다(취소를 누르면 멈춘다)."""
-    end = time.monotonic() + 30
+    """시험이 `gate` 를 열어 줄 때까지 기다린다 — 시간에 기대지 않고 '도는 중' 을 확실히 본다(취소를 누르면 멈춘다). 상한은 `HOLD_LIMIT`(`WAIT_LIMIT` 에서 파생) — 시험이 문을 열어 주지 않으면 그 뒤 오류로 끝나 스레드가 남지 않는다."""
+    end = time.monotonic() + HOLD_LIMIT
     while not gate.wait(0.02):
         if cancelled():
             raise jobs.JobCancelled()
@@ -1073,14 +1074,16 @@ class HeldPages(FakePagesProvider):
 
 
 class HeldDrafts(drafts.FakeDraftsProvider):
-    """초안 만들기가 문이 열릴 때까지 기다리는 가짜 공급자 — 문은 닫힌 채 시작하고 시험이 연다. 취소를 눌러도 멈추지 않는다(끊긴 일이 뒤에서 끝나기를 기다리는 모습을 시간에 기대지 않고 만든다)."""
+    """초안 만들기가 문이 열릴 때까지 기다리는 가짜 공급자 — 문은 닫힌 채 시작하고 시험이 연다. 취소를 눌러도 멈추지 않는다(끊긴 일이 뒤에서 끝나기를 기다리는 모습을 시간에 기대지 않고 만든다). `released` 는 기다림이 문이 열려서 끝났는지(상한이 끝낸 것이 아닌지)를 시험이 확인하게 한다(검증 Q 의 Q4-5)."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.gate = threading.Event()
+        self.released = False
 
     def make_draft(self, request, progress, cancelled):
         hold(self.gate, lambda: False)
+        self.released = True                                                  # 문이 열려서 여기까지 왔다(상한이 오류로 끝냈다면 이 줄에 오지 못한다)
         return super().make_draft(request, progress, cancelled)
 
 
@@ -1371,7 +1374,7 @@ class ResumeDuringWritesTest(unittest.TestCase):
     @in_both_worlds
     def test_every_kind_of_refused_start_leaves_the_write_counter_and_the_running_mark_alone(self):
         """S 델타 계획 — 시작이 거절되는 종류마다 번호도 '도는 중' 표시(`pending`)도 건드리지 않는다(2→2). 복원: 확인 없음(둘)·없는 줄·깨진 백업·읽기 전용(`unavailable`)·다른 저장이 도는 중(`writing`)·지금 백업이 도는 중(`busy`)·작업 실행기가 거절(`busy`).
-        되돌리기: 확인 없음·흔적 없음·읽기 전용(`unavailable`)·다른 저장이 도는 중(`writing`)·지금 백업이 도는 중(`busy`)·작업 실행기가 거절(`busy`). 거절된 시작이 번호를 올리면 아무 일도 안 했는데 '그 사이 글이 바뀌었을 수 있어서' 가 거짓으로 뜬다.
+        되돌리기: 확인 없음·흔적 없음·읽기 전용(`unavailable`)·다른 저장이 도는 중(`writing`)·지금 백업이 도는 중(`busy`)·작업 실행기가 거절(`busy`). 지금 백업(만들기): 읽기 전용(`unavailable`)·다른 백업이 도는 중(`busy`)(검증 Q 의 Q4-2) — 복원 7길·되돌리기 6길·만들기 2길, 모두 15길. 거절된 시작이 번호를 올리면 아무 일도 안 했는데 '그 사이 글이 바뀌었을 수 있어서' 가 거짓으로 뜬다.
         호출마다 바로 견주어 어느 거절이 올렸는지 이름으로 보인다 — 거절 길 어디서든 올리는 변이가 빨강이 된다."""
         def refuse(name, expected, call):
             posts, controller = self.state.posts, self.controller
@@ -1382,6 +1385,7 @@ class ResumeDuringWritesTest(unittest.TestCase):
 
         restore = lambda confirmed=True, name=BACKUP_NAME: (lambda: self.controller.start_restore(name, confirmed=confirmed))      # noqa: E731
         revert = lambda confirmed=True: (lambda: self.controller.start_revert(confirmed=confirmed))                               # noqa: E731
+        create = lambda: self.controller.start_create()                                                                           # noqa: E731
         refused = {"unconfirmed": ("unconfirmed", None), "unavailable": ("unavailable", None), "writing": ("writing", None), "busy": ("busy", None)}
         with self.subTest(phase="아무것도 안 도는 중"):
             refuse("복원 확인 없음", refused["unconfirmed"], restore(False))
@@ -1391,6 +1395,7 @@ class ResumeDuringWritesTest(unittest.TestCase):
             with mock.patch.object(self.held, "can_write", False, create=True):
                 refuse("복원 읽기 전용", refused["unavailable"], restore())
                 refuse("되돌리기 읽기 전용", refused["unavailable"], revert())
+                refuse("지금 백업 읽기 전용", refused["unavailable"], create)
             with mock.patch.object(self.controller.runner, "start", return_value=None):         # 작업 실행기가 시작을 받아 주지 않았다 — 시작하지 못했으니 번호도 '도는 중' 표시도 그대로다
                 refuse("복원 작업 실행기가 거절", refused["busy"], restore())
                 refuse("되돌리기 작업 실행기가 거절", refused["busy"], revert())
@@ -1420,6 +1425,7 @@ class ResumeDuringWritesTest(unittest.TestCase):
             job, results = self.start_backup("create")
             refuse("복원 지금 백업이 도는 중", refused["busy"], restore())
             refuse("되돌리기 지금 백업이 도는 중", refused["busy"], revert())
+            refuse("지금 백업 다른 백업이 도는 중", refused["busy"], create)
             self.end_job(job, "ok")
             self.controller.apply_write_ok(results["ok"])
             self.assertIsNone(self.controller.pending)
@@ -1680,6 +1686,7 @@ class DraftMakingTest(unittest.TestCase):
         finally:
             provider.gate.set()
             job.join(WAIT_LIMIT)
+        self.assertTrue(provider.released, "끊긴 일은 문이 열려서 끝났다 — 기다림 상한이 끝낸 것이 아니다")
         self.assertFalse(state.drafts.busy, "문을 열자 끊긴 일이 끝났다")
 
 
