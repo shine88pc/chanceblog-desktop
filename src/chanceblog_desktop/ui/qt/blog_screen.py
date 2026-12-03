@@ -14,7 +14,7 @@ from ..core import tokens as K
 from ..core.text import T
 from . import components as UI
 from .bars import ActionBar
-from .blog_parts import AddCard, FieldView, FormScroll, IgnoreDoubleClick, KindCard, NoticeBar, SlotCard
+from .blog_parts import AddCard, FieldView, FormScroll, IgnoreDoubleClick, KindCard, NoticeBar, SlotCard, fold_box
 from .screens import FlowGrid, page_head
 
 
@@ -123,6 +123,12 @@ def _picker(shell, vm, ui):
     return frame
 
 
+def _fold(shell, section, part):
+    """접어 두는 구역의 펼침·접기 단추와 칸들이 들어갈 상자 — 단추 글은 지금 상태에 맞고, 누를 때마다 셸이 펼침만 기억한다(파일에 닿지 않는다). 칸이 들어갈 레이아웃을 돌려준다."""
+    return fold_box(part, opened=section["open"], show=section["fold_show"], hide=section["fold_hide"], a11y=section["fold_a11y"], a11y_open=section["fold_a11y_open"], focus_key="blogs:fold:" + section["key"],
+                    on_flip=lambda opened: shell.blog_fold(section["key"], opened), spacing=K.SPACE["5"])
+
+
 def _form(shell, vm, ui):
     form = vm["form"]
     frame, outer = UI.Card((0, 0, 0, 0))
@@ -136,7 +142,7 @@ def _form(shell, vm, ui):
     titles.setSpacing(0)
     titles.addWidget(UI.label(form["title"], "h2", wrap=True))
     if form["kind"]:
-        titles.addWidget(UI.label(form["kind"], "caption"))
+        titles.addWidget(UI.label(form["kind"], "caption", wrap=True))                     # 새 폼의 안내 글은 한 문장이 길다 — 줄을 바꿔야 폼의 최소 폭이 그 글 때문에 커져 가로 스크롤이 생기지 않는다
     row.addLayout(titles, 1)
     if form["preset"]:
         badge = UI.Badge("muted", form["preset_text"])
@@ -157,6 +163,9 @@ def _form(shell, vm, ui):
         part.setSpacing(K.SPACE["3"])
         part.addWidget(UI.label(section["title"], "h3"))
         part.addWidget(UI.label(section["desc"], "caption", wrap=True))
+        holder = part
+        if section.get("fold"):                                                               # 접어 두는 구역(고급) — 펼침 단추 아래에 칸들이 있다(안 보여도 칸은 만들어져 있다)
+            holder = _fold(shell, section, part)
         for field in section["fields"]:
             view = FieldView(field)
             view.edited.connect(shell.blog_edit)
@@ -166,7 +175,7 @@ def _form(shell, vm, ui):
             view.opened_custom.connect(shell.blog_open_custom)
             view.used_suggestion.connect(shell.blog_use_suggestion)
             ui.fields[field["name"]] = view
-            part.addWidget(view)
+            holder.addWidget(view)
         body.addLayout(part)
     if form["saving"]:
         body.addWidget(UI.label(form["saving_text"], "sub"))

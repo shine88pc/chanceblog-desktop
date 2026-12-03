@@ -72,7 +72,7 @@ class ListTest(unittest.TestCase):
         by_name = {spec.name: spec for spec in bf.FIELDS}
         self.assertEqual({name: spec.choices for name, spec in by_name.items() if spec.choices}, dict(bo.LINE_CHOICES))
         self.assertEqual({name: spec.suggest for name, spec in by_name.items() if spec.suggest}, dict(bo.WORD_SUGGESTIONS))
-        self.assertEqual({name: spec.assist for name, spec in by_name.items() if spec.assist}, {"alias": "alias", "intro": "intro"})
+        self.assertEqual({name: spec.assist for name, spec in by_name.items() if spec.assist}, {"intro": "intro"})                 # 의도적 갱신(INPUTS-1): 별명 칸이 '블로그 이름' 한 칸으로 합쳐져 화면에서 빠졌다 — 제안 줄이 있는 칸은 소개글뿐이다
         for name, spec in by_name.items():
             if spec.choices:
                 self.assertEqual(spec.kind, "line", name)
@@ -283,7 +283,7 @@ class ListingRulesTest(unittest.TestCase):
             self.assertEqual(bf.form_base(key, stored)["display_name"], "", key)
             self.assertEqual({name: value for name, value in bf.form_base(key, stored).items() if name != "display_name"}, {name: value for name, value in stored.items() if name != "display_name"})
             used = {**stored, "alias": "예시"}
-            self.assertEqual(bf.form_base(key, used), used, "내용이 있으면 저장된 값 그대로")
+            self.assertEqual(bf.form_base(key, used), {**used, "display_name": "예시"}, "의도적 갱신(INPUTS-1): 내용이 있으면 저장된 값 그대로이되, 이름 칸은 별명이 있으면 별명을 보인다")
             registered = {**stored, "blog_ref": "example-blog-a", "display_name": "예시 블로그 가"}
             self.assertEqual(bf.form_base(key, registered), registered)
 
