@@ -6,9 +6,11 @@
   ② **제목 금칙 표**(`TITLE_BAN_RULES`, 14줄) — '충격'·'대박'·'후기'·'순위' 같은 자극·낚시·순위·후기 제목 표현. 사용자가 프로필에 적은 금지 표현(`forbidden_phrases`)은 `title_ban_hits`·`forbidden_hits` 가 **함께** 건다.
   ③ **구조 규칙**(`structure_problems`) — 소제목 수·목록 필요·문단 길이. 기준 숫자는 이 모듈에 적지 않고 **프로필을 읽는다**(`profile_value` — 프로필이 없으면 `NaverProfile` 의 기본값을 읽는다).
   ④ 'AI 결과 검사'의 **자료형과 이유 코드**(`ReplyFinding`·`ReplyVerdict`·`CODE_*`·`VERDICT_*`) — 이 표들로 답을 재는 묶음 함수는 `service/reply_gate.check_ai_reply` 이다(이 층은 `service` 를 가져올 수 없어
-     이 PC 의 폴더 경로 검사를 못 쓰므로 묶음은 한 층 위에 있다). 품질 점검표(AI-1a)는 이 모듈의 찾기 함수(`leak_hits`·`title_ban_hits`·`structure_problems`)를 그대로 쓸 수 있다.
+     이 PC 의 폴더 경로 검사를 못 쓰므로 묶음은 한 층 위에 있다). 품질 점검표(AI-1a)는 이 모듈의 찾기 함수(`leak_hits`·`title_ban_hits`·`structure_problems`)를 쓸 수 있다 — **찾기 함수에는 가드가 없다.**
+     부르기 전에 `reply_limit` 로 읽을 길이를 정하고 `has_long_whitespace_run` 으로 거른다(가드는 `service/reply_gate.check_ai_reply` 안에만 있다; 두 함수는 이 모듈에 있어 가져와 쓸 수 있다).
+     가드 없이 큰 글에 바로 부르면 몇 초에서 수십 초가 걸린다(이 PC 실측: `leak_hits("x" + "\\n" * 48000 + "제목: 가")` 약 25초, `numbers_in("1. " * 64000)` 약 2초).
 
-**표의 출처(박제)**: 클라우드 저장소 `chanceblog` 의 `pipeline/profiles/naver_life_tips_ko.json` — `leak_patterns` 16개·`title_banned_patterns` 14개(커밋 `066e1598`, 2026-12-02 가져옴)의 **정규식 글자 그대로**다
+**표의 출처(박제)**: 클라우드 저장소 `chanceblog` 의 `pipeline/profiles/naver_life_tips_ko.json` — `leak_patterns` 16개·`title_banned_patterns` 14개(커밋 `066e1598`, 2026-12-03 가져옴)의 **정규식 글자 그대로**다
 (`CLOUD_SOURCE_FILE`·`CLOUD_SOURCE_COMMIT`). 표 대조 시험(`tests/test_quality_rules_tables.py`)은 앱 안에 박제한 같은 값(`tests/fixtures/cloud_naver_tables.json`)과 이 표를 견준다 — 클라우드 사본이 없어도 CI 에서 깨지지 않는다.
 갱신 방법: ① 클라우드 쪽 프로필 파일을 새 커밋에서 읽는다 ② `tests/fixtures/cloud_naver_tables.json` 의 값과 커밋을 바꾼다 ③ 이 표의 `Rule` 줄을 그 값으로 바꾼다(한국어 이름은 줄마다 새로 단다) ④ 시험이 초록이 될 때까지 맞춘다(표 대조 시험은 둘이 다르면 빨갛다).
 앱은 클라우드를 읽지 않는다 — `vendor/` 는 프로필 JSON 을 가져오지 않는다(`vendor/VENDOR.json` 의 다섯 파일뿐).
@@ -16,10 +18,14 @@
 **어떻게 거나** — 클라우드 `pipeline/gates.py` 의 `matches_any` 와 같다: 글을 **고른 모양**(`normalize_for_rules` — NFKC·보이지 않는 서식 문자(Cf) 제거·굽은 따옴표·특수 하이픈 접기)으로 만들고 표의 정규식을 `re.IGNORECASE` 로 건다.
 화면에 나가는 글은 바뀌지 않는다. 다른 점 둘: ① 글 전체가 아니라 **줄마다** 골라 이어 붙인다(줄바꿈은 정규화가 건드리지 않아 결과가 같고, 걸린 곳을 원문 줄로 되짚을 수 있다) ② 제목 표는 **줄마다 따로** 건다(한 줄이 제목 후보 하나).
 **위치**는 걸린 곳을 포함하는 원문 줄 구간(`RuleHit.start`·`end`, 줄바꿈 제외·끝은 포함하지 않음)과 줄 번호(1부터)다. 걸린 글 자체는 결과에 담지 않는다(비밀이 섞인 글일 수 있어 위치로 다시 잘라 보인다).
+줄은 `\\n` 으로만 나눈다 — `\\r\\n` 글은 줄 구간 끝에 `\\r` 이 들어가고, `\\r` 단독·`\\x0b`·`\\x0c`·`\\x85`·U+2028·U+2029 는 줄을 나누지 않는다(줄 번호도 그렇다). 그래서 줄 처음 규칙(표 12번 `제목:`·`라벨:`·`내용:`, 16번 `# `)은
+`\\n` 뒤만 줄 처음으로 본다 — 앞 문장 뒤의 `\\r` 단독·U+2028·U+2029 로 나눈 줄은 걸리지 않는다(클라우드 `matches_any` 도 같다 — 표를 글자 그대로 옮긴 결과이지 새 결함이 아니다).
+정규식 맞춤이 둘 이상의 줄에 걸치면(`저는⏎AI 입니다.`) `leak_scan` 이 그 줄을 따로 알려 준다 — 한 줄만 지워서는 조각이 남기 때문이다.
 
 **큰 입력**: 표의 정규식 둘(`(?m)^\\s*…`)은 줄바꿈·공백이 길게 이어진 글에서 제곱 시간이 걸린다(실측: 줄바꿈 6천 개 0.5초·1만 2천 개 2.0초·2만 4천 개 8.1초). 클라우드 `gates.py` 의 `OVERSIZE_FACTOR` 조기 반환이 앱의 벤더 판에는 없어서
 **앱 쪽 두 가지**로 막는다 — ① 읽을 수 있는 답의 길이 상한(`reply_limit`: 목표 분량의 `REPLY_OVERSIZE_FACTOR` 배, `REPLY_LIMIT_MIN`~`REPLY_LIMIT_MAX` 사이 — 넘으면 읽지 않고 '너무 길어요') ② 공백·줄바꿈이 `MAX_WHITESPACE_RUN` 자를
-넘게 이어진 답은 읽지 않고 막는다(`has_long_whitespace_run` — 사람이 쓴 글에는 없는 모양이다). 두 가드를 지난 글은 표의 어느 정규식에서도 길이에 선형이다(시험이 병적 입력으로 잰다).
+넘게 이어진 답은 읽지 않고 막는다(`has_long_whitespace_run` — 사람이 쓴 글에는 없는 모양이다). 두 가드를 지난 글은 읽을 수 있는 길이 상한(본문 12,000자) 안이라 몇 초를 넘지 않는다(검증 실측 최악 0.2~1초, PC·입력에 따라 다름).
+다만 길이에 비례하지는 않는다 — 표 11번의 `[대상` 되풀이와 NFKC 정규화는 제곱 꼴이라 상한을 올리려면 다시 잰다(시험이 병적 입력으로 잰다).
 """
 from __future__ import annotations
 
@@ -90,6 +96,7 @@ TABLE_TITLE = "title"
 TABLE_FORBIDDEN = "forbidden"
 MAX_HITS = 500                       # 표 하나가 한 번에 돌려주는 걸림의 최대 수(줄마다·표 줄마다 하나씩 — 입력 상한 안에서도 결과가 끝없이 커지지 않게)
 MAX_FORBIDDEN_PHRASES = 200          # 받아들이는 금지 표현의 최대 수(프로필은 100개까지 받는다 — 그 두 배)
+MAX_FORBIDDEN_PHRASE_CHARS = 60      # 받아들이는 금지 표현 하나의 최대 길이(고른 모양의 글자 수) — 프로필의 `MAX_PHRASE` 와 같은 값이다(시험이 견준다). 넘는 표현은 버린다(긴 표현 200개를 한 줄에 걸면 수십 초가 걸려서)
 
 # 클라우드 `pipeline/gates.py` 의 `_PUNCT_FOLD` 와 같다 — 굽은 따옴표·특수 하이픈을 곧은 것으로
 _PUNCT_FOLD = str.maketrans({"‘": "'", "’": "'", "ʼ": "'", "＇": "'", "“": '"', "”": '"', "‐": "-", "‑": "-", "–": "-"})
@@ -158,17 +165,27 @@ def _as_view(text):
     return text if isinstance(text, TextView) else TextView(text)
 
 
+_LINE_BREAK = re.compile(r"[\r\n]")
+
+
 def _first_visible(match):
     """맞은 글에서 처음 나오는 공백 아닌 글자의 자리 — `^\\s*` 로 앞 빈 줄까지 삼킨 맞춤도 '내용이 있는 줄'로 되짚는다."""
     found = match.group()
     return match.start() + len(found) - len(found.lstrip())
 
 
-def _whole_hits(view, table, rules, compiled):
+def _spans_lines(match):
+    """맞춤이 둘 이상의 줄에 걸쳤는가 — 맞은 글에서 **앞쪽** 공백(`^\\s*` 가 삼킨 앞 빈 줄)을 뺀 글에 줄바꿈(`\\n`·`\\r`)이 들어 있으면 그렇다."""
+    return bool(_LINE_BREAK.search(match.group().lstrip()))
+
+
+def _whole_hits(view, table, rules, compiled, spanning=None):
     hits, seen = [], set()
     for rule, regex in zip(rules, compiled):
         for match in regex.finditer(view.norm):
             line = view.norm_line_of(_first_visible(match))
+            if spanning is not None and _spans_lines(match):
+                spanning.add((rule.number, line + 1))                      # 같은 줄의 한 줄짜리 맞춤에 가려지는 걸림(아래 중복 거르기)도 센다
             if (rule.number, line) in seen:
                 continue
             seen.add((rule.number, line))
@@ -201,8 +218,19 @@ def leak_hits(text):
     return _sorted(_whole_hits(view, TABLE_LEAK, AI_LEAK_RULES, _LEAK_RX))
 
 
+def leak_scan(text):
+    """`leak_hits` 와 같은 걸림에 **맞춤이 둘 이상의 줄에 걸친 걸림**을 더해 알려 준다 — `(hits, spanning)`. `hits` 는 `leak_hits` 가 돌려주는 것과 같은 튜플이고, `spanning` 은 `(표 안 번호, 줄 번호)` 의 `frozenset` 이다
+    (`RuleHit.rule`·`RuleHit.line` 과 같은 번호 — 그 줄에서 시작한 같은 규칙의 맞춤 가운데 하나라도 여러 줄에 걸치면 그 짝이 들어 있다. 같은 줄의 한 줄짜리 맞춤에 가려져 걸림 목록에는 안 나온 것도 센다).
+    맞춤이 여러 줄에 걸친 흘림(`저는⏎AI 입니다.`)은 한 줄만 지워서는 조각이 남으므로 `service/reply_gate` 가 `EDGE_BODY`(반려)로 알린다. 찾기 함수라 가드가 없다(맨 위 설명) — `leak_hits` 와 같다."""
+    view = _as_view(text)
+    spanning = set()
+    hits = _whole_hits(view, TABLE_LEAK, AI_LEAK_RULES, _LEAK_RX, spanning)
+    return _sorted(hits), frozenset(spanning)
+
+
 def accepted_phrases(phrases):
-    """사용자 금지 표현 가운데 거는 것 — 고른 모양(`normalize_for_rules`)으로 만들고 앞뒤 공백을 떼며, 빈 것·줄바꿈이 든 것·대소문자만 다른 되풀이·글이 아닌 것은 버린다. 최대 `MAX_FORBIDDEN_PHRASES` 개.
+    """사용자 금지 표현 가운데 거는 것 — 고른 모양(`normalize_for_rules`)으로 만들고 앞뒤 공백을 떼며, 빈 것·줄바꿈이 든 것·`MAX_FORBIDDEN_PHRASE_CHARS` 자를 넘는 것·대소문자만 다른 되풀이·글이 아닌 것은 버린다.
+    최대 `MAX_FORBIDDEN_PHRASES` 개. 길이는 고른 모양의 글자 수로 센다(`…`·`㈜` 같은 글자는 NFKC 로 세 글자가 되므로 그런 글자가 스무 개 안팎 든 표현은 프로필이 받은 것이어도 여기서 버려질 수 있다).
     한 낱말을 글 하나로 잘못 넘기면(`str`) 글자 하나하나가 금지 표현이 되므로 하나짜리 목록으로 본다."""
     if isinstance(phrases, str):
         phrases = (phrases,)
@@ -212,7 +240,7 @@ def accepted_phrases(phrases):
             continue
         key = normalize_for_rules(phrase).strip()
         folded = key.casefold()
-        if not key or "\n" in key or folded in seen:
+        if not key or "\n" in key or len(key) > MAX_FORBIDDEN_PHRASE_CHARS or folded in seen:
             continue
         seen.add(folded)
         kept.append(key)
@@ -371,9 +399,9 @@ SHAPE_LABELS = {
     "dup_word": "같은 낱말이 되풀이돼요", "dup_sentence": "같은 문장이 되풀이돼요",
 }
 FACT_SHORT = {"price": "가격", "date": "날짜", "time": "시각", "stat": "통계"}                 # 확인 권장 '(날짜)' 처럼 보일 짧은 이름 — `check.claims.REVIEWS` 와 같은 네 분류
-EDGE_HEAD = "head"                   # AI 흘림이 내용이 있는 첫 줄에 있다 — 맨 앞 서문일 수 있어 그 줄을 지우고 다시 검사할 수 있다
-EDGE_TAIL = "tail"                   # 내용이 있는 마지막 줄에 있다 — 맨 끝 인사일 수 있다
-EDGE_BODY = "body"                   # 그 밖(본문 속 흘림이거나 한 줄뿐인 답) — 지우지 말고 반려한다
+EDGE_HEAD = "head"                   # AI 흘림이 내용이 있는 첫 줄 한 줄 안에 있다(맞춤 전체가 그 줄 안) — 맨 앞 서문일 수 있어 그 줄을 지우고 다시 검사할 수 있다
+EDGE_TAIL = "tail"                   # 내용이 있는 마지막 줄 한 줄 안에 있다 — 맨 끝 인사일 수 있다
+EDGE_BODY = "body"                   # 그 밖(본문 속 흘림·한 줄뿐인 답·맞춤이 여러 줄에 걸친 흘림) — 지우지 말고 반려한다
 MAX_FINDINGS = 100                   # 한 판정이 담는 걸림의 최대 수(넘으면 `truncated`) — 판정은 자르기 전에 정한다
 
 
@@ -487,9 +515,9 @@ def number_keys(text):
 __all__ = [
     "AI_LEAK_PATTERNS", "AI_LEAK_RULES", "BLOCK_CODES", "CLOUD_SOURCE_COMMIT", "CLOUD_SOURCE_FILE", "CODE_AI_LEAK", "CODE_BROKEN_SHAPE", "CODE_EMPTY", "CODE_EXPERIENCE", "CODE_FACT_CHECK", "CODE_FORBIDDEN",
     "CODE_LABELS", "CODE_LEVELS", "CODE_LOCAL_PATH", "CODE_NOT_TEXT", "CODE_PERSONAL_NUMBER", "CODE_REPEAT", "CODE_SECRET", "CODE_SHORT", "CODE_STRUCTURE", "CODE_TITLE_BAN", "CODE_TITLE_LENGTH",
-    "CODE_TOO_LONG", "CODE_UNGROUNDED_NUMBER", "CODE_WHITESPACE", "EDGE_BODY", "EDGE_HEAD", "EDGE_TAIL", "FACT_SHORT", "KINDS", "KIND_BODY", "KIND_TITLE", "MAX_FINDINGS", "MAX_FORBIDDEN_PHRASES", "MAX_HITS",
+    "CODE_TOO_LONG", "CODE_UNGROUNDED_NUMBER", "CODE_WHITESPACE", "EDGE_BODY", "EDGE_HEAD", "EDGE_TAIL", "FACT_SHORT", "KINDS", "KIND_BODY", "KIND_TITLE", "MAX_FINDINGS", "MAX_FORBIDDEN_PHRASES", "MAX_FORBIDDEN_PHRASE_CHARS", "MAX_HITS",
     "MAX_WHITESPACE_RUN", "REPLY_LIMIT_MAX", "REPLY_LIMIT_MIN", "REPLY_OVERSIZE_FACTOR", "REVIEW_CODES", "ReplyFinding", "ReplyVerdict", "Rule", "RuleHit", "SHAPE_LABELS", "STRUCT_HEADINGS_FEW",
     "STRUCT_HEADINGS_MANY", "STRUCT_KINDS", "STRUCT_LABELS", "STRUCT_LIST_MISSING", "STRUCT_PARAGRAPH_LONG", "StructureProblem", "TABLE_FORBIDDEN", "TABLE_LEAK", "TABLE_TITLE", "TITLE_BAN_PATTERNS",
-    "TITLE_BAN_RULES", "TextView", "VERDICTS", "VERDICT_BLOCK", "VERDICT_LABELS", "VERDICT_PASS", "VERDICT_REVIEW", "accepted_phrases", "forbidden_hits", "has_long_whitespace_run", "leak_hits",
+    "TITLE_BAN_RULES", "TextView", "VERDICTS", "VERDICT_BLOCK", "VERDICT_LABELS", "VERDICT_PASS", "VERDICT_REVIEW", "accepted_phrases", "forbidden_hits", "has_long_whitespace_run", "leak_hits", "leak_scan",
     "make_finding", "make_verdict", "normalize_for_rules", "number_key", "number_keys", "numbers_in", "profile_value", "reply_limit", "structure_problems", "title_ban_hits",
 ]

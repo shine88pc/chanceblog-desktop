@@ -1,12 +1,15 @@
-"""AI-4 관문 강화 — 큰 답·병적 입력에서도 선형 시간(`check_ai_reply`와 표 찾기 함수들).
+"""AI-4 관문 강화 — 병적 입력에서도 상한 안에서는 몇 초를 넘지 않는다(`check_ai_reply`와 표 찾기 함수들). 길이에 비례해 늘어나는 것은 아니니 읽을 수 있는 길이 상한을 올리려면 이 시험의 숫자를 다시 잰다.
 
 지키는 것:
   1) 읽을 수 있는 길이(`reply_limit`) 끝까지 찬 병적 입력 — 줄바꿈·공백 연속·`# `·`제목 ` 반복·대괄호 열림·'AI '/'다음은 ' 반복·NFKC 비용이 큰 글자·긴 숫자·키 모양·경로 모양 반복 …(48 가지)을
-     본문으로, 제목 한도 끝까지 찬 것을 제목으로 — 모두 넉넉한 상한 안에 끝나고 결과가 판정 자료형이다. 상한은 느린 PC(시험이 3–6배 느린 때)에서도 흔들리지 않게 실제 측정(개발 PC 1만 2천 자: 가장 느린 것 0.55초,
-     나머지 0.08초 이하)의 열 배 이상으로 잡았다.
+     본문으로, 제목 한도 끝까지 찬 것을 제목으로 — 모두 넉넉한 상한 안에 끝나고 결과가 판정 자료형이다. 상한 `LIMIT_SECONDS = 8.0` 은 느린 PC(시험이 3–6배 느린 때)에서도 흔들리지 않게 실제 측정(개발 PC 1만 2천 자:
+     가장 느린 것 0.55초, 검증 PC 최악 0.96초, 나머지 0.08초 이하)의 8~15배로 잡은 **안전망**일 뿐이다 — 가드를 떼어도 최악 모양이 상한 안에 들어 시간만으로는 잡지 못한다. 가드가 빠지는 것은
+     아래 2)의 이유 코드 시험(`InputGuardsTest`·`QuadraticShapesAreRefusedBeforeTheRegexTest`)이 잡는다.
   2) 표의 줄 머리 정규식 둘(`(?m)^\\s*…`)이 제곱 시간이 되는 모양(길게 이어진 줄바꿈·공백)은 **정규식을 돌리기 전에** 막힌다 — 시간이 아니라 결과의 이유 코드로 지킨다(느린 PC 에서도 흔들리지 않는다).
   3) 가드(공백·줄바꿈 연속 200자)가 허락하는 가장 나쁜 모양(200자 연속이 되풀이되는 글)도 상한 안이다.
   4) 읽을 수 있는 길이를 넘는 답은 읽지 않는다(길이만 본다) — 수백만 자도 순식간.
+  5) 금지 표현은 길이 상한(`MAX_FORBIDDEN_PHRASE_CHARS`)을 넘으면 버려진다 — 600자짜리 200개는 판정에 쓰이지 않고(상한이 없으면 수 초에서 십수 초가 걸린다) 상한 안의 것은 빨리 끝난다. 시간이 아니라 결과(`accepted_phrases` 가 비어 있다)로 지킨다.
+  6) 이 모듈·`quality_rules`·`reply_gate` 의 설명이 '길이에 비례한다'고 쓰지 않고 '상한을 올리려면 다시 잰다'고 쓴다(비례하지 않는다 — 표 11번 `[대상` 되풀이와 NFKC 정규화는 제곱 꼴이다).
 """
 import sys
 import time
@@ -90,7 +93,7 @@ class PathologicalInputsTest(unittest.TestCase):
 
 
 class QuadraticShapesAreRefusedBeforeTheRegexTest(unittest.TestCase):
-    """제곱 시간 모양(실측: 줄바꿈 6천 개 0.5초·1만 2천 개 2.0초·2만 4천 개 8.1초)은 읽지 않고 이유 코드로 막힌다."""
+    """제곱 시간 모양(실측: 줄바꿈 6천 개 0.5초·1만 2천 개 2.0초·2만 4천 개 8.1초 — 이 PC 실측이라 증가 비율이 중요하고 절대값은 PC·부하에 따라 다르다)은 읽지 않고 이유 코드로 막힌다."""
 
     def test_a_long_newline_run_before_a_label_line_is_a_whitespace_block(self):
         for name, reply in (("줄바꿈 뒤 제목:", "x" + "\n" * (BODY - 10) + "제목: 가"), ("공백 뒤 # ", "x" + " " * (BODY - 10) + "# 가"), ("줄바꿈 뒤 # ", "x" + "\n" * (BODY - 10) + "# 가"),
@@ -111,6 +114,7 @@ class QuadraticShapesAreRefusedBeforeTheRegexTest(unittest.TestCase):
                 self.assertLess(seconds, LIMIT_SECONDS)
 
     def test_the_finders_alone_are_linear_on_what_the_guard_allows(self):
+        # 이름의 'linear' 는 옛 이름이다(바꾸지 않는다 — 시험 id 가 그대로여야 한다). 재는 것은 길이에 비례함이 아니라 '가드가 허락하는 입력이면 찾기 함수만 불러도 상한 안에 끝남' 이다
         run = qr.MAX_WHITESPACE_RUN
         reply = ("가" + "\n" * (run - 1) + "제목: 나") * (BODY // (run + 8))
         start = time.perf_counter()
@@ -125,6 +129,44 @@ class QuadraticShapesAreRefusedBeforeTheRegexTest(unittest.TestCase):
         self.assertLessEqual(len(reply), BODY)
         verdict = reply_gate.check_ai_reply(reply)
         self.assertEqual(verdict.codes(), (qr.CODE_WHITESPACE,))
+
+
+class LongForbiddenPhraseTest(unittest.TestCase):
+    """금지 표현의 길이 상한 — 상한이 없으면 12,000자 'a' 에 'a…ab' 꼴 200개가 표현 600자에 9초 남짓(검증 실측), 1,500자에 20초 남짓 걸린다. 시간 단언은 느슨하게 두고 결과(버려짐)로 지킨다."""
+
+    def test_two_hundred_phrases_of_600_characters_are_dropped_and_change_nothing(self):
+        phrases = ["a" * 599 + chr(0x4E00 + index) for index in range(qr.MAX_FORBIDDEN_PHRASES)]
+        text = "a" * 12000
+        self.assertEqual(len(set(phrases)), qr.MAX_FORBIDDEN_PHRASES)
+        self.assertEqual(qr.accepted_phrases(phrases), ())
+        start = time.perf_counter()
+        self.assertEqual(qr.forbidden_hits(text, phrases), ())
+        _, verdict = timed(text, forbidden=phrases)
+        self.assertLess(time.perf_counter() - start, LIMIT_SECONDS)
+        self.assertNotIn(qr.CODE_FORBIDDEN, verdict.codes())
+        self.assertEqual(verdict.verdict, qr.VERDICT_REVIEW)                                 # 한 문단이 12,000자 — 문단 길이 확인 권장만 걸린다
+        self.assertEqual(verdict.codes(), (qr.CODE_STRUCTURE,))
+
+    def test_two_hundred_phrases_at_the_length_cap_are_used_and_still_fast(self):
+        limit = qr.MAX_FORBIDDEN_PHRASE_CHARS
+        phrases = ["a" * (limit - 1) + chr(0x4E00 + index) for index in range(qr.MAX_FORBIDDEN_PHRASES)]
+        self.assertEqual(len(qr.accepted_phrases(phrases)), qr.MAX_FORBIDDEN_PHRASES)
+        seconds, verdict = timed("a" * 12000, forbidden=phrases)
+        self.assertLess(seconds, LIMIT_SECONDS)
+        self.assertNotIn(qr.CODE_FORBIDDEN, verdict.codes())
+        seconds, verdict = timed("앞 " + phrases[-1] + " 뒤", forbidden=phrases)               # 상한 안의 표현은 그대로 쓰인다 — 마지막(200번째)도 걸린다
+        self.assertLess(seconds, LIMIT_SECONDS)
+        self.assertEqual([item.detail for item in verdict.findings if item.code == qr.CODE_FORBIDDEN], ["forbidden-%d" % qr.MAX_FORBIDDEN_PHRASES])
+
+
+class ExplanationsDoNotOverstateTest(unittest.TestCase):
+    def test_the_three_explanations_do_not_say_linear_and_say_to_remeasure(self):
+        # 길이에 비례한다는 문장은 사실이 아니었다(표 11번 `[대상` 되풀이·NFKC 정규화는 제곱 꼴) — 글자를 쪼개 이 시험 자신이 그 글자를 담지 않게 한다
+        linear = "선" + "형"
+        for name, text in (("content/quality_rules.py", qr.__doc__), ("service/reply_gate.py", reply_gate.__doc__), ("이 시험", globals()["__doc__"])):
+            with self.subTest(explanation=name):
+                self.assertNotIn(linear, text)
+                self.assertIn("다시 잰다", text)
 
 
 class OverTheLimitTest(unittest.TestCase):

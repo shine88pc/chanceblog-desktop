@@ -5,6 +5,8 @@
   2) 길이 상한·공백 연속 가드의 경계(딱 그 길이는 통과·하나 넘으면 막힘)와 잘못된 인자의 거절.
   3) 숫자 열쇠 — 전각·천 단위 쉼표·앞 0·수천 자리 숫자도 예외 없이.
   4) 이유 코드·등급·한국어 이름 표가 서로 어긋나지 않고, `ReplyFinding`·`ReplyVerdict` 가 잘못된 값을 거절하며, 판정은 막힘 > 확인 권장 > 통과 순으로 정해진다.
+  5) AI-1b 가 글자로 저장·화면 연결에 쓰는 약속 — 이유 코드 17개·판정·종류·구조·표 이름·`edge` 의 **글자 값**과 자료형 칸 이름을 글자 그대로 못박는다(다른 시험은 상수 이름만 쓴다).
+  6) 같은 자리에 겹친 걸림의 순서(코드 글자 순 → 세부 글자 순)·찾기 함수에 가드가 없다는 머리말 안내(`reply_limit`·`has_long_whitespace_run` 을 먼저 거는 것).
 """
 import dataclasses
 import json
@@ -217,6 +219,49 @@ class CodeTablesTest(unittest.TestCase):
         self.assertEqual(qr.MAX_FINDINGS, 100)
 
 
+class PromisedValuesTest(unittest.TestCase):
+    """이 글자들은 AI-1b 가 저장·화면 연결에 쓰는 약속이다 — 바꾸면 소비자(AI-1b·AI-1c)를 같이 고친다.
+    다른 시험은 상수 **이름**(`qr.CODE_AI_LEAK` 꼴)만 쓰므로 글자 값이 바뀌어도 초록이다 — 여기서 글자 그대로 못박는다."""
+    CODES = (
+        ("CODE_NOT_TEXT", "NOT_TEXT"), ("CODE_EMPTY", "EMPTY"), ("CODE_TOO_LONG", "TOO_LONG"), ("CODE_WHITESPACE", "WHITESPACE_RUN"), ("CODE_SECRET", "SECRET_SHAPE"), ("CODE_LOCAL_PATH", "LOCAL_PATH"),
+        ("CODE_PERSONAL_NUMBER", "PERSONAL_NUMBER"), ("CODE_AI_LEAK", "AI_LEAK"), ("CODE_TITLE_BAN", "TITLE_BAN"), ("CODE_FORBIDDEN", "FORBIDDEN_PHRASE"), ("CODE_EXPERIENCE", "EXPERIENCE_CLAIM"),
+        ("CODE_BROKEN_SHAPE", "BROKEN_SHAPE"), ("CODE_UNGROUNDED_NUMBER", "UNGROUNDED_NUMBER"), ("CODE_FACT_CHECK", "FACT_CHECK"), ("CODE_REPEAT", "REPEAT"), ("CODE_STRUCTURE", "STRUCTURE"),
+        ("CODE_TITLE_LENGTH", "TITLE_LENGTH"),
+    )
+    BLOCK = ("NOT_TEXT", "EMPTY", "TOO_LONG", "WHITESPACE_RUN", "SECRET_SHAPE", "LOCAL_PATH", "PERSONAL_NUMBER", "AI_LEAK", "TITLE_BAN", "FORBIDDEN_PHRASE", "EXPERIENCE_CLAIM", "BROKEN_SHAPE", "UNGROUNDED_NUMBER")
+    REVIEW = ("FACT_CHECK", "REPEAT", "STRUCTURE", "TITLE_LENGTH")
+
+    def test_each_reason_code_constant_is_this_exact_string(self):
+        for name, value in self.CODES:
+            with self.subTest(name=name):
+                self.assertEqual(getattr(qr, name), value)
+
+    def test_the_seventeen_codes_sorted_are_exactly_these_strings(self):
+        self.assertEqual(sorted(qr.BLOCK_CODES + qr.REVIEW_CODES), sorted(self.BLOCK + self.REVIEW))
+        self.assertEqual((qr.BLOCK_CODES, qr.REVIEW_CODES), (self.BLOCK, self.REVIEW))
+        self.assertEqual(len(self.CODES), 17)
+
+    def test_no_other_reason_code_constant_exists(self):
+        names = {name for name in dir(qr) if name.startswith("CODE_") and isinstance(getattr(qr, name), str)}
+        self.assertEqual(names, {name for name, _ in self.CODES})
+
+    def test_verdict_kind_structure_table_and_edge_names(self):
+        self.assertEqual((qr.VERDICT_PASS, qr.VERDICT_BLOCK, qr.VERDICT_REVIEW), ("pass", "block", "review"))
+        self.assertEqual((qr.KIND_BODY, qr.KIND_TITLE), ("body", "title"))
+        self.assertEqual((qr.STRUCT_HEADINGS_FEW, qr.STRUCT_HEADINGS_MANY, qr.STRUCT_LIST_MISSING, qr.STRUCT_PARAGRAPH_LONG), ("headings_few", "headings_many", "list_missing", "paragraph_long"))
+        self.assertEqual((qr.TABLE_LEAK, qr.TABLE_TITLE, qr.TABLE_FORBIDDEN), ("leak", "title", "forbidden"))
+        self.assertEqual((qr.EDGE_HEAD, qr.EDGE_TAIL, qr.EDGE_BODY), ("head", "tail", "body"))
+
+    def test_the_record_fields_are_these_names_in_this_order(self):
+        self.assertEqual([item.name for item in dataclasses.fields(qr.ReplyFinding)], ["code", "level", "detail", "label", "short", "start", "end", "line", "edge"])
+        self.assertEqual([item.name for item in dataclasses.fields(qr.ReplyVerdict)], ["verdict", "findings", "chars", "limit", "truncated"])
+        self.assertEqual(qr.RuleHit._fields, ("table", "rule", "line", "start", "end"))
+        self.assertEqual(qr.StructureProblem._fields, ("kind", "index", "actual", "limit"))
+
+    def test_the_result_and_phrase_limits_are_these_numbers(self):
+        self.assertEqual((qr.MAX_FINDINGS, qr.MAX_HITS, qr.MAX_FORBIDDEN_PHRASES, qr.MAX_FORBIDDEN_PHRASE_CHARS), (100, 500, 200, 60))
+
+
 class FindingTest(unittest.TestCase):
     def test_make_finding_takes_the_level_from_the_code(self):
         for code in qr.BLOCK_CODES + qr.REVIEW_CODES:
@@ -267,6 +312,13 @@ class VerdictTest(unittest.TestCase):
         verdict = qr.make_verdict([late, early, late, early], 40, 1000)
         self.assertEqual([item.start for item in verdict.findings], [4, 30])
 
+    def test_findings_at_the_same_place_are_ordered_by_code_then_detail(self):
+        items = [self.finding(qr.CODE_LOCAL_PATH, 3, 9, "path"), self.finding(qr.CODE_AI_LEAK, 3, 9, "leak-12"), self.finding(qr.CODE_AI_LEAK, 3, 9, "leak-05"), self.finding(qr.CODE_FORBIDDEN, 3, 9, "forbidden-1")]
+        expected = [("AI_LEAK", "leak-05"), ("AI_LEAK", "leak-12"), ("FORBIDDEN_PHRASE", "forbidden-1"), ("LOCAL_PATH", "path")]
+        for name, order in (("그대로", items), ("거꾸로", items[::-1]), ("돌려서", items[2:] + items[:2])):
+            with self.subTest(order=name):
+                self.assertEqual([(item.code, item.detail) for item in qr.make_verdict(order, 20, 1000).findings], expected)
+
     def test_codes_and_levels_helpers(self):
         verdict = qr.make_verdict([self.finding(qr.CODE_AI_LEAK, 1), self.finding(qr.CODE_AI_LEAK, 9), self.finding(qr.CODE_REPEAT, 3)], 20, 1000)
         self.assertEqual(verdict.codes(), (qr.CODE_AI_LEAK, qr.CODE_REPEAT))
@@ -294,6 +346,29 @@ class VerdictTest(unittest.TestCase):
     def test_the_verdict_is_frozen(self):
         with self.assertRaises(dataclasses.FrozenInstanceError):
             qr.make_verdict([], 0, 1000).verdict = qr.VERDICT_BLOCK
+
+
+class DocumentedAdviceTest(unittest.TestCase):
+    """머리말이 소비자(AI-1a)에게 하는 안내가 코드와 어긋나지 않는다 — 찾기 함수에는 가드가 없고 가드 둘은 이 모듈에 있다."""
+
+    def test_the_module_text_says_the_finders_have_no_guard_and_names_the_two_guards(self):
+        text = " ".join(qr.__doc__.split())
+        for needle in ("찾기 함수에는 가드가 없다", "`reply_limit`", "`has_long_whitespace_run`", "`service/reply_gate.check_ai_reply`", "가져와 쓸 수 있다"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+
+    def test_the_two_guards_it_names_are_public_functions_of_this_module(self):
+        for name in ("reply_limit", "has_long_whitespace_run"):
+            with self.subTest(name=name):
+                self.assertIn(name, qr.__all__)
+                self.assertTrue(callable(getattr(qr, name)))
+
+    def test_the_finders_do_not_call_the_guards_themselves(self):
+        # 안내는 '가드가 없다' 이다 — 찾기 함수가 어느 날 가드를 갖게 되면 이 시험과 머리말을 함께 고친다(반환 모양은 그대로여야 한다)
+        spaces = "x\n" + " " * (qr.MAX_WHITESPACE_RUN + 50) + "제목: 가"
+        self.assertTrue(qr.has_long_whitespace_run(spaces))
+        self.assertEqual([(hit.rule, hit.line) for hit in qr.leak_hits(spaces)], [(12, 2)])
+        self.assertEqual(len(qr.numbers_in("x" * (qr.REPLY_LIMIT_MAX * 2) + " 7")), 1)
 
 
 class PlainSourceTest(unittest.TestCase):

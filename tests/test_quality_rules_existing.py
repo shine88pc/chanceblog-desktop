@@ -5,6 +5,8 @@
      이 갈래를 시작한 앱 main `a8001c39` 에서 같은 입력으로 모아 박제한 것(`tests/fixtures/existing_verdicts_a8001c3.json`)과 **글자 그대로** 같다. 이유 코드·경고 문장·글자 수 하나라도 달라지면 빨갛다.
   2) 박제한 입력에는 새 표가 거르는 말('죄송'·'**'·'# '·'후기'·'대박'·코드 블록 …)이 일부러 들어 있다 — 기존 흐름은 그 말에 **여전히 아무 말도 하지 않는다**(새 표는 'AI 결과 검사'에서만 막는다).
   3) 판정을 내는 기존 모듈은 새 모듈(`content/quality_rules`·`service/reply_gate`)을 가져오지 않는다 — 기존 흐름에 새 표를 거는 일은 이 시험과 박제본을 함께 고치는 눈에 띄는 결정이어야 한다.
+  4) 이 갈래가 소스를 훑는 시험 둘(`tests/test_service_photo_manifest.py` 의 `MODULE_USERS`·`tests/test_ui_photo_core.py` 의 `PHOTO_FILES`)의 허용 목록에 얹은 한 줄씩(`service/reply_gate.py`)과 결정 D-1116 행의 문장이 서로 어긋나지 않는다 —
+     행은 제목에 '허용 목록 0줄'이라 적지 않고 '하지 않은 것' 끝에 두 줄을 사실대로 적는다.
 """
 import json
 import re
@@ -88,6 +90,41 @@ class NothingNewlyBlockedTest(unittest.TestCase):
             with self.subTest(module=relative):
                 source = (ROOT / "src" / "chanceblog_desktop" / relative).read_text(encoding="utf-8")
                 self.assertIsNone(re.search(r"quality_rules|reply_gate", source), "기존 판정 모듈이 새 표·새 묶음을 가져오면 판정이 바뀐다 — 박제본과 이 시험을 함께 고쳐야 한다")
+
+
+class AllowlistLinesTest(unittest.TestCase):
+    """소스를 훑는 시험 둘의 허용 목록에 이 갈래가 얹은 한 줄씩 — 결정 문장(D-1116 행)과 시험 파일이 어긋나지 않게 묶는다."""
+    ALLOWLISTS = (("tests/test_service_photo_manifest.py", "MODULE_USERS"), ("tests/test_ui_photo_core.py", "PHOTO_FILES"))
+
+    @staticmethod
+    def decision_row():
+        text = (ROOT / "docs" / "DECISIONS.md").read_text(encoding="utf-8")
+        rows = [line for line in text.split("\n") if line.startswith("| D-1116 |")]
+        assert len(rows) == 1, "결정 D-1116 행은 하나여야 한다"
+        return rows[0]
+
+    def test_the_decision_row_does_not_claim_zero_allowlist_lines_in_its_title_but_tells_the_two_lines_at_the_end(self):
+        row = self.decision_row()
+        title = row.split("**")[1]
+        self.assertIn("0줄", title)
+        self.assertNotIn("허용 목록", title)                                   # '허용 목록 0줄' 이라 적던 것은 시험 둘의 허용 목록에 한 줄씩 얹은 것과 어긋나는 사실이 아닌 말이었다
+        not_done = row.split("⑥ 하지 않은 것")[1]
+        for needle in ("`MODULE_USERS`", "`PHOTO_FILES`", "`service/reply_gate.py`", "한 줄씩", "`personal_number_problem`", "재사용"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, not_done)
+        self.assertNotIn("선" + "형", row)                                      # '길이에 선형' 같은 사실이 아닌 말은 이 행에도 없다
+
+    def test_each_of_the_two_tests_has_exactly_one_reply_gate_line_inside_its_allowlist(self):
+        for relative, name in self.ALLOWLISTS:
+            text = (ROOT / relative).read_text(encoding="utf-8")
+            with self.subTest(file=relative, allowlist=name):
+                self.assertEqual(text.count("service/reply_gate.py"), 1)
+                opened = text.index(name + " = {")
+                at = text.index("service/reply_gate.py")
+                self.assertGreater(at, opened)
+                line = text[text.rfind("\n", 0, at) + 1:text.find("\n", at)]
+                self.assertIn("D-1116", line)                                   # 줄에는 이유가 있다 — 결정 번호와 번호 모양 검사 재사용
+                self.assertIn("personal_number_problem", line)
 
 
 if __name__ == "__main__":
