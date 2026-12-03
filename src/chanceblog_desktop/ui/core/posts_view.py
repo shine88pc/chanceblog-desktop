@@ -22,6 +22,7 @@ from dataclasses import replace
 from ...content import status as st
 from ...content.model import MAX_TITLE
 from . import post_rules as rules
+from . import post_practice
 from .jobs import JobFailure
 from .open_state import read_open_state
 from .posts import (KINDS, LANGS, NAVER_PLATFORMS, PAGES, PLATFORMS, ApproveRequest, CopiedRequest, EditRequest, ImportRequest, RecordRequest, ReviewRequest, RevokeRequest)
@@ -102,6 +103,10 @@ class PostsController:
         self.import_note = ""
         self.import_ask = False                              # 닫기 전 '입력이 사라져요' 확인 줄을 보이는 중
         self.import_quit = False                             # 그 확인 줄이 앱 닫기(X)를 기다리는 중 — `그래도 닫기` 를 누르면 앱도 닫힌다(확인 줄이 거두어지면 함께 내려간다)
+        self.import_origin = ""                              # 가져오기 대화를 연 길(BRIDGE, D-1070) — "" 글 가져오기·복제 · "bridge" 초안 화면의 `글 검토로 보내기`. 같은 글 검사는 "bridge" 일 때만 켜진다
+        self.import_same = None                              # 방금 보내려던 글과 제목·본문이 같은 글의 줄(`PostRow`) — 있으면 대화 안에 확인 줄(`그 글 열기`·`그래도 새 글로 가져오기`)이 보인다
+        self.import_again = False                            # 확인 줄에서 `그래도 새 글로 가져오기` 를 골랐다 — 이번 가져오기는 같은 글 검사를 건너뛴다
+        self.practice_seen = 0                                 # 이 실행에서 만든 연습용 글의 마지막 번호 — 방금 만든 글이 목록에 아직 안 보이는 틈에도 같은 번호가 또 나가지 않게
         self.pages_open = False
         self.pages_problems = {}
         self.pages_message = ""
@@ -306,6 +311,15 @@ class PostsController:
             return False
         self.import_open, self.import_dirty, self.import_message, self.import_note, self.import_ask, self.import_quit = True, False, "", "", False, False
         self.import_kind = "markdown"
+        self.import_origin, self.import_same, self.import_again = "", None, False
+        return True
+
+    def open_bridge(self):
+        """초안 화면의 `글 검토로 보내기`(BRIDGE, D-1070) — 가져오기 대화를 연다(제목·본문은 셸이 칸에 채운다) → 열었으면 True. 안내 한 줄('초안 화면에서 보낸 글이에요 …')과 '다리에서 열렸다' 표시가 함께 서고,
+        같은 제목·같은 본문의 글을 또 보내지 않게 하는 검사(`ImportRequest.check_same`)는 이 표시일 때만 켜진다 — 붙여 넣기·파일·`복제해서 새 글로 가져오기` 는 예전 그대로다."""
+        if not self.open_import():
+            return False
+        self.import_origin, self.import_note = "bridge", T["post_bridge_note"]
         return True
 
     def set_import_kind(self, kind):
@@ -317,6 +331,7 @@ class PostsController:
     def import_edited(self, dirty):
         """칸을 고쳤다 — 입력이 있는지만 안다(글은 받지 않는다). 고치면 이전 거절 문장·확인 줄·앱 닫기 기다림은 거둔다."""
         self.import_dirty, self.import_message, self.import_ask, self.import_quit = bool(dirty), "", False, False
+        self.import_same, self.import_again = None, False                 # 글이 바뀌면 '같은 글이 있어요' 확인 줄과 '그래도 새 글로' 선택은 거둔다(바뀐 글은 다시 견준다)
         return True
 
     def request_close_import(self):
@@ -347,6 +362,7 @@ class PostsController:
     def close_import(self):
         self.import_open = self.import_dirty = self.import_ask = self.import_quit = False
         self.import_message = self.import_note = ""
+        self.import_origin, self.import_same, self.import_again = "", None, False
         return "closed"
 
     def keep_import(self):
@@ -395,9 +411,36 @@ class PostsController:
         if not isinstance(title, str) or not title.strip() or not isinstance(body, str) or not body.strip():
             self.import_message = T["post_fail_input_plain"]
             return "invalid", None
-        request = ImportRequest(self.import_kind, title, body)
-        self.import_message, self.import_note, self.import_ask, self.import_quit = "", "", False, False
+        request = ImportRequest(self.import_kind, title, body, check_same=self.import_origin == "bridge" and not self.import_again)
+        self.import_message, self.import_note, self.import_ask, self.import_quit, self.import_same = "", "", False, False, None
         return self._start("import", {}, lambda progress, cancelled: self.provider.import_post(request, progress, cancelled), callbacks)
+
+    def open_same_post(self):
+        """확인 줄의 `그 글 열기` — 이미 있는 같은 글의 번호를 돌려주고 대화를 닫는다(두 글이 같아서 입력한 글을 잃지 않는다). 확인 줄이 없으면 None."""
+        found, project_id = self.import_same, None
+        if found is not None and self.import_open and not self.busy:
+            project_id = found.project_id
+            self.close_import()
+        return project_id
+
+    def again_import(self):
+        """확인 줄의 `그래도 새 글로 가져오기` — 이번 가져오기는 같은 글 검사를 건너뛴다(글을 고치기 전까지) → 시작할 수 있으면 True. 막지 않는다 — 일부러 또 보낼 수 있다."""
+        if self.import_same is None or not self.import_open or self.busy:
+            return False
+        self.import_again, self.import_same = True, None
+        return True
+
+    # ---- 연습용 글(BRIDGE, D-1070) — 글 검토 목록의 `연습용 글 만들기`. 실제 가져오기 서비스를 한 번 부른다 ----
+    @blocked_while_restoring
+    def start_practice(self, **callbacks):
+        """`연습용 글 만들기` → `(상태, 내용)`: `("busy", None)` 다른 쓰기가 도는 중이거나 가져오기 대화가 열려 있다 · `("editing", None)` 글을 고치는 중 · `("started", 작업)`.
+        제목은 `[시험] 연습용 글 N`(`post_practice.next_number`), 본문은 코드 안의 고정 글이다. 가져오기와 같은 쓰기 열쇠(`posts-write`)를 쓰므로 연타해도 글은 하나만 만들어진다(둘째 누름은 `busy`) —
+        작업 스레드가 이미 끝났어도 그 결과를 아직 받지 않았다면(`pending`) 새 번호를 정하지 않는다(받기 전에는 방금 만든 글이 목록에도 `practice_seen` 에도 없어 같은 번호가 또 나갈 수 있다)."""
+        if self.busy or self.import_open or self.pending is not None:
+            return "busy", None
+        number = post_practice.next_number(self.data.rows if self.data is not None else (), self.practice_seen)
+        request = ImportRequest("markdown", post_practice.title_for(number), post_practice.BODY)
+        return self._start("practice", {"n": number}, lambda progress, cancelled: self.provider.import_post(request, progress, cancelled), callbacks)
 
     # ---- Pages 검토 값 대화 ----
     def open_pages(self):
@@ -835,11 +878,17 @@ class PostsController:
         work, self.pending = self.pending or {"kind": ""}, None
         self.epoch += 1                                      # 이제 이 쓰기 전에 시작한 읽기는 낡은 것이다
         detail = outcome.detail
+        if outcome.kind == "same":                           # 초안 화면에서 보낸 글과 제목·본문이 같은 글이 이미 있다 — 새 글은 만들지 않았다. 대화에 확인 줄(`그 글 열기`·`그래도 새 글로 가져오기`)을 띄운다(BRIDGE, D-1070)
+            self.import_same, self.import_message, self.import_note = outcome.same, "", ""
+            return {}
         if outcome.kind == "imported":
             self.close_import()
             self.open_id, self.detail, self.detail_state, self.detail_failure = detail.project_id, detail, "normal", None
             self.platform, self.review, self.approve_asked = PAGES, None, None
-            self.notice = ("ok", T["post_im_done"].format(title=rules.shown(detail.title, 60) or T["post_untitled"]))
+            practice = work["kind"] == "practice"            # 연습용 글(BRIDGE) — 만든 번호를 기억해 다음 번호가 겹치지 않게 하고, 알림만 다르다(상세는 가져오기와 같이 곧바로 열린다)
+            if practice:
+                self.practice_seen = max(self.practice_seen, int(work.get("n") or 0))
+            self.notice = ("ok", T["post_practice_done" if practice else "post_im_done"].format(title=rules.shown(detail.title, 60) or T["post_untitled"]))
             return {"reload_list": True}
         if detail is not None and detail.project_id == self.open_id:
             self.detail, self.detail_state = detail, "normal"
@@ -1112,11 +1161,28 @@ class PostsController:
                 "title_label": T["post_im_title_label"], "title_hint": T["post_im_title_hint"], "body_label": T["post_im_body_label"], "body_hint": T["post_im_body_hint"],
                 "count": T["post_im_chars"].format(n=f"{body_chars:,}"), "count_a11y": T["post_im_chars_a11y"].format(n=f"{body_chars:,}"),
                 "pick": {"text": T["post_im_pick"], "a11y": T["post_im_pick_a11y"], "visible": self.import_kind == "markdown", "enabled": not busy},
-                "start": {"text": T["post_im_start"], "a11y": T["post_im_start_a11y"], "enabled": ready}, "cancel": {"text": T["post_im_cancel"], "a11y": T["post_im_cancel_a11y"], "enabled": not self.busy},
+                "start": {"text": T["post_im_start"], "a11y": T["post_im_start_a11y"], "enabled": ready and self.import_same is None}, "cancel": {"text": T["post_im_cancel"], "a11y": T["post_im_cancel_a11y"], "enabled": not self.busy},
                 "state": T["post_im_state_dirty"] if self.import_dirty and not working else "", "working": working, "message": self.import_message, "note": self.import_note,
-                "same_title": rules.same_title_note(title, self.data.rows if self.data is not None else ()),
+                "same_title": "" if self.import_same is not None else rules.same_title_note(title, self.data.rows if self.data is not None else ()), "same": self._same_view(busy),
                 "discard": {"open": self.import_ask, "question": T["post_im_discard_q"], "yes": {"text": T["post_im_discard_yes"], "a11y": T["post_im_discard_yes_a11y"]},
                             "no": {"text": T["post_im_discard_no"], "a11y": T["post_im_discard_no_a11y"]}}}
+
+    def _same_view(self, busy):
+        """초안 화면에서 보낸 글과 제목·본문이 같은 글이 이미 있을 때 가져오기 대화 안에 붙는 확인 줄(없으면 None) — **안내 문장은 글 고치기(POSTEDIT)가 만든 같은 제목 안내(`rules.same_title_note`)를 그대로 쓰고**
+        새 문구 표를 따로 두지 않는다. 더하는 것은 단추 둘(`그 글 열기` — 이미 있는 글의 상세로 · `그래도 새 글로 가져오기` — 일부러 하나 더)뿐이다. 버릴지 묻는 확인 줄이 떠 있는 동안에는 숨는다(확인 줄이 둘 겹치지 않게)."""
+        found = self.import_same
+        if found is None or self.import_ask:
+            return None
+        rows = list(self.data.rows) if self.data is not None else []
+        if all(row.project_id != found.project_id for row in rows):
+            rows.insert(0, found)                            # 목록이 아직 낡았다 — 방금 찾은 글을 더해서 안내가 비지 않게
+        return {"note": rules.same_title_note(found.title, rows),
+                "open": {"text": T["post_im_same_open"], "a11y": T["post_im_same_open_a11y"], "enabled": not busy},
+                "again": {"text": T["post_im_same_again"], "a11y": T["post_im_same_again_a11y"], "enabled": not busy}}
+
+    def _practice_ready(self, state):
+        """`연습용 글 만들기` 를 누를 수 있나 — 목록을 읽은 뒤(번호를 세려면 목록이 있어야 한다)이고 다른 쓰기(결과를 아직 못 받은 틈 포함)·가져오기 대화·글 고치기가 없을 때."""
+        return self.data is not None and state not in ("loading", "error") and not self.busy and self.pending is None and not self.import_open and not self.edit_mode
 
     def pages_view(self):
         """Pages 값 대화의 뷰모델 — 칸 글은 위젯이 쥐고 있고 여기서는 문장·문제·단추만 정한다."""
@@ -1144,6 +1210,7 @@ class PostsController:
         return {
             "title": T["post_title"], "sub": T["post_sub_open"] if _publish_open(self.platform) else T["post_sub"], "sample": sample, "sample_tag": T["sample_tag"], "sample_tip": T["post_sample_tip"], "state": state, "mode": "detail" if self.open_id is not None else "list", "busy": self.busy,
             "import": {"text": T["post_import"], "a11y": T["post_import_a11y"], "enabled": not self.busy and not self.import_open}, "reload": {"text": T["post_reload"], "a11y": T["post_reload_a11y"], "enabled": state != "loading" and not self.busy},
+            "practice": {"text": T["post_practice"], "a11y": T["post_practice_a11y"], "tip": T["post_practice_tip"], "hint": T["post_practice_hint"], "enabled": self._practice_ready(state)},
             "banner": banner, "notice": {"level": self.notice[0], "text": self.notice[1]} if self.notice else None,
             "loading": {"text": T["post_loading"], "a11y": T["post_loading_a11y"]},
             "error": {"title": T["post_error_title"], "desc": T["post_error_desc"], "button": T["post_retry"], "diag": diag, "user": getattr(self.failure, "user_message", "") if self.failure else ""},

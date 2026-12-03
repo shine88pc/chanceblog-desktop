@@ -435,6 +435,14 @@ class DraftsController:
     def discard_leave(self):
         self.leave_asked = None
 
+    def bridge_text(self):
+        """`글 검토로 보내기`(BRIDGE, D-1070)가 가져갈 글 → `(제목, 본문)` — **지금 편집기에 있는 글 그대로**(저장하지 않고 고친 곳도 함께)다. 초안이 없거나 새로 만드는 중이면 None.
+        셸은 화면을 떠나는 확인창(저장 / 저장 안 하고 나가기 / 계속 고치기)을 **띄우기 전에** 이 글을 한 번 읽어 가져오기 창에 넘기는 일에 붙들어 둔다 — 그래서 `저장 안 하고 나가기` 로 초안이 메모리에서 지워져도
+        글은 가져오기 창에 남는다(컨트롤러는 이 글을 어디에도 쥐지 않는다)."""
+        if self.state != "normal" or self.result is None or self.busy:
+            return None
+        return self.title, self.body
+
     def leave(self):
         """화면을 떠난다 — 초안은 메모리에서 지운다(저장하지 않는다. 고친 내용이 있으면 부른 쪽이 먼저 물었어야 한다). 돌고 있던 만들기는 취소하고 늦게 오는 답은 버린다."""
         self.runner.cancel(DRAFT_KEY)
@@ -1278,6 +1286,7 @@ class DraftsController:
         for key, text, kind in (("title", T["drf_copy_title"], "secondary"), ("body", T["drf_copy_body"], "secondary"), ("all", T["drf_copy_all"], "primary")):
             done = key in self.copied
             buttons.append({"key": key, "text": self.copied_text(key) if done else text, "kind": kind, "copied": done, "enabled": enabled, "a11y": text, "tip": T["drf_copy_tip_" + key]})
+        buttons.append({"key": "bridge", "text": T["drf_bridge"], "kind": "ghost", "copied": False, "enabled": enabled, "a11y": T["drf_bridge_a11y"], "tip": T["drf_bridge_tip"] if enabled else T["drf_bridge_why_making"]})      # 글 검토로 보내기(BRIDGE, D-1070) — 복사가 아니라 '이동' 이다(복사 단추 묶음에 들지 않는다)
         buttons.append({"key": "open", "text": T["drf_open_naver"], "kind": "ghost", "copied": False, "enabled": enabled and bool(url), "a11y": T["drf_open_naver"], "tip": why or T["drf_open_tip"], "url": url})
         return {"a11y": T["drf_actions_a11y"], "buttons": buttons}
 

@@ -570,8 +570,10 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
             button.setChecked(nav_key == self.state.page)
 
     @_marks_follow_screen
-    def go(self, key, force=False):
+    def go(self, key, force=False, arrive=None):
         """화면을 옮긴다. 초안 작성 화면에서 고친 내용이 사라지는 이동이면 확인창이 먼저다(처음 포커스는 취소 — `그래도 이동` 을 눌러야 `force` 로 옮긴다). 고친 곳이 없으면 바로 옮기고 초안은 메모리에서 지운다.
+        `arrive` 는 옮겨 **도착한 뒤에만** 한 번 부르는 선택 함수다(BRIDGE, D-1070 — 초안 화면의 `글 검토로 보내기` 가 글 검토에서 채워진 가져오기 창을 여는 데 쓴다). 확인창·`root_guard`·`RESETS` 의 길은 그대로 지나가고(`arrive` 는 확인창의 `그래도 이동`·`저장 안 하고 나가기`·`저장` 뒤의 이동에도 함께 실린다),
+        `계속 고치기`·취소·막힘으로 옮기지 못하면 부르지 않으며 어디에도 남지 않는다(상태로 두지 않아 낡은 `arrive` 가 다음 이동에 끼어들 수 없다).
         **지금 보는 메뉴를 다시 누르면 그 메뉴의 첫 화면으로 간다**(NAV, D-1050 — `_go_root`). 그때도 가면 사라지는 입력(고친 초안·열린 Seed 서랍·열린 블로그 폼)이 있으면 확인창이 먼저고(`root_guard`),
         사이드바의 선택 표시는 어느 길로 끝나든 늘 지금 화면과 같다(맨 끝의 `_sync_nav_checks` 와, 그리다 예외가 나도 부르는 `_marks_follow_screen`).
         글 고치기 저장이 도는 중이면(POSTEDIT, D-1065) 어느 메뉴도 — 같은 메뉴도 — 옮기지 않고 안내만 한다(끝난 뒤 다시 누른다. 확인창의 `저장` 으로 시작한 저장은 끝나면 스스로 이어서 옮긴다)."""
@@ -585,7 +587,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
             dialog = self.state.root_guard(key)                                   # 같은 메뉴를 다시 눌렀을 때만 있다 — 첫 화면으로 가면 사라지는 입력이 있으면 확인창이 먼저다
         if dialog is not None:
             self._sync_nav_checks()
-            leave_now = lambda: self.go(key, force=True)                              # 두 갈래의 `그래도 이동` 과 세 갈래의 `저장 안 하고 나가기`·`저장` 뒤의 이동이 함께 쓰는 한 곳
+            leave_now = lambda: self.go(key, force=True, arrive=arrive)               # 두 갈래의 `그래도 이동` 과 세 갈래의 `저장 안 하고 나가기`·`저장` 뒤의 이동이 함께 쓰는 한 곳(`arrive` 도 함께 실린다)
             if "root" in dialog:                                                       # Seed 서랍·블로그 폼의 세 갈래(저장 / 저장 안 하고 나가기 / 계속 쓰기) — 초안 작성의 확인창은 아래 그대로다
                 self._show_root_choices(dialog, leave_now)
             elif "choices" in dialog:                                                  # 저장 기능이 있으면 세 갈래(저장 / 저장 안 하고 나가기 / 계속 고치기)
@@ -594,7 +596,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
                 self.show_dialog(dialog["title"], dialog["body"], ok=dialog["ok"], cancel=dialog["cancel"], on_ok=leave_now, safe_focus=True, on_cancel=self.state.drafts.discard_leave)
             return
         if self.state.nav_kind(key) == "same":                                      # 지금 보는 메뉴를 다시 눌렀다 — 반응 없이 두지 않고 그 메뉴의 첫 화면으로 간다
-            self._go_root(key, force=force)
+            if self._go_root(key, force=force) and arrive is not None:
+                arrive()
             self._sync_nav_checks()
             return
         if self.state.nav(key, force=force):
@@ -618,6 +621,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
             elif key == "drafts" and self.state.drafts.state == "empty":              # 초안 작성 화면을 후보 없이 열면 저장한 초안 목록을 읽는다(읽기만 — 저장 기능이 있는 공급자만)
                 self._start_saved_list(render=False)
             self.render()
+            if arrive is not None:                                                    # 도착했다 — 도착한 화면에서 할 일(가져오기 창 열기)은 화면을 그린 뒤에 한다
+                arrive()
         self._sync_nav_checks()                                                       # 어느 길로 끝나든(옮겼다·막혔다·모르는 메뉴) 선택 표시는 지금 화면과 같다
 
     def close_drawer_silently(self):
@@ -1694,13 +1699,30 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
             self.notify(T["load_busy"])
 
     def drf_action(self, key):
-        """아래 고정 행동 줄의 단추(`더보기 ⋮` 로 접힌 것 포함) — `네이버 글쓰기 열기` 는 주소만 열고 나머지는 복사다."""
+        """아래 고정 행동 줄의 단추(`더보기 ⋮` 로 접힌 것 포함) — `네이버 글쓰기 열기` 는 주소만 열고, `글 검토로 보내기` 는 글 검토로 옮기며(BRIDGE, D-1070) 나머지는 복사다."""
         if key == "open":
             self.drf_open()
         elif key == "save":
             self.drf_save()
+        elif key == "bridge":
+            self.drf_bridge()
         else:
             self.drf_copy(key)
+
+    def drf_bridge(self):
+        """`글 검토로 보내기`(BRIDGE, D-1070) — 지금 편집기의 제목·본문(저장하지 않고 고친 곳도 함께)을 글 검토의 `글 가져오기` 창에 채워서 연다. 다시 붙여 넣지 않는다.
+        화면을 옮기는 길은 예전 그대로 `go('posts')` 하나다(새 이동 길은 없다): 고친 내용이 있으면 **예전과 같은 세 갈래 확인창**(저장 / 저장 안 하고 나가기 / 계속 고치기)이 먼저고, 글은 확인창을 띄우기 **전에** 한 번 읽어
+        `arrive` 에 붙들어 둔다 — 그래서 `저장 안 하고 나가기` 로 초안이 메모리에서 지워져도, `저장` 이 끝난 뒤 이어서 옮겨도 글은 가져오기 창에 남고, `계속 고치기` 는 아무것도 바꾸지 않는다(글을 상태로 두지 않아 어디에도 낡은 글이 남지 않는다).
+        글 검토가 다른 글 쓰기로 바쁘면 옮기기 **전에** 알려 초안을 그대로 둔다."""
+        sent = self.state.drafts.bridge_text()
+        if sent is None:
+            self.notify(T["drf_bridge_why_making"])
+            return
+        if self.state.posts.busy or self.state.posts.import_open:
+            self.notify(T["post_busy"])
+            return
+        title, body = sent
+        self.go("posts", arrive=lambda: self._post_open_bridge(title, body))
 
     def drf_copy(self, item):
         """복사 단추 — **복사 전 관문**을 지난 글만 클립보드에 쓴다: 키·토큰 모양이면 막고(안내창), 이 글에만 해당하는 확인 권장·분야 못 읽음·점검 걸림·거의 안 고침이 있으면 확인창이 먼저다(처음 포커스는 취소).

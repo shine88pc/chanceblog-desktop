@@ -257,4 +257,14 @@ POST_T = {
     "post_im_same_title_one": "같은 제목의 글이 이미 있어요(상태: {status}). 가져오면 새 글이 하나 더 생겨요.",
     "post_im_same_title_many": "같은 제목의 글이 이미 {n}편 있어요(가장 최근 글의 상태: {status}). 가져오면 새 글이 하나 더 생겨요.",
     "post_copy_new_note": "원래 글의 제목과 본문을 채워 뒀어요. 고친 뒤 '가져오기' 를 누르면 새 글이 하나 더 생겨요. 원래 글은 그대로예요.",
+    # 초안 → 글 검토 다리와 앱 안 연습용 글(BRIDGE, 결정 D-1070) — 같은 글을 또 보냈을 때의 안내는 글 고치기가 만든 위의 `post_im_same_title_*` 를 그대로 쓰고(제목+본문이 모두 같은 글일 때만 단추 둘이 붙는다) 단추 글만 더한다
+    "post_bridge_note": "초안 화면에서 보낸 글이에요. 제목과 본문을 확인하고 '가져오기' 를 누르면 글 검토에 새 글이 생겨요. 아직 어디에도 올리지 않아요.",
+    "post_im_same_open": "그 글 열기", "post_im_same_open_a11y": "이미 있는 같은 글의 상세 화면 열기",
+    "post_im_same_again": "그래도 새 글로 가져오기", "post_im_same_again_a11y": "같은 글이 있어도 새 글을 하나 더 가져오기",
+    "post_practice": "연습용 글 만들기", "post_practice_a11y": "연습용 글 만들기 — 검토부터 따라 해 볼 글을 하나 만들어요",
+    "post_practice_tip": "연습용 글을 하나 만들어요. 제목이 '[시험]' 으로 시작하고 이 PC 에만 저장돼요. 올리기 전에는 어디에도 올라가지 않아요.",
+    "post_practice_hint": "처음이라면 연습용 글로 검토부터 올리기 확인까지 먼저 따라 해 볼 수 있어요.",
+    "post_practice_done": "연습용 글을 만들었어요: {title}",
+    "post_try_warn_pages": "시험 글이에요. 올리면 연결한 저장소에 실제로 올라가요.",
+    "post_try_warn_blogger": "시험 글이에요. 저장하면 연결한 Blogger 블로그에 초안으로 실제로 저장돼요.",
 }
