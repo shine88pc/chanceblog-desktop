@@ -81,6 +81,7 @@ class Base(unittest.TestCase):
         cls.app = qapp.make_app()
 
     def setUp(self):
+        support.use_old_gemini(self, screens=True)               # 의도적 갱신(AI-2a, D-1111·D-1112): 카드 글 폭 시험(`POLICY_CARDS`)은 AI 보조 카드가 '예비·전환' 모양이던 때의 카드 수를 센다 — 시험 동안만 바뀌기 전 표로 돌린다. 새 표의 화면 모양은 화면 갈래가 따로 못박는다(미실행·정적 대조: ai2a/qt_equiv_check.py)
         self.errors = []
         self._hook = sys.excepthook
         sys.excepthook = lambda kind, value, trace: self.errors.append(f"{kind.__name__}: {value}")        # 화면 슬롯 안의 예외도 시험이 잡는다

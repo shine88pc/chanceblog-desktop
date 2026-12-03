@@ -245,7 +245,8 @@ class AddTest(CliCase):
         self.assertEqual((code, err), (0, ""), out)
 
     def test_the_terms_check_comes_before_the_key_is_read_and_every_later_key_needs_it(self):
-        self.add("ai_assist", "기본", {"key": "A1b2C3d4E5f6G7h8I9j0K1l2"})                           # 키를 여럿 둘 수 있는 제공자(AI 제공자는 3개 — 의도적 갱신(P4f, D-250): NAVER API HUB·Unsplash 는 이제 키를 하나만 두고 키를 읽기 전에 거절한다)
+        ss.use_old_gemini(self)                                                                       # 의도적 갱신(AI-2a, D-1112): 실제 Gemini 는 이제 키 하나라 '둘째 키 약관 확인' 을 바뀌기 전 Gemini 모양으로 본다(실제 표의 1개는 test_service_key_limits 가 못박는다)
+        self.add("ai_assist", "기본", {"key": "A1b2C3d4E5f6G7h8I9j0K1l2"})                         # 키를 여럿 둘 수 있는 제공자(AI 제공자는 3개 — 의도적 갱신(P4f, D-250): NAVER API HUB·Unsplash 는 이제 키를 하나만 두고 키를 읽기 전에 거절한다)
         other = {"key": "Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2"}
         code, out, err, source = self.run_keys("add", "ai_assist", "--name", "예비", "--stdin", stdin=json.dumps(other))
         self.assertEqual((code, out, source.reads), (1, "", 0))
@@ -259,7 +260,8 @@ class AddTest(CliCase):
         self.assertEqual([item["state"] for item in listed], ["active", "standby"], "--state 예비 는 예비로 저장된다")
 
     def test_at_most_three_entries_per_purpose(self):
-        """AI 제공자는 3개까지. 의도적 갱신(P4f, D-250): 이미지 공급자(Unsplash)는 운영자 정책 표로 1개가 되어 3개를 두는 AI 보조로 같은 일을 본다."""
+        """AI 제공자는 3개까지. 의도적 갱신(P4f, D-250): 이미지 공급자(Unsplash)는 운영자 정책 표로 1개가 되어 3개를 두는 AI 보조로 같은 일을 본다. 의도적 갱신(AI-2a, D-1112): 실제 Gemini 도 1개가 되어 바뀌기 전 Gemini 모양으로 본다."""
+        ss.use_old_gemini(self)
         for number, name in enumerate(("가", "나", "다")):
             self.assertEqual(self.add("ai_assist", name, {"key": f"key{number}" + "Z" * 20}, "--i-understand-terms")[0], 0)
         code, out, err = self.add("ai_assist", "라", {"key": "key9" + "Z" * 20}, "--i-understand-terms")
@@ -467,6 +469,7 @@ class ManageTest(CliCase):
 
     def setUp(self):
         super().setUp()
+        ss.use_old_gemini(self)                                           # 의도적 갱신(AI-2a, D-1112): 관리 시험은 키가 둘인 용도가 필요하다 — 실제 Gemini 는 하나만 두므로 바뀌기 전 모양으로 본다
         for number, name in enumerate(("가", "나")):
             extra = ("--i-understand-terms",) if number else ()
             self.assertEqual(self.add(self.PURPOSE, name, {"key": f"sec{number}abcdefg" + "x" * 8}, "--project", f"앱{number}", *extra)[0], 0)
