@@ -5,7 +5,7 @@
   1) 고친 곳이 있으면 어느 메뉴를 눌러도 세 갈래 확인창(`저장` 처음 포커스 / `저장 안 하고 나가기` / `계속 고치기`)이 **한 번만** 뜨고, 그동안 화면·칸의 글·사이드바 선택 표시는 그대로다.
   2) `계속 고치기` 는 아무것도 바꾸지 않는다. `저장 안 하고 나가기` 는 고침을 버리고(서비스에 아무것도 쓰이지 않는다) 다른 메뉴면 글을 **읽기 모양**으로 따로 두며(`이어서 보기` → 상세, 편집 카드 아님·버린 글 되살아남 0),
      같은 메뉴면 목록으로 가고 `이어서 보기` 줄을 두지 않는다. `저장` 은 저장이 끝난 뒤에 간다 — 새 판이고 승인은 풀린 채다.
-  3) 저장이 실패하면 움직이지 않고 이유가 카드 안에 남으며, 그 뒤의 평범한 저장이 옛 '나가려던 일' 을 이어 하지 않는다. 저장이 도는 중에는 어느 메뉴를 눌러도 확인창 없이 안내만 한다.
+  3) 저장이 실패하면 움직이지 않고 이유가 카드 안에 남으며, 그 뒤의 평범한 저장이 옛 '나가려던 일' 을 이어 하지 않는다. 저장이 도는 중에는 어느 메뉴를 눌러도 확인창 없이 안내만 하고, Ctrl+S 를 또 눌러도 저장 확인창이 다시 뜨지 않는다.
   4) 고친 곳이 없던 편집 모드는 묻지 않고 함께 닫힌다. Esc: 고치는 중이면 `취소` 와 같고(고친 곳이 있으면 세 갈래), 고치지 않는 글 상세는 목록으로 간다 — 서로 부딪치지 않는다.
   5) **운영자 경로를 화면으로 끝까지**(실제 서비스): 주제 후보·초안 작성을 둘러본 뒤 글 가져오기 → 검토 시작 → 막힘 → 이 글 고치기 → 저장 안 한 채 다른 메뉴·같은 메뉴 → 확인 → 계속 고치기 / 버리기 / 저장 → 이어서 보기 → 다시 검토 → 승인할 수 있다.
   6) **NAV 의 '쓰기가 끝난 뒤' 규칙과 만나는 곳**(`PostEditNavLeaveQtTest` 의 마지막 둘): Seed 확인창 `저장` 이 시작한 쓰기가 글을 고치는 동안 끝나도 고치는 카드를 끌어내지 않는다 · 떠난 사이 끝난 검토의 두 문장이 고치는 카드 위에 남지 않는다.
@@ -467,6 +467,34 @@ class PostEditNavPressQtTest(Base):
         self.dialog_buttons(window)[T["post_edit_save_cancel"]].click()
         self.settle(4)
         self.assertEqual((provider.projects[project_id].revision, window.state.posts.edit_mode, window.dialog.is_open), (1, "editing", False), "계속 고치기 — 아무것도 저장되지 않았다")
+
+    def test_a_second_ctrl_s_while_a_reviewed_post_is_saving_opens_no_second_confirm_and_leaves_no_stale_one_behind(self):
+        """S2-1(변이 QX11: `post_edit_save` 의 '저장이 도는 중' 막이 없다) — 검토한 글을 고쳐 Ctrl+S → '검토가 처음으로 돌아가요' 확인창 → `저장`. 저장이 도는 중에 Ctrl+S 를 또 눌러도 확인창이 다시 뜨지 않고(안내만) 저장은 한 번이며,
+        저장이 끝난 뒤에도 남은 확인창이 없다(둘째 확인창이 남으면 그 낡은 창의 `저장` 이 '고치던 글이 화면에 보이지 않아서' 문장을 엉뚱하게 말했다). 막 둘의 낱낱은 순수 시험(`test_ui_posts_edit_core.PostEditShellRoutesTest`)이 본다."""
+        window, provider, project_id = self.with_post(SHORT, title="검토한 글")
+        self.pages_review(window)
+        self.assertEqual(window.state.posts.detail.platform(posts.PAGES).status, st.REVIEW_REQUIRED)
+        card = self.start_edit(window, "body_end")
+        card.body_input.insertPlainText(" 더 쓴 글이에요.")
+        self.settle(3)
+        QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier)
+        self.settle(4)
+        self.assertTrue(window.dialog.is_open, "검토한 글을 고치면 저장 전에 먼저 묻는다")
+        release, started = self.hold_calls(provider, "edit_post")                              # 저장이 도는 동안을 신호로 붙잡는다(시간이 아니라 신호 — 둘째 누름은 늘 저장이 도는 중에 일어난다)
+        self.dialog_buttons(window)[T["post_edit_save_ok"]].click()
+        self.wait_for(lambda: window.state.posts.pending_edit())
+        self.wait_for(started.is_set)
+        self.assertFalse(window.dialog.is_open, "`저장` 을 누르면 확인창은 닫힌다")
+        asked = self.spy(window)
+        window.toast._expire()
+        QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier)                                  # 저장이 도는 중에 한 번 더
+        self.settle(6)
+        shown = window.toast.text() if window.toast.isVisible() else ""
+        self.assertEqual((window.dialog.is_open, asked, window.state.posts.pending_edit(), provider.calls.count("edit_post"), shown), (False, [], True, 0, T["post_busy"]), "확인창은 다시 뜨지 않고 '다른 일을 하는 중' 안내뿐이다")
+        release.set()
+        self.wait_write(window)
+        self.settle(8)
+        self.assertEqual((provider.projects[project_id].revision, provider.calls.count("edit_post"), window.dialog.is_open, window.state.posts.edit_mode), (2, 1, False, ""), "저장은 한 번이고 낡은 확인창이 남지 않았다")
 
     def test_a_menu_press_while_a_review_is_running_goes_there_and_is_not_refused_by_the_edit_guard(self):
         """R8(변이 QM31: 셸 `go()` 의 '저장 중이면 안내만' 문턱이 글 쓰기 전반으로 넓어진다) — 문턱은 **글 고치기 저장이 도는 중**에만 메뉴를 막는다. 검토 같은 다른 쓰기가 도는 중에는 이동 규칙(NAV)의 옛 약속대로

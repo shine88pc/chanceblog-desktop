@@ -645,6 +645,25 @@ class PostEditStateMachineTest(unittest.TestCase):
         editor = controller.view()["detail"]["editor"]
         self.assertEqual((editor["title_value"], editor["body_value"], editor["dirty"], editor["save"]["enabled"]), ("바뀐 제목", LONG + " 쳐 둔 글", True, True), "다시 읽으면 편집 카드와 친 글이 돌아온다")
 
+    def test_an_unexpected_read_slot_error_also_throws_away_the_review_result_and_the_approval_mark_with_the_received_post(self):
+        """M-2(검증 Q 의 변이 QN03) — 받아 둔 글을 버리면 그 글에 대한 검토 결과·승인 확인 표시도 함께 버린다(옛 결과로 승인하는 길이 없다). 고친 글은 그대로 남고, 다시 읽은 뒤에도 승인하려면 다시 검토해야 한다.
+        (위의 시험은 검토한 적 없는 글로 시작해 이 두 값이 처음부터 비어 있었다 — 그 줄을 빼도 초록이었다.)"""
+        controller, project_id = make(LONG, title="원래 제목")
+        open_post(controller, project_id)
+        review_pages(controller)
+        self.assertTrue(controller.approval()[0])
+        self.assertIsNotNone(controller.approve_dialog(), "승인 확인창을 보였다")
+        begin_edit(controller)
+        controller.edit_text_changed("바뀐 제목", LONG + " 쳐 둔 글")
+        self.assertTrue(controller.review is not None and controller.approve_asked is not None, "버리기 전에는 둘 다 받아 둔 채다")
+        controller.apply_unexpected(RuntimeError("시험용 예외"), "now")
+        self.assertEqual((controller.review, controller.approve_asked), (None, None), "받아 둔 글과 함께 버렸다")
+        self.assertEqual((controller.edit_mode, controller.edit_title, controller.edit_body, controller.edit_dirty), ("editing", "바뀐 제목", LONG + " 쳐 둔 글", True), "고친 글은 그대로다")
+        reload_detail(controller)
+        self.assertEqual((controller.review, controller.approve_asked), (None, None), "다시 읽어도 옛 검토 결과는 돌아오지 않는다")
+        self.assertFalse(controller.approval()[0], "승인하려면 다시 검토해야 한다")
+        self.assertEqual((controller.edit_title, controller.edit_dirty), ("바뀐 제목", True), "다시 읽은 뒤에도 고친 글은 그대로다")
+
     def test_an_unexpected_read_slot_error_closes_an_edit_with_no_changes_as_before(self):
         """고친 곳이 없는 편집(읽는 중 포함)은 잃을 글이 없다 — 지금까지처럼 글과 함께 닫는다."""
         controller, project_id = make(LONG, title="원래 제목")
@@ -820,6 +839,30 @@ class PostEditSaveTest(unittest.TestCase):
         self.assertEqual((editor["readonly"], editor["saving"], editor["cancel"]["enabled"], editor["reset"]["enabled"], editor["save"]["enabled"]), (True, T["post_edit_saving"], False, False, False))
         self.assertEqual(controller.request_cancel_edit(), "busy")
         self.assertEqual(controller.start_edit_save("제목", LONG + "!"), ("busy", None), "한 번에 하나 — 두 번 눌러도 한 번만 저장된다")
+        release.set()
+        job.join(10)
+
+    def test_while_saving_the_reset_to_the_original_gives_nothing_and_leaves_the_typed_text_as_it_is(self):
+        """S2-2(검증 S 의 변이 MS09: `edit_reset_text` 의 '저장이 도는 중' 막을 뺀다) — 저장이 도는 중에는 `처음 상태로`(`edit_reset_text`)가 아무것도 돌려주지 않고 컨트롤러가 쥔 친 글도 그대로다.
+        뷰모델이 그 단추를 꺼 두어(위 시험) 사용자는 닿지 않지만 컨트롤러에도 막이 한 겹 더 있다 — 막이 없으면 도는 저장 사이에 친 글이 처음 글로 바뀌고, 그 저장이 실패하면 컨트롤러에는 처음 글이 남는다."""
+        provider = post_fake.FakePostsProvider("empty")
+        project_id = provider.add_post("글", LONG)
+        controller = posts_view.PostsController(provider, jobs.JobRunner())
+        controller.apply_loaded(provider.load_posts(SAFE, NEVER))
+        open_post(controller, project_id)
+        begin_edit(controller)
+        controller.edit_text_changed("고친 제목", LONG + "!")
+        release, started = hold_calls(provider, "edit_post")
+        self.addCleanup(controller.runner.cancel_all)
+        self.addCleanup(release.set)
+        status, job = controller.start_edit_save("고친 제목", LONG + "!")
+        self.assertEqual(status, "started")
+        self.assertTrue(started.wait(10))
+        self.assertTrue(controller.pending_edit(), "이 시험이 뜻을 가진다 — 저장이 도는 중이다")
+        before = (controller.edit_title, controller.edit_body, controller.edit_dirty, controller.edit_message, controller.edit_confirm, controller.edit_mode)
+        self.assertIsNone(controller.edit_reset_text(), "저장이 도는 중에는 `처음 상태로` 가 읽은 그대로의 글을 돌려주지 않는다")
+        self.assertEqual((controller.edit_title, controller.edit_body, controller.edit_dirty, controller.edit_message, controller.edit_confirm, controller.edit_mode), before, "친 글도 표시도 그대로다")
+        self.assertEqual((controller.edit_title, controller.edit_body), ("고친 제목", LONG + "!"), "도는 저장이 쥔 글이 곧 컨트롤러의 글이다 — 처음 글로 바뀌지 않았다")
         release.set()
         job.join(10)
 
@@ -1096,6 +1139,48 @@ def hidden_editor(body=LONG, title="원래 제목", status=None):
     return controller, project_id
 
 
+def typed_editor(status=None, body=LONG, title="원래 제목"):
+    """고치는 중이고 글을 더 친 편집기(카드는 있다) — `status == "reviewed"` 면 먼저 Pages 검토를 마쳐 **저장하면 검토가 처음으로 돌아가는** 글이다(저장 확인창이 있다)."""
+    controller, project_id = make(body, title)
+    open_post(controller, project_id)
+    if status == "reviewed":
+        review_pages(controller)
+    begin_edit(controller)
+    controller.edit_text_changed(title + " 고침", body + "\n\n친 글 끝")
+    return controller, project_id
+
+
+def live_shell(controller):
+    """`fake_shell` 에 진짜 셸의 버릇 셋을 더한 가짜 — 확인창은 사용자가 닫을 때까지 열려 있고(`dialog.is_open`), 편집 카드는 고치는 중일 때만 있으며(저장이 끝나 상세로 돌아가면 사라진다),
+    쓰기의 끝남은 `log.results` 에 받아 둔다(`log.done` 이 선다 — 시험이 컨트롤러의 `apply_write_*` 로 넘긴다. 진짜 셸이 슬롯에서 하는 일)."""
+    shell, log = fake_shell(controller)
+    log.results, log.done = {}, threading.Event()
+
+    def show_dialog(*args, **kwargs):
+        log.dialogs.append((args, kwargs))
+        shell.dialog.is_open = True
+
+    def finished(key):
+        return lambda value, _payload: (log.results.setdefault(key, value), log.done.set())
+    shell.show_dialog = show_dialog
+    shell._post_edit_card = lambda: card_of(controller) if controller.edit_mode == "editing" else None
+    shell.posts_write_bridge = types.SimpleNamespace(callbacks=lambda: {"on_done": finished("ok"), "on_error": finished("failed")})
+    return shell, log
+
+
+def press_confirm_ok(shell, log, index=0):
+    """저장 확인창의 `저장` — 창이 닫히고 그 창이 받아 둔 `on_ok` 가 불린다 → 그 반환."""
+    shell.dialog.is_open = False
+    return log.dialogs[index][1]["on_ok"]()
+
+
+def apply_finished_save(controller, log):
+    """붙잡았던 저장이 끝나기를 기다려 그 결과를 컨트롤러가 받게 한다(진짜 셸의 `_show_posts_written` 이 하는 일)."""
+    assert log.done.wait(10), "저장이 끝나지 않았다"
+    assert "ok" in log.results, log.results
+    return controller.apply_write_ok(log.results["ok"])
+
+
 class PostEditShellRoutesTest(unittest.TestCase):
     """셸의 `저장`·Ctrl+S 길(순수 — 실제 메서드 소스를 가짜 `self` 로 돌린다): R-3(칸이 없을 때 이유를 말한다)·R-1(다른 확인창이 떠 있으면 저장하지 않는다)·Ctrl+S 의 보호막."""
 
@@ -1113,6 +1198,8 @@ class PostEditShellRoutesTest(unittest.TestCase):
         self.assertEqual((controller.detail_state, controller.edit_dirty), ("error", True))
         for kind in ("leave", "list", "close"):
             with self.subTest(after=kind):
+                self.assertIsNotNone(controller.edit_leave_dialog("close" if kind == "close" else "leave"), "세 갈래 확인창이 먼저 떠 있다 — 그 창을 보이는 중이라는 표시(`edit_ask`)가 서 있다(검증 Q QN07)")
+                self.assertTrue(controller.edit_ask)
                 shell, log = fake_shell(controller)
                 moved = []
                 result = shell.post_edit_save(after=(kind, lambda: moved.append(kind)), by_choice=True)
@@ -1193,6 +1280,100 @@ class PostEditShellRoutesTest(unittest.TestCase):
         controller.edit_reset()
         shell, log = fake_shell(controller, None)
         self.assertIs(shell.post_edit_shortcut(), False, "고치는 중이 아니면 Ctrl+S 는 처리하지 않는다")
+
+    # ---- S2-1 — 저장이 도는 중의 둘째 Ctrl+S 와 고치기가 끝난 뒤의 낡은 저장 확인창(독립 검증 S, WIP17) ----
+    def test_a_second_ctrl_s_while_a_reviewed_post_is_saving_asks_nothing_again_and_only_says_it_is_busy(self):
+        """S2-1 — 저장하면 검토가 처음으로 돌아가는 글에서 저장 확인창의 `저장` 으로 저장이 도는 중에 Ctrl+S(또는 `저장` 단추)가 또 와도 같은 확인창을 다시 띄우지 않고 저장도 다시 시작하지 않는다 — '다른 일을 하는 중' 안내 한 줄뿐이다.
+        (고치기 전에는 둘째 확인창이 떴고 저장이 끝난 뒤 그 낡은 창의 `저장` 이 '카드가 없다'(R-3) 문장을 엉뚱하게 말했다.)"""
+        controller, project_id = typed_editor("reviewed")
+        shell, log = live_shell(controller)
+        release, started = hold_calls(controller.provider, "edit_post")
+        self.addCleanup(controller.runner.cancel_all)
+        self.addCleanup(release.set)
+        self.assertIs(shell.post_edit_shortcut(), True)
+        self.assertEqual((len(log.dialogs), shell.dialog.is_open), (1, True), "첫 Ctrl+S 는 저장 확인창을 띄운다")
+        self.assertEqual(press_confirm_ok(shell, log), "started")
+        self.assertTrue(started.wait(10))
+        self.assertTrue(controller.pending_edit(), "이 시험이 뜻을 가진다 — 저장이 도는 중이다")
+        log.notes.clear()
+        self.assertIs(shell.post_edit_shortcut(), True, "Ctrl+S 는 처리했다고 답한다(키가 다른 곳으로 새지 않는다)")
+        self.assertEqual((len(log.dialogs), shell.dialog.is_open, log.notes, controller.edit_confirm), (1, False, [T["post_busy"]], None), "확인창도 확인 표시도 다시 서지 않고 안내만 한다")
+        self.assertEqual(shell.post_edit_save(), "busy", "`저장` 단추 길(`post_edit_save` 를 바로 부름)도 같다")
+        self.assertEqual((len(log.dialogs), shell.dialog.is_open, log.notes, controller.edit_confirm), (1, False, [T["post_busy"]] * 2, None))
+        self.assertEqual(controller.provider.calls.count("edit_post"), 0, "아직 붙잡혀 있다 — 어느 누름도 저장을 따로 시작하지 않았다")
+        release.set()
+        apply_finished_save(controller, log)
+        self.assertEqual((controller.provider.projects[project_id].revision, controller.provider.calls.count("edit_post"), controller.edit_mode, shell.dialog.is_open, len(log.dialogs)),
+                         (2, 1, "", False, 1), "저장은 한 번이고 남은 확인창이 없다")
+
+    def test_a_confirm_that_outlived_its_edit_saves_nothing_and_says_nothing_about_a_missing_card(self):
+        """S2-1 — 저장 확인창이 떠 있는 사이 고치기가 끝났다면(저장됨·`저장 안 하고 나가기`·글이 닫힘·글이 사라짐) 그 낡은 창의 `저장` 은 말없이 끝난다: 저장하지 않고 '카드가 없다'(R-3) 문장도 말하지 않는다.
+        그 문장은 **고치는 중인데 카드만 화면에 없을 때**의 말이다(위의 R-3 시험들이 그대로 지킨다)."""
+        endings = {"saved": lambda controller: save(controller), "discarded": lambda controller: controller.edit_discard(), "closed": lambda controller: controller.close_post(force=True)}
+        for name, end in endings.items():
+            with self.subTest(ending=name):
+                controller, project_id = typed_editor("reviewed")
+                self.addCleanup(controller.runner.cancel_all)
+                shell, log = live_shell(controller)
+                self.assertEqual(shell.post_edit_save(), "asked")
+                self.assertEqual((len(log.dialogs), shell.dialog.is_open), (1, True))
+                end(controller)
+                self.assertEqual(controller.edit_mode, "", "고치기는 확인창이 떠 있는 사이 끝났다")
+                saves = controller.provider.calls.count("edit_post")
+                log.notes.clear()
+                self.assertIsNone(press_confirm_ok(shell, log), "낡은 확인창의 `저장` 은 아무것도 시작하지 않고 말없이 끝난다")
+                self.assertEqual((log.notes, controller.provider.calls.count("edit_post"), controller.provider.projects[project_id].revision, shell._post_edit_after), ([], saves, 2 if name == "saved" else 1, None))
+
+    def test_a_second_ctrl_s_while_a_save_with_a_follow_up_is_running_keeps_the_follow_up(self):
+        """S2-1 의 막이 함께 지키는 것 — 세 갈래 확인창의 `저장`(저장한 뒤 나갈 곳이 붙는다)이 도는 중에 Ctrl+S 가 또 와도 도는 저장의 '이어서 할 일' 을 지우지 않는다.
+        (옛 머리부터 둘째 Ctrl+S 의 '바쁨' 길이 그 일을 먼저 덮고 지웠다 — 저장이 끝나도 나가려던 곳으로 가지 않았다.)"""
+        controller, project_id = typed_editor()
+        shell, log = live_shell(controller)
+        release, started = hold_calls(controller.provider, "edit_post")
+        self.addCleanup(controller.runner.cancel_all)
+        self.addCleanup(release.set)
+        moved = []
+        after = ("leave", lambda: moved.append("leave"))
+        self.assertEqual(shell.post_edit_save(after=after, by_choice=True), "started")
+        self.assertTrue(started.wait(10))
+        self.assertIs(shell._post_edit_after, after, "도는 저장이 이어서 할 일을 쥐고 있다")
+        self.assertIs(shell.post_edit_shortcut(), True)
+        self.assertEqual((shell._post_edit_after is after, log.notes, len(log.dialogs), moved), (True, [T["post_busy"]], 0, []), "둘째 Ctrl+S 는 안내만 하고 이어서 할 일을 그대로 둔다")
+        release.set()
+        apply_finished_save(controller, log)
+        self.assertEqual((controller.provider.projects[project_id].revision, shell._post_edit_after is after), (2, True), "저장이 끝날 때까지도 그대로다(진짜 셸은 끝남에서 이 값을 꺼내 이어서 한다)")
+
+    def test_the_two_guards_are_the_first_statements_of_the_save_methods_before_anything_is_asked_read_or_started(self):
+        """CI 에는 PySide6 가 없어 소스를 읽어 막의 자리를 못박는다(S2-1) — `post_edit_save` 는 '고치는 중이 아님' 다음 곧바로 '저장이 도는 중' 막(안내 + `busy`, 확인창·카드 읽기·글 받기보다 앞)이고,
+        `_post_edit_start_save` 는 맨 앞이 '고치는 중이 아니면 말없이 None' 이다(카드는 그 다음에 찾는다 — 끝난 고치기의 낡은 확인창이 '카드가 없다' 문장을 말하지 않는다)."""
+        tree = ast.parse(FLOW_SOURCE.read_text(encoding="utf-8"))
+        methods = {item.name: item for cls in ast.walk(tree) if isinstance(cls, ast.ClassDef) and cls.name == "PostFlowMixin" for item in cls.body if isinstance(item, ast.FunctionDef)}
+
+        def steps(name):
+            body = methods[name].body
+            body = body[1:] if isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) else body
+            return [ast.unparse(statement) for statement in body]
+        not_editing = "if posts.edit_mode != 'editing':\n    return None"
+        save_steps = steps("post_edit_save")
+        self.assertEqual(save_steps[:3], ["posts = self.state.posts", not_editing, "if posts.pending_edit():\n    self.notify(T['post_busy'])\n    return 'busy'"])
+        self.assertNotIn("pending_edit", "\n".join(save_steps[3:]), "막은 한 곳이다")
+        start_steps = steps("_post_edit_start_save")
+        self.assertEqual(start_steps[:2], ["posts = self.state.posts", not_editing])
+        self.assertIn("self._post_edit_card()", start_steps[2], "카드는 막 다음에 찾는다")
+        self.assertEqual(sum("edit_mode" in step for step in start_steps), 1, "막은 한 곳이다")
+
+    def test_the_save_choice_with_no_card_takes_back_the_mark_of_the_three_way_dialog_that_was_showing(self):
+        """S2-3(검증 S 의 변이 MS03: `_post_edit_no_card` 의 `discard_edit_leave()` 를 뺀다) — 세 갈래 확인창을 띄우면 '확인창을 보이는 중'(`edit_ask`) 표시가 서고, 그 창의 `저장` 이 카드가 없어 저장하지 못하면
+        창은 이미 닫혔으니 표시를 거둔다. 이 표시를 읽는 곳은 위젯 시험(`test_ui_qt_posts_edit`)뿐이라(소스에는 적는 곳만 있다) 순수 시험이 따로 못박는다 — 표시가 거두어지지 않으면 `False` 로 확인하는 쪽이 빨개진다.
+        (위의 세 갈래 시험도 이제 확인창을 먼저 띄운다 — 처음에는 표시가 처음부터 꺼져 있어 그 줄을 빼도 초록이었다. 이 시험은 그 줄을 따로 지키고 이유를 한 번만 말했는지도 본다.)"""
+        for kind in ("leave", "list", "close"):
+            with self.subTest(after=kind):
+                controller, project_id = hidden_editor()
+                self.assertIsNotNone(controller.edit_leave_dialog("close" if kind == "close" else "leave"), "고친 곳이 있어 세 갈래 확인창이 뜬다")
+                self.assertTrue(controller.edit_ask, "확인창이 떠 있는 동안 표시가 서 있다")
+                shell, log = fake_shell(controller)
+                self.assertEqual(shell.post_edit_save(after=(kind, None), by_choice=True), "no-card")
+                self.assertEqual((controller.edit_ask, controller.edit_mode, len(log.notes)), (False, "editing", 1), "표시는 거두고 편집은 그대로이며 이유를 한 번 말했다")
 
 
 class PostEditTextTest(unittest.TestCase):

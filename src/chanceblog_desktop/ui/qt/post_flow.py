@@ -336,10 +336,13 @@ class PostFlowMixin:
 
     def post_edit_save(self, after=None, by_choice=False):
         """`저장`(Ctrl+S) — 칸의 글을 이때 한 번 읽어 컨트롤러에 넘긴다. **저장하면 '글 만듦' 으로 돌아가는 플랫폼이 있으면 확인창이 먼저**다(`by_choice` — 세 갈래 확인창의 `저장` 은 그 글에 같은 말이 이미 있어 다시 묻지 않는다).
-        `after` 는 저장이 끝난 뒤 이어서 할 일이다. 저장하지 못하면 고친 글은 칸에 그대로 있고 이유가 편집 카드 안에 보인다."""
+        `after` 는 저장이 끝난 뒤 이어서 할 일이다. 저장하지 못하면 고친 글은 칸에 그대로 있고 이유가 편집 카드 안에 보인다. **저장이 이미 도는 중이면 안내만 한다**(저장 확인창을 또 띄우지도, 도는 저장의 `after` 를 덮지도 않는다)."""
         posts = self.state.posts
         if posts.edit_mode != "editing":
             return None
+        if posts.pending_edit():                                                      # 저장이 이미 도는 중이다(S2-1) — 같은 저장 확인창을 또 띄우면 저장이 끝난 뒤에도 그 낡은 창이 남아 `저장` 이 엉뚱한 말을 한다. 안내만 하고 아무것도 시작하지 않는다
+            self.notify(T["post_busy"])
+            return "busy"
         if self.dialog.is_open and not by_choice:                                     # 다른 확인창이 떠 있다 — 접근성 동작으로 가려진 `저장` 이 눌려도 그 창이 먼저다(저장 확인을 건너뛰고 저장하지 않는다)
             return "dialog-open"
         card = self._post_edit_card()
@@ -368,6 +371,8 @@ class PostFlowMixin:
 
     def _post_edit_start_save(self, after):
         posts = self.state.posts
+        if posts.edit_mode != "editing":                                              # 확인창이 떠 있는 사이 고치기가 끝났다(저장됨·버림·글이 없어짐) — 낡은 확인창의 `저장` 은 말없이 끝난다. '카드가 없다' 는 문장(R-3)은 고치는 중인데 카드만 화면에 없을 때의 말이다
+            return None
         card = self._post_edit_card()
         if card is None:
             return self._post_edit_no_card(after)

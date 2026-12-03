@@ -7,6 +7,7 @@
   4) 문서가 말하는 사실이 코드와 같다: 밖으로 나간 상태 여섯·어댑터가 부르는 서비스 함수 열일곱·병합 접점이라고 적은 셸의 세 줄과 `leave_guard` 한 곳이 실제로 있다·옛 문서 줄이 사실대로 바로잡혔다.
   5) 이동 규칙(NAV)과 만나는 곳(10-12): 길마다 한 줄씩 있고 줄이 적은 시험 이름이 실제로 있는 시험 클래스다.
   6) 10-12 의 '쓰기가 끝나는 곳과의 겹침' 문단(쓰기 세대 번호·도착하는 검토 결과)이 말하는 시험 클래스·컨트롤러 함수·셸 함수·안내 문장이 실제로 있다.
+  7) 10-12 의 'NAV 쪽에 더한 곳' 문단과 D-1069 요약이 같은 목록(셸 네 곳·`leave_guard`·`nav`·`nav_root` 다섯 곳)을 말하고 그 이름이 실제 함수다.
 """
 import ast
 import re
@@ -198,6 +199,25 @@ class PostEditDocumentFactsTest(unittest.TestCase):
             self.assertIn(f'"{key}"', texts)
         resume_row = next(line for line in section.splitlines() if line.startswith("| `이어서 보기` |"))
         self.assertIn("PostEditEpochTest", resume_row, "`이어서 보기` 줄이 세대 번호 시험도 가리킨다")
+
+    def test_the_places_added_on_the_nav_side_are_the_same_list_in_the_paragraph_and_in_the_decision_summary_and_are_real_functions(self):
+        """10-12 의 'NAV 쪽에 더한 곳' 문단과 D-1069 요약(10-10)이 NAV 쪽에 더한 곳을 같은 목록으로 말하고 그 이름이 실제 함수다(검증 Q Q2-3 — 문단이 `go()` 한 곳만 적어 두 줄이 서로 다른 목록이 되었었다)."""
+        section = self.doc[self.doc.index("### 10-12."):]
+        paragraph = section[section.index("**NAV 쪽에 더한 곳"):].split("\n\n", 1)[0]
+        summary = next(line for line in self.doc.splitlines() if line.startswith("- **D-1069 "))
+        places = {
+            "qt/shell.py": ("escape", "drf_save_shortcut", "_show_leave_choices", "go"),
+            "core/app_state.py": ("leave_guard", "nav"),
+            "core/nav_root.py": ("surface_unsaved", "root_dialog", "park_post", "_posts", "resume_open"),
+        }
+        for relative, names in places.items():
+            source = (ROOT / "src" / "chanceblog_desktop" / "ui" / relative).read_text(encoding="utf-8")
+            for name in names:
+                pattern = rf"`{re.escape(name)}(\(\))?`"
+                with self.subTest(place=name):
+                    self.assertRegex(paragraph, pattern, "10-12 의 '더한 곳' 문단에 없다")
+                    self.assertRegex(summary, pattern, "D-1069 요약에 없다")
+                    self.assertIn(f"def {name}(", source, f"{relative} 에 그런 함수가 없다")
 
     def test_the_second_stage_design_paragraph_names_the_before_delete_copy_and_the_two_ways(self):
         paragraph = self.section.split("### 10-9.", 1)[1].split("### 10-10.", 1)[0]
