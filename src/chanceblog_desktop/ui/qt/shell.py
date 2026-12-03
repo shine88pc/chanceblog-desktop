@@ -1722,7 +1722,11 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
             self.notify(T["post_busy"])
             return
         title, body = sent
-        self.go("posts", arrive=lambda: self._post_open_bridge(title, body))
+
+        def arrive():
+            self._post_open_bridge(title, body)                                       # 도착해 화면을 그린 뒤 — 글은 이 닫힘(값)에만 있다
+
+        self.go("posts", arrive=arrive)
 
     def drf_copy(self, item):
         """복사 단추 — **복사 전 관문**을 지난 글만 클립보드에 쓴다: 키·토큰 모양이면 막고(안내창), 이 글에만 해당하는 확인 권장·분야 못 읽음·점검 걸림·거의 안 고침이 있으면 확인창이 먼저다(처음 포커스는 취소).
