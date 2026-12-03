@@ -10,7 +10,7 @@
   4) 결정표의 모든 칸(숨김·제거 포함)은 3-2 표 어딘가에 번호가 있다 — 칸이 어디에 있는지(또는 왜 없는지) 모르는 결정은 없다.
   5) 결정표 1절의 '사용자가 보는 문장' 칸은 앱이 실제로 보이는 글의 한 토막이다(고침 라운드 1 — 칸을 ' / ' 로 나눈 토막마다 글자표 `T`·사진 예시·키 칸 모양 안내의 부분 문자열).
   6) 그 토막은 부분 문자열로 봐주지 않는다 — 앱이 **그 행의 칸에** 보이는 글과 숫자까지 똑같다(고침 라운드 2 — 문서가 짧아져도·다른 행의 글을 적어도·글자 수가 달라져도 빨강). 채울 자리({limit}·{count})가 든 안내 글은 앱이 칸 정보로 채워 그리는 그대로와 견준다.
-  7) 3-2 표 아래 문장과 결정 기록(D-1090·D-1097·D-1099)이 말로 적은 숫자(상태 23곳·부품 있는 18곳·보임 46·접힘 39·결정표 56행·3-1 31행)는 표를 센 값과 같고, D-1099 ③ 의 시험 개수(전체·코어·Qt·모듈별·id)는 서로 맞는다.
+  7) 3-2 표 아래 문장과 결정 기록(D-1090·D-1097·D-1099)이 말로 적은 숫자(상태 24곳·부품 있는 19곳·보임 48·접힘 39·결정표 58행·3-1 33행)는 표를 센 값과 같고, D-1099 ③ 의 시험 개수(전체·코어·Qt·모듈별·id)는 서로 맞는다.
 실제 블로그·키 값은 이 시험에 없다.
 """
 import ast
@@ -243,7 +243,7 @@ class DecisionTableTest(unittest.TestCase):
 
     def test_the_decision_words_are_the_six_the_doc_names_and_each_is_used(self):
         self.assertEqual(set(self.decided.values()), set(WORDS))
-        self.assertGreaterEqual(len(self.decided), 56, "범위 칸 전부가 결정표에 있다(T01–T17·T26–T57·갈라진 번호·U-14·P04)")
+        self.assertGreaterEqual(len(self.decided), 58, "범위 칸 전부가 결정표에 있다(T01–T17·T26–T59·갈라진 번호·U-14·P04·글 고치기 카드 T58·T59)")
 
 
 # ---- 결정표 문장 ↔ 앱 글자(고침 라운드 1) --------------------------------------------------------------------------------------------------
@@ -348,6 +348,7 @@ ROW_KEYS = {
     "T42": ("blogs_sec_topic_desc",), "P05": ("bf_hint_cover_image|bf_hint_profile_image",),
     "T44": ("bg_alias_hint",), "T45": ("conn_prep_desc",), "T52": ("keys_reg_shape", "keys_note_blogger_client_id", "keys_reg_open_hint"), "T53": ("keys_reg_shape", "keys_reg_field_hint"),
     "T54": ("bg_alias_hint", "bg_alias_taken"), "T55": ("style_paste_label",), "T56": ("ref_title_hint",), "T57": ("ref_body_hint",),
+    "T58": ("post_edit_title_hint",), "T59": ("post_edit_body_hint",),
 }
 
 
@@ -526,7 +527,7 @@ class DocNumbersTest(unittest.TestCase):
 
     def test_the_decision_records_say_the_same_counts_as_the_tables(self):
         counted = self.counted()
-        self.assertEqual(self.claim(self.decision_row("D-1099"), r"69/21 → (\d+)/(\d+)", "D-1099 ① 의 부품 합계"), (counted["shown"], counted["folded"]), "D-1099 ① 의 보임/접힘 합계가 3-2 표를 센 값과 다르다")
+        self.assertEqual(self.claim(self.decision_row("D-1099"), r"71/21 → (\d+)/(\d+)", "D-1099 ① 의 부품 합계"), (counted["shown"], counted["folded"]), "D-1099 ① 의 보임/접힘 합계가 3-2 표를 센 값과 다르다")
         self.assertEqual(self.claim(self.decision_row("D-1097"), r"결정표 (\d+)행", "D-1097 ① 의 결정표 행 수"), (counted["decision_rows"],), "D-1097 ① 의 결정표 행 수가 1절을 센 값과 다르다")
         self.assertEqual(self.claim(self.decision_row("D-1097"), r"개수 (\d+)행", "D-1097 ① 의 3-1 행 수"), (counted["source_rows"],), "D-1097 ① 의 3-1 표 행 수가 표를 센 값과 다르다")
         self.assertEqual(self.claim(self.decision_row("D-1090"), r"범위 칸 (\d+)곳", "D-1090 의 범위 칸 수"), (counted["decision_rows"],), "D-1090 ① 의 범위 칸 수가 1절을 센 값과 다르다")
@@ -549,7 +550,7 @@ class DocNumbersTest(unittest.TestCase):
         self.assertEqual((mine - base, new), (total, total), "D-1099 ③ 의 시험 id 수(새 기준 − 옛 기준·새 id)가 새 시험 수와 다르다")
 
     def test_the_counted_values_are_the_ones_the_old_sentences_said_so_the_check_is_not_an_empty_one(self):
-        self.assertEqual(self.counted(), {"states": 23, "with_parts": 18, "without_parts": 5, "shown": 46, "folded": 39, "decision_rows": 56, "source_rows": 31})
+        self.assertEqual(self.counted(), {"states": 24, "with_parts": 19, "without_parts": 5, "shown": 48, "folded": 39, "decision_rows": 58, "source_rows": 33})
 
 
 if __name__ == "__main__":
