@@ -378,6 +378,21 @@ class PersonalNumberTest(Base):
         for text in ("2025-12-03 에 썼어요", "29,900원 이었어요", "3–4문장", "v1.2.3", "총 12345개 중 678개", "1588-1234 고객센터"):
             self.ok(build(R.UserFacts(text)))
 
+    def test_in_a_text_with_very_many_lines_the_hit_is_the_whole_text_and_in_a_short_one_it_is_the_line(self):
+        """걸린 자리를 줄마다 다시 찾는 데는 줄 수 상한이 있다(`_MAX_LOCALIZE_LINES`) — 넘으면 글 전체가 걸린 자리다(느려지지 않고, 가리는 쪽으로 넓다)."""
+        many = ["가"] * (R._MAX_LOCALIZE_LINES + 1)
+        for kind, value in ((R.KIND_PERSONAL_NUMBER, RESIDENT), (R.KIND_LOCAL_PATH, WIN_PATH)):
+            text = "\n".join(many + [value])
+            self.assertEqual([(item.start, item.end) for item in R.check_user_text("x", text) if item.kind == kind], [(0, len(text))], kind)
+            few = "첫 줄\n" + value + "\n끝"
+            start = few.index(value)
+            self.assertEqual([(item.start, item.end) for item in R.check_user_text("x", few) if item.kind == kind], [(start, start + len(value))], kind)
+
+    def test_a_hit_that_needs_several_lines_together_is_the_whole_text_and_no_hit_is_none(self):
+        self.assertEqual(R._located("A\nB", lambda text: "A" in text and "B" in text), [(0, 3)])
+        self.assertEqual(R._located("A\nB", lambda text: "A" in text), [(0, 1)])
+        self.assertEqual(R._located("A\nB", lambda text: False), [])
+
 
 class ContactShapesTest(Base):
     """P4 — 전화번호·이메일 모양(이 갈래가 새로 만든 규칙). 걸리는 입력과 안 걸리는 이웃 입력을 함께 못박는다."""
@@ -560,6 +575,44 @@ class FailClosedTest(Base):
                 self.assertNoValue(self.BOOM, repr(refusal), str(refusal))
         self.assertIsNone(R.recheck(request))
 
+    def test_a_step_outside_the_checks_that_breaks_still_ends_in_a_refusal_without_the_breakage(self):
+        """점검이 아닌 단계(요청서 글을 짓는 함수·최종 점검 모음)가 고장 나도 예외를 내보내지 않고 거절 하나로 끝난다 — 어디에도 고장 문장이 없다."""
+        request = self.ok(build(R.UserFacts(self.TEXT)))
+
+        def boom(*args, **kwargs):
+            raise RuntimeError(self.BOOM)
+        with mock.patch.object(R, "assemble_prompt", side_effect=boom):
+            refusal = self.refused(build(R.UserFacts(self.TEXT)))
+            self.assertEqual([(item.kind, item.where) for item in refusal.problems], [(R.KIND_MATERIAL, "materials")])
+            self.assertNoValue(self.BOOM, repr(refusal), str(refusal), str(dataclasses.asdict(refusal)))
+        with mock.patch.object(R, "_final_problems", side_effect=boom):
+            refusal = R.recheck(request)
+            self.assertEqual([(item.kind, item.where) for item in refusal.problems], [(R.KIND_MATERIAL, "request")])
+            self.assertNoValue(self.BOOM, repr(refusal), str(refusal))
+            self.assertEqual(self.refused(build(R.UserFacts(self.TEXT))).kinds, (R.KIND_MATERIAL,))
+        self.assertIsNone(R.recheck(request))
+        self.ok(build(R.UserFacts(self.TEXT)))
+
+    def test_a_broken_value_check_leaves_the_value_out_instead_of_letting_it_in(self):
+        """앱이 채우는 칸(글감·키워드…)의 글자표 점검이 고장 나면 값을 통과시키지 않는다 — 비운 값 때문에 요청서가 안 만들어진다."""
+        class Broken:
+            def fullmatch(self, value):
+                raise RuntimeError(FailClosedTest.BOOM)
+        self.assertIsNone(R._shape("겨울", Broken(), 1, 5))
+        self.assertEqual(R._shape("겨울", R._NAME, 1, 5), "겨울")
+        with mock.patch.object(R, "_NAME", Broken()):
+            refusal = self.refused(build())
+            self.assertIn(R.KIND_MISSING, refusal.kinds)
+            self.assertNoValue(self.BOOM, repr(refusal), str(refusal))
+        self.ok(build())
+
+    def test_an_invisible_character_scan_that_had_to_skip_is_reported_as_a_text_too_long_to_read(self):
+        """저장소 점검(`check.garbage`)이 너무 길어 건너뛰었다고 알리면(요청서 상한보다 훨씬 큰 값이라 지금은 닿지 않는 길) 통과로 보지 않고 '너무 길어 읽지 않음' 으로 거절한다."""
+        with mock.patch.object(R.garbage, "scan", return_value=mock.Mock(skipped=True, findings=())):
+            self.assertEqual([(item.kind, item.where, item.start, item.end, item.number) for item in R.check_user_text("x", "평범한 글")], [(R.KIND_TEXT_TOO_LONG, "x", 0, 5, 5)])
+            self.assertIn("user_facts", [item.where for item in self.refused(build(R.UserFacts(self.TEXT))).of(R.KIND_TEXT_TOO_LONG)])
+        self.ok(build(R.UserFacts(self.TEXT)))
+
 
 class SafetyStopTest(Base):
     """P7 — 안전 판정이 '중지' 인 글감은 요청서를 만들지 않는다."""
@@ -631,6 +684,15 @@ class ImprovementItemsTest(Base):
         request = self.ok(build(R.UserAsk("  \n "), R.Improvements((intro_item(),))))
         self.assertEqual([spec.kind for spec in request.items], ["intro"])
         self.assertNotIn("사용자 부탁", request.text)
+
+    def test_a_length_item_without_heading_names_asks_for_the_front_line_and_one_with_names_does_not(self):
+        bare = self.ok(build(R.Improvements((length_item(headings=()), intro_item())), R.UserAsk("마무리를 짧게")))
+        self.assertEqual([spec.headings for spec in bare.items], [(), (), ()])
+        self.assertIn(f"소제목 줄은 '소제목: {R.NO_HEADING_TEXT}' 으로 쓰고 문단을 2–3개 더 쓰세요. 한 문단은 3–4문장, 300자 이내입니다.", bare.text)
+        self.assertNotIn("아래에 문단을 1–2개씩 더 쓰세요", bare.text)
+        named = self.ok(build(R.Improvements((length_item(), intro_item()))))
+        self.assertIn("소제목 「고르는 기준」, 「관리 방법」 아래에 문단을 1–2개씩 더 쓰세요.", named.text)
+        self.assertNotIn("소제목 줄은", named.text)
 
     def test_blocked_kinds_add_one_line_with_names_only(self):
         request = self.ok(build(R.BlockedKinds((rules.CODE_EXPERIENCE, rules.CODE_EXPERIENCE, rules.CODE_UNGROUNDED_NUMBER, "NOT_A_CODE", 5, None)), R.Improvements((length_item(),))))
@@ -833,6 +895,11 @@ class DeterminismAndTotalityTest(Base):
             self.assertIsInstance(repr(result), str)
             if isinstance(result, R.Request):
                 self.assertIsNone(R.recheck(result))
+
+    def test_scan_text_on_something_that_is_not_text_is_a_material_problem_at_that_place(self):
+        for value in (123, b"abc", None, ["가"], object()):
+            self.assertEqual(R.scan_text("topic", value), (R.Problem(R.KIND_MATERIAL, "topic"),), repr(type(value)))
+        self.assertEqual(R.scan_text("topic", "평범한 글"), ())
 
     def test_recheck_never_raises_and_finds_new_problems_in_the_final_text(self):
         request = self.ok(build(R.Improvements((intro_item(),))))
