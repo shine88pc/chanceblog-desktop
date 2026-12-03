@@ -357,6 +357,15 @@ class RateLimitTest(GeminiCase):
         bucket = self.bucket()
         self.assertEqual((bucket["backoff"], bucket["blocked_until"], bucket["block_kind"]), (0, "", ""))
 
+    def test_the_backoff_without_retry_after_stops_doubling_at_one_hour(self):
+        """5·10·20…초로 두 배씩 — 열한 번째부터는 1시간(3,600초)에서 멈춘다(상한이 없으면 하루를 넘게 쉰다)."""
+        self.gemini()
+        waits = []
+        for _ in range(14):
+            waits.append(self.guard.report(self.lease(), q.RATE_LIMITED, status=429).wait_seconds)
+            self.at(self.clock.now + timedelta(seconds=max(waits[-1] + 1, 121)))                           # 쉬는 시간이 끝나고 분 창도 비는 때까지
+        self.assertEqual(waits, [5, 10, 20, 40, 80, 160, 320, 640, 1280, 2560, 3600, 3600, 3600, 3600])
+
     def test_a_quota_exhausted_answer_blocks_for_24_hours_and_leaves_the_attempt_counts_as_they_were(self):
         self.gemini()
         lease = self.lease()

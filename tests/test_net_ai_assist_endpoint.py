@@ -290,6 +290,23 @@ class RedirectTest(unittest.TestCase):
                     self.assertEqual(bytes(first.sent).count(KEY.encode("ascii")), 1)
                     self.assertNotIn("evil.example.test", repr(error) + error.rendered().message, "서버가 알려 준 주소는 오류 글에 없다")
 
+    def test_a_post_is_never_sent_again_even_if_the_table_allowed_redirects(self):
+        """겹겹의 장치 가운데 'POST 는 이동을 따라가지 않는다' 한 겹만 따로 못박는다 — 표가 이동을 허용하도록(이동 2번) 바뀌고 같은 길에 GET 길까지 생겨도(그러면 길이 없어서 거절되는 셋째 겹도 사라진다)
+        POST 는 어떤 이동도 따라가지 않고 둘째 연결·둘째 키 전송이 없다. 첫째 겹(표의 이동 0)과 셋째 겹(GET 길이 표에 없음)은 `TableTest` 의 '길은 POST 하나·이동 0' 이 못박는다."""
+        base = endpoints.ENDPOINTS["ai_assist"]
+        post = base.routes[0]
+        routes = (post, dataclasses.replace(post, method="GET", content_type="", max_body=0))
+        table = dict(endpoints.ENDPOINTS, ai_assist=dataclasses.replace(base, max_redirects=2, routes=routes))
+        for status in (301, 302, 303, 307, 308):
+            with self.subTest(status=status):
+                first = ns.FakeSocket(ns.http_response(status, "Moved", headers=[("Location", url("gemini-3.8-flash"))]))
+                second = ns.FakeSocket(OK)
+                env = ns.Harness(self, sockets=[first, second], switches=SW)
+                with mock.patch.object(client, "ENDPOINTS", table):
+                    env, error = raised(self, harness=env)
+                self.assertEqual((error.code, len(env.dials), bytes(second.sent)), ("NET_RESPONSE_INVALID", 1, b""))
+                self.assertEqual(bytes(first.sent).count(KEY.encode("ascii")), 1)
+
     def test_a_redirect_without_exactly_one_location_is_refused(self):
         for label, reply in (("주소 없음", ns.http_response(302, "Found")), ("주소 둘", ns.http_response(302, "Found", headers=[("Location", "/a"), ("Location", "/b")]))):
             with self.subTest(label=label):
