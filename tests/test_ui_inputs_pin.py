@@ -8,10 +8,12 @@
   2) 문서 3-2 표(화면 상태마다 글 받는 부품의 이름·처음 보임 여부 — Qt 시험 `test_ui_qt_inputs_pin` 이 실제 화면과 맞춘다)의 칸 번호는 모두 결정표에 있는 번호다(글 검토의 T18–T25 는 INPUTS-2 가 채운다).
   3) 결정표에서 '숨김'·'제거' 로 정한 칸은 3-2 표에서 '처음 보임' 이 없음인 행에만 나온다 — 화면에 칸이 없다.
   4) 결정표의 모든 칸(숨김·제거 포함)은 3-2 표 어딘가에 번호가 있다 — 칸이 어디에 있는지(또는 왜 없는지) 모르는 결정은 없다.
+  5) 결정표 1절의 '사용자가 보는 문장' 칸은 앱이 실제로 보이는 글의 한 토막이다(고침 라운드 1 — 칸을 ' / ' 로 나눈 토막마다 글자표 `T`·사진 예시·키 칸 모양 안내의 부분 문자열).
 실제 블로그·키 값은 이 시험에 없다.
 """
 import ast
 import re
+import sys
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -201,6 +203,89 @@ class DecisionTableTest(unittest.TestCase):
     def test_the_decision_words_are_the_six_the_doc_names_and_each_is_used(self):
         self.assertEqual(set(self.decided.values()), set(WORDS))
         self.assertGreaterEqual(len(self.decided), 56, "범위 칸 전부가 결정표에 있다(T01–T17·T26–T57·갈라진 번호·U-14·P04)")
+
+
+# ---- 결정표 문장 ↔ 앱 글자(고침 라운드 1) --------------------------------------------------------------------------------------------------
+SAME_AS_ABOVE = "〃"                                   # 위 행과 같다는 표시 — 문장이 아니다
+
+
+def app_texts():
+    """앱이 화면에 보이는 글의 모음 — 글자표 `T` 의 값 전부 + 사진 종류별 예시('이 사진은 무엇인가요?' 칸 안 흐린 글) + 서비스 키 칸의 모양 안내(`모양: …`). 순수 모듈만 읽는다(PySide6 없이 돈다)."""
+    source = str(ROOT / "src")
+    if source not in sys.path:
+        sys.path.insert(0, source)
+    from chanceblog_desktop.service import connections
+    from chanceblog_desktop.ui.core import photo_rules
+    from chanceblog_desktop.ui.core.text import T
+    found = [str(value) for value in T.values()]
+    found += [T["pho_subject_example"].format(example=example) for example in (*photo_rules.EXAMPLES.values(), photo_rules.EXAMPLE_DEFAULT)]
+    found += [T["keys_reg_shape"].format(example=field.example) for purpose in connections.PURPOSES.values() for field in purpose.fields]
+    return found
+
+
+def norm_text(text):
+    """대조용 최소 정규화 — 따옴표 모양(‘’ → ')·`{기준 지역}`·글자표의 `{limit}` 같은 칸 자리·숫자·여러 칸 공백만 맞춘다. 낱말이 다르면 같다고 보지 않는다(숫자는 '#' 로 맞추니 숫자 자체는 못 지킨다)."""
+    text = text.replace("‘", "'").replace("’", "'").replace("{기준 지역}", "{region}")
+    text = re.sub(r"\{(?:limit|count|n|max|min)\}", "#", text)
+    text = re.sub(r"\d[\d,]*", "#", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def sentence_pieces(tables):
+    """결정표(1절)의 '사용자가 보는 문장' 칸 → [(번호, 조각)]. 조각 = 칸을 ' / ' 로 나눈 토막이고 앞의 '이름표 — ' 는 뗀다. '〃' 와 통째로 괄호인 설명(칸이 없다·보이지 않음·미리 들어 있어요)은 앱 글이 아니라서 뺀다."""
+    found = []
+    for heading, rows in tables.items():
+        if not re.match(r"1-\d\.", heading):
+            continue
+        for cells in rows:
+            sentence = cells[5]
+            if sentence == SAME_AS_ABOVE or (sentence.startswith("(") and sentence.endswith(")")):
+                continue
+            found += [(cells[0], re.sub(r"^[^—]{1,30} — ", "", piece.strip())) for piece in sentence.split(" / ")]
+    return found
+
+
+def missing_pieces(pieces, shown):
+    """앱 글자 어디에도 부분 문자열로 없는 조각들(번호, 조각). `shown` 은 `norm_text` 를 거친 앱 글자의 목록이다."""
+    missing = []
+    for number, piece in pieces:
+        probe = norm_text(piece)
+        if not any(probe in text for text in shown):
+            missing.append((number, piece))
+    return missing
+
+
+class DecisionSentenceTest(unittest.TestCase):
+    """결정표의 '사용자가 보는 문장' 칸이 앱의 실제 글자와 같은지(S 검증 F1·Q R5 — 표에 적은 문장이 앱에 없던 행이 있었다: P04·T34-Blogger·T27·U-14 …)."""
+
+    def setUp(self):
+        self.pieces = sentence_pieces(doc_tables())
+        self.texts = [norm_text(text) for text in app_texts()]
+
+    def test_every_piece_of_the_sentence_column_is_a_substring_of_a_real_app_text(self):
+        self.assertGreaterEqual(len(self.pieces), 45, "비어 있는 시험이 아니다")
+        self.assertEqual(missing_pieces(self.pieces, self.texts), [], "표의 문장이 앱 글자에 없다 — 앱의 글자(`ui/core/*_text.py`)를 그대로 옮겨 적고, 앱 글자를 고쳤다면 표도 같이 고쳐요")
+
+    def test_the_rows_the_s_review_found_wrong_are_in_the_checked_set(self):
+        """한때 앱 글자와 달랐던 행이 검사 대상에서 빠지지 않게 못박는다('〃'·괄호 설명으로 바꿔 검사를 피하는 길 막기)."""
+        checked = {number for number, _piece in self.pieces}
+        for number in ("T12", "T27", "U-14", "P04", "T34-네이버", "T34-Blogger", "T34-GitHub", "T36", "T37", "T38", "T39", "T40", "T42", "T44", "T52", "T53", "T54"):
+            self.assertIn(number, checked, f"{number} 의 문장 칸이 검사에서 빠졌다")
+
+    def test_changing_one_sentence_turns_the_check_red(self):
+        """시험 자체의 시험 — 어느 조각이든 한 글자만 바꾸면, 앱에 없는 새 문장을 적으면 그 행이 빨강이 된다(항상 초록인 시험이 아니다)."""
+        for index, (number, piece) in enumerate(self.pieces):
+            changed = list(self.pieces)
+            changed[index] = (number, piece[:-1] + ("가" if not piece.endswith("가") else "나"))
+            self.assertEqual([found[0] for found in missing_pieces(changed, self.texts)], [number], f"{number} 의 문장을 바꿨는데 빨강이 되지 않았다")
+        self.assertEqual(missing_pieces([("T99", "이 문장은 앱 어디에도 없는 문장이에요")], self.texts), [("T99", "이 문장은 앱 어디에도 없는 문장이에요")])
+
+    def test_only_the_quote_shape_digits_and_blanks_are_forgiven_not_words(self):
+        """정규화가 너그러워지는 것을 막는다 — 따옴표 모양·숫자·공백은 봐주고 낱말을 빼거나 바꾸면 빨강."""
+        shown = [norm_text("이 Seed 에서 만든 후보를 골라요(20개까지). 없으면 ‘직접 추가’ 를 눌러요.")]
+        self.assertEqual(missing_pieces([("A", "이 Seed 에서 만든 후보를 골라요(30개까지).  없으면 '직접 추가' 를 눌러요.")], shown), [])
+        self.assertNotEqual(missing_pieces([("A", "이 Seed 에서 만든 후보를 골라요(20개까지). 없으면 직접 추가를 눌러요.")], shown), [])
+        self.assertNotEqual(missing_pieces([("A", "이 Seed 에서 만든 후보를 골라요(20개까지). 없으면 ‘직접 추가’ 를 눌러요. 끝")], shown), [])
 
 
 if __name__ == "__main__":
