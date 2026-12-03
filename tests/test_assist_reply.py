@@ -213,6 +213,15 @@ class ReadingStatusTest(Base):
             self.assertEqual(self.read(GOOD, local_paths=local_paths).status, RP.STATUS_OK)
         self.assertEqual(self.read(GOOD, profile=object()).counts.proposals, 2)
 
+    def test_a_reader_that_breaks_midway_closes_as_unreadable_and_says_nothing_about_the_breakage(self):
+        boom = "BOOM_" + "읽기고장"
+        with mock.patch.object(RP, "_read", side_effect=RuntimeError(boom)):
+            reading = self.read(GOOD)
+        self.assertEqual((reading.status, reading.proposals, reading.ok, reading.expected), (RP.STATUS_UNREADABLE, (), False, (1, 2)))
+        self.assertNotIn(boom[:8], repr(reading))
+        self.assertNotIn(boom[:8], str(dataclasses.asdict(reading)))
+        self.assertEqual(self.read(GOOD).status, RP.STATUS_OK)                                    # 고장을 풀면 같은 답이 읽힌다
+
 
 class MarkerPolicyTest(Base):
     """표지 우회 — 모두 안전한 쪽으로 닫힌다. 어떤 경우에도 '끝 표지로 닫힌 덩어리' 만 선택할 수 있다."""
@@ -293,6 +302,11 @@ class MarkerPolicyTest(Base):
         reading = self.read(text)
         self.assertEqual((reading.status, reading.proposals), (RP.STATUS_UNREADABLE, ()))
         self.assertNotes(reading, [(RP.NOTE_ECHO, 1), (RP.NOTE_ECHO, 2)])
+
+    def test_nothing_at_all_is_not_an_echo_and_only_the_format_example_lines_are(self):
+        self.assertFalse(RP._is_echo([]))
+        self.assertFalse(RP._is_echo(["문단: " + PARAS[0]]))
+        self.assertTrue(RP._is_echo(["소제목: (소제목 이름)", "문단: (문단)"]))
 
     def test_blocks_with_nothing_inside_are_not_read(self):
         reading = self.read("[[보완 1]]\n[[끝 1]]\n[[보완 2]]\n\n[[끝 2]]")
@@ -392,6 +406,10 @@ class ShapePolicyTest(Base):
             self.assertEqual([item.selectable for item in reading.proposals], [False, True], lines)
         reading = self.read(blk(1, "소제목: " + HEADINGS[0], "목록: " + PARAS[0]) + "\n" + GOOD2)
         self.assertEqual((self.issues(reading), reading.counts.selectable), ([], 2))                          # 분량 보완은 목록도 쓸 수 있다
+        block = reading.proposals[0].blocks[0]
+        self.assertEqual((block.paragraphs, block.items), ((), (PARAS[0],)))                                  # 문단 줄과 목록 줄은 따로 읽힌다
+        block = self.read(blk(1, "소제목: " + HEADINGS[0], "문단: " + PARAS[0], "목록: " + PARAS[1])).proposals[0].blocks[0]
+        self.assertEqual((block.paragraphs, block.items), ((PARAS[0],), (PARAS[1],)))
         reading = self.read(blk(1, "소제목: 「" + HEADINGS[0] + "」", "문단: " + PARAS[0]) + "\n" + GOOD2)
         self.assertEqual((self.issues(reading), reading.proposals[0].blocks[0].heading), ([], HEADINGS[0]))   # 요청서가 감싼 「」 를 되풀이해도 이름으로 읽는다
 

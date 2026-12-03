@@ -207,6 +207,18 @@ class FakeProviderLapTest(unittest.TestCase):
         self.assertEqual([item.kind for item in reading.proposals], [R.IMP_LENGTH, R.IMP_INTRO, R.IMP_STRUCTURE, R.IMP_TITLE, R.IMP_TIMING, R.IMP_FREE])
         self.assertEqual([item.metric for item in reading.proposals][:5], ["length_chars", "intro_keyword", "heading_count", "title_count", "timing"])
 
+    def test_an_ok_lap_for_items_that_name_no_headings_takes_the_front_heading_line(self):
+        """소제목 이름을 하나도 모르는 요청서(분량 보완·사용자 부탁만 있는 경우)에서는 가짜 AI 도 `소제목: (없음)` 앞머리 줄로 쓰고, 읽는 쪽도 그 모양을 받아들인다."""
+        bare = R.Improvement(R.IMP_LENGTH, metric="length_chars", measured=1420, target_low=1880, target_high=2600, add=460, paragraph_max=300)
+        request = R.build_request([make_info(), R.Improvements((bare, INTRO)), R.UserAsk(ASK)])
+        self.assertIsInstance(request, R.Request, getattr(request, "problems", None))
+        self.assertEqual([spec.headings for spec in request.items], [(), (), ()])
+        result = P.ask_once(P.FakeAssistant("ok"), request)
+        self.assertIsInstance(result, P.Answer)
+        self.assertEqual(result.text.count("소제목: " + R.NO_HEADING_TEXT), 3)
+        reading = RP.read_answer(result.text, request)
+        self.assertEqual([(item.kind, item.selectable, item.issues) for item in reading.proposals], [(R.IMP_LENGTH, True, ()), (R.IMP_INTRO, True, ()), (R.IMP_FREE, True, ())])
+
     def test_the_provider_is_asked_once_even_when_the_answer_is_bad(self):
         for mode in ("ok", "truncated", "blocked", "malformed", "empty", "raise"):
             with self.subTest(mode=mode):
