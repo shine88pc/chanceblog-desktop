@@ -9,7 +9,7 @@
   5) 점검표 지표 15개의 이름·'AI 도움' 구분이 표와 3절에서 같고, 기준 숫자를 문서에 복제하지 않았다.
   6) 요청서 문서의 고정 지침 일곱·출력 표지·보내기 전 점검 P0–P8·실패 문장 표가 있다.
   7) 문서가 코드에 대해 하는 말(이름이 있다·경로가 있다·폴더가 없다)이 지금 소스 나무와 맞는다 — 코드가 생기면 이 시험이 알려 문서를 함께 고치게 한다.
-  8) 구현 갈래(AI-1a·AI-1b·AI-1c·관문 강화 AI-4)가 병합돼 짝 파일이 생기면, 그 갈래가 맡은 행·문서의 '구현 전·계획이다·새로 만든다' 문장이 사실대로 고쳐졌는지 파일:줄 로 알려 준다(AI-4 의 짝 파일은 `service/reply_gate.py` 이고 이 나무에 이미 병합돼 있다).
+  8) 구현 갈래(AI-1a·AI-1b·AI-1c·관문 강화 AI-4)가 병합돼 짝 파일이 생기면, 그 갈래가 맡은 행·문서의 '구현 전·계획이다·새로 만든다' 문장이 사실대로 고쳐졌는지 파일:줄 로 알려 준다(AI-4 의 짝 파일은 `service/reply_gate.py`, AI-1a 의 짝 파일은 `content/quality.py` 이고 둘 다 이 나무에 병합돼 있다).
   9) 승인 경계 문장과 사용자에게 약속하는 문장은 글자 그대로 못 박는다 — 바꾸려면 근거(운영자 승인)와 함께 이 시험의 값도 고친다.
   10) 관문 강화(AI-4)가 병합된 사실이 문서와 맞는다 — 문서가 '관문 함수 구현됨' 이라고 하는 곳에는 두 모듈과 공개 이름이 있고, '어느 화면·흐름에도 연결되지 않았다' 고 하는 곳에는 `reply_gate` 를 쓰는 소스가 없다(문법 나무로 센다).
       AI-1b·AI-1c(·AI-2b)가 병합돼 연결 코드가 생기면 이 시험이 빨개져 고칠 문장을 파일:줄 로 알려 준다(AI-0 시험은 AI-4 를 몰랐다 — Ai4GateFactsTest 가 그 틈을 메운다).
@@ -55,7 +55,7 @@ ROW_LANES = {
     "D-1100": ("AI-1a", "AI-1b", "AI-1c"), "D-1101": ("AI-1b", "AI-1c"), "D-1102": ("AI-1b",), "D-1103": ("AI-1c",), "D-1104": ("AI-1c",),
     "D-1105": ("AI-1b", "AI-1c"), "D-1106": ("AI-1a",), "D-1107": ("AI-1b", "AI-4"), "D-1108": ("AI-1b", "AI-1c"), "D-1109": ("AI-1c",),
 }
-LANE_PAIR_FILES = {"AI-1a": "content/quality.py", "AI-1b": "assist/request.py", "AI-4": "service/reply_gate.py"}      # AI-4(관문 강화)는 이 나무에 병합돼 짝 파일이 있다 — 문서가 'AI-4 구현 전' 이라고 말하면 빨강
+LANE_PAIR_FILES = {"AI-1a": "content/quality.py", "AI-1b": "assist/request.py", "AI-4": "service/reply_gate.py"}      # AI-4(관문 강화)와 AI-1a(점검표)는 이 나무에 병합돼 짝 파일이 있다 — 문서가 'AI-4·AI-1a 구현 전' 이라고 말하면 빨강
 AI_1C_LABEL = "AI 자동 보완"                        # AI-1c(화면)는 짝 파일 이름을 모른다 — 화면 글자(체크박스 이름)가 소스의 문자열로 생기면 만들어진 것으로 본다
 LANE_EVIDENCE = {"AI-1a": "content/quality.py", "AI-1b": "assist/request.py", "AI-1c": "소스에 화면 글자 `AI 자동 보완`", "AI-4": "service/reply_gate.py"}
 STALE_ENDS = "구현 전|계획이다|새로 만든다"
@@ -173,7 +173,7 @@ ANTONYMS = (
 )
 
 # 인용한 이름 가운데 지금 소스에 없어도 되는 것 — 이유가 있는 것만
-PLANNED_FILES = ("content/quality.py", "ui/core/quality_text.py", "assist/request.py", "assist/reply.py")      # 구현 갈래가 만들 파일(문서가 '새로 만든다' 로 적은 것)
+PLANNED_FILES = ("assist/request.py", "assist/reply.py")      # 구현 갈래가 만들 파일(문서가 '새로 만든다' 로 적은 것) — 점검표 갈래(AI-1a)가 병합돼 `content/quality.py`·`ui/core/quality_text.py` 는 이제 있는 파일이어야 한다
 ALLOWED_MISSING_NAMES = {
     "NullAssistant": "구현 갈래 AI-1b 가 assist/ 와 함께 처음 만든다(ARCHITECTURE 7절)",
     "naver_life_tips_ko": "클라우드 저장소 pipeline/profiles 의 프로필 이름(앱 소스에 없다 — 2026-12-03 확인)",
@@ -567,9 +567,9 @@ class DecisionRowsTest(unittest.TestCase):
         for number in NEW_IDS:
             self.assertIn("2026-12-03", found[number][:30])
         # D-1110 이후는 다른 갈래(AI-2·AI-3·AI-4)의 번호다 — 이 묶음의 문서가 그 번호를 이미 있는 것처럼 인용하지 않는다.
-        # 예외는 이미 병합돼 행이 있는 번호(D-1116 — 관문 강화 AI-4)뿐이고, 그 행은 정확히 한 번 있어야 인용할 수 있다
+        # 예외는 이미 병합돼 행이 있는 번호(D-1116 — 관문 강화 AI-4, D-1117 — 점검표 AI-1a)뿐이고, 그 행은 정확히 한 번 있어야 인용할 수 있다
         later = re.compile(r"D-11(1\d)\b")
-        merged = {"D-1116": "관문 강화(AI-4)"}
+        merged = {"D-1116": "관문 강화(AI-4)", "D-1117": "글 품질 점검표(AI-1a)"}
         _, order = decision_rows()
         for number, lane in merged.items():
             self.assertEqual(order.count(number), 1, f"{number}({lane}) 행이 정확히 한 번 있어야 이 묶음의 문서가 인용할 수 있다")
@@ -1419,7 +1419,7 @@ D1116_OVERRIDE_HEAD = "⑦ D-1107 ⑤ 를 덮는다"
 D1116_OVERRIDE_PARTS = (NAVER_PROMISE, "이 갈래가 하지 않았다", "이 행이 덮으며", "새 결정으로 정한다")
 # AI_QUALITY 4절에서 '지금 어디에 있나' 칸이 관문 함수가 표를 건다고 현재형으로 말하는 줄 — (줄 머리, 같은 칸에 붙어 있어야 하는 말)
 QUALITY_GATE_ROWS = (
-    ("| 6 AI 흘림 | ", "이 표는 관문 함수(`check_ai_reply`) 안에서만 쓰이고 관문 함수는 어느 화면·흐름에도 연결되지 않았다"),
+    ("| 6 AI 흘림 | ", "이 표는 관문 함수(`check_ai_reply`)와 점검표 계산(`content/quality.py` 의 6번 — 참고 신호)에서만 쓰이고 관문 함수는 어느 화면·흐름에도 연결되지 않았다"),
     ("| 10 제목 | ", "제목 글에 이 표와 사용자의 `forbidden_phrases` 를 합쳐 건다. 관문 함수는 아직 어느 화면·흐름에도 연결되지 않았다"),
 )
 NUMBER_CONDITION = "요청서에 없던 숫자는 부르는 쪽이 `grounded_numbers`(요청서 재료에 있던 숫자)를 줄 때만 본다"
@@ -1519,11 +1519,11 @@ class Ai4GateFactsTest(unittest.TestCase):
                 self.assertEqual(source_references(source, "reply_gate", ("check_ai_reply",)), [], source)
 
     def test_the_rule_tables_are_used_only_by_the_gate_function(self):
-        """AI_QUALITY 4절 6번 줄의 '이 표는 관문 함수 안에서만 쓰이고' — 표 모듈(content/quality_rules.py)을 가져오는 소스가 관문 함수 파일 하나뿐이다."""
-        sentence = "이 표는 관문 함수(`check_ai_reply`) 안에서만 쓰이고"
+        """AI_QUALITY 4절 6번 줄의 '이 표는 관문 함수와 점검표 계산에서만 쓰이고' — 표 모듈(content/quality_rules.py)을 가져오는 소스가 관문 함수 파일과 점검표 계산 파일(AI-1a) 둘뿐이다."""
+        sentence = "이 표는 관문 함수(`check_ai_reply`)와 점검표 계산(`content/quality.py` 의 6번 — 참고 신호)에서만 쓰이고"
         self.assertIn(sentence, read("docs/AI_QUALITY.md"), "AI_QUALITY 4절 6번 줄의 문장이 바뀌었다 — 이 시험의 문장을 함께 고친다")
         users = gate_users("quality_rules")
-        self.assertEqual(sorted(users), ["service/reply_gate.py"], f"docs/AI_QUALITY.md:{line_of('docs/AI_QUALITY.md', sentence)}: '표는 관문 함수 안에서만 쓰인다' 고 말하는데 표 모듈을 쓰는 파일이 달라졌다({sorted(users)}) — 문장을 사실대로 고친다")
+        self.assertEqual(sorted(users), ["content/quality.py", "service/reply_gate.py"], f"docs/AI_QUALITY.md:{line_of('docs/AI_QUALITY.md', sentence)}: '표는 관문 함수와 점검표 계산에서만 쓰인다' 고 말하는데 표 모듈을 쓰는 파일이 달라졌다({sorted(users)}) — 문장을 사실대로 고친다")
 
     def test_the_gate_judges_one_answer_alone_and_never_reaches_the_similarity_check(self):
         """AI_QUALITY 4절 9번 줄의 '답 하나만 보고 원래 글·최근 글과 견주지 않으며' — 두 모듈이 유사도 검사(check/similarity)를 가져오지 않고 관문 함수의 인자에 다른 글을 받는 칸이 없다."""

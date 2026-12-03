@@ -1210,7 +1210,7 @@ class ExistingVerdictsUnchangedTest(unittest.TestCase):
 
 class DecisionRowTest(unittest.TestCase):
     """결정 행 D-1117 이 코드의 숫자·표와 같은 말을 한다 — 행을 고치거나 코드의 표를 고치면 어느 한쪽이 빨개진다(문서와 코드가 따로 늙지 않게). 읽는 문서는 `docs/DECISIONS.md` 뿐이다
-    (정본 문서 AI_QUALITY 는 AI-0 가지에만 있어 이 시험이 읽지 않는다)."""
+    (정본 문서 AI_QUALITY 와 이 행이 따로 늙는 일은 `tests/test_ai_writing_docs.py` 가 맡아 이 시험은 그 문서를 읽지 않는다)."""
 
     DECISIONS = ROOT / "docs" / "DECISIONS.md"
     AI_NAMES = {1: "분량", 2: "구조", 3: "도입부", 4: "되풀이", 5: "글 모양", 6: "AI 흘림", 7: "지어내지 않기", 8: "단정", 9: "비슷함", 10: "제목", 11: "말투", 12: "시기", 13: "사용자 사실", 14: "비밀", 15: "AI 표시"}
