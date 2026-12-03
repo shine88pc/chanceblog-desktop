@@ -6,6 +6,8 @@
 용도(use) 이름은 `capabilities.NET_USES` 와 같은 이름이다. `pages_branch` 는 git 이 접속하므로 이 표에 없다. `blogger_read` 와 `blogger_draft` 는 같은 호스트의 다른 방법이라 표가 둘이다.
 업데이트 확인(`update_check`)의 길은 UPDATE 갈래가 **확정**했다(D-790): 호스트 `github.com` 한 곳, 길은 앱 저장소(`EXPECTED_OWNER` 한 상수 + 저장소 이름 상수)의 릴리스 길 둘뿐이다 — 최신 릴리스의 매니페스트·서명 파일과 태그가 정해진 릴리스의 자산.
 자산은 다른 호스트(`release-assets.githubusercontent.com`)로 넘어가므로 이동을 최대 3번까지 열고 그 호스트 하나만 허용한다. 이 용도만 `User-Agent` 에 버전을 싣지 않는다(`send_version=False` — 제품 이름뿐).
+AI 보조(`ai_assist`, AI-2a·D-1110)는 호스트 한 곳(`generativelanguage.googleapis.com`)·길 하나(모델 이름 표에 든 모델의 `generateContent` 한 가지, POST)이고 이동은 거절한다(기본 0).
+키는 토큰 자리(`bearer=`)로 받되 `Authorization: Bearer` 가 아니라 길의 `key_header`(허용 목록 `KEY_HEADER_NAMES` — `x-goog-api-key` 하나뿐)로 나간다. 다른 길은 이 칸이 비어 있어 요청 바이트가 한 글자도 달라지지 않는다.
 """
 from __future__ import annotations
 
@@ -34,6 +36,16 @@ ASSET_PATH = RELEASE_BASE + r"/download/v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9
 RELEASE_ASSET_HOST = "release-assets.githubusercontent.com"    # 릴리스 자산을 실제로 내려주는 호스트(github.com 이 넘겨 준다)
 MAX_UPDATE_FILE = 200 * MIB                 # 업데이트 파일 하나의 상한(매니페스트의 `size` 도 같은 상한이다)
 UPDATE_DOWNLOAD_SECONDS = 600.0             # 내려받기 전체 시간(10분)
+# AI 보조(`ai_assist`, AI-2a, 결정 D-1110·D-1111) — Gemini 에 요청 내용(주제·키워드·적어 둔 사실 등, 글 문장은 넣지 않는다)을 보내 보완 글을 받는 길의 상수들
+KEY_HEADER_NAMES = ("x-goog-api-key",)      # 키를 `Authorization: Bearer` 대신 실어도 되는 머리글 이름의 허용 목록(소문자 정확히 일치) — 이 하나뿐이다. 표 검사(`table_problems`)와 요청 계획(`client._plan`)이 둘 다 지킨다
+AI_ASSIST_HOST = "generativelanguage.googleapis.com"
+# 모델 이름 표 — 공식 문서(가격·모델 쪽, 읽은 날 2026-12-03)에서 '무료 단계에서 글을 만드는 모델' 가운데 안정(Stable) 표시가 있는 넷에, 안정 표시는 없지만 무료이고 미리보기·폐기 표시도 없는 `gemini-2.5-flash-lite` 를 더해 적었다(설계서의 표는 셋뿐이라 '모델 이름은 공식 가격 문서에서 다시 확인' 하기로 한 대로 이 다섯 모두 공식 문서에서 정했다. 미리보기·별칭·무료가 아닌 모델, 안정 표시가 없고 청구 문구가 모호한 `gemini-4-hydrogen` 은 뺐다 — D-1110). 표 밖 이름은 연결 전에 거절된다.
+# 모델 이름이 바뀌면 이 줄과 시험(`test_net_ai_assist_endpoint`)을 함께 고치는 코드 변경이다 — 표가 낡으면 거절되는 쪽(안전한 쪽)으로 어긋난다.
+AI_ASSIST_MODELS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")
+AI_ASSIST_PATH = "/v1beta/models/(?:" + "|".join(re.escape(name) for name in AI_ASSIST_MODELS) + "):generateContent"      # 정규식 글 — 표에 든 모델 다섯 중 하나의 `generateContent` 뿐
+MAX_AI_REQUEST = 64 * KIB                   # 보내는 본문 상한(요청 내용과 지시)
+MAX_AI_RESPONSE = 256 * KIB                 # 받는 본문 상한
+AI_ASSIST_TIMEOUT = 90.0                    # 요청 하나의 총 시간 — 글을 만드는 데 걸리는 시간을 감안해 다른 용도(30초)보다 길다(마감 감시가 강제한다)
 
 NUMBER = r"[0-9]{1,25}"           # 블로그·글 번호 — 숫자만
 CACHE_BUSTER = re.compile(r"app(?:-[0-9]{1,3})?")      # 공개 사이트 질의 `cb` 의 값 — 설계서는 `app` 고정이었지만 vendor 확인 도구가 시도마다 `app-<시도 번호>` 로 바꿔 보낸다(실측: `f"{token}-{tries}"`)
@@ -52,6 +64,7 @@ class Route:
     content_type: str = ""           # 본문이 있는 길의 고정 Content-Type
     max_body: int = 0                # 보내는 본문의 상한(바이트) — 0 이면 본문 없음
     download: bool = False           # `request_to_file` 로 내려받아도 되는 길
+    key_header: str = ""             # 비어 있지 않으면 키(`bearer` 자리의 값)를 `Authorization: Bearer` 대신 이 이름의 머리글로 보낸다 — `KEY_HEADER_NAMES` 의 이름만, `bearer=True` 인 길에서만(AI-2a). 비어 있으면 기존 그대로
 
     def matches(self, path):
         """요청 길이 이 길과 전체가 같은가(고정 길은 글이 정확히 같고, 모양이 있는 길은 정규식 전체 일치)."""
@@ -129,6 +142,13 @@ ENDPOINTS = {
         routes=_routes(Route("POST", re.compile(_BLOGGER_POST), "/blogger/v3/blogs/<번호>/posts", bearer=True, query=(("isDraft", "true"),),
                              content_type="application/json; charset=UTF-8", max_body=1 * MIB)),
     ),
+    # AI 보조(AI-2a, D-1110) — Gemini 에 요청 내용(글 문장은 넣지 않는다)을 보내 보완 글을 받는다(쓰기 한 가지: JSON 본문 64 KiB 이하·답 256 KiB 이하). 이동 거절(기본 0)·자체 재시도 0·총 시간 90초.
+    # 키는 `x-goog-api-key` 로 나간다(`Authorization` 이 아니다). 길이 표에 있다고 열리는 것이 아니다 — 스위치 `NET_AI_ASSIST` 가 꺼져 있으면 관문(`require_net`)에서 끝난다(켜는 것은 별도 번호).
+    "ai_assist": Endpoint(
+        use="ai_assist", host=AI_ASSIST_HOST, accept="application/json", max_response=MAX_AI_RESPONSE, label="AI 보조", total_timeout=AI_ASSIST_TIMEOUT,
+        routes=_routes(Route("POST", re.compile(AI_ASSIST_PATH), "/v1beta/models/<모델>:generateContent", bearer=True, key_header="x-goog-api-key",
+                             content_type="application/json; charset=UTF-8", max_body=MAX_AI_REQUEST)),
+    ),
 }
 
 HOST_PATTERN = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")      # 끝의 점·포트·사용자 정보·비 ASCII·대문자 없음
@@ -173,6 +193,8 @@ def table_problems(table=None):
                 problems.append(f"{key}: POST 에 본문 한도·종류가 없다")
             if route.bearer and endpoint.host.endswith(".github.io"):
                 problems.append(f"{key}: 공개 사이트에는 토큰을 붙이지 않는다")
+            if route.key_header and (route.key_header not in KEY_HEADER_NAMES or not route.bearer or endpoint.host != AI_ASSIST_HOST):
+                problems.append(f"{key}: 키 머리글은 허용 목록의 이름이어야 하고 토큰을 붙이는 길의 AI 보조 호스트에서만 쓴다")
             if not route.path_text().startswith("/"):
                 problems.append(f"{key}: 길 모양이 / 로 시작하지 않는다")
     return problems
@@ -206,5 +228,5 @@ def user_agent(version, *, versioned=True):
     return USER_AGENT_PREFIX + str(version) if versioned else USER_AGENT_NAME
 
 
-__all__ = ["CACHE_BUSTER", "CONNECT_TIMEOUT", "ENDPOINTS", "Endpoint", "IO_TIMEOUT", "MAX_BEARER_CHARS", "MAX_HEADER_BYTES", "MAX_URL_CHARS", "MANIFEST_PATH", "ASSET_PATH", "MAX_UPDATE_FILE", "PLACEHOLDER_USES", "RELEASE_ASSET_HOST", "RELEASE_BASE", "RELEASE_REPO", "Route", "SEGMENT", "SITE_PATH", "TOTAL_TIMEOUT", "UPDATE_DOWNLOAD_SECONDS", "USER_AGENT_NAME", "USER_AGENT_PREFIX", "app_version", "table_problems", "url_for", "user_agent",
+__all__ = ["AI_ASSIST_HOST", "AI_ASSIST_MODELS", "AI_ASSIST_PATH", "AI_ASSIST_TIMEOUT", "CACHE_BUSTER", "CONNECT_TIMEOUT", "ENDPOINTS", "Endpoint", "IO_TIMEOUT", "KEY_HEADER_NAMES", "MAX_AI_REQUEST", "MAX_AI_RESPONSE", "MAX_BEARER_CHARS", "MAX_HEADER_BYTES", "MAX_URL_CHARS", "MANIFEST_PATH", "ASSET_PATH", "MAX_UPDATE_FILE", "PLACEHOLDER_USES", "RELEASE_ASSET_HOST", "RELEASE_BASE", "RELEASE_REPO", "Route", "SEGMENT", "SITE_PATH", "TOTAL_TIMEOUT", "UPDATE_DOWNLOAD_SECONDS", "USER_AGENT_NAME", "USER_AGENT_PREFIX", "app_version", "table_problems", "url_for", "user_agent",
            "valid_host"]
