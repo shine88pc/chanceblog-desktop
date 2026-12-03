@@ -143,6 +143,13 @@ class SimilarTest(unittest.TestCase):
         item = self.similar((many,))
         self.assertEqual((item.state, item.reason, q.NOTE_OTHERS_SKIPPED in item.notes), (UNKNOWN, q.REASON_NO_OTHER_POSTS, True))
 
+    def test_another_post_with_exactly_the_paragraph_limit_is_still_compared(self):
+        """변이 B9b(다른 글 쪽 경계 > 를 >=) 가 첫 시험에서 안 잡혔다 — 이 글 쪽 경계는 있었고 다른 글 쪽은 '넘는 글'만 있었다."""
+        edge = similarity.Comparable("다른 제목", "\n\n".join("나" for _ in range(q.MAX_PARAGRAPHS_COMPARED)))
+        item = self.similar((edge,))
+        self.assertNotEqual(item.state, UNKNOWN)
+        self.assertEqual((item.measure("compared"), item.measure("skipped"), q.NOTE_OTHERS_SKIPPED in item.notes), (1, 0, False))
+
     def test_it_is_the_same_for_every_kind_of_post(self):
         for kind in (NAVER, PAGES, BLOGGER):
             with self.subTest(kind=kind):
@@ -435,6 +442,19 @@ class FactEqualityTest(unittest.TestCase):
         first = self.facts(body, *facts)
         random.Random(3).shuffle(facts)
         self.assertEqual(self.facts(body, *facts), first)
+
+    def test_the_cut_keeps_the_first_of_the_sorted_sentences_and_leaves_out_the_last(self):
+        """변이 B24(잘라낼 때 앞 대신 뒤를 남김)가 첫 시험에서 안 잡혔다 — '몇 개'만 보았지 '어느 것'인지는 보지 않았다. 접은 글을 정렬한 차례로 앞 `MAX_USER_SENTENCES` 개를 따진다."""
+        facts = [f"사실 문장 {S.sentence(index)}" for index in range(q.MAX_USER_SENTENCES + 1)]
+        self.assertEqual(len({claims.flat(item) for item in facts}), len(facts))
+        ordered = sorted(facts, key=claims.flat)
+
+        def body_without(skipped):
+            return S.paragraph(3) + " " + " ".join(item for item in ordered if item != skipped)
+        item = self.facts(body_without(ordered[-1]), *facts)
+        self.assertEqual((item.state, item.measure("given"), item.measure("missing"), q.NOTE_FACTS_TRIMMED in item.notes), (OK, q.MAX_USER_SENTENCES, 0, True))
+        item = self.facts(body_without(ordered[0]), *facts)
+        self.assertEqual((item.state, item.level, item.measure("given"), item.measure("missing")), (LACKING, WARN, q.MAX_USER_SENTENCES, 1))
 
     def test_it_is_the_same_for_every_kind_of_post(self):
         for kind in (NAVER, PAGES, BLOGGER):

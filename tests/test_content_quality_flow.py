@@ -14,6 +14,7 @@ import json
 import random
 import re
 import time
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -964,6 +965,59 @@ class MarkRunTest(unittest.TestCase):
         trimmed = q._trim_marks(text)
         self.assertLess(time.perf_counter() - started, 5.0)
         self.assertEqual(len(trimmed), 2500 * (1 + q.MAX_MARK_RUN))
+
+    @staticmethod
+    def longest_run(text):
+        best = run = 0
+        for char in text:
+            run = run + 1 if unicodedata.category(char) in q._MARK_CATEGORIES else 0
+            best = max(best, run)
+        return best
+
+    def test_no_normalization_call_in_the_whole_chain_receives_a_run_of_marks_longer_than_the_chunk(self):
+        """시간으로 재면 PC 가 느릴 때 흔들린다(변이 K3: 다른 글을 줄이지 않아도 시간 시험이 안 빨개졌다) — 기존 검사들이 부르는 정규화 함수가 **받는 글**을 직접 본다.
+        어느 입력 자리(제목·본문·사용자 문장·핵심 키워드·다른 글의 모든 칸)에 결합 글자 이음을 넣어도, 정규화(NFKC)는 `garbage.NFKC_CHUNK` 보다 긴 이음을 받지 않는다."""
+        flood = "가" + "ཱི" * 3000
+        seen = {"longest": 0, "calls": 0}
+        real = unicodedata.normalize
+
+        def spy(form, text):
+            seen["calls"] += 1
+            seen["longest"] = max(seen["longest"], self.longest_run(text))
+            return real(form, text)
+
+        other = similarity.Comparable(flood, "문단 하나. " + flood, tags=(flood, "태그"), intro=flood)
+        materials = q.Materials(must_include=(flood,), user_sentences=(flood,), experience_given=True, core_keywords=(flood,), other_posts=(other,))
+        with mock.patch.object(unicodedata, "normalize", spy):
+            report = q.assess(flood, S.markdown(3) + "\n\n" + flood + ". 끝입니다.", materials=materials)
+        self.assertEqual(len(report.results), 15)
+        self.assertGreater(seen["calls"], 0, "정규화를 부르는 검사가 하나도 없으면 이 시험은 아무것도 보지 못한다")
+        self.assertLessEqual(seen["longest"], garbage.NFKC_CHUNK, "정규화 함수가 chunk 보다 긴 결합 글자 이음을 받았다 — 어느 자리의 글을 줄이지 않았다")
+
+    def test_each_input_place_alone_is_cut_before_any_normalization(self):
+        """위 시험이 입력 자리 하나를 빼먹어도 못 알아채지 않게 — 자리마다 따로 이음을 넣어 본다."""
+        flood = "가" + "ཱི" * 3000
+        text = S.markdown(3)
+        other = similarity.Comparable(flood, "문단 하나. " + flood, tags=(flood, "태그"), intro=flood)
+        places = {
+            "title": lambda: q.assess(flood, text),
+            "body": lambda: q.assess("제목", text + "\n\n" + flood + ". 끝입니다."),
+            "must_include": lambda: q.assess("제목", text, materials=q.Materials(must_include=(flood,))),
+            "user_sentences": lambda: q.assess("제목", text, materials=q.Materials(user_sentences=(flood,), experience_given=True)),
+            "core_keywords": lambda: q.assess("제목", text, materials=q.Materials(core_keywords=(flood,))),
+            "other_posts": lambda: q.assess("제목", text, materials=q.Materials(other_posts=(other,))),
+        }
+        real = unicodedata.normalize
+        for name, make in places.items():
+            seen = {"longest": 0}
+
+            def spy(form, piece):
+                seen["longest"] = max(seen["longest"], self.longest_run(piece))
+                return real(form, piece)
+
+            with self.subTest(place=name), mock.patch.object(unicodedata, "normalize", spy):
+                make()
+                self.assertLessEqual(seen["longest"], garbage.NFKC_CHUNK)
 
 
 class TextShapeAgreementTest(unittest.TestCase):
