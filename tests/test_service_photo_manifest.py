@@ -1509,6 +1509,7 @@ class SourceRulesTest(unittest.TestCase):
         "ui/core/drafts_view.py": "초안 컨트롤러가 만들 때 확정한 사진만 `draft_inputs` 로 뽑아 요청에 싣고 만든 뒤 바뀌었는지 견준다(3단계 본문 연결) — 경로·파일 이름은 뽑히지 않는다",
         "content/photo_ocr.py": "글자 읽기(결정 D-512)가 돌려준 줄을 확인 전 후보로 다듬는 순수 규칙 — 기존 입구 검사(`check_text`)와 `set_analysis` 를 부를 뿐 새 검사·새 칸을 만들지 않는다",
         "ui/core/photo_ocr_view.py": "글자 읽기 컨트롤러(결정 D-512) — 줄 확인·고침·빼기·합치기를 1단계 규칙(`confirm_item`·`edit_item`·`remove_item`·`merge_items`)으로만 하고 저장하지 않는다",
+        "service/reply_gate.py": "AI 결과 검사 묶음(결정 D-1116) — 1단계 규칙의 주민·카드 번호 모양 검사 `personal_number_problem` 하나만 읽기 전용으로 가져온다(글 조각에서 번호 모양을 거를 때 같은 검사를 쓰려고 — 새 검사·새 칸을 만들지 않고 사진 목록·파일은 모른다)",
     }
 
     def test_only_the_listed_source_files_use_the_photo_manifest_modules(self):
