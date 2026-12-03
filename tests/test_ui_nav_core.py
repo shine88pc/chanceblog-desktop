@@ -14,12 +14,21 @@
   7) (검증 S F4) 초안을 만드는 중에 같은 메뉴를 다시 눌러도 만들기를 끊지 않는다(`저장 안 하고 나가기`·다른 메뉴로 가는 길은 예전 그대로).
   8) (검증 Q) 변이가 살아남던 틈을 메운다: 주제 후보 첫 화면이 거르기 넷을 그대로 두고 · 새 Seed 를 버리면 시도·문제 표시도 비우고 · 이어서 보기는 글 번호로 열고 읽을 수 없는 글엔 줄이 없고 일부만 읽힘·오프라인에도 줄이 있고
      읽는 중에 눌러도 따로 둔 글을 버리지 않고 · 다른 글을 일부러 열었다 닫으면 처음 글의 줄도 거두며(참-3) · 확인창 `저장` 의 이어서 할 일은 내 쓰기가 끝난 뒤에야 놓는다(권-4, 소스 읽기 — CI 에는 Qt 가 없다).
+  9) (고침 라운드 3, 검증 S 필수급 후보 S3-1) 복원(또는 멈춘 복원 되돌리기)이 **도는 동안**, 그리고 작업은 끝났지만 결과를 아직 컨트롤러에 넣지 못한 **틈**에 누른 `이어서 보기` 도 옛 검토 결과를 되돌리지 않는다 —
+     쓰기 세대 번호가 복원 결과를 받을 때에야 올라서, 그 전에 되돌아온 검토를 번호가 오른 뒤에 버리는 곳이 없었다. 원칙: 글 보관함의 본문을 바꾸는 쓰기는 **시작과 끝에** 번호를 올린다(복원은 두 번, `BackupController._restore_began`·`_restore_ended`).
+     시험이 못박는 것: 도는 중·틈 두 장면 × 복원·되돌리기 × 성공·일부만 복원·실패·취소·슬롯 오류 · **끝에서도 올라야 한다**(끝남 직전 번호 < 끝남 뒤 번호 — 시작에서만 올리면 빨강) · 시작이 거절되면 오르지 않는다 · 지금 백업은 오르지 않는다 ·
+     복원이 아닌 쓰기(글 검토·승인·승인 취소·Pages)가 도는 중에는 예전처럼 되돌린다(과잉 막음 방지) · Pages 쓰기는 시작에서 올리지 않고 끝에서 올린다. 시험은 두 세계(스위치를 모두 끈 세계·켠 세계)에서 돌고,
+     '도는 중' 은 문(Event)으로 세운 가짜 공급자로 시간에 기대지 않고 만든다 — 복원을 **끝낸 뒤** 눌러서는 이 구멍을 볼 수 없다.
 """
 import ast
 import contextlib
+import functools
 import re
 import sys
+import threading
+import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -30,8 +39,10 @@ from test_ui_drafts_core import CATALOG, GENERIC, target_of  # noqa: E402
 
 from chanceblog_desktop import capabilities  # noqa: E402
 from chanceblog_desktop.content import status as st  # noqa: E402
-from chanceblog_desktop.ui.core import app_state, backups, candidate_rules as crules, drafts, nav_root, nav_text, post_fake, services, text  # noqa: E402
+from chanceblog_desktop.ui.core import app_state, backup_view, backups, candidate_rules as crules, drafts, jobs, nav_root, nav_text, post_fake, services, text  # noqa: E402
+from chanceblog_desktop.ui.core.open_state import OpenState  # noqa: E402
 from chanceblog_desktop.ui.core.pages import PagesOutcome  # noqa: E402
+from chanceblog_desktop.ui.core.pages_fake import FakePagesProvider  # noqa: E402
 from chanceblog_desktop.ui.core.posts import PAGES, ReviewReport  # noqa: E402
 
 UI_DIR = ROOT / "src" / "chanceblog_desktop" / "ui"
@@ -42,6 +53,7 @@ NEVER = lambda: False  # noqa: E731
 MENUS = [key for key, _label, _icon in app_state.NAV]
 SWITCHES = tuple(capabilities.SWITCH_NAMES)
 OPEN_WORLD = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT")      # 켜기 묶음(D-950)이 켜는 여섯 — 켠 세계
+WAIT_LIMIT = 120                                                       # 작업 스레드가 끝나기를 기다리는 상한(초) — 끝나면 곧바로 돌아오므로 평소 시간은 그대로고, PC 가 꽉 차 낮은 우선순위로 도는 시험이 굶는 때를 견딘다
 
 
 @contextlib.contextmanager
@@ -57,7 +69,7 @@ def drive_draft(controller):
     results = {}
     status, job = controller.start_make(on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
     if job is not None:
-        job.join(30)
+        job.join(WAIT_LIMIT)
     if "ok" in results:
         controller.apply_made(results["ok"])
     return status
@@ -68,7 +80,7 @@ def open_post(controller, project_id):
     status, job = controller.start_open(project_id, on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
     if status != "started":
         return status
-    job.join(10)
+    job.join(WAIT_LIMIT)
     if "ok" in results:
         controller.apply_detail(results["ok"])
         return "ok"
@@ -110,7 +122,7 @@ def start_review(state, raw):
 
 def finish(state, job, results):
     """돌던 쓰기가 끝나기를 기다려 결과를 컨트롤러에 넘긴다(화면이 `_show_posts_written` 에서 하는 일)."""
-    job.join(10)
+    job.join(WAIT_LIMIT)
     assert "ok" in results, results
     return state.posts.apply_write_ok(results["ok"])
 
@@ -124,7 +136,7 @@ def press_resume(state):
     results = {}
     status, job = state.resume_open(on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
     if job is not None:
-        job.join(10)
+        job.join(WAIT_LIMIT)
         state.posts.apply_detail(results["ok"])
     return status
 
@@ -137,7 +149,7 @@ def run_backup(state, starter):
     results = []
     status, job = starter(on_done=lambda result, _payload: results.append(("ok", result)), on_error=lambda failure, _payload: results.append(("err", failure)))
     assert status == "started", status
-    job.join(10)
+    job.join(WAIT_LIMIT)
     kind, value = results[0]
     (state.backups.apply_write_ok if kind == "ok" else state.backups.apply_write_failed)(value)
     return kind, value
@@ -490,7 +502,7 @@ class ProtectionTest(unittest.TestCase):
         results = {}
         status, job = state.blogs.start_save(on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
         self.assertEqual(status, "started")
-        job.join(10)
+        job.join(WAIT_LIMIT)
         self.assertEqual((state.blogs.busy, state.blogs.pending is not None), (False, True), "작업은 끝났고 결과는 아직 화면 상태에 없다")
         return state, results
 
@@ -531,7 +543,7 @@ class ProtectionTest(unittest.TestCase):
         results = {}
         status, job = state.seeds.start_save(on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
         self.assertEqual(status, "started")
-        job.join(10)
+        job.join(WAIT_LIMIT)
         self.assertEqual((state.seeds.busy, state.seeds.pending is not None), (False, True), "작업은 끝났고 결과는 아직 화면 상태에 없다")
         self.assertTrue(state.seeds.is_dirty("EX001"))
         self.assertFalse(state.seeds.surface_unsaved())
@@ -649,7 +661,7 @@ class ResumeTest(unittest.TestCase):
         results = {}
         status, job = state.resume_open(on_done=lambda result, _payload: results.setdefault("ok", result))
         self.assertEqual(status, "started")
-        job.join(10)
+        job.join(WAIT_LIMIT)
         self.assertTrue(state.posts.apply_detail(results["ok"]))
         self.assertEqual((state.posts.open_id, state.posts.platform, state.posts.review, state.resume), (project_id, "naver_b", review, None))
         self.assertEqual(state.posts.view()["mode"], "detail")
@@ -703,7 +715,7 @@ class ResumeTest(unittest.TestCase):
                 results = {}
                 status, job = state.resume_open(on_done=lambda result, _payload: results.setdefault("ok", result))
                 self.assertEqual(status, "started")
-                job.join(10)
+                job.join(WAIT_LIMIT)
                 self.assertEqual(state.posts.open_id, parked, "따로 둔 글 번호로 열어야 한다 — 같은 제목의 다른 글이 열리면 안 된다")
                 self.assertTrue(state.posts.apply_detail(results["ok"]))
                 self.assertEqual(state.posts.detail.project_id, parked)
@@ -748,7 +760,7 @@ class ResumeTest(unittest.TestCase):
         self.assertEqual(status, "started")
         self.assertEqual(state.resume_open(), ("busy", None))
         self.assertIs(state.resume, parked, "읽는 중이라 못 연 것이다 — 따로 둔 글은 그대로여야 한다")
-        job.join(10)
+        job.join(WAIT_LIMIT)
 
     def test_opening_another_post_yourself_and_coming_back_to_the_list_takes_the_first_posts_line_away_too(self):
         """검증 Q 참-3 — 마지막으로 보던 글을 '이어서 보기' 로 되돌아가는 길이 아니라 목록 줄로 다른 글을 일부러 열었다 닫으면, 처음 따로 둔 글의 줄도 거둔다(어느 글이든 상세를 일부러 닫으면 낡은 한 줄을 거둔다 — D-1054 ④).
@@ -882,10 +894,10 @@ class ResumeStaleTest(unittest.TestCase):
         posts = self.state.posts
         start = posts.epoch
         listed = {}
-        posts.start_load(on_done=lambda result, _payload: listed.setdefault("ok", result)).join(10)
+        posts.start_load(on_done=lambda result, _payload: listed.setdefault("ok", result)).join(WAIT_LIMIT)
         self.assertTrue(posts.apply_loaded(listed["ok"]))
         detail = {}
-        posts.reload_detail(on_done=lambda result, _payload: detail.setdefault("ok", result)).join(10)
+        posts.reload_detail(on_done=lambda result, _payload: detail.setdefault("ok", result)).join(WAIT_LIMIT)
         self.assertTrue(posts.apply_detail(detail["ok"]))
         self.assertEqual(posts.epoch, start, "읽기에는 오르지 않는다")
         review_now(self.state, RAW_A)
@@ -901,9 +913,9 @@ class ResumeStaleTest(unittest.TestCase):
         self.assertEqual(run_backup(self.state, controller.start_create)[0], "ok")
         self.assertEqual(posts.epoch, start + 4, "지금 백업(만들기)은 글 보관함을 바꾸지 않는다 — 읽기처럼 오르지 않는다")
         self.assertEqual(run_backup(self.state, lambda **callbacks: controller.start_revert(confirmed=True, **callbacks))[0], "ok")
-        self.assertEqual(posts.epoch, start + 5, "멈춘 복원 되돌리기 끝남(고침 라운드 2 — 백업 복원은 이 앱 안의 쓰기다)")
+        self.assertEqual(posts.epoch, start + 6, "멈춘 복원 되돌리기 시작과 끝남(고침 라운드 2 — 백업 복원은 이 앱 안의 쓰기다 · 라운드 3 — 시작에서도 한 번 오른다)")
         self.assertEqual(run_backup(self.state, lambda **callbacks: controller.start_restore(BACKUP_NAME, confirmed=True, **callbacks))[0], "ok")
-        self.assertEqual(posts.epoch, start + 6, "복원 끝남")
+        self.assertEqual(posts.epoch, start + 8, "복원 시작과 끝남")
 
     def test_a_restore_or_a_revert_that_ends_while_you_are_away_also_keeps_the_old_result_from_coming_back(self):
         """고침 라운드 2 F13 — 떠난 사이 설정에서 백업을 복원(또는 멈춘 복원을 되돌리기)하면 글 보관함이 통째로 바뀐다. 돌아와 `이어서 보기` 를 눌러도 옛 검토 결과는 되살아나지 않고 승인도 열리지 않는다."""
@@ -918,7 +930,7 @@ class ResumeStaleTest(unittest.TestCase):
                 controller.apply_loaded(controller.provider.load_backups(SAFE, NEVER))
                 before = self.state.posts.epoch
                 self.assertEqual(run_backup(self.state, lambda **callbacks: start(controller, **callbacks))[0], "ok")
-                self.assertEqual(self.state.posts.epoch, before + 1)
+                self.assertEqual(self.state.posts.epoch, before + 2, "시작에서 한 번, 끝에서 한 번")
                 at(self.state, "posts")
                 self.assertIsNotNone(self.state.resume_view())
                 self.assertEqual(press_resume(self.state), "started")
@@ -938,17 +950,17 @@ class ResumeStaleTest(unittest.TestCase):
         start = posts.epoch
         kind, failure = run_backup(self.state, lambda **callbacks: controller.start_restore(BACKUP_NAME, confirmed=True, **callbacks))
         self.assertEqual((kind, failure.kind), ("err", "restore"))
-        self.assertEqual(posts.epoch, start + 1, "복원 실패")
+        self.assertEqual(posts.epoch, start + 2, "복원 실패 — 시작에서 한 번, 끝에서 한 번")
         controller.pending = {"kind": "restore", "name": BACKUP_NAME}
-        controller.apply_write_failed(None)                                      # 취소 — 셸이 `_show_backups_write_failed(None)` 로 넘기는 길
-        self.assertEqual(posts.epoch, start + 2, "복원 취소")
+        controller.apply_write_failed(None)                                      # 취소 — 셸이 `_show_backups_write_failed(None)` 로 넘기는 길(끝만 직접 부른다)
+        self.assertEqual(posts.epoch, start + 3, "복원 취소")
         controller.pending = {"kind": "restore", "name": BACKUP_NAME}
         controller.apply_unexpected(RuntimeError("예상 못 한 오류"))
-        self.assertEqual(posts.epoch, start + 3, "복원 슬롯의 예상 못 한 오류")
+        self.assertEqual(posts.epoch, start + 4, "복원 슬롯의 예상 못 한 오류")
         for label, end in (("만들기 실패·취소", lambda: controller.apply_write_failed(None)), ("만들기 슬롯의 예상 못 한 오류", lambda: controller.apply_unexpected(RuntimeError("예상 못 한 오류")))):
             controller.pending = {"kind": "create", "name": ""}
             end()
-            self.assertEqual(posts.epoch, start + 3, label)
+            self.assertEqual(posts.epoch, start + 4, label)
 
     def test_every_way_a_pages_write_can_end_raises_the_write_counter_by_one(self):
         """Q F13 — 'GitHub 에 글 올리기'(Pages) 쓰기가 성공·실패·취소·예상 못 한 오류 어느 길로 끝나도 세대 번호가 하나 오른다(`PagesController._finish()` 한 곳이 네 길을 지나며 `AppState` 가 이어 둔 후크를 부른다).
@@ -969,7 +981,7 @@ class ResumeStaleTest(unittest.TestCase):
         review = self.state.posts.review
         self.away_and_back()
         listed = {}
-        self.state.posts.start_load(on_done=lambda result, _payload: listed.setdefault("ok", result)).join(10)      # 글 검토 화면을 열 때 화면이 하는 읽기
+        self.state.posts.start_load(on_done=lambda result, _payload: listed.setdefault("ok", result)).join(WAIT_LIMIT)      # 글 검토 화면을 열 때 화면이 하는 읽기
         self.assertTrue(self.state.posts.apply_loaded(listed["ok"]))
         self.assertEqual(press_resume(self.state), "started")
         posts = self.state.posts
@@ -989,6 +1001,599 @@ class ResumeStaleTest(unittest.TestCase):
         self.assertGreater(epoch, 0)
         self.assertTrue(self.state.nav("home"))
         self.assertEqual(self.state.resume.epoch, epoch)
+
+
+WORLDS = {"꺼진 세계": (), "켠 세계": OPEN_WORLD}
+PARTIAL_NAME = "full-20261108-083000"                                           # 가짜 공급자의 일부만 담긴 백업 줄 — 복원하면 결과의 status 가 partial 이다
+
+
+def in_both_worlds(test):
+    """시험 하나를 스위치가 모두 꺼진 세계와 켠 세계에서 차례로 돌린다 — 세계마다 새 화면 상태로 시작한다(`fresh`)."""
+    @functools.wraps(test)
+    def run(self):
+        for name, switches in WORLDS.items():
+            with self.subTest(world=name), world(*switches):
+                self.fresh()
+                test(self)
+    return run
+
+
+def hold(gate, cancelled):
+    """시험이 `gate` 를 열어 줄 때까지 기다린다 — 시간에 기대지 않고 '도는 중' 을 확실히 본다(취소를 누르면 멈춘다)."""
+    end = time.monotonic() + 30
+    while not gate.wait(0.02):
+        if cancelled():
+            raise jobs.JobCancelled()
+        if time.monotonic() > end:
+            raise AssertionError("시험이 문을 열어 주지 않았다")
+
+
+class HeldBackups(backups.FakeBackupsProvider):
+    """지금 백업·복원·멈춘 복원 되돌리기가 문이 열릴 때까지 기다리는 가짜 공급자(`test_ui_l2_core.HeldBackups` 와 같은 모양) — 문은 닫힌 채 시작하고 시험이 연다."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.gate = threading.Event()
+
+    def create_backup(self, progress, cancelled):
+        hold(self.gate, cancelled)
+        return super().create_backup(progress, cancelled)
+
+    def _restore(self, name, progress, cancelled):
+        hold(self.gate, cancelled)
+        return super()._restore(name, progress, cancelled)
+
+
+class HeldPosts(post_fake.FakePostsProvider):
+    """글 검토·승인·승인 취소가 문이 닫혀 있는 동안 기다리는 가짜 공급자 — 문은 평소에 열려 있고 시험이 닫는다."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.gate = threading.Event()
+        self.gate.set()
+
+    def _enter(self, name, cancelled):
+        if name in ("review_post", "approve_post", "revoke_post"):
+            hold(self.gate, cancelled)
+        super()._enter(name, cancelled)
+
+
+class HeldPages(FakePagesProvider):
+    """Pages 의 올리기 권한 확인(글 흐름과 같은 쓰기 열쇠 `posts-write` 를 쓰는 쓰기 하나)이 문이 닫혀 있는 동안 기다린다 — 문은 평소에 열려 있다."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.gate = threading.Event()
+        self.gate.set()
+
+    def _note(self, name):
+        if name == "check_access":
+            hold(self.gate, lambda: False)
+        super()._note(name)
+
+
+class ResumeDuringWritesTest(unittest.TestCase):
+    """고침 라운드 3 · 검증 S 필수급 후보 S3-1 — 복원(또는 멈춘 복원 되돌리기)이 **도는 동안** 누른 `이어서 보기` 도 옛 검토 결과를 되돌리지 않는다. 쓰기 세대 번호가 복원 **결과를 받을 때에야** 오르던 때는 그 전에는 번호가 같아
+    옛 결과(A)가 돌아왔고, 번호가 올라도 이미 돌아온 검토를 버리는 곳이 없었다(승인이 열려 막힌 단정이 든 보관함이 승인됐다). 원칙: 글 보관함의 본문을 바꾸는 쓰기는 **시작과 끝에** 번호를 올린다 —
+    시작 전에 따로 둔 결과는 도는 동안도, 작업은 끝났지만 결과를 아직 넣지 못한 틈(`jobs.Job._finish` 는 콜백보다 먼저 '안 도는 중' 이 된다)에도 번호가 달라 돌아오지 못한다.
+    이 시험은 복원을 **끝낸 뒤**가 아니라 도는 중·틈에 누른다(차례차례 끝내고 누르면 구멍이 보이지 않는다). 시작에서만 올리는 변이와 끝에서 안 올리는 변이가 각각 빨강이 되도록 끝남 직전·직후 번호를 직접 견준다.
+    막지 않는 쪽도 못박는다 — 복원이 아닌 쓰기(지금 백업·글 검토·승인·승인 취소·Pages)가 도는 중에는 예전처럼 되돌린다.
+    두 번째 겹(검증 S 의 '떠남이 시작보다 늦은' 변형, 방어 깊이) — 열린 글과 검토(A)가 화면에 남은 채 컨트롤러가 복원을 시작하고 그 **뒤에** 떠나면 노트의 번호가 시작 뒤의 값이라 번호만으로는 거절되지 않는다(이 앱의 화면에서는 복원이 설정 화면의
+    확인창을 거쳐서만 시작돼 닿지 않는다). 그래서 `이어서 보기` 는 복원이 시작해서 결과를 받기 전(`BackupController.pending` 의 종류가 복원인 동안, 작업은 끝났지만 결과를 못 넣은 틈 포함)에도 검토를 되돌리지 않는다.
+    이 겹의 시험은 복원이 끝난 뒤가 아니라 도는 중·틈에 누르고, 조건을 `busy`(틈에서 거짓)로 바꾼 변이와 `pending` 조건을 뺀 변이가 각각 빨강이 되게 한다."""
+
+    def fresh(self):
+        self.provider, self.held, self.pages_provider = HeldPosts(), HeldBackups("interrupted"), HeldPages()      # 멈춘 복원 장면이라 복원도 되돌리기도 할 수 있다
+        for gate in (self.held.gate, self.provider.gate, self.pages_provider.gate):
+            self.addCleanup(gate.set)                                         # 시험이 어떻게 끝나도 붙잡힌 작업 스레드를 풀어 준다
+        self.state = loaded_state(posts=self.provider, backups=self.held, pages=self.pages_provider)
+        self.state.pages.read_open = lambda: OpenState(pages_push=True, pages_site=True)
+        at(self.state, "posts")
+        self.pid = first_post_id(self.state)
+        self.assertEqual(open_post(self.state.posts, self.pid), "ok")
+        review_now(self.state, RAW_A)
+        self.review = self.state.posts.review
+        self.assertTrue(self.state.posts.approval()[0], "처음 검토(A)는 승인할 수 있다")
+        self.controller = self.state.backups
+        self.controller.apply_loaded(self.held.load_backups(SAFE, NEVER))
+
+    def setUp(self):
+        self.fresh()
+
+    # ---- 도우미 ----
+    def leave(self):
+        self.assertTrue(self.state.nav("home"))                               # 떠난다 — 열린 글과 그때의 결과(A)는 따로 둔다
+
+    def comeback(self):
+        """돌아와 목록 위 `이어서 보기` 를 누른다 → 상태."""
+        at(self.state, "posts")
+        self.assertIsNotNone(self.state.resume_view())
+        return press_resume(self.state)
+
+    def start_backup(self, kind, partial=False):
+        """설정의 백업 쓰기 하나(`restore`·`revert`·`create`)를 진짜 작업 스레드에서 시작한다 — 문이 닫혀 있어 도는 채로 선다 → (작업, 결과 칸).
+        `partial` 이면 일부만 담긴 백업을 복원한다(되돌리기는 안전 사본 줄을 일부만 담긴 것으로 바꾼다)."""
+        results = {}
+        callbacks = {"on_done": lambda result, _payload: results.setdefault("ok", result), "on_error": lambda failure, _payload: results.setdefault("failed", failure),
+                     "on_cancel": lambda _payload: results.setdefault("cancelled", True)}
+        if partial and kind == "revert":
+            rows = self.held._rows
+            index = next(position for position, row in enumerate(rows) if row.name == self.controller.interrupted.safety)
+            rows[index] = replace(rows[index], status="partial")
+        starters = {"restore": lambda: self.controller.start_restore(PARTIAL_NAME if partial else BACKUP_NAME, confirmed=True, **callbacks),
+                    "revert": lambda: self.controller.start_revert(confirmed=True, **callbacks), "create": lambda: self.controller.start_create(**callbacks)}
+        status, job = starters[kind]()
+        self.assertEqual(status, "started")
+        return job, results
+
+    def end_job(self, job, how):
+        """작업 스레드가 끝난다(문을 열거나 취소를 누른다) — 결과는 아직 컨트롤러에 넣지 않았다(화면 슬롯이 하는 그 일은 `put_result`)."""
+        if how == "cancel":
+            self.state.runner.cancel(backup_view.WRITE_KEY)
+        else:
+            self.held.gate.set()
+        job.join(WAIT_LIMIT)
+
+    def put_result(self, results, how):
+        """끝난 결과를 컨트롤러에 넣는다(화면이 시그널 슬롯에서 하는 일) — 끝에서 쓰기 세대 번호가 오른다."""
+        if how in ("ok", "partial"):
+            self.assertEqual(results["ok"].status, "partial" if how == "partial" else "complete")
+            self.controller.apply_write_ok(results["ok"])
+        elif how == "failed":
+            self.controller.apply_write_failed(results["failed"])
+        elif how == "cancel":
+            self.controller.apply_write_failed(None)                          # 셸의 `_show_backups_write_failed(None)` — 취소는 컨트롤러에 `None` 으로 넘어간다
+        else:
+            self.controller.apply_unexpected(RuntimeError("검증용 슬롯 오류"))
+
+    def assert_nothing_came_back(self):
+        posts = self.state.posts
+        self.assertEqual((posts.open_id, posts.review), (self.pid, None), "옛 결과(A)를 되돌리지 않는다 — 글은 열린다")
+        self.assertEqual(posts.notice, ("info", T["navroot_resume_changed"]), "왜 결과를 가져오지 않았는지 한 줄로 말한다(새 문구 없이 기존 안내)")
+        self.assertIsNone(posts.approve_dialog(), "승인 확인창도 뜨지 않는다")
+
+    def assert_stays_shut(self, epoch):
+        """복원이 끝난 뒤 — 번호는 시작과 끝에서 한 번씩 올랐고, 따로 둔 결과는 돌아와 있지 않고, 승인은 어느 길로도 열리지 않으며 서비스 승인 호출은 0 이다."""
+        posts = self.state.posts
+        self.assertEqual(posts.epoch, epoch)
+        self.assertIsNone(posts.review)
+        self.assertEqual(posts.approval(), (False, "post_res_lost"))
+        self.assertIsNone(posts.approve_dialog())
+        with mock.patch.object(self.provider, "approve_post", wraps=self.provider.approve_post) as spy:
+            self.assertEqual(posts.start_approve()[0], "refused")
+            spy.assert_not_called()
+        self.assertNotEqual(self.provider.projects[self.pid].variants[PAGES].status, st.APPROVED)
+
+    def restore_scene(self, kind, timing, how):
+        """한 장면 — 옛 결과(A)를 따로 두고 떠난다 → 복원(또는 되돌리기)을 시작해 문 앞에 세운다 → `flight`: 도는 중에 돌아와 이어서 보기 → 작업이 끝남,
+        `gap`: 작업이 먼저 끝남 → 결과를 넣기 전에 돌아와 이어서 보기 → 결과를 넣는다(성공·일부만 복원·실패·취소·슬롯 오류) → 승인은 닫혀 있다."""
+        self.fresh()
+        if how == "failed":
+            self.held.restore_failure = "restore"                             # 작업이 `restore` 종류의 실패로 끝나게 한다
+        self.leave()
+        before = self.state.posts.epoch
+        job, results = self.start_backup(kind, partial=how == "partial")
+        self.assertTrue(self.controller.restoring)
+        self.assertEqual(self.state.posts.epoch, before + 1, "시작에서 번호가 오른다 — 시작 전에 따로 둔 결과는 이 순간부터 돌아오지 못한다")
+        if timing == "flight":
+            self.assertEqual(self.comeback(), "started")
+            self.assert_nothing_came_back()
+            self.assertEqual(self.state.posts.approval(), (False, "post_approve_why_restoring"))
+            self.end_job(job, how)
+        else:
+            self.end_job(job, how)
+            self.assertFalse(self.controller.restoring, "작업은 끝났다 — 작업은 콜백보다 먼저 '안 도는 중' 이 된다")
+            self.assertEqual(self.state.posts.epoch, before + 1, "결과는 아직 넣지 못했다 — 번호는 시작에서 오른 그대로다(예전에는 이 틈에 번호가 그대로라 옛 결과가 돌아왔다)")
+            self.assertEqual(self.comeback(), "started")
+            self.assert_nothing_came_back()
+        mid = self.state.posts.epoch
+        self.put_result(results, how)
+        self.assertEqual(self.state.posts.epoch, mid + 1, "끝에서도 한 번 더 오른다")
+        self.assert_stays_shut(before + 2)
+
+    def late_scene(self, kind, timing, how, come_back_after_the_end=False):
+        """'떠남이 시작보다 늦은' 장면(검증 S) — 열린 글과 검토(A)가 화면에 **남은 채** 컨트롤러가 복원(또는 되돌리기)을 시작하고(이 앱의 화면에서는 복원이 설정 화면에서만 시작돼 닿지 않는다) 그 뒤에 떠난다 → 노트의 번호는 시작 뒤의 값이다.
+        flight: 도는 중에 돌아와 이어서 보기 · gap: 작업이 먼저 끝남 → 결과를 넣기 전에 돌아와 이어서 보기 → 결과를 넣는다 → 승인은 닫혀 있다. `come_back_after_the_end` 면 결과를 넣은 **뒤에** 돌아온다(끝의 번호 올림이 막는다)."""
+        self.fresh()
+        if how == "failed":
+            self.held.restore_failure = "restore"
+        before = self.state.posts.epoch
+        job, results = self.start_backup(kind, partial=how == "partial")
+        self.assertEqual(self.state.posts.epoch, before + 1, "시작에서 번호가 오른다")
+        self.assertIs(self.state.posts.review, self.review, "화면에는 열린 글과 검토(A)가 그대로 남아 있다")
+        self.leave()                                                          # 시작한 뒤에 떠난다 — 노트는 시작 뒤의 번호와 검토(A)를 쥔다
+        self.assertEqual((self.state.resume.epoch, self.state.resume.review), (before + 1, self.review))
+        if come_back_after_the_end:
+            self.end_job(job, how)
+            self.put_result(results, how)
+            self.assertEqual(self.state.posts.epoch, before + 2, "끝에서 번호가 한 번 더 오른다 — 노트의 번호(시작 뒤 값)와 달라진다")
+            self.assertEqual(self.comeback(), "started")
+            self.assert_nothing_came_back()
+            self.assert_stays_shut(before + 2)
+            return
+        if timing == "flight":
+            self.assertEqual(self.comeback(), "started")
+            self.assertEqual(self.state.posts.epoch, self.state.resume.epoch if self.state.resume is not None else before + 1, "도는 중에는 번호가 노트의 번호와 같다 — 번호만으로는 거절되지 않는다")
+            self.assert_nothing_came_back()
+            self.assertEqual(self.state.posts.approval(), (False, "post_approve_why_restoring"))
+            self.end_job(job, how)
+        else:
+            self.end_job(job, how)
+            self.assertFalse(self.controller.restoring, "작업은 끝났다 — `restoring` 도 `busy` 도 거짓이다")
+            self.assertEqual(self.state.posts.epoch, before + 1, "결과는 아직 넣지 못했다 — 번호는 노트의 번호와 같다")
+            self.assertEqual(self.comeback(), "started")
+            self.assert_nothing_came_back()
+            self.assertIsNotNone(self.controller.pending, "결과를 넣기 전까지 쓰기는 '시작해서 결과를 받기 전' 이다")
+        self.put_result(results, how)
+        self.assert_stays_shut(before + 2)
+
+    # ---- 시험 ----
+    @in_both_worlds
+    def test_pressing_resume_while_a_restore_or_a_revert_runs_brings_no_result_back_whichever_way_it_ends(self):
+        """(flight) S3-1 — 복원·멈춘 복원 되돌리기가 도는 동안 눌러도 옛 결과(A)는 돌아오지 않고 기존 안내가 뜬다. 복원이 성공·일부만 복원·실패·취소로 끝난 뒤에도 승인은 닫혀 있고 서비스에는 승인 요청이 가지 않는다."""
+        for kind in ("restore", "revert"):
+            for how in ("ok", "partial", "failed", "cancel"):
+                with self.subTest(kind=kind, timing="flight", how=how):
+                    self.restore_scene(kind, "flight", how)
+
+    @in_both_worlds
+    def test_pressing_resume_after_the_restore_job_ended_but_before_its_result_was_put_in_also_brings_no_result_back(self):
+        """(gap) 복원 작업은 끝났고(보관함은 이미 바뀌었다) 결과를 아직 `apply_write_ok` 로 넣지 못한 틈 — `restoring`(작업이 도는 중)만 보면 이 틈이 샌다(작업이 먼저 '안 도는 중' 이 되고 번호는 끝에서야 오르던 때).
+        성공·일부만 복원·실패·취소·슬롯의 예상 못 한 오류 어느 끝이든, 복원과 멈춘 복원 되돌리기 둘 다 같다."""
+        for kind in ("restore", "revert"):
+            for how in ("ok", "partial", "failed", "cancel", "unexpected"):
+                with self.subTest(kind=kind, timing="gap", how=how):
+                    self.restore_scene(kind, "gap", how)
+
+    @in_both_worlds
+    def test_a_result_parked_after_the_restore_started_is_not_brought_back_while_it_runs_or_in_the_gap_either(self):
+        """(늦은 떠남 × flight·gap × 복원·되돌리기) 검증 S — 노트의 번호가 시작 뒤의 값이라 번호만으로는 거절되지 않는 장면. 복원이 도는 중에도, 작업이 끝났지만 결과를 못 넣은 틈에도 `이어서 보기` 가 검토(A)를 되돌리지 않는다.
+        틈에서는 `restoring`·`busy` 가 거짓이라 그것으로 조건을 만들면 샌다(그 변이가 빨강이 된다) — 조건은 결과를 받을 때까지 서 있는 `pending` 이다. 성공·일부만 복원·실패·취소·슬롯 오류 어느 끝이든 같다."""
+        for kind in ("restore", "revert"):
+            for timing in ("flight", "gap"):
+                for how in ("ok", "partial", "failed", "cancel", "unexpected"):
+                    if timing == "flight" and how == "unexpected":
+                        continue                                              # 슬롯 오류는 작업이 끝난 뒤 결과를 넣는 슬롯에서만 난다
+                    with self.subTest(kind=kind, timing=timing, how=how):
+                        self.late_scene(kind, timing, how)
+
+    @in_both_worlds
+    def test_a_result_parked_after_the_restore_started_is_still_rejected_when_you_come_back_after_it_ended_and_the_block_does_not_stay_stuck(self):
+        """(늦은 떠남, 끝난 뒤에 돌아옴) 끝의 번호 올림이 이 장면을 지킨다 — 끝에서 올리지 않으면 노트의 번호(시작 뒤 값)가 끝난 뒤의 번호와 같아 검토가 돌아오고, `pending` 은 이미 비어 있어 다른 조건은 막지 못한다(Z09 변이가 빨강이 된다).
+        그리고 막음이 눌러앉지 않는다: 복원이 어떻게 끝났든 `pending` 이 비어 그 뒤 새로 검토하고 떠났다 돌아오면 검토가 정상으로 돌아온다(끝난 쓰기마다 확인)."""
+        for kind in ("restore", "revert"):
+            for how in ("ok", "partial", "failed", "cancel", "unexpected"):
+                with self.subTest(kind=kind, how=how):
+                    self.late_scene(kind, "gap", how, come_back_after_the_end=True)
+                    self.assertIsNone(self.controller.pending, "끝나면 '시작해서 결과를 받기 전' 이 아니다")
+                    self.assertFalse(self.state.post_rewrite_running())
+                    review_now(self.state, RAW_A)                              # 복원 뒤 새로 검토 → 떠났다 돌아오면 정상으로 돌아온다
+                    fresh_review = self.state.posts.review
+                    self.assertIsNotNone(fresh_review)
+                    self.leave()
+                    self.assertEqual(self.comeback(), "started")
+                    self.assertIs(self.state.posts.review, fresh_review, "끝난 뒤에는 이어서 보기가 예전처럼 검토를 되돌린다")
+                    self.assertIsNone(self.state.posts.notice)
+
+    @in_both_worlds
+    def test_a_plain_backup_or_a_refused_start_never_holds_the_comeback_back_even_for_a_result_parked_after_it_started(self):
+        """과잉 막음 방지(두 번째 겹) — 지금 백업(만들기)은 글 보관함을 바꾸지 않으므로 시작한 뒤에 떠나 도는 중·틈에 돌아와도 검토가 돌아온다(`pending` 의 종류가 복원일 때만 막는다). 거절된 시작은 `pending` 을 만들지 않는다."""
+        for timing in ("flight", "gap"):
+            with self.subTest(plain_backup=timing):
+                self.fresh()
+                job, results = self.start_backup("create")
+                self.assertIsNotNone(self.controller.pending)
+                self.assertFalse(self.state.post_rewrite_running(), "지금 백업은 글 보관함을 바꾸지 않는다")
+                self.leave()
+                if timing == "gap":
+                    self.end_job(job, "ok")
+                self.assertEqual(self.comeback(), "started")
+                self.assertIs(self.state.posts.review, self.review)
+                self.assertIsNone(self.state.posts.notice)
+                if timing == "flight":
+                    self.end_job(job, "ok")
+                self.controller.apply_write_ok(results["ok"])
+                self.assertFalse(self.state.post_rewrite_running())
+        with self.subTest(refused_start=True):
+            self.fresh()
+            self.assertEqual(self.controller.start_restore(BACKUP_NAME, confirmed=False), ("unconfirmed", None))
+            self.assertEqual(self.controller.start_revert(confirmed=False), ("unconfirmed", None))
+            self.assertEqual(self.controller.start_restore("full-00000000-000000", confirmed=True), ("unavailable", None))
+            self.assertIsNone(self.controller.pending)
+            self.assertFalse(self.state.post_rewrite_running())
+            self.leave()
+            self.assertEqual(self.comeback(), "started")
+            self.assertIs(self.state.posts.review, self.review, "거절된 시작은 아무것도 막지 않는다")
+
+    @in_both_worlds
+    def test_a_restore_or_a_revert_raises_the_write_counter_once_at_its_start_and_once_at_its_end_whichever_way_it_ends(self):
+        """Q 3·2 — '끝에서도 올라야 한다' 를 직접 견준다(끝남 직전 번호 < 끝남 뒤 번호): 복원 전체·일부만 복원·실패·취소·슬롯 오류, 되돌리기도 같다. 끝에서만 올리는 변이는 시작 단언이, 시작에서만 올리는 변이는 끝 단언이 잡는다.
+        일부만 복원된 끝남(`status` partial)도 올린다(코드는 이미 올렸고 시험이 없었다)."""
+        for kind in ("restore", "revert"):
+            for how in ("ok", "partial", "failed", "cancel", "unexpected"):
+                with self.subTest(kind=kind, how=how):
+                    self.fresh()
+                    if how == "failed":
+                        self.held.restore_failure = "restore"
+                    self.leave()
+                    before = self.state.posts.epoch
+                    job, results = self.start_backup(kind, partial=how == "partial")
+                    self.assertEqual(self.state.posts.epoch, before + 1, "시작에서 한 번")
+                    self.end_job(job, how)
+                    self.assertEqual(self.state.posts.epoch, before + 1, "작업이 끝나기만 해서는 오르지 않는다 — 결과를 컨트롤러에 넣을 때 오른다")
+                    self.put_result(results, how)
+                    self.assertEqual(self.state.posts.epoch, before + 2, "끝에서 한 번 더 — 끝남 직전보다 끝남 뒤가 크다")
+
+    @in_both_worlds
+    def test_a_start_that_is_refused_raises_nothing_and_a_plain_backup_never_raises_the_write_counter(self):
+        """시작이 거절되면(확인 없음·없는 줄·이미 도는 중·다른 저장이 도는 중) 번호를 올리지 않는다 — 거절된 시작이 올리면 아무 일도 안 했는데 '그 사이 글이 바뀌었을 수 있어서' 가 거짓으로 뜬다. 지금 백업(만들기)은 시작도 끝도 올리지 않는다."""
+        posts, controller = self.state.posts, self.controller
+        before = posts.epoch
+        self.assertEqual(controller.start_restore(BACKUP_NAME, confirmed=False), ("unconfirmed", None))
+        self.assertEqual(controller.start_restore(BACKUP_NAME, confirmed="yes"), ("unconfirmed", None))
+        self.assertEqual(controller.start_restore("full-00000000-000000", confirmed=True), ("unavailable", None))
+        self.assertEqual(controller.start_revert(confirmed=False), ("unconfirmed", None))
+        self.assertEqual(posts.epoch, before, "거절된 복원·되돌리기 시작은 번호를 올리지 않는다")
+        with mock.patch.object(controller.runner, "start", return_value=None):  # 작업 실행기가 시작을 받아 주지 않았다(같은 열쇠가 이미 돈다) — 시작하지 못했으니 번호를 올리지 않는다
+            self.assertEqual(controller.start_restore(BACKUP_NAME, confirmed=True), ("busy", None))
+            self.assertEqual(controller.start_revert(confirmed=True), ("busy", None))
+        self.assertEqual(posts.epoch, before, "작업 실행기가 거절한 시작도 번호를 올리지 않는다")
+        self.assertIsNone(controller.pending, "시작하지 못했으면 '도는 중' 표시도 남기지 않는다")
+        job, results = self.start_backup("create")                            # 지금 백업이 도는 중
+        self.assertEqual(posts.epoch, before, "지금 백업(만들기)의 시작은 번호를 올리지 않는다")
+        self.assertEqual(controller.start_restore(BACKUP_NAME, confirmed=True), ("busy", None))
+        self.assertEqual(controller.start_revert(confirmed=True), ("busy", None))
+        self.assertEqual(posts.epoch, before, "이미 도는 중이라 거절된 시작도 올리지 않는다")
+        self.end_job(job, "ok")
+        controller.apply_write_ok(results["ok"])
+        self.assertEqual(posts.epoch, before, "지금 백업(만들기)의 끝도 번호를 올리지 않는다")
+        self.provider.gate.clear()                                            # 글 쓰기(검토)가 도는 중 — 다른 저장이 도는 동안은 복원을 시작하지 않는다(F030)
+        job, results = start_review(self.state, RAW_B)
+        self.assertEqual(controller.start_restore(BACKUP_NAME, confirmed=True), ("writing", None))
+        self.assertEqual(controller.start_revert(confirmed=True), ("writing", None))
+        self.assertEqual(posts.epoch, before, "다른 저장이 도는 중이라 거절된 시작도 올리지 않는다")
+        self.provider.gate.set()
+        finish(self.state, job, results)
+        self.assertEqual(posts.epoch, before + 1, "글 쓰기(검토)는 끝에서만 오른다")
+
+    @in_both_worlds
+    def test_every_kind_of_refused_start_leaves_the_write_counter_and_the_running_mark_alone(self):
+        """S 델타 계획 — 시작이 거절되는 종류마다 번호도 '도는 중' 표시(`pending`)도 건드리지 않는다(2→2). 복원: 확인 없음(둘)·없는 줄·깨진 백업·읽기 전용(`unavailable`)·다른 저장이 도는 중(`writing`)·지금 백업이 도는 중(`busy`)·작업 실행기가 거절(`busy`).
+        되돌리기: 확인 없음·흔적 없음·읽기 전용(`unavailable`)·다른 저장이 도는 중(`writing`)·지금 백업이 도는 중(`busy`)·작업 실행기가 거절(`busy`). 거절된 시작이 번호를 올리면 아무 일도 안 했는데 '그 사이 글이 바뀌었을 수 있어서' 가 거짓으로 뜬다.
+        호출마다 바로 견주어 어느 거절이 올렸는지 이름으로 보인다 — 거절 길 어디서든 올리는 변이가 빨강이 된다."""
+        def refuse(name, expected, call):
+            posts, controller = self.state.posts, self.controller
+            epoch, pending = posts.epoch, controller.pending
+            self.assertEqual(call(), expected, name)
+            self.assertEqual(posts.epoch, epoch, f"{name} — 거절된 시작은 번호를 올리지 않는다")
+            self.assertEqual(controller.pending, pending, f"{name} — 거절된 시작은 '도는 중' 표시를 바꾸지 않는다")
+
+        restore = lambda confirmed=True, name=BACKUP_NAME: (lambda: self.controller.start_restore(name, confirmed=confirmed))      # noqa: E731
+        revert = lambda confirmed=True: (lambda: self.controller.start_revert(confirmed=confirmed))                               # noqa: E731
+        refused = {"unconfirmed": ("unconfirmed", None), "unavailable": ("unavailable", None), "writing": ("writing", None), "busy": ("busy", None)}
+        with self.subTest(phase="아무것도 안 도는 중"):
+            refuse("복원 확인 없음", refused["unconfirmed"], restore(False))
+            refuse("복원 확인 값이 참이 아님", refused["unconfirmed"], restore("yes"))
+            refuse("복원 없는 줄", refused["unavailable"], restore(name="full-00000000-000000"))
+            refuse("되돌리기 확인 없음", refused["unconfirmed"], revert(False))
+            with mock.patch.object(self.held, "can_write", False, create=True):
+                refuse("복원 읽기 전용", refused["unavailable"], restore())
+                refuse("되돌리기 읽기 전용", refused["unavailable"], revert())
+            with mock.patch.object(self.controller.runner, "start", return_value=None):         # 작업 실행기가 시작을 받아 주지 않았다 — 시작하지 못했으니 번호도 '도는 중' 표시도 그대로다
+                refuse("복원 작업 실행기가 거절", refused["busy"], restore())
+                refuse("되돌리기 작업 실행기가 거절", refused["busy"], revert())
+            rows = self.held._rows
+            index = next(position for position, row in enumerate(rows) if row.name == BACKUP_NAME)
+            rows[index] = replace(rows[index], status="broken")                                  # 깨진 백업은 복원할 수 없다
+            self.controller.apply_loaded(self.held.load_backups(SAFE, NEVER))
+            refuse("복원 깨진 백업", refused["unavailable"], restore())
+            self.assertIsNone(self.controller.pending)
+        with self.subTest(phase="멈춘 복원 흔적 없음"):
+            self.fresh()
+            self.held._interrupted = None                                                       # 멈춘 복원의 흔적이 없다 — 되돌릴 것이 없다
+            self.controller.apply_loaded(self.held.load_backups(SAFE, NEVER))
+            refuse("되돌리기 흔적 없음", refused["unavailable"], revert())
+            self.assertIsNone(self.controller.pending)
+        with self.subTest(phase="다른 저장이 도는 중"):
+            self.fresh()
+            self.provider.gate.clear()                                                          # 글 쓰기(검토)가 도는 중 — 다른 저장이 도는 동안은 복원을 시작하지 않는다(F030)
+            job, results = start_review(self.state, RAW_B)
+            refuse("복원 다른 저장이 도는 중", refused["writing"], restore())
+            refuse("되돌리기 다른 저장이 도는 중", refused["writing"], revert())
+            self.provider.gate.set()
+            finish(self.state, job, results)
+            self.assertIsNone(self.controller.pending)
+        with self.subTest(phase="지금 백업이 도는 중"):
+            self.fresh()
+            job, results = self.start_backup("create")
+            refuse("복원 지금 백업이 도는 중", refused["busy"], restore())
+            refuse("되돌리기 지금 백업이 도는 중", refused["busy"], revert())
+            self.end_job(job, "ok")
+            self.controller.apply_write_ok(results["ok"])
+            self.assertIsNone(self.controller.pending)
+
+    @in_both_worlds
+    def test_a_plain_backup_that_runs_is_not_restoring_so_it_blocks_no_save_and_no_approval_but_a_restore_or_a_revert_that_runs_does(self):
+        """S3-2(변이 M10) — `restoring`(복원 또는 멈춘 복원 되돌리기가 도는 중)은 지금 백업(만들기)이 도는 중에는 거짓이다. 그래서 다른 화면의 저장(`AppState.save_blocked`)도 글 검토의 새 검토·승인도 막히지 않는다 —
+        `restoring` 이 `busy` 만 보게 바뀌면 지금 백업을 하는 동안에도 저장이 막힌다(그 변이가 빨강이 된다). 복원·되돌리기가 도는 중에는 참이고 저장·새 검토·승인이 막히며, 결과를 넣으면 풀린다."""
+        with self.subTest(running="지금 백업"):
+            controller = self.controller
+            job, results = self.start_backup("create")
+            self.assertTrue(controller.busy)
+            self.assertEqual((controller.restoring, self.state.save_blocked()), (False, False), "지금 백업은 글 보관함을 바꾸지 않아 저장을 막지 않는다")
+            self.assertEqual(self.state.posts.approval(), (True, ""), "지금 백업이 도는 중에도 승인은 열려 있다")
+            review_job, review_results = start_review(self.state, RAW_A)                        # 새 검토도 시작된다(`restoring` 으로 거절되지 않는다)
+            finish(self.state, review_job, review_results)
+            self.end_job(job, "ok")
+            controller.apply_write_ok(results["ok"])
+            self.assertEqual((controller.restoring, self.state.save_blocked()), (False, False))
+        for kind in ("restore", "revert"):
+            with self.subTest(running=kind):
+                self.fresh()
+                controller = self.controller
+                job, results = self.start_backup(kind)
+                self.assertTrue(controller.restoring)
+                self.assertTrue(self.state.save_blocked(), "복원이 도는 중에는 다른 화면의 저장을 시작하지 않는다(F030)")
+                self.assertEqual(self.state.posts.approval(), (False, "post_approve_why_restoring"))
+                self.assertEqual(self.state.posts.start_review(PAGES, RAW_A), ("restoring", None))
+                self.end_job(job, "ok")
+                controller.apply_write_ok(results["ok"])
+                self.assertEqual((controller.restoring, self.state.save_blocked()), (False, False), "결과를 넣으면 풀린다")
+
+    @in_both_worlds
+    def test_a_restore_result_that_restored_no_file_still_raises_the_write_counter_at_its_end(self):
+        """S3-2(변이 M11) — 복원이 끝났다는 사실만으로 끝에서 번호를 올린다. 결과에 복원된 파일이 없어도(안전 사본만 있는 빈 복원, 안전 사본조차 없던 빈 복원) 올린다 — 파일이 하나라도 바뀌었을 수 있고,
+        결과의 내용을 보고 올릴지를 가르면 틈이 생긴다(복원된 파일이 있을 때만·안전 사본이 있을 때만 올리는 변이가 빨강이 된다). 복원·멈춘 복원 되돌리기 둘 다, 끝난 뒤 돌아와도 옛 결과는 돌아오지 않는다."""
+        for kind in ("restore", "revert"):
+            for what in ("safety_only", "nothing"):
+                with self.subTest(kind=kind, result=what):
+                    self.fresh()
+                    self.leave()
+                    before = self.state.posts.epoch
+                    job, results = self.start_backup(kind)
+                    self.assertEqual(self.state.posts.epoch, before + 1, "시작에서 한 번")
+                    self.end_job(job, "ok")
+                    empty = replace(results["ok"], files=(), safety=results["ok"].safety if what == "safety_only" else "")
+                    self.assertEqual((empty.action, empty.files, bool(empty.safety)), ("restored", (), what == "safety_only"), "복원된 파일이 없는 결과다")
+                    self.controller.apply_write_ok(empty)
+                    self.assertEqual(self.state.posts.epoch, before + 2, "복원된 파일이 없는 결과도 끝에서 번호를 올린다")
+                    self.assertIsNone(self.controller.pending)
+                    self.assertEqual(self.comeback(), "started")
+                    self.assert_nothing_came_back()
+                    self.assert_stays_shut(before + 2)
+
+    @in_both_worlds
+    def test_with_no_restore_the_comeback_is_unchanged_and_a_plain_backup_does_not_hold_it_back(self):
+        """회귀·과잉 막음 방지 — 복원이 안 도는 때의 정상 이어서 보기는 그대로(결과가 같은 것으로 돌아오고 안내가 없다). 지금 백업(만들기)은 글 보관함을 바꾸지 않으므로 도는 중에도, 끝났지만 결과를 못 넣은 틈에도 되돌린다."""
+        self.leave()
+        self.assertEqual(self.comeback(), "started")
+        posts = self.state.posts
+        self.assertIs(posts.review, self.review, "쓰기가 없으면 따로 둔 결과가 그대로 돌아온다")
+        self.assertTrue(posts.approval()[0])
+        self.assertIsNone(posts.notice, "되돌렸으니 덧붙일 안내가 없다")
+        for timing in ("flight", "gap"):
+            with self.subTest(plain_backup=timing):
+                self.fresh()
+                self.leave()
+                job, results = self.start_backup("create")
+                if timing == "gap":
+                    self.end_job(job, "ok")
+                self.assertEqual(self.comeback(), "started")
+                posts = self.state.posts
+                self.assertIs(posts.review, self.review)
+                self.assertIsNone(posts.notice)
+                self.assertTrue(posts.approval()[0])
+                if timing == "flight":
+                    self.end_job(job, "ok")
+                self.controller.apply_write_ok(results["ok"])
+                self.assertIs(posts.review, self.review, "지금 백업이 끝나도 번호는 오르지 않아 결과가 그대로다")
+                self.assertTrue(posts.approval()[0])
+
+    @in_both_worlds
+    def test_while_a_post_write_or_a_pages_write_runs_the_comeback_still_brings_the_result_back(self):
+        """과잉 막음 방지 — 끝난 결과가 같은 컨트롤러로 들어와 열린 글의 검토를 갈아 끼우거나(검토), 상태만 바꾸는(승인·승인 취소·Pages) 쓰기가 도는 중에는 예전처럼 되돌린다. 일반화 점검의 표 줄마다 하나.
+        (복원만 시작에서도 올리는 까닭: 글 보관함의 본문을 바꾸면서 끝난 결과가 검토 칸으로 들어오지 않는 쓰기는 지금 복원·되돌리기뿐이다. 승인 취소·Pages 쓰기는 낡은 검토가 남아도 글 내용·판은 같다 — 진짜 서비스의 분류 시험이 지킨다.)"""
+        with self.subTest(write="review"):                                    # 새 검토(B, 막힌 단정)가 도는 중 — 끝나면 B 가 A 를 갈아 끼운다
+            self.fresh()
+            self.provider.gate.clear()
+            job, results = start_review(self.state, RAW_B)
+            self.leave()
+            self.assertEqual(self.comeback(), "started")
+            posts = self.state.posts
+            self.assertIs(posts.review, self.review, "도는 중에도 되돌린다")
+            self.assertIsNone(posts.notice)
+            self.provider.gate.set()
+            finish(self.state, job, results)
+            self.assertIsNot(posts.review, self.review, "끝난 결과(B)가 같은 컨트롤러로 들어와 옛 결과를 갈아 끼운다")
+            self.assertFalse(posts.approval()[0], "막힌 단정이 든 B 로는 승인이 열리지 않는다")
+        with self.subTest(write="approve"):                                   # 승인이 도는 중 — 끝나면 승인됨(내용은 A 그대로)
+            self.fresh()
+            self.assertIsNotNone(self.state.posts.approve_dialog())
+            self.provider.gate.clear()
+            approved = {}
+            status, job = self.state.posts.start_approve(on_done=lambda result, _payload: approved.setdefault("ok", result), on_error=lambda failure, _payload: approved.setdefault("failed", failure))
+            self.assertEqual(status, "started")
+            self.leave()
+            self.assertEqual(self.comeback(), "started")
+            posts = self.state.posts
+            self.assertIs(posts.review, self.review, "도는 중에도 되돌린다")
+            self.assertIsNone(posts.notice)
+            self.assertEqual(posts.approval(), (False, "post_approve_why_busy"), "쓰는 중이라 승인은 아직 열리지 않는다")
+            self.provider.gate.set()
+            job.join(WAIT_LIMIT)
+            posts.apply_write_ok(approved["ok"])
+            self.assertEqual(self.provider.projects[self.pid].variants[PAGES].status, st.APPROVED)
+            self.assertFalse(posts.approval()[0], "이미 승인된 글이라 다시 승인할 수 없다")
+        with self.subTest(write="revoke"):                                    # 승인 취소가 도는 중 — 끝나면 검토 중으로 돌아가고 내용은 그대로라 떠나지 않은 사람과 같다
+            self.fresh()
+            self.assertIsNotNone(self.state.posts.approve_dialog())
+            done = {}
+            status, job = self.state.posts.start_approve(on_done=lambda result, _payload: done.setdefault("ok", result), on_error=lambda failure, _payload: done.setdefault("failed", failure))
+            self.assertEqual(status, "started")
+            job.join(WAIT_LIMIT)
+            self.state.posts.apply_write_ok(done["ok"])                       # 먼저 승인까지 마친다
+            self.provider.gate.clear()
+            revoked = {}
+            status, job = self.state.posts.start_revoke(on_done=lambda result, _payload: revoked.setdefault("ok", result), on_error=lambda failure, _payload: revoked.setdefault("failed", failure))
+            self.assertEqual(status, "started")
+            self.leave()
+            self.assertEqual(self.comeback(), "started")
+            posts = self.state.posts
+            self.assertIs(posts.review, self.review, "도는 중에도 되돌린다")
+            self.assertIsNone(posts.notice)
+            self.provider.gate.set()
+            job.join(WAIT_LIMIT)
+            posts.apply_write_ok(revoked["ok"])
+            self.assertEqual(self.provider.projects[self.pid].variants[PAGES].status, st.REVIEW_REQUIRED)
+            self.assertIs(posts.review, self.review, "승인 취소는 결과를 바꾸지 않는다")
+        with self.subTest(write="pages"):                                     # Pages 쓰기(올리기 권한 확인)가 도는 중 — 시작에서는 번호가 안 오르고(되돌린다) 끝에서 오른다
+            self.fresh()
+            pages = self.state.pages
+            listed = {}
+            pages.start_load(on_done=lambda result, _payload: listed.setdefault("ok", result)).join(WAIT_LIMIT)
+            pages.apply_loaded(listed["ok"])
+            self.assertTrue(pages.connected())
+            self.pages_provider.gate.clear()
+            checked = {}
+            before = self.state.posts.epoch
+            status, job = pages.start_check_access(on_done=lambda result, _payload: checked.setdefault("ok", result), on_error=lambda failure, _payload: checked.setdefault("failed", failure))
+            self.assertEqual(status, "started")
+            self.assertEqual(self.state.posts.epoch, before, "Pages 쓰기는 시작에서 번호를 올리지 않는다")
+            self.leave()
+            self.assertEqual(self.comeback(), "started")
+            posts = self.state.posts
+            self.assertIs(posts.review, self.review, "도는 중에도 되돌린다")
+            self.assertIsNone(posts.notice)
+            self.assertEqual(posts.approval(), (False, "post_approve_why_busy"), "같은 쓰기 열쇠라 도는 중에는 승인이 열리지 않는다")
+            self.pages_provider.gate.set()
+            job.join(WAIT_LIMIT)
+            pages.apply_write_ok(checked["ok"])
+            self.assertEqual(posts.epoch, before + 1, "Pages 쓰기가 끝나면 번호는 오른다")
+            self.assertIs(posts.review, self.review, "Pages 쓰기는 글 검토의 결과를 건드리지 않는다(저장 렌더링·검토 칸 상태를 바꾸지 못한다)")
+
+    @in_both_worlds
+    def test_a_pages_write_that_ends_while_you_are_away_keeps_the_old_result_from_coming_back_because_it_rises_at_its_end(self):
+        """Q 3 — Pages 쓰기도 '끝에서 올라야 한다': 도는 중에 떠나(그때의 번호로 따로 둔다) 떠난 사이 끝나면 번호가 오르고, 돌아와 눌러도 옛 결과(A)는 돌아오지 않는다. 번호는 작업이 끝났을 때가 아니라 결과를 넣을 때 오른다.
+        시작에서는 오르지 않으니(위 시험이 도는 중 되돌림으로 못박았다) 이 장면을 지키는 것은 끝의 올림 하나다."""
+        pages = self.state.pages
+        listed = {}
+        pages.start_load(on_done=lambda result, _payload: listed.setdefault("ok", result)).join(WAIT_LIMIT)
+        pages.apply_loaded(listed["ok"])
+        self.pages_provider.gate.clear()
+        checked = {}
+        before = self.state.posts.epoch
+        status, job = pages.start_check_access(on_done=lambda result, _payload: checked.setdefault("ok", result), on_error=lambda failure, _payload: checked.setdefault("failed", failure))
+        self.assertEqual(status, "started")
+        self.leave()                                                          # 도는 중에 떠난다 — 결과(A)는 그때의 번호로 따로 둔다
+        self.assertEqual(self.state.resume.epoch, before)
+        self.pages_provider.gate.set()
+        job.join(WAIT_LIMIT)                                                          # 떠난 사이 작업이 끝나고
+        self.assertEqual(self.state.posts.epoch, before, "결과를 넣기 전에는 번호가 그대로다")
+        pages.apply_write_ok(checked["ok"])                                   # 결과가 들어온다 — 끝에서 번호가 오른다
+        self.assertEqual(self.state.posts.epoch, before + 1)
+        self.assertEqual(self.comeback(), "started")
+        self.assert_nothing_came_back()
+        self.assertEqual(self.state.posts.approval(), (False, "post_res_lost"))
 
 
 class DraftMakingTest(unittest.TestCase):
@@ -1013,7 +1618,7 @@ class DraftMakingTest(unittest.TestCase):
         self.assertIsNone(state.root_guard("drafts"))
         self.assertFalse(state.to_root("drafts"), "만드는 중에는 첫 화면으로 가지 않는다")
         self.assertEqual((state.drafts.state, state.drafts.busy, state.drafts.target is not None), ("loading", True, True), "만들기가 이어진다")
-        job.join(10)                                                         # 일은 끝났지만 화면이 결과를 아직 받기 전 — 이때 눌러도 결과가 버려지지 않는다
+        job.join(WAIT_LIMIT)                                                         # 일은 끝났지만 화면이 결과를 아직 받기 전 — 이때 눌러도 결과가 버려지지 않는다
         self.assertFalse(state.drafts.busy)
         self.assertFalse(state.to_root("drafts"), "결과를 받기 전에도 끊지 않는다")
         self.assertTrue(state.drafts.apply_made(results["ok"]))
@@ -1024,17 +1629,17 @@ class DraftMakingTest(unittest.TestCase):
         state, job, results = self.making(again=True)
         self.assertTrue(state.drafts.busy and state.drafts.result is not None)
         self.assertFalse(state.to_root("drafts"))
-        job.join(10)
+        job.join(WAIT_LIMIT)
         self.assertTrue(state.drafts.apply_made(results["ok"]))
 
     def test_only_the_press_of_the_same_menu_is_ignored_the_other_ways_out_stay_as_they_were(self):
         state, job, _results = self.making()
         self.assertTrue(state.to_root("drafts", force=True), "`저장 안 하고 나가기` 를 고른 사람의 뜻은 그대로 따른다")
         self.assertEqual(state.drafts.state, "empty")
-        job.join(10)
+        job.join(WAIT_LIMIT)
         state, job, _results = self.making()
         self.assertTrue(state.nav("topics"), "다른 메뉴로 가는 길은 예전 그대로다 — 만들기를 끊고 간다")
-        job.join(10)
+        job.join(WAIT_LIMIT)
         self.assertEqual(state.drafts.state, "empty")
 
 
@@ -1162,6 +1767,29 @@ class SourceRulesTest(unittest.TestCase):
         self.assertIn(".busy", source, "대기 중인 쓰기의 컨트롤러가 아직 쓰는 중이면 돌아간다")
         self.assertLess(source.index(".busy"), source.index("self._nav_after = None"), "쓰는 중이면 이어서 할 일을 비우기 전에 돌아가야 한다(비운 뒤에는 끝 신호가 와도 이을 것이 없다)")
         self.assertLess(source.index("self._nav_after = None"), source.index("then()"), "이어서 할 일은 부르기 전에 비운다(두 번 불리지 않는다)")
+
+    def test_classification_basis_only_the_review_services_set_a_rendering_and_only_the_command_line_edits_a_post(self):
+        """S3-4(고침 라운드 3) — D-1054 분류표의 근거를 소스 읽기로 못박는다. 저장된 렌더링을 바꾸는 호출(`set_rendered`)은 검토 서비스 둘(`service/review.py` 검토 시작·`service/blogger_review.py` Blogger 칸)과 메모리 가짜 공급자(`ui/core/post_fake.py`)뿐이고,
+        글의 제목·본문·판 번호를 바꾸는 호출(`edit_project` 가 `project.edit` 을 부른다)은 명령줄(`service/cli.py`)과 같은 가짜 공급자뿐이다 — 이 앱의 화면이 부르는 글 고치기 저장은 아직 없다(POSTEDIT 이 병합될 때 생긴다).
+        그래서 지금 글 보관함의 글을 바꾸는데 결과가 글 검토 칸으로 들어오지 않는 쓰기는 복원·멈춘 복원 되돌리기뿐이고, 그 둘만 쓰기 세대 번호를 시작과 끝에 올린다.
+        새 호출이 생기면 이 시험이 빨개진다 — 그 쓰기가 글을 바꾸는지, 결과가 글 검토 칸으로 들어오는지를 의식적으로 정하고(바꾸는데 안 들어오면 복원처럼 시작과 끝에 번호를 올리고 `AppState.post_rewrite_running` 에 잇는다) 결정 D-1054 의 분류표와 이 목록을 고친다."""
+        source = UI_DIR.parent
+        found = {"set_rendered": set(), "edit_project": set(), "project.edit": set()}
+        for path in sorted(source.rglob("*.py")):
+            relative = path.relative_to(source).as_posix()
+            for node in ast.walk(self.tree(path)):
+                if not isinstance(node, ast.Call):
+                    continue
+                func = node.func
+                name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+                if name in ("set_rendered", "edit_project"):
+                    found[name].add(relative)
+                elif name == "edit" and isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "project":
+                    found["project.edit"].add(relative)
+        advice = " — 새 쓰기가 생겼다: 글을 바꾸는지·결과가 글 검토 칸으로 들어오는지 정하고 쓰기 세대 번호(시작과 끝)와 D-1054 분류표를 고친다"
+        self.assertEqual(found["set_rendered"], {"service/review.py", "service/blogger_review.py", "ui/core/post_fake.py"}, "저장된 렌더링을 바꾸는 곳" + advice)
+        self.assertEqual(found["edit_project"], {"service/cli.py"}, "글 고치기(`edit_project`)를 부르는 곳" + advice)
+        self.assertEqual(found["project.edit"], {"service/projects.py", "ui/core/post_fake.py"}, "`project.edit` 을 부르는 곳" + advice)
 
 
 if __name__ == "__main__":

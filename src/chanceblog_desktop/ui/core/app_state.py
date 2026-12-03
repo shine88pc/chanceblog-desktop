@@ -214,7 +214,7 @@ class AppState:
             controller.save_gate = self.save_blocked
         if self.backups is not None:
             self.backups.restore_gate = self.writers_busy
-            self.backups.posts_changed = self._posts_epoch_up                       # 복원·되돌리기가 끝나도 Pages 쓰기처럼 글 쓰기 세대 번호를 올린다(NAV 고침 라운드 2, D-1054)
+            self.backups.posts_changed = self._posts_epoch_up                       # 복원·되돌리기는 시작할 때와 끝날 때 글 쓰기 세대 번호를 올린다(Pages 쓰기는 끝날 때만 — NAV 고침 라운드 2·3, D-1054)
 
         # 글자 읽기(선택 기능, D-513) — 짝 공급자(`ui/ocr_provider.py`)는 `LOCAL_OCR` 가 켜졌고 추가 도구가 확인을 통과했을 때만 만들어진다. 없으면(기본·시험) 컨트롤러도 화면 규칙도 만들지 않아 사진 정리 창은 지금과 같다
         paired_ocr = getattr(self.provider, "ocr_provider", None)
@@ -242,8 +242,20 @@ class AppState:
         return self.backups is not None and self.backups.restoring
 
     def _posts_epoch_up(self):
-        """Pages 쓰기나 백업 복원(멈춘 복원 되돌리기 포함)이 끝났다 — 그 전에 시작한 글 목록·글 읽기는 쓰기 전 모습이라 받지 않고, 떠난 사이 따로 둔 검토 결과도 되돌리지 않는다(글 흐름 컨트롤러의 세대 번호를 올린다, NAV D-1054)."""
+        """Pages 쓰기가 끝났거나 백업 복원(멈춘 복원 되돌리기 포함)이 시작했거나 끝났다 — 그 전에 시작한 글 목록·글 읽기는 쓰기 전 모습이라 받지 않고, 떠난 사이 따로 둔 검토 결과도 되돌리지 않는다(글 흐름 컨트롤러의 세대 번호를 올린다, NAV D-1054).
+        원칙: 글 보관함의 본문을 바꾸는 쓰기(지금은 복원)는 시작과 끝에 올린다 — 도는 동안·결과를 넣기 전의 틈에 누른 `이어서 보기` 도 시작 전에 따로 둔 결과를 되돌리지 못한다(고침 라운드 3, 검증 S S3-1)."""
         self.posts.epoch += 1
+
+    def post_rewrite_running(self):
+        """글 보관함의 글을 통째로 바꾸는 쓰기(백업 복원·멈춘 복원 되돌리기)가 **시작해서 결과를 받기 전**인가(NAV 고침 라운드 3, 검증 S 의 '떠남이 시작보다 늦은' 변형) — `BackupController.pending` 의 종류가 `restore` 인 동안이다.
+        쓰기 세대 번호는 시작에서 올라 시작 전에 따로 둔 검토는 이미 거절되지만, **시작한 뒤에** 따로 둔 검토(열린 글과 검토가 화면에 남은 채 컨트롤러가 복원을 시작하고 그 뒤에 떠난 장면 — 복원은 설정 화면의 확인창을 거쳐서만 시작돼
+        이 앱의 화면에서는 닿지 않는다)는 번호가 시작 뒤의 값이라 도는 중에 돌아오면 번호가 같다. 그 결과를 되돌리면 복원이 끝나 번호가 올라도 이미 들어온 검토를 버리는 곳이 없다 — `nav_root.resume_open` 은 이 질의가 참인 동안
+        검토를 되돌리지 않고 한 줄로 알린다(복원이 끝나면 끝의 번호 올림으로 어차피 거절될 결과를 앞당겨 거절할 뿐이다).
+        '도는 중' 을 작업이 아니라 **결과를 받을 때까지**로 본다(`BackupController.restoring`·`busy` 는 쓰지 않는다): 작업은 끝나면 곧바로 '안 도는 중' 이 되는데(`jobs.Job._finish`) 결과를 받아 번호를 올리는 일(화면 스레드의 슬롯)은 그 뒤다 — 그 틈에는 둘 다 거짓이다.
+        지금 백업(만들기)은 세지 않는다(글 보관함을 바꾸지 않는다). 글 컨트롤러 쓰기가 도는 중에는 예전처럼 되돌린다(끝난 결과가 같은 컨트롤러로 들어와 열린 글의 검토를 갈아 끼우거나 버린다). Pages 쓰기가 도는 중에도 예전처럼 되돌린다(낡은 검토가 남지만 글 내용·판은 같다 — 시험이 못박는다).
+        본문을 바꾸는데 결과가 검토 칸으로 들어오지 않는 새 쓰기가 생기면 이 질의 한 곳에 이어 준다."""
+        backups = self.backups
+        return backups is not None and (backups.pending or {}).get("kind") == "restore"
 
     def _drop_resume(self):
         """글 상세를 닫았다(`목록으로`·Esc·같은 메뉴 다시 누르기·글이 없어졌다·예상 못 한 오류) — 일부러 열고 닫은 뒤에는 따로 둔 글이 있어도 낡은 `이어서 보기` 한 줄을 거둔다(NAV, 검증 S F1).
