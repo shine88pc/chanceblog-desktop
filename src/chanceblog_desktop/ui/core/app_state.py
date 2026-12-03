@@ -37,6 +37,7 @@ from .pages_view import PagesController
 from .photo_view import FakePhotoProvider
 from .post_fake import FakePostsProvider
 from .post_history_view import HistoryController
+from .posts import PLATFORMS
 from .posts_view import PostsController
 from .services import GROUP_ORDER, FakeConnectionsProvider, FakeHomeProvider
 from .text import NO_DATA, T, display_text, fmt_demand, fmt_docs
@@ -336,6 +337,16 @@ class AppState:
         """글 검토 목록 위 `이어서 보기` 를 눌렀다 — 방금 보던 글을 열고 받아 둔 검토 결과·고른 플랫폼을 되돌린다 → `(상태, 작업)`(`nav_root.resume_open`)."""
         return nav_root.resume_open(self, **callbacks)
 
+    def history_open(self, key):
+        """발행 기록 줄의 `글 열기`(FLOW U-16) — 그 줄의 글을 글 검토에서 `이어서 보기` 와 **같은 길**로 열 준비를 한다: 따로 둔 글(`resume`)을 그 줄의 글·플랫폼으로 놓는다 → 열 글의 번호(줄이 없으면 None — 아무것도 안 바꾼다).
+        화면은 옮기지 않는다 — 셸이 글 검토로 옮기고 목록이 읽히면 `resume_open`(NAV)으로 연다. 받아 둔 검토 결과는 없다(`review` 없음 — 늘 읽기 모양의 상세). 새 이동 길이 아니라 NAV 가 다른 메뉴로 떠날 때 따로 두는 것(`nav_root.park_post`)과 같은 값이다."""
+        target = self.history.open_target(key)
+        if target is None:
+            return None
+        project_id, platform = target
+        self.resume = nav_root.ResumePost(project_id, platform if platform in PLATFORMS else "", None, self.posts.epoch)
+        return project_id
+
     # ---- 불러오기(작업 스레드) ----
     @property
     def loading(self):
@@ -426,25 +437,31 @@ class AppState:
         fields = [(T["d_demand"], fmt_demand(topic.demand)), (T["d_split"], split), (T["d_docs"], fmt_docs(topic.docs)), (T["d_trend"], trend["label"]),
                   (T["d_season"], shown(topic.season, 80) if topic.season else NO_DATA), (T["d_written"], written or NO_DATA), (T["d_sub"], shown(", ".join(topic.keywords)) or NO_DATA),
                   (T["d_date"], shown(topic.date, 40) or NO_DATA)]
-        blogs = []
-        for key in topic.blogs:
-            if key in BLOG_NAMES:
-                short = channel_names.short_home_label(key)                                              # 서랍은 폭이 420 이라 긴 별명은 줄인 이름을 보인다(검증 Q2-1) — 줄였으면 전체 이름은 `tip` 에(툴팁·접근 이름)
-                item = {"key": key, "label": T["draft_of"].format(name=short)}
-                cut = channel_names.full_if_cut(channel_names.HOME_KEYS[key], short)
-                if cut:
-                    item["tip"] = T["draft_of"].format(name=cut)
-                blogs.append(item)
         first = topic.blogs[0] if topic.blogs else ""
         blog_label = channel_names.short_home_label(first) if first else ""
         view = {"id": topic.id, "title": T["drawer_title"], "topic": shown(topic.title, 200), "blog_label": blog_label, "priority": topic.priority or NO_DATA,
                 "reason_title": T["d_reason"], "reason": shown(topic.reason) or NO_DATA, "fields": [{"label": a, "value": b, "missing": b == NO_DATA} for a, b in fields],
-                "drafts": blogs, "hold": T["hold"], "more": T["more"], "close": T["drawer_close"], "sample": bool(self.data and self.data.sample), "sample_tag": T["sample_tag"]}
+                "make": self.drawer_make(topic), "close": T["drawer_close"], "sample": bool(self.data and self.data.sample), "sample_tag": T["sample_tag"]}      # 가짜 단추 셋(`… 초안`·`보류`·`더보기` — 눌러도 '다음 단계에서 열려요' 뿐)을 없애고 실제 길 하나로(FLOW U-10)
         if blog_label and first in channel_names.HOME_KEYS:
             cut = channel_names.full_if_cut(channel_names.HOME_KEYS[first], blog_label)
             if cut:
                 view["blog_tip"] = cut                                                                   # 줄인 이름일 때만 더하는 칸 — 기본 이름처럼 안 줄이면 뷰모델은 그대로다
         return view
+
+    def drawer_make(self, topic):
+        """홈 서랍의 `이 주제로 초안 만들기`(FLOW U-10) — 주제 후보 화면의 `이 주제로 만들기` 와 **같은 길**(후보를 고르고 → 초안 화면을 열어 → 초안을 만든다, 읽기뿐)이라 못 켜는 까닭도 같은 규칙이다
+        (안전 판정으로 중지된 후보·만드는 중 — `CandidatesController.draft_vm`). 후보를 아직 읽지 않았으면 켜 두고 누를 때 읽는다(읽기만). 읽어 둔 목록에 이 주제가 없으면(예시·옛 보관함 주제) 꺼 두고 까닭을 말한다."""
+        candidates = self.candidates
+        row = candidates.by_id().get(topic.id)
+        if row is not None:
+            why = candidates.draft_vm(row)["reason"]
+        elif candidates.busy:
+            why = T["drf_make_why_wait"]
+        elif candidates.data is not None and not candidates.loading:
+            why = T["flow_drawer_gone"]
+        else:
+            why = ""
+        return {"text": T["flow_drawer_make"], "enabled": not why, "why": why, "tip": why or T["flow_drawer_make_tip"], "a11y": T["flow_drawer_make_a11y"], "focus_key": "drawer-make"}
 
     def open_drawer(self, topic_id):
         if self.drawer_topic(topic_id) is None:
@@ -574,15 +591,6 @@ class AppState:
     def refresh_names(self):
         """블로그 관리가 읽은 자료로 다른 화면의 채널 이름(별명)을 다시 정한다 → 바뀌었는가(바뀌었으면 화면이 다시 그려야 한다). 규칙은 `channel_names`(순수)."""
         return channel_names.use(channel_names.labels(channel_names.entries(self.blogs.data, self.blogs.adding)))
-
-    # ---- 눌림 → 안내 문구 ----
-    def soon(self, name):
-        """아직 만들지 않은 기능 — 동작하는 척하지 않고 안내만 한다."""
-        return T["soon_toast"].format(name=name)
-
-    def draft_requested(self, topic_id, blog):
-        """상세 서랍의 초안 단추 — 아직 만들지 않은 기능이라 안내 문구만 돌려준다(없는 후보면 빈 글)."""
-        return self.soon(T["make_small"]) if self.drawer_topic(topic_id) is not None else ""
 
     # ---- 진단 정보 복사(L3, 결정 D-539 에서 D-541) ----
     def last_error_code(self):

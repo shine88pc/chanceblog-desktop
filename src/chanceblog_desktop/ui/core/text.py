@@ -28,7 +28,7 @@ T = {
     "sum_topics": "추천 주제", "sum_done": "작성 완료", "sum_pub": "발행 완료", "sum_ideas": "저장된 아이디어",
     "sum_unavailable": "아직 집계하지 않아요",
     "blog_a": "블로그 A", "blog_b": "블로그 B",
-    "make_small": "초안 만들기", "unit_demand": "회", "unit_docs": "건",                  # `make_small` 은 상세 서랍의 초안 단추가 '다음 단계' 안내에 쓰는 이름, `unit_*` 는 서랍의 월간 검색량·검색 결과 수 단위다(홈에는 둘 다 없다)
+    "unit_demand": "회", "unit_docs": "건",                  # `unit_*` 는 서랍의 월간 검색량·검색 결과 수 단위다(홈에는 없다). 옛 `make_small`(서랍의 초안 단추가 '다음 단계' 안내에 쓰던 이름)은 가짜 단추와 함께 없앴다(FLOW U-10)
     "trend_up": "상승", "trend_flat": "보통", "trend_down": "하락",
     "priority": "작성 우선도",
     "refresh": "다시 불러오기", "last_fetch": "마지막 조회 {when}",
@@ -59,7 +59,6 @@ T = {
     "drawer_title": "주제 상세", "drawer_close": "상세 닫기", "d_demand": "월간 검색량", "d_split": "PC·모바일 검색 비중", "d_docs": "관련 블로그 검색 결과 수", "d_trend": "최근 트렌드",
     "d_season": "계절성", "d_written": "기존 작성 여부", "d_sub": "보조 키워드", "d_date": "데이터 조회일", "d_reason": "추천 이유",
     "written_yes": "이미 쓴 글이 있어요", "written_no": "아직 쓴 글이 없어요", "split_value": "PC {pc}% · 모바일 {mobile}%",
-    "draft_of": "{name} 초안", "hold": "보류", "more": "더보기",
     # 상태 화면
     "loading": "후보를 불러오고 있어요…", "loading_a11y": "후보를 불러오는 중",
     "error_title": "주제 후보를 불러오지 못했어요.", "error_desc": "잠시 뒤에 다시 시도해 주세요. 계속되면 아래 진단 정보를 함께 알려 주세요.", "retry": "다시 시도",
@@ -67,7 +66,7 @@ T = {
     "diag_show": "진단 정보 보기", "diag_hide": "진단 정보 숨기기", "diag_title": "진단 정보", "diag_note": "도움을 받을 때 함께 알려 주세요. 키와 입력한 글은 담기지 않아요.",
     "diag_code": "code", "diag_when": "time",                                  # 진단 정보는 고정폭 글꼴 영역이라 영문·숫자만 둔다(한글은 글꼴이 바뀌어 모양이 달라진다)
     # 안내(토스트)
-    "soon_toast": "'{name}' 은(는) 다음 단계에서 열려요.", "load_cancelled": "불러오기를 취소했어요. 보이던 내용은 그대로예요.", "load_busy": "이미 불러오는 중이에요.",
+    "load_cancelled": "불러오기를 취소했어요. 보이던 내용은 그대로예요.", "load_busy": "이미 불러오는 중이에요.",
     "load_failed_toast": "불러오지 못했어요. 다시 시도해 주세요.", "job_failed": "작업을 마치지 못했어요. 입력한 내용은 그대로 남아 있어요.", "job_cancelled": "작업을 취소했어요. 입력한 내용은 그대로예요.",
     "data_dir_missing": "지정한 데이터 폴더를 찾지 못했어요. 폴더 이름을 확인한 뒤 다시 열어 주세요.",
     "data_unreadable": "데이터 폴더를 읽지 못했어요. 다른 프로그램이 쓰고 있지 않은지 확인한 뒤 다시 시도해 주세요.",

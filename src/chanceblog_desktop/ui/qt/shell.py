@@ -43,6 +43,7 @@ from .photo_screen import DIALOG_WIDTH as PHOTO_DIALOG_WIDTH
 from .photo_screen import PhotoSheet
 from .pages_actions import PagesActionsMixin
 from .nav_flow import NavFlowMixin
+from .flow_actions import FlowBarMixin
 from .post_flow import PostFlowMixin
 from .blogger_actions import BloggerActionsMixin
 from .post_history_flow import HistoryFlowMixin
@@ -115,7 +116,7 @@ def _marks_follow_screen(method):
     return wrapper
 
 
-class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlowMixin, NavFlowMixin, QMainWindow):
+class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlowMixin, NavFlowMixin, FlowBarMixin, QMainWindow):
     def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None, folder_picker=None, pages=None, blogger=None):
         super().__init__()
         self.version_info = version_info or read_version()                                # 사이드바 아래에 보일 버전(`v0.0.0` 또는 `개발 버전`)
@@ -154,7 +155,17 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setFocusPolicy(Qt.NoFocus)                                      # Tab 정거장이 아니다 — 포커스가 간 단추가 보이도록 스크롤은 Qt 가 해 준다
         self.scroll.setAccessibleName(T["body_area"])
-        middle.addWidget(self.scroll, 1)
+        column = QVBoxLayout()                                                           # 본문 열 — 글 상세 위의 진행 안내 고정 줄(`flow_bar.py`)이 스크롤 영역 **바로 위**에 붙는다(스크롤해도 움직이지 않는다). 글 상세가 아니면 자리째 숨는다
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        flow_host = QWidget()
+        flow_layout = QVBoxLayout(flow_host)
+        flow_layout.setContentsMargins(0, 0, 0, 0)
+        flow_layout.setSpacing(0)
+        self._init_flow_bar(flow_host, flow_layout)
+        column.addWidget(flow_host)
+        column.addWidget(self.scroll, 1)
+        middle.addLayout(column, 1)
         self.detail_pane = DetailPane()                                                  # 주제 후보 화면의 고정 상세 창 — 본문 오른쪽에 붙고 논리 폭 1366 이상일 때만 보인다(그보다 좁으면 서랍)
         middle.addWidget(self.detail_pane)
         outer.addLayout(middle, 1)
@@ -266,7 +277,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
     # ---- 틀 ----
     def _topbar(self):
         """상단 앱 바 — 잎·이름·한 줄 소개·날짜·시간(`qt/topbar.py`). 설정 아이콘은 없다(사이드바 '설정' 과 겹친다)."""
-        self.topbar = TopBar(self.clock)
+        self.topbar = TopBar(self.clock, on_home=self.home_from_logo)              # 로고·이름을 누르면 홈으로(FLOW U-16 — 앱 바는 화면 이동을 직접 부르지 않고 이 셸 함수만 부른다)
         return self.topbar
 
     def _sidebar(self):
@@ -300,6 +311,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
             state.candidates.set_layout(self._detail_layout.mode)
         self._drafts_side = draft_rules.side_by_side(self.width()) if state.page == "drafts" else None        # 초안 화면은 창의 논리 폭이 오른쪽 칸을 옆에 둘지 아래로 내릴지 정한다
         self.refresh_button = self.cancel_button = None
+        if state.page != "posts":
+            self.sync_flow_bar(None)                                          # 글 상세 위 고정 줄은 글 검토에서만 있다 — 다른 화면에서는 줄을 치우고 자리를 숨긴다(글 검토는 아래 화면 만드는 함수가 본문보다 먼저 맞춘다)
         widget = S.SCREEN_BUILDERS[state.page](self)                          # 메뉴 → 화면 만드는 함수 표(`screens.SCREEN_BUILDERS`)
         self.screen_widget = widget
         holder = QWidget()                                                    # 넓은 창에서는 본문 폭을 제한하고 가운데에 둔다
@@ -557,9 +570,6 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
         if message:
             self.toast.show_message(message, level)
 
-    def notify_soon(self, name):
-        self.notify(self.state.soon(name))
-
     def _notify_restoring(self):
         """복원(또는 안전 사본으로 되돌리기)이 도는 동안 저장을 시작하지 못했다 — 한 줄로만 알린다(F030). 입력한 내용은 그대로이고 복원이 끝난 뒤에 다시 누르면 된다."""
         self.notify(T["backup_blocks_save"])
@@ -624,9 +634,6 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
         self.state.close_drawer(silent=True)
         self.drawer.dismiss()
         self._trap_focus(False)
-
-    def draft(self, topic_id, blog):
-        self.notify(self.state.draft_requested(topic_id, blog))
 
     def copy(self, text):
         """클립보드에 복사하고 성공 여부를 돌려준다(실패하면 안내만 하고 앱은 계속된다)."""
@@ -1416,14 +1423,17 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
     def _show_cand_loaded(self, data):
         self.state.candidates.apply_loaded(data)
         self._render_candidates()
+        self._flow_after_cand_loaded()                                            # 홈 서랍의 `이 주제로 초안 만들기` 가 목록이 읽히기를 기다렸다면 이어서 한다(FLOW U-10)
 
     def _show_cand_failed(self, failure):
         self.state.candidates.apply_load_failed(failure, self.clock.now())
         self._render_candidates()
+        self._flow_after_cand_failed(True)
 
     def _show_cand_cancelled(self):
         self.state.candidates.apply_cancelled()
         self._render_candidates()
+        self._flow_after_cand_failed(False)
 
     def _on_cand_written(self, result):
         self._guarded(self._show_cand_written, result, recover=self._recover_cand_write)
@@ -1494,8 +1504,13 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
         self.go("topics")
 
     def history_go_posts(self, *_):
-        """발행 기록의 빈 화면 `글 검토로 가기`(글 흐름 1b) — 이미 있는 글 검토 화면(실제 메뉴)으로 간다. 화면 부품은 화면 이동을 직접 부르지 않고 이 셸 함수만 부른다(`go` 를 부르는 곳은 사이드바와 셸뿐이다)."""
+        """발행 기록의 빈 화면 `글 검토로 가기`(글 흐름 1b) — 이미 있는 글 검토 화면(실제 메뉴)으로 간다. 화면 부품은 화면 이동을 직접 부르지 않고 이 셸 함수만 부른다(`go` 를 부르는 곳은 사이드바와 셸뿐이다).
+        발행 기록 줄의 `글 열기`(FLOW U-16 — `flow_actions.history_open_post`)도 글을 따로 둔 뒤 이 함수로 옮긴다."""
         self.go("posts")
+
+    def home_from_logo(self, *_):
+        """위 앱 바의 로고·이름을 눌렀다(FLOW U-16) — 이미 있는 홈 화면으로 간다. 사이드바 `홈` 과 같은 길이라 `go` 의 모든 확인·규칙(고친 초안·글 고치기 질문, 같은 메뉴면 첫 화면으로)을 그대로 거친다. 앱 바는 화면 이동을 직접 부르지 않고 이 셸 함수만 부른다."""
+        self.go("home")
 
     def _render_drafts(self):
         if self.state.page == "drafts":                                          # 다른 화면을 보는 중이면 값만 받아 둔다(떠난 뒤에 온 답은 컨트롤러가 버린다)

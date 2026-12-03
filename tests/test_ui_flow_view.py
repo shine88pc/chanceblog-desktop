@@ -7,6 +7,7 @@
   · `NoticePlumbingTest` — 새 쓰기가 시작되면 지난 알림이 세 곳에서 모두 걷히고, 실패 알림은 어떤 상태에서도 가려지지 않는다.
   · `BarBehaviourTest` — 글 고치기 중(단추 없음)·검토 도는 중·다른 일 도는 중(단추 꺼짐과 이유)·목록과 글 읽는 중의 모습.
   · `ListCardTest` — 글 목록 카드의 '다음 할 일' 구절이 월드와 어긋나지 않는다(스위치가 닫혔으면 없는 단추를 약속하지 않는다).
+  · `DeadEndViewTest` — 막다른 길 정리의 뷰모델 쪽(홈 서랍의 진짜 단추 하나·켜짐과 까닭이 후보 목록을 읽은 정도에 맞음, 발행 기록 줄의 `글 열기` 와 NAV 가 따로 두는 글과 같은 값).
 """
 import sys
 import unittest
@@ -528,6 +529,153 @@ class ListCardTest(unittest.TestCase):
         for kind in ("review", "publish", "legacy", "merge", "deploy", "copy", "record", "done", "off", "failed"):
             self.assertLessEqual(len(self.expected(kind)), 24, kind)
         self.assertLessEqual(len(self.expected("merge+1")), 30)
+
+
+class FixedHome(s.services.HomeProvider):
+    """추천 줄을 정해 둔 가짜 홈 공급자(번호를 후보 번호와 맞춘다 — 실제 앱에서는 두 번호가 같다)."""
+
+    def __init__(self, data):
+        self.data = data
+
+    def load_home(self, progress, cancelled):
+        return self.data
+
+
+class DeadEndViewTest(unittest.TestCase):
+    """막다른 길 정리(U-10·U-16)의 뷰모델 쪽 — Qt 없이 같은 규칙을 본다: 홈 서랍의 단추는 가짜 셋이 아니라 진짜 하나(`make`)이고 켜짐·까닭이 후보 목록을 읽은 정도에 맞는다,
+    발행 기록 줄에 `글 열기` 가 있고 그것이 NAV 가 따로 두는 것(`ResumePost`)과 같은 값을 놓는다. 실제 위젯으로 끝까지 따라가는 시험은 `test_ui_qt_flow.FlowDeadEndTest`."""
+    DRAWER_KEYS = {"id", "title", "topic", "blog_label", "priority", "reason_title", "reason", "fields", "make", "close", "sample", "sample_tag"}
+    MAKE_KEYS = {"text", "enabled", "why", "tip", "a11y", "focus_key"}
+
+    @staticmethod
+    def candidate_rows():
+        from chanceblog_desktop.ui.core.candidates import FakeCandidatesProvider
+        provider = FakeCandidatesProvider()
+        data = provider.load_candidates(lambda *args: None, lambda: False)
+        rows = data.rows
+        picked = {"ok": next(row for row in rows if not row.stop and row.candidate.channel == "naver_a"), "stop": next(row for row in rows if row.stop),
+                  "other": next(row for row in rows if not row.stop and row.candidate.channel not in ("naver_a", "naver_b"))}
+        return data, picked
+
+    def home_state(self, *, read=False):
+        """홈 추천 줄이 후보 셋(만들 수 있는·중지된·블로그 없는 채널)과 목록에 없는 번호 하나인 앱 상태. `read` 면 후보 목록도 읽어 둔 모습."""
+        data, picked = self.candidate_rows()
+        recs = tuple(s.services.RecommendRow(row.candidate.candidate_id, row.candidate.topic, row.candidate.scores.final, None, None) for row in picked.values())
+        recs += (s.services.RecommendRow("zz-no-such", "목록에 없는 주제", 50, None, None),)
+        channels = (s.services.ChannelRead("A", rows=recs, name="예시 이름", enabled=True), s.services.ChannelRead("B", rows=(), name="예시 이름", enabled=True))
+        home = s.services.HomeData(topics=s.services.sample_topics(1), board=s.services.BoardData(channels, s.services.ListRead(), s.services.ListRead()), sample=True)
+        state = s.app_state.AppState(FixedHome(home))
+        state.apply_home(home)
+        if read:
+            state.candidates.apply_loaded(data)
+        return state, picked
+
+    def make_of(self, state, topic_id):
+        self.assertTrue(state.open_drawer(topic_id), topic_id)
+        return state.drawer_view()["make"]
+
+    def test_the_drawer_has_one_real_button_and_the_three_fake_ones_are_gone(self):
+        state = s.app_state.AppState(s.services.FakeHomeProvider())
+        state.apply_home(s.services.FakeHomeProvider().load_home(lambda *args: None, lambda: False))
+        for topic_id in ("s1", "rA1"):
+            self.assertTrue(state.open_drawer(topic_id))
+            view = state.drawer_view()
+            self.assertEqual(set(view) - {"blog_tip"}, self.DRAWER_KEYS, topic_id)
+            self.assertEqual(set(view["make"]), self.MAKE_KEYS)
+            for gone in ("drafts", "hold", "more"):
+                self.assertNotIn(gone, view)
+            self.assertEqual((view["make"]["text"], view["make"]["a11y"], view["make"]["focus_key"]), (T["flow_drawer_make"], T["flow_drawer_make_a11y"], "drawer-make"))
+        for gone in ("soon", "draft_requested"):
+            self.assertFalse(hasattr(state, gone), gone)
+
+    def test_the_make_button_is_on_before_the_candidates_are_read_and_follows_the_list_after(self):
+        state, picked = self.home_state(read=False)
+        ids = {name: row.candidate.candidate_id for name, row in picked.items()}
+        for topic_id in (*ids.values(), "zz-no-such"):
+            with self.subTest(before=topic_id):
+                make = self.make_of(state, topic_id)
+                self.assertEqual((make["enabled"], make["why"], make["tip"]), (True, "", T["flow_drawer_make_tip"]), "읽기 전에는 켜 두고 누르면 읽고 이어 간다")
+        state, picked = self.home_state(read=True)
+        expected = {ids["ok"]: "", ids["stop"]: T["drf_make_why_stop"], ids["other"]: T["drf_make_why_channel"], "zz-no-such": T["flow_drawer_gone"]}
+        for topic_id, why in expected.items():
+            with self.subTest(after=topic_id):
+                make = self.make_of(state, topic_id)
+                self.assertEqual((make["enabled"], make["why"], make["tip"]), (not why, why, why or T["flow_drawer_make_tip"]))
+        for text in (T["flow_drawer_gone"], T["flow_drawer_load_failed"], T["flow_drawer_make"], T["flow_drawer_make_tip"], T["flow_drawer_make_a11y"]):
+            self.assertNotIn("다음 단계", text)
+
+    def test_while_candidates_are_being_made_the_make_button_waits_and_says_why(self):
+        from unittest import mock
+        from chanceblog_desktop.ui.core.candidates_view import CandidatesController
+        state, picked = self.home_state(read=True)
+        topic_id = picked["ok"].candidate.candidate_id
+        self.assertTrue(self.make_of(state, topic_id)["enabled"])
+        with mock.patch.object(CandidatesController, "busy", new_callable=mock.PropertyMock, return_value=True):
+            make = self.make_of(state, topic_id)
+            self.assertEqual((make["enabled"], make["why"]), (False, T["drf_make_why_wait"]))
+            state2, _ = self.home_state(read=False)
+            self.assertEqual(self.make_of(state2, "zz-no-such")["why"], T["drf_make_why_wait"], "읽기 전이라도 만드는 중이면 기다리라고 말한다")
+
+    def test_a_list_still_being_read_does_not_call_a_topic_gone(self):
+        from unittest import mock
+        from chanceblog_desktop.ui.core.candidates_view import CandidatesController
+        state, _ = self.home_state(read=True)
+        with mock.patch.object(CandidatesController, "loading", new_callable=mock.PropertyMock, return_value=True):
+            self.assertEqual(self.make_of(state, "zz-no-such")["why"], "", "다시 읽는 중에 '찾지 못했다' 고 단정하지 않는다(읽히면 다시 판단한다)")
+
+    @staticmethod
+    def history_state():
+        provider = s.post_fake.FakePostsProvider("empty", profiles=s.NAVER_PLATFORMS)
+        project_id = provider.add_post("발행 기록의 글", "## 글\n\n본문이에요.")
+        s.reach(provider.projects[project_id], s.PAGES_KEY, st.APPROVED, provider._next_stamp)
+        s.reach(provider.projects[project_id], s.NAVER_B, st.READY_TO_COPY, provider._next_stamp)
+        provider.history_examples = True
+        state = s.app_state.AppState(s.services.FakeHomeProvider(), posts=provider)
+        state.history.apply_loaded(provider.load_history(lambda *args: None, lambda: False))
+        return state, project_id
+
+    def test_every_history_row_carries_an_open_button_named_after_its_post(self):
+        state, project_id = self.history_state()
+        rows = state.history_view()["list"]["rows"]
+        self.assertGreaterEqual(len(rows), 5, "실제 글 두 줄 + 예시 세 줄")
+        for row in rows:
+            opener = row["open"]
+            self.assertEqual(opener["text"], T["flow_hist_open"])
+            self.assertTrue(opener["enabled"])
+            self.assertEqual(opener["focus_key"], f"hist:open:{row['key']}")
+            self.assertEqual(opener["a11y"], T["flow_hist_open_a11y"].format(name=row["title"]))
+            self.assertIn(row["title"], opener["a11y"])
+        self.assertEqual(len({row["open"]["focus_key"] for row in rows}), len(rows), "줄마다 다른 포커스 열쇠")
+        self.assertIn(f"{project_id}:{s.NAVER_B}", {row["key"] for row in rows})
+
+    def test_open_target_names_the_post_and_platform_of_the_row_and_changes_nothing(self):
+        state, project_id = self.history_state()
+        before = (state.history.state, state.history.order, state.history.limit, state.history.load_count, state.resume, state.page)
+        self.assertEqual(state.history.open_target(f"{project_id}:{s.NAVER_B}"), (project_id, s.NAVER_B))
+        self.assertEqual(state.history.open_target(f"{project_id}:{s.PAGES_KEY}"), (project_id, s.PAGES_KEY))
+        self.assertEqual(state.history.open_target("exh00001:naver_a"), ("exh00001", "naver_a"), "예시 줄도 줄이 가리키는 번호를 말한다(그 글이 목록에 있는지는 글 검토가 안다)")
+        self.assertIsNone(state.history.open_target("nobody:naver_a"))
+        self.assertIsNone(state.history.open_target(""))
+        self.assertEqual((state.history.state, state.history.order, state.history.limit, state.history.load_count, state.resume, state.page), before)
+
+    def test_history_open_parks_the_post_exactly_like_nav_does_and_a_missing_row_changes_nothing(self):
+        state, project_id = self.history_state()
+        self.assertIsNone(state.history_open("nobody:naver_a"))
+        self.assertIsNone(state.resume, "없는 줄은 아무것도 따로 두지 않는다")
+        self.assertEqual(state.history_open(f"{project_id}:{s.NAVER_B}"), project_id)
+        self.assertEqual(state.resume, s.app_state.nav_root.ResumePost(project_id, s.NAVER_B, None, state.posts.epoch))
+        self.assertEqual(state.page, "home", "화면은 옮기지 않는다 — 옮기는 일은 셸이 이미 있는 글 검토 이동으로 한다")
+        self.assertEqual(state.history_open("exh00003:github_pages"), "exh00003")
+        self.assertEqual((state.resume.project_id, state.resume.platform, state.resume.review), ("exh00003", s.PAGES_KEY, None))
+
+    def test_a_row_of_an_unknown_platform_parks_the_post_without_a_platform(self):
+        import dataclasses
+        state, project_id = self.history_state()
+        row = next(item for item in state.history.data.rows if item.project_id == project_id)
+        strange = dataclasses.replace(row, platform="zzz")
+        state.history.data = dataclasses.replace(state.history.data, rows=(strange,))
+        self.assertEqual(state.history_open(strange.key), project_id)
+        self.assertEqual(state.resume.platform, "", "모르는 플랫폼의 줄은 플랫폼 없이 연다(칩을 지어내지 않는다)")
 
 
 if __name__ == "__main__":

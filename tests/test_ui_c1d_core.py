@@ -197,7 +197,8 @@ class DrawerOfARowTest(unittest.TestCase):
         self.assertEqual(values["최근 트렌드"], "상승")                                                                                      # 관심도(상승)가 서랍에 이미 있는 '최근 트렌드' 칸에 들어간다
         for label in ("월간 검색량", "PC·모바일 검색 비중", "관련 블로그 검색 결과 수", "계절성", "기존 작성 여부", "보조 키워드", "데이터 조회일"):
             self.assertEqual(values[label], "데이터 없음", label)                                                                              # 모르는 값은 지어내지 않는다
-        self.assertEqual([button["key"] for button in shown["drafts"]], ["A"])
+        self.assertNotIn("drafts", shown)                                                                                                  # 의도적 갱신(FLOW U-10, D-1088): 옛 블로그별 초안 단추(`drafts` — 눌러도 안내뿐이던 가짜 단추)는 없앴다. 대신 같은 서랍에 진짜 길로 가는 단추 하나(`make`)가 있다
+        self.assertEqual((shown["make"]["text"], shown["make"]["enabled"], shown["make"]["why"]), (text.T["flow_drawer_make"], True, ""))   # 후보를 아직 읽기 전이라 못 켜는 까닭이 없다(누르면 읽고 이어 간다)
         self.assertTrue(shown["sample"])                                                                                                   # 예시 데이터의 서랍은 예시 표시
 
     def test_a_row_without_a_known_interest_or_with_the_trend_not_fetched_shows_no_trend(self):
