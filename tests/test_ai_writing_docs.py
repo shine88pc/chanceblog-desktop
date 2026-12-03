@@ -29,6 +29,8 @@ REVOKED = (
     "자동으로 요청서", "요청서를 자동으로", "자동 준비", "자동으로 준비", "자동으로 호출", "자동 호출", "초안이 만들어질 때", "바뀔 때마다 요청서",
     "`세부 요청`", "AI 로 보완하기", "`반영` 을", "`반영` 단추", "선택한 것 반영", "모두 버리기",
 )
+# 이 길의 옛 표현만 — 다른 문서 전체에서도 없어야 하는 말(다른 기능이 쓸 수 있는 흔한 말은 넣지 않는다 — 그런 말은 위 REVOKED 로 새로 쓴 글에서만 본다)
+REVOKED_ANYWHERE = ("자동으로 요청서", "요청서를 자동으로", "AI 로 보완하기")
 # 접속 이름은 새 문서에 없어야 한다(이 길은 접속이 없고, 직접 호출은 별도 확인 072 의 몫이다)
 NET_NAMES = ("NET_AI_ASSIST", "generativelanguage")
 
@@ -212,7 +214,7 @@ class ScreenFlowPinsTest(unittest.TestCase):
                     self.assertNotIn(phrase, text)
         for rel in ("README.md", "docs/PLATFORM_POLICY.md", "docs/SECURITY.md", "docs/UI_POST_FLOW.md"):
             text = read(rel)
-            for phrase in REVOKED:
+            for phrase in REVOKED_ANYWHERE:
                 with self.subTest(place=rel, phrase=phrase):
                     self.assertNotIn(phrase, text)
 
@@ -231,7 +233,7 @@ class RowSentencesTest(unittest.TestCase):
         text = row("D-1101")
         for needle in (
             "'제안(미검증)'", "글에 들어가는 길은 한 가지", "`이대로 사용` 을 누르는 것이다", "막힌 제안은 고를 수 없다", "`되돌리기`(`AI 반영 전으로`)", "같은 관문(비밀·분량·금칙·형식·'지어내지 않기')을 다시 통과",
-            "AI 반영 글이라고 승인 조건이 약해지지 않는다", "AI 가 승인·올리기·설정 변경·파일 쓰기를 하는 길은 없다", "'결정·승인·게시에는 쓰지 않고",
+            "AI 반영 글이라고 승인 조건이 약해지지 않는다", "AI 가 승인·올리기·설정 변경·파일 쓰기를 하는 길은 없다", "'결정·승인·게시에는 쓰지 않는다 — 글에는 사람이 좌우로 나란히 보고",
         ):
             self.assertIn(needle, text, needle)
 
@@ -508,7 +510,7 @@ class PolicySentencesTest(unittest.TestCase):
 
     def test_readme_mentions_the_design_and_lists_both_new_docs(self):
         text = read("README.md")
-        self.assertIn("글 품질 보완은 요청서를 복사해 쓰는 AI 에 붙여 넣는 방식으로 설계가 확정됐고 아직 구현 전입니다", text.splitlines()[2])
+        self.assertIn("글 품질 보완은 요청서를 복사해 쓰는 AI 에 붙여 넣는 방식으로 설계가 확정됐고 아직 구현 전입니다", "\n".join(text.splitlines()[:8]), "첫 문단(머리 8줄 안)에 이 문장이 있어야 한다")
         for name in ("AI_QUALITY", "AI_REQUEST"):
             self.assertTrue((ROOT / "docs" / f"{name}.md").is_file())
             self.assertTrue(any(line.startswith(f"| [`docs/{name}.md`](docs/{name}.md) |") for line in text.splitlines()), name)
