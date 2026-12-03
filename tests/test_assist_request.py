@@ -18,6 +18,7 @@ import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -521,6 +522,45 @@ class HiddenCharactersAndLengthTest(Base):
         self.assertLess(time.perf_counter() - started, 15.0)
 
 
+class FailClosedTest(Base):
+    """점검 하나가 돌지 못하면(예외) 통과로 보지 않고 **걸린 것으로** 본다(실패 닫힘) — 점검마다 하나씩 일부러 고장 내 본다. 고장 문장은 거절 어디에도 없다."""
+    TEXT = "평범한 사실 한 줄입니다"                                   # 한 줄 — 고장 난 점검은 그 글 전체 구간(0, 글자 수)을 걸린 자리로 알린다
+    BOOM = "BOOM_" + "고장문장"
+
+    def broken(self):
+        """(점검 이름, 고장 내는 패치, 그때 나와야 할 걸림 종류) — 요청서 모듈이 쓰는 점검마다."""
+        def boom(*args, **kwargs):
+            raise RuntimeError(self.BOOM)
+        return (("scan_secrets", mock.patch.object(R.scan, "scan_secrets", side_effect=boom), R.KIND_SECRET),
+                ("named_secret_spans", mock.patch.object(R.shape, "named_secret_spans", side_effect=boom), R.KIND_SECRET),
+                ("looks_secret", mock.patch.object(R.shape, "looks_secret", side_effect=boom), R.KIND_SECRET),
+                ("local_path_problem", mock.patch.object(R, "local_path_problem", side_effect=boom), R.KIND_LOCAL_PATH),
+                ("personal_number_problem", mock.patch.object(R, "personal_number_problem", side_effect=boom), R.KIND_PERSONAL_NUMBER),
+                ("garbage.scan", mock.patch.object(R.garbage, "scan", side_effect=boom), R.KIND_INVISIBLE))
+
+    def test_a_broken_check_refuses_the_user_text_at_the_whole_text_and_says_nothing_about_the_breakage(self):
+        for label, patch, kind in self.broken():
+            with patch:
+                refusal = self.refused(build(R.UserFacts(self.TEXT)))
+                spans = {(item.start, item.end) for item in refusal.problems if item.kind == kind and item.where == "user_facts"}
+                self.assertEqual(spans, {(0, len(self.TEXT))}, label)
+                self.assertNoValue(self.BOOM, repr(refusal), str(refusal), str(dataclasses.asdict(refusal)))
+                self.assertIn(kind, self.refused(build(R.UserAsk(self.TEXT))).kinds, label)
+                self.assertIn((kind, 0, len(self.TEXT)), [(item.kind, item.start, item.end) for item in R.check_user_text("x", self.TEXT)], label)
+            self.ok(build(R.UserFacts(self.TEXT)))                                                 # 패치를 풀면 같은 글이 통과한다 — 거절은 고장 때문이었다
+
+    def test_a_broken_check_also_stops_the_copy_time_recheck(self):
+        request = self.ok(build(R.UserFacts(self.TEXT)))
+        self.assertIsNone(R.recheck(request))
+        for label, patch, kind in self.broken():
+            with patch:
+                refusal = R.recheck(request)
+                self.assertIsNotNone(refusal, label)
+                self.assertIn(kind, refusal.kinds, label)
+                self.assertNoValue(self.BOOM, repr(refusal), str(refusal))
+        self.assertIsNone(R.recheck(request))
+
+
 class SafetyStopTest(Base):
     """P7 — 안전 판정이 '중지' 인 글감은 요청서를 만들지 않는다."""
 
@@ -623,6 +663,21 @@ class UserTextIsVerbatimTest(Base):
         self.assertEqual(request.facts, facts)
         self.assertIn(facts, request.materials_text)
         self.assertIn(ask, request.materials_text)
+
+    def test_spaces_and_blank_lines_around_the_text_are_kept_as_written(self):
+        """앱은 사용자가 적은 글을 앞뒤 공백·빈 줄까지 **그대로** 넣는다(다듬어 쓰지 않는다 — 구간이 그 글 전체를 가리킨다). 공백뿐인 글은 '없음' 으로 본다."""
+        for facts, ask in (("  앞뒤 공백  ", "  도입부를 부드럽게  "), ("\n빈 줄로 시작\n", "\n\n도입부를\n부드럽게\n\n"), ("\t탭으로 시작\t", " \t 탭과 공백 ")):
+            request = self.ok(build(R.UserFacts(facts), R.UserAsk(ask), R.Improvements((intro_item(),))))
+            spans = {name: (start, end) for name, start, end in request.user_spans}
+            self.assertEqual(request.text[spans["user_facts"][0]:spans["user_facts"][1]], facts, ascii(facts))
+            self.assertEqual(request.text[spans["user_ask"][0]:spans["user_ask"][1]], ask, ascii(ask))
+            self.assertEqual(request.facts, facts, ascii(facts))
+            self.assertIn('- 사용자 부탁: "' + ask + '"', request.text, ascii(ask))
+            self.assertIn('- 내가 직접 적은 사실: "' + facts + '"', request.text, ascii(facts))
+            self.assertIn(ask, request.materials_text)
+            self.assertIn(facts, request.materials_text)
+        blank = self.ok(build(R.UserFacts(" \n\t "), R.UserAsk("  \n "), R.Improvements((intro_item(),))))
+        self.assertEqual((blank.user_spans, blank.facts), ((), ""))
 
     def test_a_body_sentence_passed_as_user_text_is_included_as_a_known_limit_and_marked(self):
         request = self.ok(build(R.UserFacts(BODY_CANARY), R.Improvements((intro_item(),))))
