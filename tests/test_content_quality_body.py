@@ -287,6 +287,24 @@ class IntroTest(unittest.TestCase):
         self.assertEqual(len(spaced), low - 1)
         self.assertEqual(self.intro(spaced, profile=S.profile(paragraph_max_chars=10_000)).signals, ("intro_short",))
 
+    def test_the_first_paragraph_length_counts_the_spaces_so_the_limit_is_read_with_them(self):
+        """WIP7 Q-4 — 첫 문단의 길이는 공백을 포함한 글자 수다. 위 시험의 띄어쓴 예는 공백을 빼고 세어도 하한보다 짧아서 '공백을 빼고 센다' 는 잘못을 못 잡았다.
+        여기는 짝이다: 공백을 포함하면 하한과 같아서 충분하고 공백을 빼면 하한보다 짧은 글, 그리고 공백을 포함해도 하한보다 하나 짧아서 부족한 글."""
+        low = q.INTRO_TABLE.min_chars
+
+        def spaced(size):
+            pairs = (size - 1) // 2
+            return "가 " * pairs + "나" * (size - 2 * pairs)
+
+        exact, below = spaced(low), spaced(low - 1)
+        self.assertEqual((len(exact), len(below)), (low, low - 1))
+        self.assertLess(len("".join(exact.split())), low)                         # 공백을 빼고 세면 하한보다 짧다 — 그래도 충분해야 한다
+        fake = S.profile(paragraph_max_chars=10_000)
+        item = self.intro(exact, profile=fake)
+        self.assertEqual((list(item.signals), item.measure("first_chars")), ([], low))
+        item = self.intro(below, profile=fake)
+        self.assertEqual((list(item.signals), item.measure("first_chars")), (["intro_short"], low - 1))
+
     def test_the_short_boundary_follows_the_table(self):
         table = q.IntroTable(20, q.INTRO_TABLE.keyword_sentences, q.INTRO_TABLE.cliches)
         with mock.patch.object(q, "INTRO_TABLE", table):

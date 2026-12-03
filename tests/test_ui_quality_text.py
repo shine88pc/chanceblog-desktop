@@ -7,6 +7,7 @@
   · 점검표가 낼 수 있는 모든 코드는 문구가 있고, 문구가 있는 모든 코드는 실제로 나올 수 있다(둘이 어긋나면 빨개진다).
   · 보완 요약은 **지표 이름·숫자·'늘었어요/줄었어요' 같은 고정 말로만** 만든다 — 줄마다 문구 틀과 정확히 맞는지, CANARY 문장(제목·본문·사용자 입력)이 어디에도 없는지 확인한다.
   · 소스는 순수하다 — Qt·화면 문구 표(`text`)·시계·파일·접속이 없고, 새 파일이 사진 연동 소스 훑기에 걸리지 않는다.
+  · 코드와 문장의 짝이 맞고(`PairingTest`), 자동 항목의 회색 이유가 부족이 남은 글에서도 참이며(`ModeSentenceTruthTest`), AI 를 말하는 문구는 허용 목록에 있는 것뿐이다(`TableTest` 의 K-5 시험) — WIP7.
 모든 글은 지어낸 예시다.
 """
 import ast
@@ -134,6 +135,22 @@ class TableTest(unittest.TestCase):
         for key, value in qt.QUALITY_T.items():
             for word in promises:
                 self.assertNotIn(word, value, f"{key}: {word}")
+
+    AI_ALIASES = ("AI", "인공지능", "에이아이", "챗봇", "GPT", "Claude", "클로드", "Gemini", "제미나이")
+    ALLOWED_AI_PHRASES = {      # AI 를 가리키는 문구 전부 — AI 가 무엇을 도울 수 있나·무엇을 맡기지 않나·무엇을 거르나만 말한다(스스로 한다는 약속이 아니다)
+        "quality_metric_ai_leak": "AI 말투 흔적", "quality_metric_ai_notice": "AI 활용 표시",
+        "quality_ai_yes": "AI 도움 가능", "quality_ai_conditional": "AI 도움 일부", "quality_ai_no": "AI 에 맡기지 않음", "quality_ai_na": "AI 해당 없음",
+        "quality_ai_yes_long": "이 항목은 AI 가 보완을 도울 수 있어요", "quality_ai_conditional_long": "정해 둔 재료 안에서만 AI 가 도울 수 있어요", "quality_ai_no_long": "이 항목은 AI 에 맡기지 않고 직접 고쳐요",
+        "quality_ai_na_long": "AI 가 쓴 답을 거르거나 표시하는 쪽 항목이라 AI 에 맡기는 일이 아니에요",
+        "quality_unknown_NO_SLOT": "AI 를 반영했는지 남기는 칸이 아직 없어서 재지 못했어요.", "quality_delta_leak_hits": "AI 말투 흔적 {before}곳 → {after}곳 {verb}",
+        "quality_mode_na": "이 항목은 AI 로 보완하는 일이 아니에요.", "quality_mode_none_auto": "AI 가 고칠 수 있는 부족한 곳은 없어요.",
+    }
+
+    def test_a_phrase_that_names_the_ai_is_only_one_of_the_allowed_ones_never_a_promise_that_it_acts_by_itself(self):
+        """K-5(WIP7 Q-6) — AI 는 `보완하기` 단추를 눌렀을 때만 돈다. 금칙 낱말 목록은 'AI 가 바로 채워요'·'버튼 없이도 AI 가 고쳐요' 같은 약속을 못 잡으므로 거꾸로 막는다: AI 를 가리키는 문구는 허용 목록에 있는 것뿐이다."""
+        found = {key: value for key, value in qt.QUALITY_T.items() if any(alias in value for alias in self.AI_ALIASES)}
+        self.assertEqual(set(found.items()) - set(self.ALLOWED_AI_PHRASES.items()), set(), "허용 목록에 없는 문구가 AI 를 말한다 — AI 가 스스로 일한다고 약속하는 문구가 아닌지 보고 목록에 올린다")
+        self.assertEqual(set(self.ALLOWED_AI_PHRASES) - set(found), set(), "허용 목록의 문구가 AI 를 말하지 않게 바뀌었다 — 목록도 함께 고친다")
 
     def test_sentences_end_with_a_period_and_the_short_labels_do_not(self):
         for key, value in qt.QUALITY_T.items():
@@ -359,6 +376,84 @@ class EveryCodeTest(unittest.TestCase):
         self.assertEqual(names - set(qt.DELTA_KINDS) - set(qt.UNTOLD_MEASURES), set())
         self.assertEqual(set(qt.DELTA_KINDS) - names, set())                      # 말이 있는 이름은 모두 실제로 나온다
         self.assertEqual(set(qt.UNTOLD_MEASURES) - names, set())
+
+
+class PairingTest(unittest.TestCase):
+    """코드와 문장의 짝(WIP7 Q-5) — 문장을 맞바꿔도(재지 못한 이유 '오늘 날짜' 와 '넣기로 한 문장', 회색 이유 '도입부' 와 '제목', 알림 '중지 단계' 와 '상담 부정') 모든 시험이 초록이던 틈. 코드마다 그 문장을 알아볼 낱말이 들어 있고 같은 묶음의 다른 문장에는 없다."""
+
+    REASON_WORDS = {q.REASON_EMPTY: "비어", q.REASON_TOO_LONG: "너무 길", q.REASON_NO_CRITERION: "분량 기준", q.REASON_NO_RULE: "항목의 기준", q.REASON_NO_PARAGRAPH: "첫 문단", q.REASON_NO_OTHER_POSTS: "견줄 다른 글",
+                    q.REASON_NO_OWN_STYLES: "말투 숫자가 없", q.REASON_OWN_STYLES_FEW: "둘 이상", q.REASON_POST_SHORT: "짧아서", q.REASON_NO_SEASON_INFO: "어느 철", q.REASON_NO_TODAY: "오늘 날짜",
+                    q.REASON_NO_USER_FACTS: "넣기로 한 문장", q.REASON_NO_SLOT: "남기는 칸"}
+    NOTE_WORDS = {q.NOTE_HEADINGS_ESTIMATED: "어림해", q.NOTE_DEFAULT_PROFILE: "기본 기준", q.NOTE_KEYWORD_SKIPPED: "핵심 키워드", q.NOTE_PARAGRAPH_LIMIT_SKIPPED: "문단 길이 기준", q.NOTE_LIMIT_PERSONAL: "전화번호",
+                  q.NOTE_LOCAL_PATH_UNCHECKED: "폴더 경로", q.NOTE_STOP_STAGE_UNCHECKED: "중지", q.NOTE_CONSULT_DENIAL_UNCHECKED: "상담", q.NOTE_PROMISE_UNCHECKED: "약속한 내용", q.NOTE_PREPARING_UNCHECKED: "준비 시기",
+                  q.NOTE_OTHERS_TRIMMED: "최근 글만", q.NOTE_OTHERS_SKIPPED: "문단이 너무 많은", q.NOTE_FACTS_TRIMMED: "넣기로 한 문장이 많아", q.NOTE_TITLE_NOT_SCANNED: "제목이 너무 길어서"}
+    NONE_WORDS = {"auto": "AI 가 고칠 수 있는", "length": "분량은", "structure": "소제목", "intro": "도입부", "title": "제목은 이미"}
+    TOOMUCH_WORDS = {"auto": "넘치는 부분", "length": "분량이 이미", "structure": "소제목이 이미"}
+
+    def assert_paired(self, words, texts):
+        self.assertEqual(set(words), set(texts))                                  # 낱말 표가 모든 코드를 덮는다
+        for code, word in words.items():
+            with self.subTest(code=code):
+                self.assertIn(word, texts[code])
+                for other, text in texts.items():
+                    if other != code:
+                        self.assertNotIn(word, text, f"{code} 의 낱말이 {other} 의 문장에도 있다")
+
+    def grey(self, mode, reason, detail=""):
+        return qt.mode_reason_text(q.ModeAvailability(mode, q.MODE_METRIC.get(mode), False, reason, (), detail))
+
+    def test_each_unknown_reason_sentence_is_the_one_for_its_code(self):
+        self.assert_paired(self.REASON_WORDS, {code: qt.unknown_reason_text(code) for code in q.REASONS})
+
+    def test_each_note_sentence_is_the_one_for_its_code(self):
+        self.assert_paired(self.NOTE_WORDS, {code: qt.note_text(code) for code in q.NOTES})
+
+    def test_each_grey_reason_sentence_is_the_one_for_its_dropdown_item_and_its_reason(self):
+        self.assert_paired(self.NONE_WORDS, {mode: self.grey(mode, q.MODE_REASON_NO_SHORTFALL) for mode in q.MODES})
+        self.assert_paired(self.TOOMUCH_WORDS, {mode: self.grey(mode, q.MODE_REASON_TOO_MUCH) for mode in ("auto", "length", "structure")})
+        for reason, word in self.REASON_WORDS.items():
+            with self.subTest(detail=reason):
+                text = self.grey("length", q.MODE_REASON_UNMEASURED, reason)
+                self.assertIn(word, text)
+                self.assertTrue(text.endswith(qt.unknown_reason_text(reason)))
+        self.assertIn("아직 재지 못해서", self.grey("auto", q.MODE_REASON_UNMEASURED))
+        self.assertIn("AI 로 보완하는 일이 아니", self.grey("length", q.MODE_REASON_NOT_APPLICABLE))
+
+
+class ModeSentenceTruthTest(unittest.TestCase):
+    """자동 항목의 회색 이유(WIP7 Q-7) — 부족이 남아 있어도 AI 가 돕지 않는 지표(되풀이 4·지어내지 않기 7·단정 8·비밀 14)만 부족이면 `mode_availability` 가 같은 이유 코드(NO_SHORTFALL)를 낸다.
+    그러면 '부족한 곳이 없어요' 라고만 말하는 문장은 거짓이므로 AI 도움 범위로 한정한 문장이어야 한다. 이유 코드와 계산은 그대로다."""
+
+    PROFILE = S.profile(min_chars=100, max_chars=100_000, paragraph_max_chars=10_000, subheading_min=3, subheading_max=5, max_title_chars=60)
+    SENTENCE = "AI 가 고칠 수 있는 부족한 곳은 없어요."
+
+    def body(self):
+        return S.markdown(4, per_section=40)                    # 이 기준에서는 부족이 하나도 없는 글
+
+    def grey_auto(self, body, title="좋은 제목"):
+        report = q.assess(title, body, profile=self.PROFILE)
+        auto = q.mode_availability(report)[0]
+        return report, auto, qt.mode_reason_text(auto)
+
+    def test_a_post_with_no_shortfall_at_all_gets_the_scoped_sentence_and_it_is_true(self):
+        report, auto, sentence = self.grey_auto(self.body())
+        self.assertEqual(report.with_state(LACKING), ())
+        self.assertEqual((auto.mode, auto.available, auto.reason, auto.order), (q.MODE_AUTO, False, q.MODE_REASON_NO_SHORTFALL, ()))
+        self.assertEqual(sentence, self.SENTENCE)
+
+    def test_a_post_whose_only_shortfall_is_one_the_ai_does_not_help_does_not_get_the_bare_no_shortfall_sentence(self):
+        cases = ((q.PRIVACY, self.body() + "\n\n" + S.fake_token()), (q.NO_INVENT, self.body() + "\n\n" + S.CLAIM_VISIT), (q.ADVICE, self.body() + "\n\n" + S.ADVICE_HEALTH),
+                 (q.REPEAT, self.body() + "\n\n정말 정말 정말 좋아요."))
+        for metric, body in cases:
+            with self.subTest(metric=metric):
+                report, auto, sentence = self.grey_auto(body)
+                self.assertEqual(report.with_state(LACKING), (metric,))               # 그 지표만 부족이다
+                self.assertNotIn(q.AI_HELP[metric], (q.AI_YES, q.AI_CONDITIONAL))      # 그리고 AI 가 돕지 않는 지표다
+                self.assertEqual((auto.available, auto.reason, auto.order), (False, q.MODE_REASON_NO_SHORTFALL, ()))
+                self.assertEqual(sentence, self.SENTENCE)
+                self.assertIn("AI", sentence)                                         # 한정어가 있다 — '부족한 곳이 없어요' 라고만 말하지 않는다
+                self.assertIn("고칠 수 있는", sentence)
+                self.assertNotEqual(sentence.rstrip("."), "지금은 부족한 곳이 없어요")
 
 
 class DeltaTextTest(unittest.TestCase):

@@ -60,6 +60,12 @@ def fake_aws_key():
     return "AK" + "IA" + "ABCDEFGHIJKLMNOP"
 
 
+def fake_named_secret(name="api" + "_key", separator=" = ", value=("Zx9Qw8", "Er7Ty6", "Ui5Op4", "As3")):
+    """이름 붙은 비밀 모양(가짜) — `이름 = 값`. 값에 영문자와 숫자가 함께 있고 6자 이상이라 '이름 붙은 비밀' 탐지기가 잡는다(토큰 머리나 긴 덩어리 모양 검사에는 걸리지 않는다 — 그래서 그 탐지기만의 몫이다).
+    통째로 적지 않고 조각을 이어 만든다."""
+    return name + separator + "".join(value)
+
+
 def fake_resident_number():
     """주민등록번호 모양(생년월일이 맞는 6+7자리, 지어낸 값)."""
     return "900101" + "-" + "1234567"

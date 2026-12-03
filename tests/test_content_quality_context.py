@@ -384,6 +384,18 @@ class FactEqualityTest(unittest.TestCase):
         body = S.paragraph(2) + " 그래서 " + self.FACT + " 참고하세요."
         self.assertEqual(self.facts(body, self.FACT).state, OK)
 
+    def test_a_fact_that_sits_inside_a_longer_number_or_word_is_still_found_so_the_check_is_lenient_on_that_side(self):
+        """WIP7 Q-8 — 접은 사실이 접은 본문에 **부분 문자열로** 들어 있으면 반영된 것으로 센다. 그래서 더 긴 숫자·낱말 속에 든 경우도 '들어 있다' 이다:
+        '2시간' 이 '12시간' 속에, '5만 원' 이 '15만 원' 속에, '가격이' 가 '아가격이' 속에, '쓸 수 있어요' 가 '쓸 수 있어요? 아니요' 속에. 빠뜨린 사실은 잡고 틀리게 넣은 사실은 못 잡는 쪽이고 D-1117 ④ 가 이 한계를 적었다.
+        이 시험이 그 모양을 고정한다 — 낱말·숫자 경계까지 보게 고치면 이 시험이 빨개지고, 그때 결정 행의 문장과 이 시험을 함께 의식적으로 바꾼다."""
+        pairs = (("2시간", "12시간"), ("5만 원", "15만 원"), ("가격이", "아가격이"), ("쓸 수 있어요", "쓸 수 있어요? 아니요"))
+        for fact, longer in pairs:
+            with self.subTest(fact=fact, longer=longer):
+                absent = self.facts(S.paragraph(2) + "\n\n" + S.paragraph(2, 9), fact)
+                self.assertEqual((absent.state, absent.measure("missing")), (LACKING, 1))              # 본문에 없으면 빠진 것이다
+                found = self.facts(S.paragraph(2) + "\n\n" + longer + "\n\n" + S.paragraph(2, 9), fact)
+                self.assertEqual((found.state, found.measure("missing")), (OK, 0))
+
     def test_each_given_sentence_counts_and_the_gap_is_the_number_missing(self):
         facts = ("첫째 사실이에요", "둘째 사실이에요", "셋째 사실이에요")
         body = S.paragraph(2) + " 첫째 사실이에요. 셋째 사실이에요."

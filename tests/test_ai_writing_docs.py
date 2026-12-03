@@ -1519,7 +1519,8 @@ class Ai4GateFactsTest(unittest.TestCase):
                 self.assertEqual(source_references(source, "reply_gate", ("check_ai_reply",)), [], source)
 
     def test_the_rule_tables_are_used_only_by_the_gate_function(self):
-        """AI_QUALITY 4절 6번 줄의 '이 표는 관문 함수와 점검표 계산에서만 쓰이고' — 표 모듈(content/quality_rules.py)을 가져오는 소스가 관문 함수 파일과 점검표 계산 파일(AI-1a) 둘뿐이다."""
+        """(이름은 옛 문장 '관문 함수에서만 쓰인다' 에서 왔고 사라지는 시험 id 가 없게 그대로 둔다 — 지금 이 시험이 확인하는 것은 아래 문장대로 표 모듈을 가져오는 소스가 관문 함수 파일과 점검표 계산 파일 둘뿐이라는 것이다. WIP7 참고 9.)
+        AI_QUALITY 4절 6번 줄의 '이 표는 관문 함수와 점검표 계산에서만 쓰이고' — 표 모듈(content/quality_rules.py)을 가져오는 소스가 관문 함수 파일과 점검표 계산 파일(AI-1a) 둘뿐이다."""
         sentence = "이 표는 관문 함수(`check_ai_reply`)와 점검표 계산(`content/quality.py` 의 6번 — 참고 신호)에서만 쓰이고"
         self.assertIn(sentence, read("docs/AI_QUALITY.md"), "AI_QUALITY 4절 6번 줄의 문장이 바뀌었다 — 이 시험의 문장을 함께 고친다")
         users = gate_users("quality_rules")

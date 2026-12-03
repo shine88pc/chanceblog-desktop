@@ -397,11 +397,26 @@ class PrivacyTest(unittest.TestCase):
         return result(q.PRIVACY, title=title, body=body, **kwargs)
 
     def test_secret_shaped_values_are_a_warning(self):
-        for name, value in (("token", S.fake_token()), ("aws", S.fake_aws_key()), ("named", "api_key = " + "Zx9" * 10)):
+        for name, value in (("token", S.fake_token()), ("aws", S.fake_aws_key()), ("named", S.fake_named_secret())):
             with self.subTest(name=name):
                 item = self.privacy(S.paragraph(2) + " " + value)
                 self.assertEqual((item.state, item.level, item.signals), (LACKING, WARN, ("secret",)))
                 self.assertEqual((item.measure("secret_findings"), item.gap), (1, 1))
+
+    def test_the_named_secret_detector_alone_finds_the_named_sample_and_each_named_secret_counts_once(self):
+        """WIP7 R5 — '이름 = 값' 꼴의 비밀은 `named_secret_spans` 만 찾는다(토큰 머리 탐지기도 모양 검사도 못 찾는 표본이다). 옛 표본은 모양 검사도 잡아서 그 호출을 빼도 초록이었다.
+        표본 하나는 그 탐지기 하나만의 몫이고, 이름 붙은 비밀이 둘이면 둘로 센다(하나로 뭉치지 않는다)."""
+        from chanceblog_desktop.security import scan, shape
+        second = S.fake_named_secret("pass" + "word", value=("Lm2Nb1", "Vc0Xz9", "Qa8Ws7", "Ed6"))
+        one = S.paragraph(2) + " " + S.fake_named_secret()
+        two = one + " " + S.paragraph(1, 9) + " " + second
+        self.assertEqual((len(scan.scan_secrets(one)), len(shape.named_secret_spans(one)), shape.looks_secret(one)), (0, 1, False))
+        item = self.privacy(one)
+        self.assertEqual((item.state, item.signals, item.measure("secret_findings"), item.gap), (LACKING, ("secret",), 1, 1))
+        self.assertEqual((len(scan.scan_secrets(two)), len(shape.named_secret_spans(two)), shape.looks_secret(two)), (0, 2, False))
+        item = self.privacy(two)
+        self.assertEqual((item.state, item.signals, item.measure("secret_findings"), item.gap), (LACKING, ("secret",), 2, 2))
+        self.assertEqual(self.privacy(S.paragraph(2) + " " + second).measure("secret_findings"), 1)
 
     def test_a_secret_in_the_title_is_found_too(self):
         item = self.privacy(S.paragraph(3), title="제목 " + S.fake_token())

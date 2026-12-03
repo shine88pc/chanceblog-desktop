@@ -10,6 +10,7 @@
 """
 import ast
 import dataclasses
+import datetime
 import json
 import random
 import re
@@ -17,6 +18,7 @@ import time
 import unicodedata
 import unittest
 from pathlib import Path
+from types import MappingProxyType
 from unittest import mock
 
 import quality_rules_baseline as baseline
@@ -63,6 +65,11 @@ def rich_materials():
     own = (style_stats.analyze(" ".join(chr(0xAC00 + index % 40) * 14 + "요." for index in range(50)), "md"), style_stats.analyze(" ".join(chr(0xAC00 + index % 40) * 24 + "요." for index in range(50)), "md"))
     return q.Materials(must_include=("반드시 넣을 사실입니다",), user_sentences=("사용자가 적은 문장입니다",), experience_given=True, core_keywords=("작은 화분",), own_styles=own,
                        other_posts=(similarity.Comparable("다른 글", S.paragraph(5, 300)),), season_months=(11, 12, 1), today="2026-12-03", local_path_found=False)
+
+
+def patched_help(changes):
+    """`AI_HELP` 는 읽기 전용이라 `mock.patch.dict` 로 못 고친다(WIP7 R2) — 값을 바꾼 새 표를 `mock.patch.object(q, "AI_HELP", …)` 로 갈아 끼운다. 표를 읽는 곳은 모두 모듈 이름으로 읽으므로 같은 효과다."""
+    return MappingProxyType({**q.AI_HELP, **changes})
 
 
 class ShapeAndContractTest(unittest.TestCase):
@@ -125,6 +132,70 @@ class ShapeAndContractTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 q.assess("제목", "글", materials=bad)
 
+    FIXED_OTHER_POSTS = "other_posts 의 항목은 Comparable 이어야 한다"
+
+    def test_a_malformed_other_post_is_a_value_error_with_the_fixed_message_and_never_a_raw_type_error(self):
+        """모양이 틀린 다른 글(WIP7 R4) — `Comparable` 은 칸 모양을 검사하지 않아 날짜가 None·날짜 객체·정수이거나 본문이 None·정수인 글이 섞이면 정렬에서 원시 TypeError 가 샌다. 칸마다 모양을 보고 같은 고정 문구 ValueError 로 거절하고 값은 되풀이하지 않는다."""
+        good = similarity.Comparable("다른 글", S.paragraph(2), date="2026-10-01")
+        wrong = (dict(date=None), dict(date=datetime.date(2026, 10, 1)), dict(date=20261001), dict(title=None), dict(title=5, date=S.CANARY_TITLE), dict(body=None), dict(body=5), dict(body=S.CANARY_BODY.encode()),
+                 dict(intro=None), dict(intro=5), dict(tags=None), dict(tags=S.CANARY_USER), dict(tags=(5,)), dict(tags=(S.CANARY_USER, None)), dict(tags={S.CANARY_USER}), dict(images=None), dict(images=S.CANARY_USER),
+                 dict(images=(5,)), dict(images=[S.CANARY_USER, 5]), dict(images=(("가",),)))
+        for changes in wrong:
+            with self.subTest(changes=repr(changes)[:48]):
+                other = dataclasses.replace(good, **changes)
+                for others in ((other,), (good, other), (other, good)):
+                    with self.assertRaises(ValueError) as caught:
+                        q.assess("제목", S.markdown(3), materials=q.Materials(other_posts=others))
+                    self.assertEqual(str(caught.exception), self.FIXED_OTHER_POSTS)
+                    self.assertNotIn("카나리아", str(caught.exception))
+                    self.assertNotIn("카나리아", repr(caught.exception.args))
+                    self.assertIsNone(caught.exception.__context__)
+
+    def test_the_valid_shapes_of_other_posts_still_pass_and_a_list_is_read_like_a_tuple(self):
+        posts = (similarity.Comparable("다른 글", S.paragraph(2), tags=("가", "나"), images=("a.png",), date="2026-10-01", intro="소개"),
+                 similarity.Comparable("다른 글 둘", S.paragraph(2, 9), tags=["가", "나"], images=["a.png"], date="", intro=""),
+                 similarity.Comparable("다른 글 셋", S.paragraph(2, 19)))
+        base = q.assess("제목", S.markdown(3), materials=q.Materials(other_posts=posts))
+        self.assertEqual(base.result(q.SIMILAR).measure("compared"), 3)
+        as_tuples = tuple(dataclasses.replace(post, tags=tuple(post.tags), images=tuple(post.images)) for post in posts)
+        self.assertEqual(q.assess("제목", S.markdown(3), materials=q.Materials(other_posts=as_tuples)), base)
+        for others in (tuple(reversed(posts)), posts[:1], posts[1:]):
+            report = q.assess("제목", S.markdown(3), materials=q.Materials(other_posts=others))
+            self.assertEqual(report.result(q.SIMILAR).measure("compared"), len(others))
+        self.assertEqual(q.assess("제목", S.markdown(3), materials=q.Materials(other_posts=posts[0])).result(q.SIMILAR).measure("compared"), 1)          # 하나만 주면 하나짜리 목록
+
+    def test_a_profile_or_include_hints_of_the_wrong_kind_is_a_value_error_with_a_fixed_message(self):
+        """WIP7 R-9 — `assess(profile=3)`·`shortfall_order(include_hints='네')` 가 조용히 받아지던 곳. 프로필은 `None` 이거나 기준 칸 이름의 속성을 가진 객체(`NaverProfile`·가짜 프로필 모두)이고 `include_hints` 는 참/거짓이다."""
+        from chanceblog_desktop.content.profiles import NaverProfile
+        for bad in (3, 3.5, "프로필", S.CANARY_USER, (1, 2), [S.CANARY_USER], {"min_chars": 100}, True, object(), b"x"):
+            with self.subTest(profile=repr(bad)[:20]):
+                with self.assertRaises(ValueError) as caught:
+                    q.assess("제목", S.markdown(3), profile=bad)
+                self.assertEqual(str(caught.exception), "profile 은 프로필 객체나 None 이어야 한다")
+                self.assertNotIn("카나리아", str(caught.exception))
+        for good in (None, S.profile(), NaverProfile("naver_a", "시험 블로그", "https://blog.naver.com/testblog")):
+            self.assertEqual(len(q.assess("제목", S.markdown(3), profile=good).results), 15)
+        report = synthetic({2: lacking(2), 3: hint(3)})
+        for bad in ("네", 1, 0, None, "", (), S.CANARY_USER):
+            with self.subTest(include_hints=repr(bad)[:20]):
+                with self.assertRaises(ValueError) as caught:
+                    q.shortfall_order(report, include_hints=bad)
+                self.assertEqual(str(caught.exception), "include_hints 는 참/거짓이어야 한다")
+                self.assertNotIn("카나리아", str(caught.exception))
+        self.assertEqual((q.shortfall_order(report, include_hints=False), q.shortfall_order(report, include_hints=True)), ((2,), (2, 3)))
+
+    def test_the_today_text_must_be_exactly_year_month_day_so_both_pythons_agree(self):
+        """WIP7 R-1 — `date.fromisoformat` 은 3.11 부터 `20261203`·`2026-W49-4` 같은 모양도 받고 3.10 은 ValueError 다. 모양을 `YYYY-MM-DD` 하나로 먼저 걸러 두 파이썬이 같은 결과를 낸다."""
+        for bad in ("20261203", "2026-1-3", "2026-12-3", "2026-12-03T00:00", "2026-W49-4", " 2026-12-03", "2026-12-03 ", "2026-12-03\n", "２０２６-１２-０３", "2026/12/03", "2026-13-01", "2026-02-30", ""):
+            with self.subTest(today=bad):
+                with self.assertRaises(ValueError) as caught:
+                    q.assess("제목", S.markdown(3), materials=q.Materials(today=bad, season_months=(12,)))
+                self.assertEqual(str(caught.exception), "today 는 날짜(YYYY-MM-DD)여야 한다")
+        for good, month in (("2026-12-03", 12), ("2000-02-29", 2), (datetime.date(2026, 12, 3), 12)):
+            with self.subTest(today=good):
+                item = q.assess("제목", S.markdown(3), materials=q.Materials(today=good, season_months=(12,))).result(q.SEASON)
+                self.assertEqual((item.measure("today_month"), item.state), (month, OK if month == 12 else LACKING))        # 달이 12월일 때만 시기가 맞다
+
     def test_the_result_validates_its_own_shape(self):
         bad = (dict(metric=0, state=OK), dict(metric=16, state=OK), dict(metric=True, state=OK), dict(metric=1, state="x"), dict(metric=1, state=LACKING), dict(metric=1, state=OK, level=WARN),
                dict(metric=1, state=LACKING, level="x"), dict(metric=1, state=UNKNOWN), dict(metric=1, state=OK, reason=q.REASON_EMPTY), dict(metric=1, state=UNKNOWN, reason="x"),
@@ -176,7 +247,7 @@ class AiHelpTableTest(unittest.TestCase):
         report = q.assess("제목", S.markdown(3), materials=rich_materials())
         for item in report.results:
             self.assertEqual(item.ai_help, self.EXPECTED[item.metric])
-        with mock.patch.dict(q.AI_HELP, {q.LENGTH: q.AI_NO}):
+        with mock.patch.object(q, "AI_HELP", patched_help({q.LENGTH: q.AI_NO})):
             self.assertEqual(report.result(q.LENGTH).ai_help, q.AI_NO)
             self.assertEqual(q.assess("제목", S.markdown(3)).result(q.LENGTH).ai_help, q.AI_NO)
 
@@ -557,7 +628,7 @@ class ShortfallOrderTest(unittest.TestCase):
     def test_the_ai_help_table_decides_which_metrics_are_taken(self):
         report = synthetic({4: lacking(4), 2: lacking(2)})
         self.assertEqual(q.shortfall_order(report), (2,))
-        with mock.patch.dict(q.AI_HELP, {2: q.AI_NO}):
+        with mock.patch.object(q, "AI_HELP", patched_help({2: q.AI_NO})):
             self.assertEqual(q.shortfall_order(report), ())
 
     def test_a_real_post_with_several_shortfalls(self):
@@ -620,7 +691,7 @@ class ShortfallOrderTest(unittest.TestCase):
         self.assertNotIn(q.LENGTH, q.shortfall_order(report))
 
     def test_the_tie_rule_puts_the_smaller_metric_number_first_and_the_ones_outside_the_constant_last(self):
-        with mock.patch.object(q, "SHORTFALL_ORDER", (13, 2)), mock.patch.dict(q.AI_HELP, {12: q.AI_YES, 9: q.AI_YES}):
+        with mock.patch.object(q, "SHORTFALL_ORDER", (13, 2)), mock.patch.object(q, "AI_HELP", patched_help({12: q.AI_YES, 9: q.AI_YES})):
             report = synthetic({metric: lacking(metric, WARN) for metric in (12, 9, 2, 13, 1)})
             self.assertEqual(q.shortfall_order(report), (13, 2, 1, 9, 12))
             shuffled = list(report.results)
@@ -692,7 +763,7 @@ class ModeAvailabilityTest(unittest.TestCase):
         self.assertEqual((items["auto"].available, items["auto"].reason), (False, q.MODE_REASON_NO_SHORTFALL))
 
     def test_an_item_whose_metric_the_ai_does_not_help_is_grey_as_not_applicable(self):
-        with mock.patch.dict(q.AI_HELP, {q.LENGTH: q.AI_NO}):
+        with mock.patch.object(q, "AI_HELP", patched_help({q.LENGTH: q.AI_NO})):
             items = self.modes(synthetic({1: lacking(1)}))
             self.assertEqual((items["length"].available, items["length"].reason), (False, q.MODE_REASON_NOT_APPLICABLE))
             self.assertEqual((items["auto"].available, items["auto"].order), (False, ()))
@@ -753,7 +824,7 @@ class ModeAvailabilityTest(unittest.TestCase):
 
 
 class PathologicalInputTest(unittest.TestCase):
-    """아주 긴 글·병적 입력 — 한계 안에서 시간이 글 길이에 선형이고 예외 없이 끝난다. AI-4 의 길이 상한을 **그대로 재사용하지 않는다**(결정 D-1117): 점검표는 글을 막지 않고 읽으므로,
+    """아주 긴 글·병적 입력 — 한계 안에서 시간이 글 길이에 선형이고(비슷함(9)의 문단 쌍 견주기만 문단 수의 제곱이라 여기서 재지 않는다 — D-1117 ⑨ 가 최악의 시간을 적는다) 예외 없이 끝난다. AI-4 의 길이 상한을 **그대로 재사용하지 않는다**(결정 D-1117): 점검표는 글을 막지 않고 읽으므로,
     상한은 `garbage.MAX_SCAN_CHARS` 하나이고 그 위에서는 분량·제목만 잰다. AI 흘림 표 하나만 AI-4 의 큰 입력 가드(`REPLY_LIMIT_MAX` 조각·공백 접기)를 따른다."""
 
     LIMIT = garbage.MAX_SCAN_CHARS
@@ -896,28 +967,28 @@ class PathologicalInputTest(unittest.TestCase):
         report = self.run_all(body)
         self.assertEqual(report.result(q.AI_LEAK).signals, ("leak-05",))
 
-    LOOSE_SECONDS = 8.0                      # 가드 없이 AI-4 의 찾기 함수를 부르면 아래 입력들이 20초 안팎이다 — 가드가 빠지면 잡히고 느린 PC 에서는 흔들리지 않는 느슨한 안전망
+    LOOSE_SECONDS = 8.0                      # 긴 공백 이음 접기(`_LONG_WHITESPACE`)가 빠지면 아래 줄바꿈 이음 입력(9.9만 개)이 개발 PC 에서 CPU 시간 9초 남짓(제목과 본문 둘 다 이으면 20초 남짓)이고 접기가 있으면 1초 안팎이다(WIP7 실측) — 접기가 빠지면 잡히고 느린 PC 에서는 흔들리지 않는 느슨한 안전망. CPU 시간(`time.process_time`)으로 잰다: 벽시계로 재면 공용 PC 가 바쁠 때 8.48초로 한 번 빨개졌다(시험 Q, WIP7 Q-3)
 
     def test_the_two_inputs_that_made_the_other_lane_tables_quadratic_are_read_in_linear_time_through_the_sheet(self):
-        """AI-4 검증이 잰 사실: 줄바꿈이 길게 이어진 글(x 줄바꿈 n개 y)은 두 배마다 약 4배(4.8만 개에 19.7초), 표 11번 `[대상` 되풀이도 두 배마다 약 4배 — 점검표는 가드를 지켜 읽는다."""
-        flood_lines, flood_brackets = "x" + "\n" * 48_000 + "y", "[대상" * 24_000
+        """AI-4 검증이 잰 사실: 줄바꿈이 길게 이어진 글(x 줄바꿈 n개 y)은 두 배마다 약 4배(4.8만 개에 19.7초), 표 11번 `[대상` 되풀이도 두 배마다 약 4배 — 점검표는 가드를 지켜 읽는다. 줄바꿈 이음 입력은 읽을 길이 한도(10만 자) 바로 아래인 9.9만 개까지 늘려 둔다(4.8만 개는 접기가 빠져도 CPU 시간 약 5초라 8초 안전망이 못 잡았다)."""
+        flood_lines, flood_brackets = "x" + "\n" * 99_000 + "y", "[대상" * 24_000
         cases = (("줄바꿈 이음", "제목", flood_lines), ("대괄호 되풀이", "제목", flood_brackets), ("제목의 줄바꿈 이음", flood_lines, S.markdown(3)), ("제목의 대괄호 되풀이", flood_brackets, S.markdown(3)),
-                 ("한도 위 줄바꿈 이음 반복", "제목", ("x" + "\n" * 300) * 300), ("한도 딱 맞는 줄바꿈 이음 반복", "제목", ("x" + "\n" * rules.MAX_WHITESPACE_RUN) * 400))
+                 ("제목과 본문 둘 다 줄바꿈 이음", flood_lines, flood_lines), ("한도 위 줄바꿈 이음 반복", "제목", ("x" + "\n" * 300) * 300), ("한도 딱 맞는 줄바꿈 이음 반복", "제목", ("x" + "\n" * rules.MAX_WHITESPACE_RUN) * 400))
         for name, title, body in cases:
             for kind in (NAVER, PAGES):
                 with self.subTest(shape=name, kind=kind):
-                    started = time.perf_counter()
+                    started = time.process_time()
                     report = q.assess(title, body, kind=kind)
-                    elapsed = time.perf_counter() - started
+                    elapsed = time.process_time() - started
                     self.assertLess(elapsed, self.LOOSE_SECONDS, f"{elapsed:.1f}초")
                     self.assertEqual(len(report.results), 15)
                     self.assertNotEqual(report.result(q.AI_LEAK).state, UNKNOWN)
 
     def test_a_flood_of_characters_that_grow_when_normalized_is_read_in_linear_time_too(self):
         """합자(한 글자가 열여덟 글자로 풀린다)를 읽을 길이 한도까지 채운 글 — 풀린 뒤 길이는 한도를 넘을 수 있어도 선형이다."""
-        started = time.perf_counter()
+        started = time.process_time()
         report = q.assess("제목", "ﷺ" * rules.REPLY_LIMIT_MAX + "\n죄송합니다. 다시 쓸게요")
-        self.assertLess(time.perf_counter() - started, self.LOOSE_SECONDS)
+        self.assertLess(time.process_time() - started, self.LOOSE_SECONDS)
         self.assertEqual(report.result(q.AI_LEAK).signals, ("leak-05",))
 
     def watch_the_other_lane_tables(self, seen):
@@ -1138,8 +1209,9 @@ class TextShapeAgreementTest(unittest.TestCase):
     TOPICS = (("겨울 보일러 점검 순서", "보일러 점검"), ("현관 신발장 정리 방법", "신발장 정리"), ("건강검진 결과표 읽는 법", "건강검진"))
 
     def test_the_rough_rules_flag_none_of_the_drafts_the_app_itself_makes(self):
-        """앱이 만든 초안에 새 어림 규칙(도입부 셋·단정)이나 분량이 걸리면 거짓 경고다 — 5가지 글 종류 × 주제 셋 = 15편을 재 본다(60편 실측: 첫 문단 64자에서 79자·분량 1,880자에서 1,939자, 걸린 것 0).
-        구조(2)는 소제목이 7개에서 8개라 프로필 기본(3개에서 5개)보다 많다는 기존 `draft_body` 검사와 같은 경고만 나오고, 그 경고는 AI 도움을 켜지 않는다."""
+        """앱이 만든 초안에 새 어림 규칙(도입부 셋·단정)이나 분량이 걸리면 거짓 경고다 — 5가지 글 종류 × 주제 셋 = 15편을 재 본다(60편 실측: 첫 문단 64자에서 79자·분량 1,880자에서 1,939자, 걸린 것 0 — 참고 측정이며 후보에 따라 달라진다).
+        구조(2)는 앱이 만든 초안 60편이 소제목 7개(36편)와 8개(24편)이고 프로필의 소제목 수는 3개에서 5개라 60편 모두 '소제목이 상한보다 많음' 만 나오고, 그 경고는 AI 도움을 켜지 않는다. 기존 `draft_body` 검사의 소제목 경고는 이와 다르다 —
+        프로필이 없으면 0편, 프로필을 주면 내용 블록이 6개인 24편에만 나오고 그 숫자는 소제목이 아니라 내용 블록의 수다(D-1117 ⑦, `DraftHeadingFactsTest` 가 다시 센다). 이 어긋남은 기존 문제이고 AI-1c 화면이 붙기 전에 정한다."""
         from chanceblog_desktop.content.profiles import POST_TYPES
         for post_type in POST_TYPES:
             for topic, keyword in self.TOPICS:
@@ -1152,6 +1224,68 @@ class TextShapeAgreementTest(unittest.TestCase):
                         self.assertEqual(report.result(metric).state, OK, metric)
                     self.assertTrue(set(report.result(q.STRUCTURE).signals) <= {"headings_many"}, report.result(q.STRUCTURE).signals)
                     self.assertNotIn(q.STRUCTURE, q.shortfall_order(report))
+
+
+class DraftHeadingFactsTest(unittest.TestCase):
+    """D-1117 ⑦ 이 적은 사실을 운영 경로로 다시 센다(WIP7 F1 — 문장이 거짓이었던 자리라 숫자도 시험이 지킨다): 앱이 만든 초안의 소제목 수·프로필의 소제목 수·점검표의 판정·기존 `draft_body` 검사의 소제목 경고·발행 준비 `option_warnings` 의 소제목 경고.
+    글 종류가 소제목 수를 정하므로 후보가 달라도 같다 — 주제 셋 × 글 종류 다섯 = 15편으로 센다(결정 행의 60편은 후보 12개로 같은 방식으로 센 참고 측정이다)."""
+
+    TOPICS = (("겨울 보일러 점검 순서", "보일러 점검"), ("현관 신발장 정리 방법", "신발장 정리"), ("건강검진 결과표 읽는 법", "건강검진"))
+    SEVEN = ("정보형", "비교형", "제품·서비스 소개형")                       # 소제목 7개·내용 블록 5개
+    EIGHT = ("문제 해결형", "장소·업체 정보형")                            # 소제목 8개·내용 블록 6개
+
+    def profile(self):
+        from chanceblog_desktop.content.profiles import NaverProfile
+        return NaverProfile("naver_a", "시험 블로그", "https://blog.naver.com/testblog")
+
+    def drafts(self, profile):
+        from chanceblog_desktop.content.candidates import Candidate
+        from chanceblog_desktop.content.profiles import POST_TYPES
+        for post_type in POST_TYPES:
+            for topic, keyword in self.TOPICS:
+                cand = Candidate.new(topic, keyword, ("naver_a", "naver_b"), sub_keywords=(keyword + " 방법",), post_type=post_type, now="2026-11-02T03:00:00Z")
+                yield post_type, draft_body.build_body(cand, profile, None, today="2026-11-07", blog="naver_a", post_type=post_type)
+
+    def warnings(self, draft):
+        return [text for text in draft.checks if "소제목이" in text and "다릅니다" in text]
+
+    def test_the_kinds_split_into_the_seven_and_the_eight_heading_ones(self):
+        from chanceblog_desktop.content.profiles import POST_TYPES
+        self.assertEqual(set(self.SEVEN) | set(self.EIGHT), set(POST_TYPES))
+        self.assertEqual(set(self.SEVEN) & set(self.EIGHT), set())
+
+    def test_the_checklist_reads_every_app_draft_as_having_too_many_headings_with_or_without_a_profile(self):
+        profile = self.profile()
+        self.assertEqual((profile.subheading_min, profile.subheading_max), (3, 5))
+        for given in (None, profile):
+            for post_type, draft in self.drafts(given):
+                with self.subTest(post_type=post_type, profile=given is not None):
+                    structure = q.assess(draft.selected_title, draft.body_text, profile=given, materials=q.Materials(core_keywords=draft.core_keywords)).result(q.STRUCTURE)
+                    self.assertEqual(structure.measure("headings"), 7 if post_type in self.SEVEN else 8)
+                    self.assertEqual((structure.state, structure.level, structure.signals), (LACKING, WARN, ("headings_many",)))
+
+    def test_the_old_draft_check_warns_only_for_the_eight_heading_drafts_and_only_with_a_profile_and_counts_blocks_not_headings(self):
+        for post_type, draft in self.drafts(None):
+            with self.subTest(post_type=post_type, profile=False):
+                self.assertEqual(self.warnings(draft), [])
+        for post_type, draft in self.drafts(self.profile()):
+            blocks = len([block for block in draft.blocks if block.kind in (draft_body.SECTION, draft_body.EXPERIENCE)])
+            texts = self.warnings(draft)
+            with self.subTest(post_type=post_type, profile=True):
+                self.assertEqual(blocks, 5 if post_type in self.SEVEN else 6)
+                self.assertEqual(len(texts), 1 if post_type in self.EIGHT else 0)
+                for text in texts:
+                    self.assertEqual(int(re.search(r"소제목이 (\d+)개", text).group(1)), blocks)          # 문구의 숫자는 소제목 수가 아니라 내용 블록 수다
+
+    def test_the_publish_options_count_the_html_headings_and_say_zero_for_the_same_drafts(self):
+        from chanceblog_desktop.check import profile_options
+        from chanceblog_desktop.render import naver
+        profile = self.profile()
+        for post_type, draft in self.drafts(profile):
+            with self.subTest(post_type=post_type):
+                package = naver.build_package(profile, title=draft.selected_title, body=draft.body_text, tags=tuple(draft.tags) or ("태그",))
+                self.assertEqual(profile_options.subheading_count(package.body_html), 0)
+                self.assertTrue(any("소제목이 0개입니다" in text for text in profile_options.option_warnings(profile, package)))
 
 
 class ExistingVerdictsUnchangedTest(unittest.TestCase):
@@ -1310,6 +1444,49 @@ class DecisionRowTest(unittest.TestCase):
         self.assertIn("`소제목·구조 잡기`", row)
         self.assertIn("총괄 확정 12-03", row)
 
+    OLD_CLAIM = re.compile(r"`draft_body` 검사(?:도|와) 같은 경고")          # WIP7 F1 — 거짓으로 밝혀진 옛 문장의 모양(글자 그대로 적으면 이 파일이 자기 자신에 걸린다)
+
+    def test_the_false_claim_that_the_old_draft_check_gives_the_same_warning_is_nowhere_and_the_three_places_tell_the_same_facts(self):
+        """WIP7 F1(두 검증자가 독립으로 찾은 필수 지적) — 기존 소제목 검사가 앱 초안 60편 모두에 같은 소제목 경고를 낸다던 옛 문장은 거짓이었다(프로필이 없으면 0편, 프로필을 주면 24편에만). 문장이 있던 세 곳(결정 행·점검표 소스의 주석·구조 시험의 설명)에 옛 문장이 없고 같은 사실을 말한다.
+        숫자는 `DraftHeadingFactsTest` 가 운영 경로로 다시 센다."""
+        shape_test = TextShapeAgreementTest.test_the_rough_rules_flag_none_of_the_drafts_the_app_itself_makes
+        row = self.row()
+        places = {"D-1117 행": row, "점검표 소스": SOURCE.read_text(encoding="utf-8"), "구조 시험 설명": shape_test.__doc__}
+        for name, text in places.items():
+            with self.subTest(place=name):
+                self.assertIsNone(self.OLD_CLAIM.search(text), "거짓으로 밝혀진 문장이 돌아왔다")
+                for fact in ("36편", "24편", "내용 블록", "AI-1c"):
+                    self.assertIn(fact, text, fact)
+        self.assertIsNone(self.OLD_CLAIM.search(Path(__file__).read_text(encoding="utf-8")))
+        for fact in ("60편 중 0편", "소제목이 6개입니다", "`option_warnings`", "소제목이 0개입니다", "`headings_many` 의 등급은 '경고' 그대로 둔다"):
+            self.assertIn(fact, row, fact)
+
+    def test_the_row_and_the_source_say_the_similar_check_is_quadratic_in_paragraphs_and_the_caller_keeps_it_off_the_screen_thread(self):
+        """WIP7 R1·Q-2 — '선형 시간' 이라던 문장을 사실로: 점검표는 글 길이와 다른 글 수에는 선형이고 비슷함(9)의 문단 쌍 견주기만 문단 수의 제곱이다. 한도 안의 최악(문단 1,000개 × 다른 글 200편)은 수십 초에서 2분 남짓이므로 부르는 쪽은 화면 스레드 밖에서 부른다.
+        한도 숫자는 코드 상수와 같아야 하고, 시간 숫자는 참고 측정이라 시험이 지키지 않는다(그렇다고 행에 적는다)."""
+        row, doc = self.row(), q.__doc__
+        worst = f"문단 {q.MAX_PARAGRAPHS_COMPARED:,}개인 글을 문단 {q.MAX_PARAGRAPHS_COMPARED:,}개인 다른 글 {q.MAX_OTHER_POSTS}편과 견주는"
+        self.assertIn(worst, row)
+        for clause in ("비슷함(9)만은 문단 수의 제곱", "화면 스레드 밖에서 부른다", "참고 측정이며 시험이 지키지 않는다", "새 결정으로 한다", "글 길이에 선형인 시간으로 읽는다"):
+            self.assertIn(clause, row, clause)
+        for clause in ("비슷함(9)만은 문단 수의 제곱", "화면 스레드 밖에서 부른다", "MAX_PARAGRAPHS_COMPARED", "MAX_OTHER_POSTS", "시험이 지키지 않는 참고 측정"):
+            self.assertIn(clause, doc, clause)
+        self.assertNotIn("이 한계 안에서 시간은 글 길이에 선형이다", doc)
+        self.assertNotIn("점검표 전체가 선형 시간으로 읽는다", row)
+
+    def test_the_row_quotes_the_grey_reason_of_the_auto_item_as_the_screen_text_has_it(self):
+        """WIP7 Q-7 — 자동 항목의 회색 이유는 AI 도움 범위로 한정한 문장이다(AI 가 돕지 않는 지표만 부족이어도 같은 이유 코드가 나오므로). 행이 인용한 글이 화면 문구 표와 같다."""
+        from chanceblog_desktop.ui.core import quality_text as qt
+        phrase = qt.QUALITY_T["quality_mode_none_auto"].rstrip(".")
+        self.assertEqual(phrase, "AI 가 고칠 수 있는 부족한 곳은 없어요")
+        self.assertIn("'" + phrase + "'", self.row())
+
+    def test_the_notice_the_module_text_names_for_a_long_title_is_the_notice_it_has(self):
+        """WIP7 참고 14 — 머리말이 옛 이름으로 부르던 알림의 값은 `TITLE_TABLE_SKIPPED` 다(상수 이름 `NOTE_TITLE_NOT_SCANNED` 는 그대로). 머리말의 알림 이름이 코드의 값과 같다."""
+        self.assertEqual(q.NOTE_TITLE_NOT_SCANNED, "TITLE_TABLE_SKIPPED")
+        self.assertIn("`" + q.NOTE_TITLE_NOT_SCANNED + "`", q.__doc__)
+        self.assertNotIn("`TITLE_NOT_SCANNED`", q.__doc__)
+
     def test_no_test_of_this_lane_reads_the_document_that_lives_only_on_another_branch(self):
         needle = "AI_QUALITY" + ".md"
         for path in sorted(ROOT.joinpath("tests").glob("test_content_quality_*.py")) + [ROOT / "tests" / "test_ui_quality_text.py", ROOT / "tests" / "quality_samples.py"]:
@@ -1325,7 +1502,7 @@ class DecisionRowTest(unittest.TestCase):
 class SourceRulesTest(unittest.TestCase):
     """`content/quality.py` 의 소스 규칙 — 층(content 는 service·ui·topics·render·publish 를 가져오지 않는다)·시계·무작위·파일·접속 없음·기준 숫자 리터럴 복제 0."""
 
-    ALLOWED_IMPORTS = {"__future__", "re", "unicodedata", "collections.abc", "dataclasses", "datetime", "typing"}
+    ALLOWED_IMPORTS = {"__future__", "re", "unicodedata", "collections.abc", "dataclasses", "datetime", "types", "typing"}
     FORBIDDEN_LAYERS = ("service", "ui", "topics", "render", "publish", "net", "app", "assist")
     # 표(모듈 맨 위 대문자 상수)에 적어도 되는 정수 — 이름과 값을 한 쌍씩 못박는다. 이 모듈이 **새로 정하는** 숫자의 전부이고(결정 D-1117), 프로필·게이트·검사 모듈의 기준 숫자는 하나도 없다.
     TABLE_NUMBERS = {
@@ -1382,11 +1559,44 @@ class SourceRulesTest(unittest.TestCase):
         self.assertNotIn(chr(0x7E), source)
 
     def test_the_module_level_values_are_immutable_except_the_four_named_tables(self):
+        """(이름은 옛 허용에서 왔고 id 를 지키려고 그대로 둔다 — WIP7 R2 로 이제 넷도 예외가 아니다.) 모듈 맨 위에 가변 글자 그대로(목록·사전·집합)로 놓인 값이 하나도 없고, 표 넷은 `MappingProxyType` 로 감싼 읽기 전용이다."""
         tree = self.tree()
+        mutable = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
         for node in tree.body:
-            if isinstance(node, ast.Assign) and isinstance(node.value, (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)):
-                names = [target.id for target in node.targets if isinstance(target, ast.Name)]
-                self.assertTrue(all(name in ("AI_HELP", "METRIC_KEYS", "MODE_METRIC", "REDUCE_ONLY_SIGNALS") for name in names), names)
+            if isinstance(node, ast.Assign):
+                self.assertNotIsInstance(node.value, mutable, [target.id for target in node.targets if isinstance(target, ast.Name)])
+        wrapped = {target.id for node in tree.body if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and ast.unparse(node.value.func) == "MappingProxyType"
+                   for target in node.targets if isinstance(target, ast.Name)}
+        self.assertEqual(wrapped, {"AI_HELP", "METRIC_KEYS", "MODE_METRIC", "REDUCE_ONLY_SIGNALS"})
+
+    def test_the_four_tables_are_read_only_mappings_that_refuse_writes_and_every_reader_still_reads_them(self):
+        """WIP7 R2 — 맨 위의 표 넷은 `MappingProxyType` 이라 쓰려 하면 TypeError 이고 바꾸는 메서드가 없다. 읽는 쪽(값 비교·`in`·`items`·`get`)은 그대로 된다."""
+        for name, expected_type in (("AI_HELP", str), ("METRIC_KEYS", str), ("MODE_METRIC", int), ("REDUCE_ONLY_SIGNALS", tuple)):
+            table = getattr(q, name)
+            with self.subTest(table=name):
+                self.assertIsInstance(table, MappingProxyType)
+                key = next(iter(table))
+                with self.assertRaises(TypeError):
+                    table[key] = None
+                with self.assertRaises(TypeError):
+                    table["새 열쇠"] = None
+                with self.assertRaises(TypeError):
+                    del table[key]
+                for method in ("update", "pop", "popitem", "clear", "setdefault"):
+                    self.assertFalse(hasattr(table, method), method)
+                self.assertEqual(table, dict(table))
+                self.assertIn(key, table)
+                self.assertTrue(all(isinstance(value, expected_type) for value in table.values()))
+                self.assertEqual(table.get(key), table[key])
+
+    def test_the_module_text_says_what_is_true_about_state(self):
+        """WIP7 R2 — 머리말이 '전역 상태가 없고' 라던 말은 거짓이었다(표 넷이 바꿀 수 있는 사전이었고 첫 호출 때 보안 모듈을 읽는다). 지금 머리말이 말하는 것이 코드와 같다."""
+        doc = q.__doc__
+        self.assertIn("실행 중 바뀌는 상태가 없다(첫 호출 때 보안 모듈을 한 번 읽는다)", doc)
+        self.assertNotIn("전역 상태", doc)
+        self.assertIn("읽기 전용(`MappingProxyType`)", doc)
+        for name in ("AI_HELP", "METRIC_KEYS", "MODE_METRIC", "REDUCE_ONLY_SIGNALS"):
+            self.assertIn("`" + name + "`", doc, name)
 
     def test_the_whole_numbers_written_in_the_tables_are_exactly_the_decided_ones(self):
         tree = self.tree()

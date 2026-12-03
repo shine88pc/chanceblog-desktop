@@ -1,12 +1,12 @@
 """글 품질 점검표 — 글 하나가 **무엇이 모자란가**를 AI 없이 규칙만으로 잰다(AI-1a, 결정 D-1117, 정본 문서 `docs/AI_QUALITY.md`·설계서 B 절).
 
-순수 계산이다 — 접속·파일·시계·무작위·전역 상태가 없고 AI 를 부르지 않는다(오늘 날짜도 인자로 받는다). 결과에는 **글 문장이 한 글자도 담기지 않는다**(칸마다 숫자·짧은 이름·코드뿐 — 시험이 타입과 CANARY 문장으로 확인한다).
+순수 계산이다 — 접속·파일·시계·무작위가 없고 실행 중 바뀌는 상태가 없다(첫 호출 때 보안 모듈을 한 번 읽는다). AI 를 부르지 않고 오늘 날짜도 인자로 받는다. 결과에는 **글 문장이 한 글자도 담기지 않는다**(칸마다 숫자·짧은 이름·코드뿐 — 시험이 타입과 CANARY 문장으로 확인한다).
 화면·요청서·AI 호출·스위치는 이 모듈의 일이 아니다. 이 모듈은 '무엇이 부족한가'만 안다 — 점검 결과를 요청서 재료로 바꾸고 '자동' 일 때 보완 항목을 고르는 이음은 AI-1c 의 몫이다.
 
 **지표 15개**(번호는 설계서 B 표와 같다): 1 분량 · 2 구조 · 3 도입부 · 4 되풀이 · 5 글 모양 깨짐 · 6 AI 흘림 · 7 지어내지 않기 · 8 건강·금융·법률 단정 · 9 비슷함·중복 · 10 제목 · 11 말투 일관성 · 12 시기 맞음 ·
 13 사용자 사실 반영 · 14 비밀·개인 정보 · 15 AI 활용 표시. 지표마다 `MetricResult` 하나(상태·단계·재지 못한 이유·잰 값·기준 값·알림)이고 15개가 `QualityReport` 에 번호 순으로 들어간다.
 상태는 `충분`(`STATE_OK`) · `부족`(`STATE_LACKING` — 단계 `경고`/`권장`) · `참고 신호`(`STATE_HINT` — 어림 규칙이 걸렸다, 막지 않는다) · `재지 못함`(`STATE_UNKNOWN` — 재료가 없거나 이 종류의 글에 규칙이 없다, **이유 코드**와 함께, 지어내서 '충분' 으로 채우지 않는다) ·
-`해당 없음`(`STATE_NA`) 다섯이다. `AI 도움` 표지는 아래 `AI_HELP` 표 하나가 정본이다(`MetricResult.ai_help` 는 그 표를 읽는다).
+`해당 없음`(`STATE_NA`) 다섯이다. `AI 도움` 표지는 아래 `AI_HELP` 표 하나가 정본이다(`MetricResult.ai_help` 는 그 표를 읽는다). 맨 위의 표 넷(`AI_HELP`·`METRIC_KEYS`·`MODE_METRIC`·`REDUCE_ONLY_SIGNALS`)은 읽기 전용(`MappingProxyType`)이라 실행 중 바뀌지 않는다.
 
 **기준 숫자를 복제하지 않는다**(D-1106): 분량·소제목 수·문단 길이·제목 길이·금칙·표 크기는 프로필(`NaverProfile`)·게이트·검사 모듈의 상수를 **읽는다**(`quality_rules.profile_value`·`draft_body.LOW_CHARS`·`garbage.KINDS`·`style_stats.MIN_SENTENCES` …).
 이 모듈이 새로 정하는 숫자는 `INTRO_TABLE`(도입부 어림 규칙)·`SHORTFALL_ORDER`(보완 순서)·몇 가지 상한(`MAX_OTHER_POSTS`·`MAX_PARAGRAPHS_COMPARED`·`MAX_USER_SENTENCES`) 뿐이고 모두 한 곳에 표로 있다.
@@ -20,13 +20,15 @@
 
 **큰 글·병적 입력**: 본문이나 제목이 `garbage.MAX_SCAN_CHARS`(10만 자)를 넘으면 분량(1)·제목(10)만 재고 나머지는 `재지 못함(TOO_LONG)` 이다. AI 흘림 표(6)는 `quality_rules` 의 큰 입력 가드를 그대로 따른다 — 글을 `REPLY_LIMIT_MAX` 자씩 줄 경계에서 나눠 걸고,
 `MAX_WHITESPACE_RUN` 자를 넘게 이어진 공백은 줄바꿈 둘로 접어 읽는다(AI 의 답을 막는 AI-4 와 달리 점검표는 글을 막지 않으므로 읽기를 계속한다). 제목 금칙표(10)는 제목의 공백을 하나로 접고 `quality_rules.reply_limit`(제목)
-이하일 때만 `title_ban_hits` 를 부른다(넘으면 알림 `TITLE_NOT_SCANNED`) — 금지 표현은 그 함수 안에서 제목에만 걸리고 본문에는 `forbidden_hits` 를 부르지 않는다. 그래서 AI-4 의 찾기 함수 셋(`leak_hits`·`title_ban_hits`·`forbidden_hits`)은 늘
+이하일 때만 `title_ban_hits` 를 부른다(넘으면 알림 `TITLE_TABLE_SKIPPED`) — 금지 표현은 그 함수 안에서 제목에만 걸리고 본문에는 `forbidden_hits` 를 부르지 않는다. 그래서 AI-4 의 찾기 함수 셋(`leak_hits`·`title_ban_hits`·`forbidden_hits`)은 늘
 AI-4 두 가드의 한도(읽을 길이 — 제목은 `reply_limit`(제목)·본문은 상한 `REPLY_LIMIT_MAX` — 와 `MAX_WHITESPACE_RUN` 넘는 공백 이음)를 지킨 글만 받는다(정규화로 길어지는 합자 같은 글은 늘어난 뒤 길이가 한도를
-넘을 수 있으나 선형이다) — 시험이 호출마다 지켜본다. 비슷함(9)은 문단이 `MAX_PARAGRAPHS_COMPARED` 개를 넘는 글을 견주지 않는다
-(`check/similarity` 의 문단 모양 견주기가 문단 수에 제곱이라). 이 한계 안에서 시간은 글 길이에 선형이다(시험이 병적 입력으로 잰다).
+넘을 수 있으나 선형이다) — 시험이 호출마다 지켜본다. 비슷함(9)은 문단이 `MAX_PARAGRAPHS_COMPARED` 개를 넘는 글을 견주지 않고 다른 글은 `MAX_OTHER_POSTS` 편까지만 견준다
+(`check/similarity` 의 문단 모양 견주기가 문단 수에 제곱이라). 그래서 점검표의 시간은 글 길이와 견주는 다른 글의 수에는 선형이지만 비슷함(9)만은 문단 수의 제곱이다(병적 입력 시험이 재는 것은 선형인 쪽이다).
+상한 안에서도 문단 `MAX_PARAGRAPHS_COMPARED` 개인 글을 같은 크기의 다른 글 `MAX_OTHER_POSTS` 편과 견주는 최악의 `assess` 한 번이 개발 PC 에서 약 50초에서 80초(CPU 시간, 다른 글 한 편에 0.24초에서 0.4초 — PC 가 바쁘면 한 편에 0.7초로 2분 남짓, 시험이 지키지 않는 참고 측정)다.
+**그래서 부르는 쪽은 `assess` 를 화면 스레드 밖에서 부른다.** 상한을 낮추는 것은 견주지 않는 글이 늘어나는 동작 변경이라 문장이 아니라 새 결정으로 한다(D-1117 ⑨).
 
 계약(AI-1b·AI-1c 가 부르는 것) — 이 파일 맨 아래 `__all__` 과 같다:
-  `assess(title, body, *, kind=KIND_NAVER, profile=None, materials=None)` → `QualityReport`. 글(str)이 아니거나 `kind`·재료 모양이 틀리면 ValueError(고정 문구, 입력한 글은 담지 않는다). 글 내용 때문에 예외가 나지 않는다.
+  `assess(title, body, *, kind=KIND_NAVER, profile=None, materials=None)` → `QualityReport`. 글(str)이 아니거나 `kind`·`profile`·재료 모양이 틀리면 ValueError(고정 문구, 입력한 글은 담지 않는다 — 견줄 다른 글의 칸 모양과 오늘 날짜의 `YYYY-MM-DD` 모양도 본다). 글 내용 때문에 예외가 나지 않는다.
   `compare(before, after)` → `Comparison`(지표마다 나아짐·그대로·나빠짐·새로 생김·비교 못함 + 숫자 변화). '이런 부분이 보완됐어요' 문장의 **유일한 재료**다(AI 의 자기 설명을 쓰지 않는다).
   `shortfall_order(report, *, include_hints=False)` → 번호 튜플 — AI 도움이 예·조건부이고 상태가 `부족` 인 지표를 단계(경고 먼저)·`SHORTFALL_ORDER`·지표 번호 순으로(줄이기만 하면 풀리는 걸림 `REDUCE_ONLY_SIGNALS` 뿐인 지표는 뺀다).
   `mode_availability(report)` → `ModeAvailability` 다섯(자동·분량·구조·도입부·제목)의 쓸 수 있음·이유(없음·재지 못함·해당 없음·넘침).
@@ -38,6 +40,7 @@ import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date
+from types import MappingProxyType
 from typing import NamedTuple
 
 from ..check import claims as _claims
@@ -70,11 +73,11 @@ AI_VALUES = (AI_YES, AI_CONDITIONAL, AI_NO, AI_NA)
 
 LENGTH, STRUCTURE, INTRO, REPEAT, SHAPE, AI_LEAK, NO_INVENT, ADVICE, SIMILAR, TITLE, VOICE, SEASON, USER_FACTS, PRIVACY, AI_NOTICE = range(1, 16)
 METRICS = tuple(range(1, 16))
-METRIC_KEYS = {LENGTH: "length", STRUCTURE: "structure", INTRO: "intro", REPEAT: "repeat", SHAPE: "shape", AI_LEAK: "ai_leak", NO_INVENT: "no_invent", ADVICE: "advice", SIMILAR: "similar", TITLE: "title",
-               VOICE: "voice", SEASON: "season", USER_FACTS: "user_facts", PRIVACY: "privacy", AI_NOTICE: "ai_notice"}
+METRIC_KEYS = MappingProxyType({LENGTH: "length", STRUCTURE: "structure", INTRO: "intro", REPEAT: "repeat", SHAPE: "shape", AI_LEAK: "ai_leak", NO_INVENT: "no_invent", ADVICE: "advice", SIMILAR: "similar", TITLE: "title",
+                                VOICE: "voice", SEASON: "season", USER_FACTS: "user_facts", PRIVACY: "privacy", AI_NOTICE: "ai_notice"})
 # 'AI 도움' 표 — **이 표가 정본이다**(결정 D-1106 ④⑤·`docs/AI_QUALITY.md` §2·§3). 설계서 B 표는 4·11 을 '조건부'로 적었으나 AI-0 가 글 문장을 못 보내는 이번 범위에서 '아니오'로 확정했다(D-1117 에 적음).
-AI_HELP = {LENGTH: AI_CONDITIONAL, STRUCTURE: AI_YES, INTRO: AI_YES, REPEAT: AI_NO, SHAPE: AI_NO, AI_LEAK: AI_NA, NO_INVENT: AI_NO, ADVICE: AI_NO, SIMILAR: AI_CONDITIONAL, TITLE: AI_YES, VOICE: AI_NO,
-           SEASON: AI_CONDITIONAL, USER_FACTS: AI_YES, PRIVACY: AI_NO, AI_NOTICE: AI_NA}
+AI_HELP = MappingProxyType({LENGTH: AI_CONDITIONAL, STRUCTURE: AI_YES, INTRO: AI_YES, REPEAT: AI_NO, SHAPE: AI_NO, AI_LEAK: AI_NA, NO_INVENT: AI_NO, ADVICE: AI_NO, SIMILAR: AI_CONDITIONAL, TITLE: AI_YES, VOICE: AI_NO,
+                            SEASON: AI_CONDITIONAL, USER_FACTS: AI_YES, PRIVACY: AI_NO, AI_NOTICE: AI_NA})
 
 # ---- 재지 못한 이유 코드 · 알림 코드 · 신호 코드 ---------------------------------------------------------------------------------------
 REASON_EMPTY = "EMPTY"                          # 글(또는 제목)이 비었다
@@ -136,8 +139,10 @@ INTRO_TABLE = IntroTable(
 # 분량은 도입부·구조가 글자 수를 바꾼 뒤에 목표를 맞추는 일이다 ③ 비슷함(9)은 소제목·각도를 바꾸는 일이라 틀이 정해진 뒤 ④ 제목(10)은 본문이 정해진 뒤 본문과 맞게 ⑤ 시기 문장(12)은 맨 끝. 표에 없는 지표는 AI 도움이 '아니오'·'해당 없음' 이다.
 SHORTFALL_ORDER = (USER_FACTS, STRUCTURE, INTRO, LENGTH, SIMILAR, TITLE, SEASON)
 # 줄이거나 합쳐야만 풀리는 걸림 — AI 보완은 '더하거나 새로 쓰는 일'만이라(총괄 결정 12-03) 이 걸림만 있는 지표는 상태는 그대로 `부족` 으로 보이되 AI 도움(자동 순서·드롭다운 항목)은 켜지지 않는다.
-# 소제목이 프로필 상한보다 많음(앱 초안은 7개에서 8개, 프로필은 3개에서 5개 — 기존 `draft_body` 검사와 같은 경고)·분량이 상한보다 많음이다. 소제목 적음·문단 너무 김·목록 필요·분량 모자람은 '모자람'이라 켠다.
-REDUCE_ONLY_SIGNALS = {STRUCTURE: (_rules.STRUCT_HEADINGS_MANY,), LENGTH: (SIG_LENGTH_HIGH,)}
+# 소제목이 프로필 상한보다 많음(앱이 만든 초안 60편은 소제목이 7개(36편)와 8개(24편)이고 프로필의 소제목 수는 3개에서 5개라 점검표는 60편 모두를 이렇게 본다)·분량이 상한보다 많음이다.
+# 기존 `draft_body` 검사의 소제목 경고는 이와 다르다 — 프로필이 없으면 0편, 프로필을 주면 내용 블록이 6개인 24편에만 나오고 그 숫자는 소제목이 아니라 내용 블록의 수다(D-1117 ⑦). 이 어긋남은 기존 문제라 AI-1c 화면 전에 정한다.
+# 소제목 적음·문단 너무 김·목록 필요·분량 모자람은 '모자람'이라 켠다.
+REDUCE_ONLY_SIGNALS = MappingProxyType({STRUCTURE: (_rules.STRUCT_HEADINGS_MANY,), LENGTH: (SIG_LENGTH_HIGH,)})
 MAX_OTHER_POSTS = 200                # 견주는 다른 글의 수 — 넘으면 날짜가 최근인 글부터(입력 순서와 상관없이 같은 글들)
 MAX_PARAGRAPHS_COMPARED = 1000       # 문단이 이보다 많은 글은 비슷함을 견주지 않는다 — `check/similarity` 의 문단 모양 견주기가 문단 수에 제곱이다
 MAX_USER_SENTENCES = 200             # 견주는 사용자 문장의 수 — 넘는 문장은 견주지 않는다(정렬한 차례로 앞 200개 — 입력 순서와 상관없이 같다)
@@ -152,7 +157,7 @@ PRIVACY_DETECTORS = ("scan_secrets", "named_secret_spans", "looks_secret", "pers
 # 보완 방식 드롭다운 — 항목 키와 그 항목이 가리키는 지표
 MODE_AUTO, MODE_LENGTH, MODE_STRUCTURE, MODE_INTRO, MODE_TITLE = "auto", "length", "structure", "intro", "title"
 MODES = (MODE_AUTO, MODE_LENGTH, MODE_STRUCTURE, MODE_INTRO, MODE_TITLE)
-MODE_METRIC = {MODE_LENGTH: LENGTH, MODE_STRUCTURE: STRUCTURE, MODE_INTRO: INTRO, MODE_TITLE: TITLE}
+MODE_METRIC = MappingProxyType({MODE_LENGTH: LENGTH, MODE_STRUCTURE: STRUCTURE, MODE_INTRO: INTRO, MODE_TITLE: TITLE})
 MODE_REASON_NONE, MODE_REASON_NO_SHORTFALL, MODE_REASON_UNMEASURED, MODE_REASON_NOT_APPLICABLE, MODE_REASON_TOO_MUCH = "", "NO_SHORTFALL", "UNMEASURED", "NOT_APPLICABLE", "TOO_MUCH"
 MODE_REASONS = (MODE_REASON_NONE, MODE_REASON_NO_SHORTFALL, MODE_REASON_UNMEASURED, MODE_REASON_NOT_APPLICABLE, MODE_REASON_TOO_MUCH)          # 넘침 — 부족은 있으나 줄여야만 풀려서 AI 가 도울 수 없다
 
@@ -348,6 +353,23 @@ def _optional_int(value, name, low=1):
     return value
 
 
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")                  # 오늘 날짜 글의 모양 — `date.fromisoformat` 은 파이썬 판마다 받는 모양이 달라(3.11 부터는 `20261203` 같은 글도 받는다) 먼저 이 모양만 통과시킨다
+_COMPARABLE_TEXTS = ("title", "body", "intro", "date")                  # 견줄 다른 글(`Comparable`)의 글 칸 — 글(str)이어야 한다
+_COMPARABLE_LISTS = ("tags", "images")                                  # 견줄 다른 글의 목록 칸 — 글의 튜플(목록도 받는다)이어야 한다
+_PROFILE_FIELDS = ("min_chars", "max_chars", "subheading_min", "subheading_max", "paragraph_max_chars", "max_title_chars", "require_list", "forbidden_phrases")          # 점검표가 프로필에서 읽는 칸 — 프로필 객체는 이 이름의 속성이 하나라도 있으면 된다
+
+
+def _comparable_shaped(item):
+    """견줄 다른 글(`Comparable`)의 칸 모양이 맞나 — 글 칸(제목·본문·도입부·날짜)은 글(str), 태그·이미지는 글의 튜플(목록도 받는다). `Comparable` 은 칸 모양을 검사하지 않아 틀린 모양이 정렬·견주기까지 가면 원시 TypeError 가 새므로 그 전에 거른다."""
+    return (all(isinstance(getattr(item, name), str) for name in _COMPARABLE_TEXTS)
+            and all(isinstance(getattr(item, name), (tuple, list)) and all(isinstance(entry, str) for entry in getattr(item, name)) for name in _COMPARABLE_LISTS))
+
+
+def _profile_shaped(profile):
+    """프로필 칸이 `None` 이거나 점검표가 읽는 칸(`_PROFILE_FIELDS`)을 속성으로 가진 객체인가 — `NaverProfile` 이든 이름이 같은 속성만 있는 객체든 된다(`quality_rules.profile_value` 의 약속). 숫자·글·목록·사전이 조용히 '프로필 없음' 처럼 읽히지 않게 거른다."""
+    return profile is None or any(hasattr(profile, name) for name in _PROFILE_FIELDS)
+
+
 class _Given(NamedTuple):
     must: tuple
     users: tuple
@@ -375,7 +397,7 @@ def _given(materials):
     if not all(isinstance(item, _style.StyleStats) for item in styles):
         raise ValueError("own_styles 의 항목은 StyleStats 여야 한다")
     others = _listing(materials.other_posts, "other_posts", _similarity.Comparable)
-    if not all(isinstance(item, _similarity.Comparable) for item in others):
+    if not all(isinstance(item, _similarity.Comparable) and _comparable_shaped(item) for item in others):
         raise ValueError("other_posts 의 항목은 Comparable 이어야 한다")
     thresholds = materials.similarity_thresholds
     if thresholds is not None and not isinstance(thresholds, _similarity.Thresholds):
@@ -389,6 +411,8 @@ def _given(materials):
     today = materials.today
     if isinstance(today, str):
         try:
+            if not _ISO_DATE.fullmatch(today):                        # `YYYY-MM-DD` 한 모양만 — 파이썬 판마다 달리 받는 `20261203`·`2026-W49-4` 같은 글은 거절한다
+                raise ValueError
             today = date.fromisoformat(today)
         except ValueError:
             raise ValueError("today 는 날짜(YYYY-MM-DD)여야 한다") from None
@@ -1010,6 +1034,8 @@ def assess(title, body, *, kind=KIND_NAVER, profile=None, materials=None):
         raise ValueError("kind 는 KIND_NAVER·KIND_PAGES·KIND_BLOGGER 중 하나여야 한다")
     if not isinstance(title, str) or not isinstance(body, str):
         raise ValueError("제목과 본문은 글(str)이어야 한다")
+    if not _profile_shaped(profile):
+        raise ValueError("profile 은 프로필 객체나 None 이어야 한다")
     given = _given(materials)
     ctx = _Context(title, body, kind, profile, given)
     return QualityReport(kind, tuple(build(ctx) for build in _BUILDERS))
@@ -1089,7 +1115,9 @@ def _order_key(item):
 def shortfall_order(report, *, include_hints=False):
     """AI 도움이 예·조건부이고 상태가 `부족`(`include_hints` 면 `참고 신호` 포함)이며 AI 가 더하거나 새로 써서 고칠 수 있는 걸림이 있는(`REDUCE_ONLY_SIGNALS` 만 걸린 지표는 뺀다) 지표의 번호를
     고를 차례로 — `부족` 이 `참고 신호` 보다 먼저, 같은 상태에서는 단계가 경고인 것이 먼저이고, 같은 단계끼리는 `SHORTFALL_ORDER` 순서이고, 그래도 같으면 지표 번호 순이다(동점 규칙).
-    같은 입력이면 늘 같은 차례이고 입력 순서를 섞어도 같다."""
+    같은 입력이면 늘 같은 차례이고 입력 순서를 섞어도 같다. `include_hints` 가 참/거짓이 아니면 ValueError(고정 문구)."""
+    if not isinstance(include_hints, bool):
+        raise ValueError("include_hints 는 참/거짓이어야 한다")
     wanted = (STATE_LACKING, STATE_HINT) if include_hints else (STATE_LACKING,)
     found = [item for item in _results_of(report) if item.state in wanted and _helpable(item) and _fixable(item)]
     found.sort(key=_order_key)

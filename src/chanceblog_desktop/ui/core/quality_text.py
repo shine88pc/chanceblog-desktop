@@ -54,7 +54,7 @@ QUALITY_T = {
     "quality_note_USER_SENTENCES_TRIMMED": "넣기로 한 문장이 많아서 일부만 확인했어요.", "quality_note_TITLE_TABLE_SKIPPED": "제목이 너무 길어서 금지 표현 확인은 건너뛰었어요.",
     # 보완 방식 드롭다운 항목(설계서 K-1 3번) — 이름과, 쓸 수 없을 때(회색)의 이유
     "quality_mode_auto": "자동 — 부족한 곳부터", "quality_mode_length": "분량 채우기", "quality_mode_structure": "소제목·구조 잡기", "quality_mode_intro": "도입부 쓰기", "quality_mode_title": "제목 후보",
-    "quality_mode_none_auto": "지금은 부족한 곳이 없어요.", "quality_mode_none_length": "분량은 이미 충분해요.", "quality_mode_none_structure": "소제목·문단 짜임은 이미 충분해요.",
+    "quality_mode_none_auto": "AI 가 고칠 수 있는 부족한 곳은 없어요.", "quality_mode_none_length": "분량은 이미 충분해요.", "quality_mode_none_structure": "소제목·문단 짜임은 이미 충분해요.",
     "quality_mode_none_intro": "도입부는 이미 괜찮아요.", "quality_mode_none_title": "제목은 이미 괜찮아요.",
     "quality_mode_unmeasured": "아직 재지 못해서 고를 수 없어요.", "quality_mode_unmeasured_why": "고를 수 없어요. {why}", "quality_mode_na": "이 항목은 AI 로 보완하는 일이 아니에요.",
     # 넘침 — 부족은 있지만 줄이거나 합쳐야만 풀려서(AI 보완은 더하거나 새로 쓰는 일만 한다) 고를 수 없을 때
