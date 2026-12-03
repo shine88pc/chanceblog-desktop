@@ -2,7 +2,7 @@
 
 지키는 것:
   A) 표: 호스트 한 곳·길 하나(POST `/v1beta/models/<표에 든 모델>:generateContent`)·키 머리글 `x-goog-api-key` 하나·본문 64 KiB·답 256 KiB·총 90초·이동 0·기본 `uncounted_statuses` 가 손으로 적은 값과 같다.
-     모델 이름 표는 공식 문서(읽은 날 2026-12-03)에서 '무료 단계 글 생성 안정 모델' 다섯뿐이다.
+     모델 이름 표는 공식 문서(읽은 날 2026-12-03)의 무료 단계 글 생성 모델 가운데 안정 표시가 있는 넷과 표시는 없지만 무료·미리보기 아님·폐기 아님인 `gemini-2.5-flash-lite`, 다섯뿐이다(D-1110).
   B) 요청 바이트: 모델마다 머리글 순서·값·본문까지 손으로 적은 바이트와 같고, 키는 `x-goog-api-key` 한 곳에만 나간다(`Authorization`·주소·본문에는 없다). 키가 없으면 키 머리글도 없다.
   C) 접속 전 거절: 표에 없는 모델·방법·길·질의(`?key=`)·호스트·키 모양·본문 크기·읽기 상한·압축 요청은 소켓을 열기 **전에** 프로그램 오류로 끝난다(접속 0·기록 0).
   D) 크기·시간·이동: 본문·답은 정확히 한도까지 되고 한 바이트 넘으면 거절, 총 시간은 90초(30초가 아니다), POST 는 어떤 이동도 따라가지 않으며 키를 두 번 보내지 않는다.
@@ -29,7 +29,7 @@ from chanceblog_desktop.net import client, endpoints, errors, usage  # noqa: E40
 from chanceblog_desktop.ui.core import diagnostics  # noqa: E402
 
 HOST = "generativelanguage.googleapis.com"                                              # 손으로 적은 값 — 코드의 상수와 따로
-MODELS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")      # 공식 문서(가격·모델 쪽, 읽은 날 2026-12-03)의 무료 단계 글 생성 안정 모델
+MODELS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")      # 공식 문서(가격·모델 쪽, 읽은 날 2026-12-03)의 무료 단계 글 생성 모델 — 안정 표시가 있는 넷과 표시는 없지만 무료·미리보기 아님·폐기 아님인 gemini-2.5-flash-lite(D-1110)
 KIB = 1024
 KEY = "CANARY_" + "AI" + "_KEY_" + "01" + "Z" * 24                                       # 조립한 가짜 키 — 토큰 모양(영문·숫자·밑줄)이고 저장소에는 키 모양 글이 없다
 SW = ns.USE_SWITCHES["ai_assist"]

@@ -39,7 +39,7 @@ UPDATE_DOWNLOAD_SECONDS = 600.0             # 내려받기 전체 시간(10분)
 # AI 보조(`ai_assist`, AI-2a, 결정 D-1110·D-1111) — Gemini 에 글 일부를 보내 보완 글을 받는 길의 상수들
 KEY_HEADER_NAMES = ("x-goog-api-key",)      # 키를 `Authorization: Bearer` 대신 실어도 되는 머리글 이름의 허용 목록(소문자 정확히 일치) — 이 하나뿐이다. 표 검사(`table_problems`)와 요청 계획(`client._plan`)이 둘 다 지킨다
 AI_ASSIST_HOST = "generativelanguage.googleapis.com"
-# 모델 이름 표 — 공식 문서(가격·모델 쪽, 읽은 날 2026-12-03)에서 '무료 단계에서 글을 만드는 안정 모델' 만 적었다(미리보기·별칭·무료가 아닌 모델·안정 표시가 없는 모델 제외). 표 밖 이름은 연결 전에 거절된다.
+# 모델 이름 표 — 공식 문서(가격·모델 쪽, 읽은 날 2026-12-03)에서 '무료 단계에서 글을 만드는 모델' 가운데 안정(Stable) 표시가 있는 넷에, 안정 표시는 없지만 무료이고 미리보기·폐기 표시도 없는 `gemini-2.5-flash-lite` 를 설계서의 표대로 더해 적었다(미리보기·별칭·무료가 아닌 모델, 안정 표시가 없고 청구 문구가 모호한 `gemini-4-hydrogen` 은 뺐다 — D-1110). 표 밖 이름은 연결 전에 거절된다.
 # 모델 이름이 바뀌면 이 줄과 시험(`test_net_ai_assist_endpoint`)을 함께 고치는 코드 변경이다 — 표가 낡으면 거절되는 쪽(안전한 쪽)으로 어긋난다.
 AI_ASSIST_MODELS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")
 AI_ASSIST_PATH = "/v1beta/models/(?:" + "|".join(re.escape(name) for name in AI_ASSIST_MODELS) + "):generateContent"      # 정규식 글 — 표에 든 모델 다섯 중 하나의 `generateContent` 뿐
