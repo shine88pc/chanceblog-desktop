@@ -95,8 +95,10 @@ OUTPUTS = (
     # '이 앱은 main 에 올리지 않고 새 가지에만 올려요 — 로그인은 Git 을 쓰는 프로그램에서 이 저장소에 한 번 마쳐 두세요' 로 바뀌었다(터미널의 `git push` 는 main 으로 가는 길이라 더는 권하지 않는다). 바뀐 줄은 이 한 줄뿐이다(기준 사본과 줄 단위로 견줘 확인).
     # 이전 값: 일반 글 1915f05f4c386ad25c2dc905d6d4e13abf1ce9e7f01e323e6736640fe947ad57, `--json` c2f32633c1fc8ecbf045272a3921832961b32331f07e49a4056485df2863bb4d.
     # 의도적 갱신(PUBPR 병합 때 합침): BLOGGER(D-775)와 PUBPR(D-743·D-747)의 바뀐 글이 함께 적용된 값이다 — BLOGGER 뒤 값은 5070a314…(일반 글)·3cefba8b…(`--json`), PUBPR 단독 값은 6fb5351e…·36bc5846…, 합친 값은 아래 둘.
-    (["keys", "purposes"], 0, "2054d3c7c43d92feb078dbaa797658e69d92a29b2f7042c72b4eeb5e742cddd1"),                 # 의도적 갱신(BLOGGER D-775): Blogger 용도 블록의 '쓰임' 한 줄만 바뀌었다(옛 값 1915f05f…) — 나머지 용도는 한 글자도 안 바뀐다
-    (["keys", "purposes", "--json"], 0, "9c2898fc21679c52706ed7e630f21fea8c038748459d70b611eef22a2c739f28"),         # 의도적 갱신(BLOGGER D-775): Blogger 블록의 summary·rotation(limited→never)·limits 셋만 바뀌었다(옛 값 c2f32633…)
+    # 의도적 갱신(AI-2a, D-1110·D-1111·D-1112): AI 보조 용도의 Gemini 항목이 키 1개·다른 키로 자동 전환 안 함·한도 줄 '분당 2회·하루 20회' 로 바뀌어 아래 두 출력에서 그 항목만 달라졌다 — 일반 글은 AI 보조 블록의 gemini 제공자 한 줄뿐이고, `--json` 은 그 제공자의 `limits`('한도를 확인하지 못했습니다(한도 오류 응답으로만 감지합니다)' → '최근 1분 2회 · 최근 1440분 20회')와 `rotation`('limited' → 'never') 둘뿐이다(기준 사본 main a8001c39 와 줄 단위·JSON 항목 단위로 견줘 확인했다). 다른 용도·다른 제공자는 한 글자도 안 바뀐다.
+    # 이전 값(위 BLOGGER 갱신 뒤 값): 일반 글 2054d3c7c43d92feb078dbaa797658e69d92a29b2f7042c72b4eeb5e742cddd1, `--json` 9c2898fc21679c52706ed7e630f21fea8c038748459d70b611eef22a2c739f28.
+    (["keys", "purposes"], 0, "fb1d6f71607479ddef55bb0d306761bc0acbabd602251a7d8767d4a4ea949910"),                 # 의도적 갱신(BLOGGER D-775): Blogger 용도 블록의 '쓰임' 한 줄만 바뀌었다(옛 값 1915f05f…) — 나머지 용도는 한 글자도 안 바뀐다
+    (["keys", "purposes", "--json"], 0, "1a146ad6a17843faf198f21e5a474de2891585c1a87c952a1e09e0c76a707ecd"),         # 의도적 갱신(BLOGGER D-775): Blogger 블록의 summary·rotation(limited→never)·limits 셋만 바뀌었다(옛 값 c2f32633…)
     (["keys", "list"], 0, "72d594c73fe59992b0e8bb7ea4af82f305ecd10032d02321481595ca62b0d168"),
     (["candidates", "list"], 0, "c64d2ea8fed0270ad2aad32467fa9bcfb614d55b6f904fbb67019f7d2f95071d"),
     (["candidates", "list", "--json"], 0, "1997486554adcbe7cfaf78337a3d7e9dd811522b1ddcd2408c34415301277abe"),

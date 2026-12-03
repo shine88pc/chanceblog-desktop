@@ -450,7 +450,7 @@ class LedgerTest(GeminiCase):
         for (tokens, kept), row in zip(cases, rows):
             with self.subTest(tokens=tokens):
                 if kept:
-                    self.assertEqual((set(row), row["tokens"]), (set(q._LEDGER_KEYS) | {"tokens"}, tokens))
+                    self.assertEqual((set(row), row["usage_total"]), (set(q._LEDGER_KEYS) | {"usage_total"}, tokens))
                 else:
                     self.assertEqual(set(row), set(q._LEDGER_KEYS))
         self.at(NOW + timedelta(minutes=2 * len(cases)))
@@ -460,7 +460,7 @@ class LedgerTest(GeminiCase):
         self.gemini()
         self.guard.report(self.lease(), q.CONTENT_BLOCKED, status=200, used_response=False, tokens=7)
         row = self.ledger()[0]
-        self.assertEqual((row["outcome"], row["ok"], row["used_response"], row["tokens"], row["status"]), ("content_blocked", False, False, 7, 200))
+        self.assertEqual((row["outcome"], row["ok"], row["used_response"], row["usage_total"], row["status"]), ("content_blocked", False, False, 7, 200))
 
     def test_a_safety_block_never_blocks_the_key_and_never_moves_to_another_key(self):
         self.gemini()
@@ -689,7 +689,7 @@ class FlowTest(GeminiCase):
         self.assertIn(("\r\nx-goog-api-key: " + key_value(1) + "\r\n").encode("ascii"), sent)
         self.assertNotIn(b"Authorization", sent)
         row = self.ledger()[0]
-        self.assertEqual((row["ok"], row["status"], row["outcome"], row["used_response"], row["tokens"], row["retries"]), (True, 200, "ok", True, 321, 0))
+        self.assertEqual((row["ok"], row["status"], row["outcome"], row["used_response"], row["usage_total"], row["retries"]), (True, 200, "ok", True, 321, 0))
         self.assertEqual(self.stored_entry().last_ok_at, stamp(NOW + timedelta(hours=2)))
         ledger = self.guard.usage(PURPOSE)[0].ledger
         self.assertEqual((ledger.day_attempts, ledger.day_successes), (1, 1))

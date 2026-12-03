@@ -22,7 +22,7 @@
 
 AI 보조(Gemini, AI-2a·D-1111)도 이 틀을 쓴다 — 단 창이 모두 **미끄럼 창**(1분·최근 1,440분)이라 월 창·단계는 없고(먼저 닿는 창이 막는다), 우선순위 몫(`FLOOR_PERCENT`)이 그대로 적용된다(`critical` 만 한도 끝까지).
 제공자의 `no_retry` 가 참이라 일시 오류(5xx·시간 초과) 뒤에도 같은 키로 다시 보내지 않고(재시도 0), 서버가 기간 한도 소진을 알리면(`quota_exhausted`) 미끄럼 창뿐이라 가장 긴 창의 길이(24시간)만큼 쉰다(분·일을 구분할 신호가 없어 둘 다 멈추는 보수적 선택).
-응답이 토큰 합계를 알려 주면 `report(..., tokens=)` 로 호출 장부 기록에 선택 칸 `tokens` 로 남긴다. 미끄럼 창의 성공 수는 창 기록이 아니라 호출 장부에서 센다(사용량 보기 전용).
+응답이 토큰 합계를 알려 주면 `report` 의 마지막 선택 인자로 받아 호출 장부 기록에 선택 칸 `usage_total` 로 남긴다. 미끄럼 창의 성공 수는 창 기록이 아니라 호출 장부에서 센다(사용량 보기 전용).
 """
 from __future__ import annotations
 
@@ -245,8 +245,8 @@ def _valid_window(item, *, ledger=False):
 
 
 def _valid_ledger_entry(item):
-    """호출 기록 하나의 모양 — 열두 칸이 정확히 있어야 하고, 토큰 수를 알려 주는 제공자(AI 보조)의 기록만 선택 칸 `tokens`(0 이상 정수)가 하나 더 있을 수 있다(없는 제공자의 기록은 지금까지와 같은 모양)."""
-    return (isinstance(item, dict) and (set(item) == _LEDGER_KEYS or (set(item) == _LEDGER_KEYS | {"tokens"} and _count(item["tokens"]))) and _count(item["id"]) and isinstance(item["kind"], str) and _KIND_KEY.fullmatch(item["kind"])
+    """호출 기록 하나의 모양 — 열두 칸이 정확히 있어야 하고, 토큰 수를 알려 주는 제공자(AI 보조)의 기록만 선택 칸 `usage_total`(0 이상 정수)이 하나 더 있을 수 있다(없는 제공자의 기록은 지금까지와 같은 모양)."""
+    return (isinstance(item, dict) and (set(item) == _LEDGER_KEYS or (set(item) == _LEDGER_KEYS | {"usage_total"} and _count(item["usage_total"]))) and _count(item["id"]) and isinstance(item["kind"], str) and _KIND_KEY.fullmatch(item["kind"])
             and isinstance(item["started"], str) and item["started"] != "" and _is_stamp(item["started"]) and isinstance(item["finished"], str) and _is_stamp(item["finished"])
             and isinstance(item["condition"], str) and _CONDITION_KEY.fullmatch(item["condition"]) and isinstance(item["ok"], bool) and _count(item["status"]) and item["status"] <= 599
             and isinstance(item["outcome"], str) and item["outcome"] in ("", *OUTCOMES) and _count(item["retries"]) and isinstance(item["used_response"], bool)
@@ -831,7 +831,7 @@ class QuotaGuard:
 
     def _audit_finish(self, bucket, windows, spec, lease, now, outcome, status, used_response, tokens=None):
         """호출 결과를 장부에 채우고 성공이면 창의 성공 수를 올린다(시도 수는 호출 전에 이미 셌다). 성공 수는 **호출을 잡은 때가 속한 창**에만 올려 시도 수를 넘지 않는다.
-        `tokens`(응답이 알려 준 토큰 합계 — 0 이상 정수일 때만)가 있으면 그 호출 기록에 칸 하나로 남긴다(AI-2a). 없으면 칸을 만들지 않는다."""
+        마지막 인자(응답이 알려 준 토큰 합계 — 0 이상 정수일 때만)가 있으면 그 호출 기록에 칸 `usage_total` 하나로 남긴다(AI-2a). 없으면 칸을 만들지 않는다."""
         audit = _ensure_audit(bucket)
         ok = outcome == OK
         record = next((item for item in reversed(audit["ledger"]) if lease.call_id and item["id"] == lease.call_id), None)
@@ -844,7 +844,7 @@ class QuotaGuard:
             del audit["ledger"][:-MAX_LEDGER]
         record.update({"finished": _stamp(now), "ok": ok, "status": status, "outcome": outcome, "used_response": ok if used_response is None else bool(used_response)})
         if tokens is not None:
-            record["tokens"] = tokens
+            record["usage_total"] = tokens
         if ok:
             for window in windows:
                 held = _window_state(bucket, window)
@@ -888,7 +888,7 @@ class QuotaGuard:
     # ---- 결과 알리기 ---------------------------------------------------------------------------------------------------------------------
     def report(self, lease, outcome, *, retry_after=None, reset_at=None, headers=None, status=None, used_response=None, tokens=None):
         """호출 결과를 알린다. 전환·재시도는 여기서 정해 `ReportResult.action` 으로 알려 준다: `done`(끝) · `try_next`(다음 항목으로 `acquire` 를 다시) · `retry_same`(`wait_seconds` 뒤 같은 항목으로 한 번) · `stop`(멈춤 — `advice` 대로).
-        `status`(HTTP 상태 번호)·`used_response`(응답을 실제로 썼나 — 안 적으면 성공일 때 참)·`tokens`(응답이 알려 준 토큰 합계 — 0 이상 정수가 아니면 버린다)는 장부 제공자의 호출 장부에만 적힌다.
+        `status`(HTTP 상태 번호)·`used_response`(응답을 실제로 썼나 — 안 적으면 성공일 때 참)와 응답이 알려 준 토큰 합계 인자(0 이상 정수가 아니면 버린다 — 장부에는 칸 `usage_total` 로 남는다)는 장부 제공자의 호출 장부에만 적힌다.
         제공자가 `no_retry` 이면 일시 오류(5xx·시간 초과) 뒤에도 `retry_same` 이 나오지 않는다(재시도 0)."""
         if outcome not in OUTCOMES:
             raise ValueError("알 수 없는 결과 종류")
