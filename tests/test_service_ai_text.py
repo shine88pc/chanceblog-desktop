@@ -9,7 +9,7 @@
   D) AI 보조의 사용량 글: 하루 줄은 '최근 24시간', 월 줄·콘솔 줄·'오늘' 이 없고 `--json` 의 없는 한도는 0 이 아니라 null 이며, 깨진 기록 안내는 '새 호출을 멈춥니다'(NAVER 의 '저장된 정보로 계속합니다' 는 NAVER 에게만).
   E) 설정 카드 쪽 값(`adapters.usage_of`)도 같다 — AI 보조는 막대 한 줄 '최근 24시간 N / 20회' 뿐이다.
   F) 다른 용도의 글은 기준(a8001c3)과 한 글자도 다르지 않다 — `keys policy` 다섯·`keys purposes` 의 머리와 다른 블록 여섯·NAVER 장부 줄의 해시·원문(기준 나무에서 잰 값을 그대로 적었다).
-  G) 보내는 내용을 '글의 일부' 라고 말하는 글이 이 갈래의 소스·문서에 없다(승인은 요청 내용 — 주제·키워드·소제목 이름·적어 둔 사실·시기 신호·세부 요청 글이고 글 문장은 넣지 않는다).
+  G) 보내는 내용을 '글의 일부'·'본문 일부'·'글 부분'·'글 문단'·'글 내용의 일부' 처럼 말하는 글이 이 갈래의 소스·문서·결정 행에 없다(승인은 요청 내용 — 주제·키워드·소제목 이름·적어 둔 사실·시기 신호·세부 요청 글이고 글 문장은 넣지 않는다). 찾는 틀 자신(같은 뜻의 말은 걸리고 승인된 문구·'일부러'·'한글' 은 안 걸린다)과 허용 구절(승인 밖이라고 말하는 구절·옛 철자를 이력으로 적은 구절)도 시험한다.
   H) 고침 라운드 1 이 문서에 적은 약속과 알려 둔 한계(켜기 번호 전에 닫을 일·상태 파일 삭제 틈·키 머리글과 키 모양의 첫 실사용 시험·모델 표의 읽은 날·근거 없는 문장의 삭제)가 되돌아오지 않는다.
 """
 import dataclasses
@@ -314,17 +314,49 @@ class AdapterTest(Case):
 
 
 class NoPartOfThePostTest(unittest.TestCase):
-    """보내는 내용을 '글의 일부' 라고 말하는 글이 없다 — 승인은 요청 내용이고 글 문장은 넣지 않는다. 찾는 글은 이어 붙여 만들어 이 파일 자신은 걸리지 않는다."""
-    PHRASE = "글" + " " + "일부"
+    """보내는 내용을 '글의 일부' 라고 말하는 글이 없다 — 승인은 요청 내용이고 글 문장은 넣지 않는다. 찾는 것은 철자 하나가 아니라 같은 뜻의 말이다: '글'·'본문'·'원고'·'초안'·'게시물'·'게시글'·'포스트' 다음에 (의·을·를·에서 와)
+    띄어쓰기·NBSP·줄바꿈 하나·굵게·백틱·따옴표가 끼어도 '일부'·'부분'·'문단'·'단락'(사이에 '내용'·'문장' 이 끼어도)이 오면 걸린다. 승인 밖이라고 말하는 구절과 옛 철자를 이력으로 적은 구절은 `ALLOWED` 에 문장째 적어 두고
+    먼저 지운다 — 그 구절이 문서에서 없어지면 시험이 알려 준다. 이 파일은 찾는 목록에 없다."""
+    MARK = r"""[*_`'"]*"""                                         # 낱말 사이에 낀 굵게·밑줄·백틱·따옴표(`**글의** 일부`)
+    GAP = MARK + r"[^\S\r\n]*(?:\r?\n[^\S\r\n]*)?" + MARK            # 낱말 사이: 띄어쓰기·NBSP·탭·전각 공백 몇 칸과 줄바꿈 하나까지(빈 줄은 문단이 바뀐 것이라 넘지 않는다)
+    HEAD = r"(?:(?<![가-힣])글|본문|원고|초안|게시물|게시글|포스트)"       # 낱말 '글'(앞에 한글이 붙은 '한글'·'머리글' 은 아니다)과 글을 뜻하는 말
+    BAD = re.compile(HEAD + MARK + r"(?:의|을|를|에서)?" + GAP + r"(?:(?:내용|문장)" + MARK + r"(?:의|을|를)?" + GAP + r")?(?:일부(?!러)|부분|문단|단락)")
+    ALLOWED = ("글 문단 보내기는 072 승인 밖이다", "글 문단 보내기는 072 승인 밖이라 새 번호가 필요하다", "글 문단 보내기는 072 승인 밖이라 하려면 새 번호가 필요하다",
+               "글 문단을 보내는 일은 072 승인 밖이라 새 번호가 필요하다", "자동 전환·글 문단 보내기·의존성",
+               "'글의 일부' 라고 적은 곳이 여덟 군데 있었다", "'글의 일부를 보낸다' 는 말이 없음", "이름표가 '글의 일부를 보낸다' 고 말하던 것")
     FILES = ("src/chanceblog_desktop/capabilities.py", "src/chanceblog_desktop/net/endpoints.py", "src/chanceblog_desktop/net/client.py", "src/chanceblog_desktop/service/connections.py",
              "src/chanceblog_desktop/service/quota.py", "src/chanceblog_desktop/service/format.py", "src/chanceblog_desktop/ui/adapters.py", "src/chanceblog_desktop/ui/core/text.py",
              "src/chanceblog_desktop/ui/core/services.py", "src/chanceblog_desktop/ui/core/open_state.py", "packaging/pkgcommon.py", "docs/SECURITY.md", "docs/ARCHITECTURE.md",
              "README.md", "tests/test_ui_opencard.py", "tests/test_net_ai_assist_endpoint.py", "tests/test_service_gemini_ledger.py")
+    SAYS = tuple(head + particle + gap + tail                    # 찾는 틀 자신의 시험 — 이 말들은 모두 걸려야 한다(찾는 글은 이어 붙여 만들어 이 파일 자신은 걸리지 않는다)
+                 for head in ("글", "본문", "원고", "초안", "게시물", "게시글", "포스트")
+                 for particle in ("", "의", "을", "를", "에서")
+                 for gap in ("", " ", "  ", chr(0xA0), chr(0x3000), "\t", "\n", " \r\n  ")                      # 없음·한 칸·두 칸·NBSP·전각 공백·탭·줄바꿈·줄바꿈과 들여쓰기
+                 for tail in ("일부", "부분", "문단", "단락", "내용의 일부", "내용 부분", "문장 단락"))
+    MARKED = ("**글의** 일부", "`글` 일부", "'글'의 일부", '"글" 부분', "_글_ 문단", "**본문** 일부", "글**의** 부분", "글의 `일부`", "글의 **일부**", "포스트의 일부")
+    FINE = ("글 문장은 넣지 않는다", "글 문장을 넣지 않는다", "'글 문장' 은 넣지 않는다", "글 내용은 보내지 않는다", "글에서 일부러 줄인 값", "한글 일부", "한글 부분", "머리글 단락", "글자 일부",
+            "글 목록의 일부", "일부 글", "(글) 일부", "글\n\n일부 항목")
+
+    @classmethod
+    def found(cls, text):
+        """글에서 '글의 일부' 류의 말을 찾아 낸 구절들(없으면 빈 목록) — 허용 구절은 먼저 지운다(NUL 은 이어 붙지 않는 표시)."""
+        for sentence in cls.ALLOWED:
+            text = text.replace(sentence, chr(0))
+        return [match.group(0) for match in cls.BAD.finditer(text)]
 
     def test_no_source_or_document_of_this_lane_says_a_part_of_the_post_is_sent(self):
+        self.assertEqual([said for said in self.SAYS + self.MARKED if not self.found(said)], [], "찾는 틀이 같은 뜻의 말을 놓친다")
+        self.assertEqual([fine for fine in self.FINE if self.found(fine)], [], "찾는 틀이 승인된 문구나 다른 말을 잘못 잡는다")
+        for sentence in self.ALLOWED:
+            with self.subTest(allowed=sentence):
+                self.assertTrue(self.BAD.search(sentence), "허용 구절은 걸릴 말을 담고 있어야 한다")
+                self.assertEqual(self.found(sentence), [])
+                self.assertFalse(("글" + " " + "일부") in sentence, "옛 철자는 허용하지 않는다")
+                self.assertNotEqual(self.found(sentence[:-1]), [], "허용 구절은 문장 끝까지 맞아야 한다 — 한 글자만 짧아도 걸린다")
+        self.assertTrue({"src/chanceblog_desktop/net/endpoints.py", "docs/SECURITY.md"} <= set(self.FILES))                # 소스 주석과 보안 문서 표는 찾는 목록에서 빠지지 않는다
         for name in self.FILES:
             with self.subTest(file=name):
-                self.assertFalse(self.PHRASE in (ROOT / name).read_text(encoding="utf-8"), name)            # 글 전체를 오류 글에 싣지 않으려고 assertNotIn 을 쓰지 않는다
+                self.assertEqual(self.found((ROOT / name).read_text(encoding="utf-8")), [], name)                        # 글 전체를 오류 글에 싣지 않으려고 걸린 구절만 낸다
 
     def test_the_decision_rows_of_this_lane_do_not_say_it_either_and_say_what_is_sent(self):
         rows = {}
@@ -334,8 +366,12 @@ class NoPartOfThePostTest(unittest.TestCase):
                 rows[match.group(1)] = line
         self.assertEqual(sorted(rows), ["D-1110", "D-1111", "D-1112"])
         for key, line in rows.items():
-            self.assertFalse(self.PHRASE in line, key)
+            self.assertEqual(self.found(line), [], key)
         self.assertTrue("주제·키워드·소제목 이름·적어 둔 사실·앱이 만든 시기 신호·세부 요청 글" in rows["D-1110"] and "글 문장은 넣지 않는다" in rows["D-1110"])
+        everything = "\n".join([(ROOT / name).read_text(encoding="utf-8") for name in self.FILES] + list(rows.values()))
+        for sentence in self.ALLOWED:
+            with self.subTest(allowed=sentence):
+                self.assertTrue(sentence in everything, "문서에서 없어진 구절은 허용 목록에서도 뺀다")
 
 
 class DocFactsTest(unittest.TestCase):
