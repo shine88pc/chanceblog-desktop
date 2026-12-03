@@ -723,7 +723,11 @@ class ImprovementItemsTest(Base):
         self.assertNotIn("지난 답에서", self.ok(build(R.Improvements((length_item(),)))).text)
 
     def test_every_block_code_has_a_reason_name_and_nothing_else_does(self):
-        self.assertEqual(set(R.REASON_NAMES), set(rules.BLOCK_CODES))
+        # AI-4 의 막힘 이유 코드 13개 + 이 패키지(AI-1b)가 더한 막힘 둘(D-1118 ⑫) — 더한 둘은 이름으로 못박아 다른 코드가 슬며시 끼지 못하게 한다(확인 권장 코드는 '넣지 못한 이유' 가 아니라 이름이 없다)
+        ai4_block, ai1b_extra = set(rules.BLOCK_CODES), {"HEALTH_CLAIM", "UNGROUNDED_QUOTE"}
+        self.assertEqual(set(R.REASON_NAMES), ai4_block | ai1b_extra)
+        self.assertEqual(ai1b_extra, set(R.EXTRA_BLOCK_CODES))
+        self.assertEqual(ai4_block & ai1b_extra, set())
         self.assertEqual(len(set(R.REASON_NAMES.values())), len(R.REASON_NAMES))
         for name in R.REASON_NAMES.values():
             self.assertNotRegex(name, r"[0-9]")

@@ -288,11 +288,17 @@ class ForReadingAndProposalTest(unittest.TestCase):
             with self.assertRaises(TypeError):
                 M.for_reading(odd)
 
+    @staticmethod
+    def finding(code, start, end):
+        if code in R.EXTRA_BLOCK_CODES:                      # AI-1b 가 더한 이유 코드(D-1118 ⑫) — AI-4 `make_finding` 은 모르는 코드라 이 패키지의 걸림 값으로 만든다
+            return RP.GateFinding(code, rules.VERDICT_BLOCK, "x", "라벨", "라벨", start, end, 1)
+        return rules.make_finding(code, "x", "라벨", start, end, 1)
+
     def blocked_proposal(self, *codes_and_counts):
         base = self.good.proposals[0]
         findings = []
         for code, count in codes_and_counts:
-            findings += [rules.make_finding(code, "x", "라벨", 10 * index, 10 * index + 5, 1) for index in range(count)]
+            findings += [self.finding(code, 10 * index, 10 * index + 5) for index in range(count)]
         verdict = rules.make_verdict(findings, chars=len(base.text), limit=rules.REPLY_LIMIT_MAX)
         return dataclasses.replace(base, verdict=verdict)
 
@@ -310,8 +316,10 @@ class ForReadingAndProposalTest(unittest.TestCase):
         self.assertIsNone(M.for_proposal(dataclasses.replace(base, verdict=verdict)))
 
     def test_every_block_reason_has_a_readable_name_that_passes_the_reason_filter(self):
-        self.assertEqual(set(R.REASON_NAMES), set(rules.BLOCK_CODES))
-        for code in rules.BLOCK_CODES:
+        ai4_block, ai1b_extra = set(rules.BLOCK_CODES), {"HEALTH_CLAIM", "UNGROUNDED_QUOTE"}                 # AI-4 의 13개 + AI-1b 가 더한 둘(D-1118 ⑫) — 더한 둘은 이름으로 못박는다
+        self.assertEqual(set(R.REASON_NAMES), ai4_block | ai1b_extra)
+        self.assertEqual(ai1b_extra, set(R.EXTRA_BLOCK_CODES))
+        for code in rules.BLOCK_CODES + R.EXTRA_BLOCK_CODES:
             made = M.for_proposal(self.blocked_proposal((code, 1)))
             self.assertIn(R.REASON_NAMES[code], made.text, code)
             self.assertNotIn("확인할 것", made.text, code)

@@ -14,6 +14,8 @@ AI-1c(화면)가 그대로 쓰는 계약이다 — 계약표는 보고서에 있
     그 줄만 지운 글로 관문을 다시 불러 AI 흘림도 막힘도 없을 때에만 걷은 글을 쓴다. 본문 속·여러 줄에 걸친 흘림·겹쳐 쌓인 인사이거나 걷은 뒤에도 막히면 걷지 않은 글과 처음 판정 그대로 둔다(막힘 = 반려).
   · 제안마다 종류에 맞는 모양을 지켜야 한다(분량·사용자 부탁은 소제목 이름 또는 `소제목: (없음)` 아래 문단, 도입부·시기는 맨 앞 문단, 구조는 새 소제목과 문단, 제목 후보는 한 줄씩). 어긋나면 `ShapeIssue` 를 달고 선택할 수 없다.
   · 제안은 관문을 거친다 — 막힘이 있으면 선택할 수 없다. 확인 권장은 선택할 수 있고 사람이 본다(D-1107).
+  · 관문은 AI-4 의 `check_ai_reply` 에 이 패키지가 셋을 더한다(D-1118 ⑫ — D-1116 ⑥ 이 'AI-1b 가 얹는다' 고 넘긴 것): 건강 효과 단정(막힘 — 앱의 판정기 `topics.safety.check_text` 를 문장마다 따로 부른다, 새 낱말표 없음)·
+    요청서에 없던 인용(막힘 — 따옴표 안 글이 재료에 글자 그대로 없을 때, 공백을 뺀 10자 이상만)·요청서에 없던 기관·사람 이름 같은 말(확인 권장 — 접미사 고정 표, 막지 않는다). 셋 모두 걸린 글은 담지 않고 위치만 알린다.
   · 읽은 글은 해석하거나 렌더링하지 않고 글자 그대로 담는다 — 날 HTML 태그·`javascript:` 링크·마크다운 링크는 걷지도 표시하지도 않는다(관문이 신호를 주지 않는 것은 화면과 글에 넣는 길의 점검 몫, D-1118 ⑪).
 """
 from __future__ import annotations
@@ -22,8 +24,10 @@ import bisect
 import dataclasses
 import re
 
+from ..check.claims import split_sentences
 from ..content import quality_rules as rules
 from ..service.reply_gate import check_ai_reply
+from ..topics import safety
 from . import request as req
 
 # ---- 한도 -------------------------------------------------------------------------------------------------------------------------------
@@ -157,7 +161,7 @@ class Block:
 class Proposal:
     """제안 하나(`[[보완 N]]` 덩어리 하나) — AI-1c 의 적용·좌우 비교가 그대로 쓰는 값이다.
     `kind` 는 요청서가 부탁한 보완 종류(`request.IMP_*`)·`metric` 은 부른 쪽이 붙인 지표 이름표·`blocks` 는 문단·목록을 더할 곳(제목 후보면 빈 튜플)·`titles` 는 제목 후보 줄(그 밖엔 빈 튜플)·
-    `text` 는 관문에 넘긴 글이자 걸림 위치의 기준(repr 에 없다)·`verdict` 는 관문 판정(`quality_rules.ReplyVerdict`)·`cleaned` 는 이 덩어리에서 걷은 것·`issues` 는 모양 문제·
+    `text` 는 관문에 넘긴 글이자 걸림 위치의 기준(repr 에 없다)·`verdict` 는 관문 판정(`quality_rules.ReplyVerdict` — AI-4 의 걸림과 이 패키지가 더한 `GateFinding` 이 함께 든다)·`cleaned` 는 이 덩어리에서 걷은 것·`issues` 는 모양 문제·
     `truncated` 는 끝 표지가 없는 덩어리다. **`selectable`(글에 넣을 수 있는가 — 막힘 없음·잘림 없음·모양 문제 없음)은 칸이 아니라 위 값들에서 그때그때 계산한다**: 복사(`replace`)·재구성으로 값을 '선택 가능' 으로 바꿀 수 없고
     막힌 제안은 어떤 길로 만들어도 선택할 수 없다."""
     number: int
@@ -355,6 +359,220 @@ def _is_echo(lines):
     return True
 
 
+# ---- AI-1b 가 AI-4 관문에 얹는 셋(결정 D-1118 ⑫) ------------------------------------------------------------------------------------------
+# AI-4 의 `check_ai_reply` 는 건강 효과 단정·요청서에 없던 인용·고유명사를 보지 않는다(D-1116 ⑥ — 'AI-1b 가 얹는다'). 코드와 판정은 이 파일이 소유하고 AI-4 파일은 한 줄도 바꾸지 않는다.
+# 걸림은 `GateFinding`(AI-4 `ReplyFinding` 과 같은 칸)으로 `check_ai_reply` 의 판정에 합쳐져 `Proposal.verdict` 하나로 나간다. 걸린 글은 어디에도 담지 않는다(이유 코드·세부 이름·위치뿐).
+MAX_HEALTH_UNITS = 800       # 한 번의 관문 호출에서 건강 판정을 거는 글 조각(문장)의 최대 수 — 한 조각이 약 1ms 라 최악 입력도 수 초 안이다. 넘으면 끝까지 보지 못한 것이라 '너무 길어요' 로 막는다(실패 닫힘)
+HEALTH_UNIT_MAX = 400        # 글 조각 하나의 최대 글자 수(더 긴 문장은 이만큼씩 자른다) — 앱의 건강 판정 `ui/core/draft_rules.HEALTH_UNIT_MAX` 와 같다(시험이 같은지 견준다)
+MIN_QUOTE_CHARS = 10         # 따옴표 안 글이 공백을 뺀 이 글자 수 이상일 때만 재료에 있는지 본다 — 강조어·짧은 낱말은 막지 않는다(경계 9·10·11 을 시험이 못박는다)
+MAX_QUOTE_DEPTH = 16         # 따옴표를 겹쳐 연 깊이의 상한 — 넘게 여는 따옴표는 읽지 않는다(짝을 찾는 일이 늘 선형 시간이게)
+MIN_NAME_PREFIX = 2          # 이름 앞부분(접미사 앞)의 최소 글자 수 — 접미사만 있는 낱말(병원·교수)은 이름이 아니다
+MAX_NAME_PREFIX = 12         # 기관 이름 앞부분의 최대 글자 수
+MAX_TITLE_PREFIX = 4         # 사람 이름 앞부분의 최대 글자 수
+# 접미사 고정 표 — 긴 것이 앞(대학병원 이 병원 보다 먼저 걸린다). 새 낱말을 한 줄씩 늘리지 않는다: 바꾸면 표·이유·오탐 예를 결정 D-1118 ⑫ 와 시험(`test_assist_gate_plus`)이 같이 고친다.
+ORG_SUFFIXES = ("대학병원", "대학교", "한의원", "연구소", "연구원", "위원회", "병원", "의원", "약국", "협회", "학회", "재단", "공단", "은행", "제약", "증권", "보험")      # 17 — 기관
+TITLE_SUFFIXES = ("위원장", "변호사", "영양사", "박사", "교수", "원장", "의사", "약사", "기자", "대표", "장관", "소장", "회장")                                    # 13 — 직함
+SURNAMES = "김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민나진지엄채원천방공현함변염여추도소석선설마"        # 61 — 사람 이름(직함 앞말)의 첫 글자: 흔한 성씨 한 글자(복성 남궁·황보·선우는 첫 글자 남·황·선으로 잡히고 제갈·사공·독고는 놓친다). 이 글자로 시작하지 않는 앞말('먼저 의사와')은 이름이 아니다
+GENERIC_ORG_PREFIXES = ("종합", "대형", "개인", "일반", "전문", "동네", "시중", "요양", "한방", "치과", "건강", "생명", "자동차", "실손", "종신", "인터넷")           # 16 — 기관의 이름이 아니라 종류를 가리키는 앞말(종합병원·시중은행·건강보험): 앞말이 이것 하나뿐이면 기관 이름으로 보지 않는다
+_JOSA = ("에서는", "에서도", "이라고", "이라는", "입니다", "에서", "에는", "으로", "께서", "에게", "라고", "라는", "이다", "이며", "이고", "은", "는", "이", "가", "을", "를", "의", "도", "만", "와", "과", "에", "로", "께", "님", "씨")
+_JOSA_END = "은는이가을를에의도로와과서만"                       # 직함 앞 이름이 이 글자로 끝나면 조사가 붙은 말(병원에서 의사)이라 사람 이름으로 보지 않는다
+_AFTER = r"(?=(?:" + "|".join(_JOSA) + r")|[^가-힣]|\Z)"      # 접미사 바로 뒤: 조사이거나 한글이 아닌 글자이거나 줄 끝 — 접미사 뒤에 한글이 더 이어지면(대표적·의사소통) 다른 낱말이다
+_ORG = re.compile("(?:" + "|".join(ORG_SUFFIXES) + ")" + _AFTER)
+_TITLE = re.compile("(?:" + "|".join(TITLE_SUFFIXES) + ")" + _AFTER)
+_MARKS = re.compile("[\"'「」『』]")
+_CLOSER_OF = {"「": "」", "『": "』"}
+_QUOTE_DROP = str.maketrans("", "", "\"'「」『』")
+_EDGE_PUNCT = ".,!?…·:;\x7e-"
+_UNREAD = (rules.CODE_NOT_TEXT, rules.CODE_EMPTY, rules.CODE_TOO_LONG, rules.CODE_WHITESPACE)   # AI-4 가 글을 읽지 않고 닫은 이유들 — 이 글에는 이 패키지의 셋도 걸지 않는다(같은 상한)
+GATE_LABELS = {
+    req.CODE_HEALTH_CLAIM: ("건강 효과를 단정한 말이 있어요", "건강 단정"),
+    req.CODE_UNGROUNDED_QUOTE: ("요청에 없던 인용문이 있어요", "근거 없는 인용"),
+    req.CODE_UNGROUNDED_NAME: ("요청에 없던 기관·사람 이름 같은 말이 있어요", "이름 확인"),
+}
+
+
+@dataclasses.dataclass(frozen=True)
+class GateFinding:
+    """이 패키지가 더한 관문의 걸림 한 건 — AI-4 `ReplyFinding` 과 같은 칸(code·level·detail·label·short·start·end·line·edge)이라 `Proposal.verdict.findings` 를 읽는 쪽은 둘을 구별하지 않는다.
+    이유 코드는 `request.EXTRA_BLOCK_CODES`(막힘)·`request.EXTRA_REVIEW_CODES`(확인 권장)뿐이고 등급은 코드가 정한다. 걸린 글은 담지 않는다."""
+    code: str
+    level: str
+    detail: str
+    label: str
+    short: str
+    start: int
+    end: int
+    line: int
+    edge: str = ""
+
+    def __post_init__(self):
+        wanted = rules.VERDICT_BLOCK if self.code in req.EXTRA_BLOCK_CODES else rules.VERDICT_REVIEW if self.code in req.EXTRA_REVIEW_CODES else None
+        if wanted is None or self.level != wanted:
+            raise ValueError("이유 코드와 등급이 맞지 않는다")
+        if not (type(self.start) is int and type(self.end) is int and type(self.line) is int and 0 <= self.start <= self.end and self.line >= 1):
+            raise ValueError("위치는 0 <= start <= end, line >= 1 이어야 한다")
+        if self.edge != "":
+            raise ValueError("edge 는 AI 흘림에서만 쓴다")
+
+
+def _gate_finding(code, detail, start, end, line):
+    label, short = GATE_LABELS[code]
+    level = rules.VERDICT_BLOCK if code in req.EXTRA_BLOCK_CODES else rules.VERDICT_REVIEW
+    return GateFinding(code, level, detail, label, short, start, end, line)
+
+
+def fold(text):
+    """근거를 견주는 모양 — 고른 모양(`normalize_for_rules`: NFKC·보이지 않는 서식 문자 제거·굽은 따옴표를 곧은 것으로)에서 따옴표를 모두 지우고 공백을 모두 지운 글, 양 끝의 구두점은 뗀다.
+    따옴표 모양·띄어쓰기·끝 구두점만 다른 인용은 같은 글로 본다(띄어쓰기가 들쭉날쭉한 글에서 멀쩡한 인용을 막지 않으려고) — 그 밖의 글자는 그대로다."""
+    return "".join(rules.normalize_for_rules(text).translate(_QUOTE_DROP).split()).strip(_EDGE_PUNCT)
+
+
+def quoted_texts(line):
+    """고른 모양의 한 줄에서 닫힌 따옴표 쌍마다 (여는 자리, 닫는 자리 다음, 안쪽 글) — 한 번 훑는다(겹침 깊이 `MAX_QUOTE_DEPTH`). 곧은 따옴표 `"` `'` 와 낫표 `「」` `『』` 를 읽는다(굽은 따옴표는 고른 모양에서 이미 곧은 것이다).
+    열기만 하고 닫지 않았거나 짝이 안 맞는 따옴표, 영문 줄임표의 `'`(don't·it's), 숫자 바로 뒤에서 열려는 `"`·`'`(인치·피트 표시)는 읽지 않는다. 줄 하나 안에서만 짝을 찾는다."""
+    found, stack = [], []
+    for match in _MARKS.finditer(line):
+        mark, at = match.group(), match.start()
+        if mark in "「『":
+            if len(stack) < MAX_QUOTE_DEPTH:
+                stack.append((_CLOSER_OF[mark], at))
+        elif mark in "」』":
+            for depth in range(len(stack) - 1, -1, -1):
+                if stack[depth][0] == mark:
+                    opened = stack[depth][1]
+                    found.append((opened, at + 1, line[opened + 1:at]))
+                    del stack[depth:]
+                    break
+        else:
+            if mark == "'" and 0 < at < len(line) - 1 and line[at - 1].isascii() and line[at - 1].isalpha() and line[at + 1].isascii() and line[at + 1].isalpha():
+                continue
+            if stack and stack[-1][0] == mark:
+                opened = stack[-1][1]
+                found.append((opened, at + 1, line[opened + 1:at]))
+                stack.pop()
+            elif at > 0 and line[at - 1].isascii() and line[at - 1].isdigit():
+                continue                                          # 숫자 바로 뒤에서 열려는 따옴표는 인치·피트·분·초 표시(32" 모니터)라 인용이 아니다 — 열려 있는 짝이 있으면 위에서 닫는 따옴표로 읽었다
+            elif len(stack) < MAX_QUOTE_DEPTH:
+                stack.append((mark, at))
+    return found
+
+
+def _name_char(char):
+    return "가" <= char <= "힣" or (char.isascii() and char.isalnum())
+
+
+def name_phrases(line):
+    """고른 모양의 한 줄에서 접미사 고정 표에 걸린 기관 이름(`org` — 서울대학교병원)·사람 이름과 직함(`title` — 김철수 박사)을 (종류, 시작, 끝) 차례로 — 이름 글은 `line[시작:끝]`. 접미사 앞에 이름이 2글자 이상 있어야 하고(병원·교수만으로는 이름이 아니다)
+    접미사 바로 뒤는 조사이거나 한글이 아닌 글자여야 한다. 기관은 붙여 쓴 것만, 앞말이 기관의 종류를 가리키는 일반 낱말(`GENERIC_ORG_PREFIXES` — 종합병원·시중은행)뿐이면 이름으로 보지 않는다.
+    직함은 이름과 한 칸 띄어도 읽되 이름은 흔한 성씨 한 글자(`SURNAMES`)로 시작해야 하고 조사가 붙은 말(병원에서 의사)·과(소아과 의사)로 끝나는 말은 이름으로 보지 않는다. 이름인지 아닌지는 알 수 없다 — 확인 권장 신호뿐이다."""
+    found = []
+    for match in _ORG.finditer(line):
+        start = match.start()
+        begin = start
+        while begin > 0 and start - begin < MAX_NAME_PREFIX and _name_char(line[begin - 1]):
+            begin -= 1
+        if start - begin >= MIN_NAME_PREFIX and line[begin:start] not in GENERIC_ORG_PREFIXES:
+            found.append(("org", begin, match.end()))
+    for match in _TITLE.finditer(line):
+        start = match.start()
+        end = start - 1 if start > 0 and line[start - 1] == " " else start
+        begin = end
+        while begin > 0 and end - begin < MAX_TITLE_PREFIX and "가" <= line[begin - 1] <= "힣":
+            begin -= 1
+        if end - begin >= MIN_NAME_PREFIX and line[begin] in SURNAMES and line[end - 1] not in _JOSA_END:
+            found.append(("title", begin, match.end()))
+    return found
+
+
+def health_pieces(text):
+    """글 → 건강 판정을 **따로** 거는 글 조각들 — 앱의 `ui/core/draft_rules.health_units` 와 같은 규칙이다(문장 단위 `check/claims.split_sentences`, 한 조각은 `HEALTH_UNIT_MAX` 글자까지). 글 전체를 한 덩어리로 넣으면
+    서로 먼 문장의 낱말이 섞여 정상 글이 중지로 읽혀서 문장마다 본다. 글이 아니거나 비어 있으면 빈 튜플."""
+    pieces = []
+    for sentence in split_sentences(text if isinstance(text, str) else ""):
+        pieces += [sentence[start:start + HEALTH_UNIT_MAX] for start in range(0, len(sentence), HEALTH_UNIT_MAX)]
+    return tuple(pieces)
+
+
+def health_stop(piece):
+    """글 조각 하나가 건강 효과 단정(의료·효과 단정 위험 — 중지 단계)인가 — 앱의 판정기 `topics.safety.check_text` 를 그대로 부른다(새 낱말표를 만들지 않는다). 앱의 초안·글 검토 복사 관문(`ui/core/drafts.review_health`)과 같은 결과다."""
+    return safety.check_text([piece]).stage == safety.STAGE_STOP
+
+
+def _grounds(request):
+    """요청서의 '재료' 칸의 글(주제·키워드·소제목 이름·금지 표현·사용자 사실·사용자 부탁·시기 신호)을 근거를 견주는 모양으로 — 인용·이름이 재료에 있는지 보는 글. 사용자 사실·부탁도 이 칸에 글 그대로 들어 있다(요청서 조립)."""
+    text = request.materials_text
+    return fold(text) if isinstance(text, str) else ""
+
+
+def _health_findings(view):
+    found, count = [], 0
+    for index, line in enumerate(view.lines):
+        if not line.strip():
+            continue
+        base, _end = view.span_of_line(index)
+        cursor = 0
+        for piece in health_pieces(line):
+            at = line.find(piece, cursor)
+            if at < 0:
+                at, size = 0, len(line)
+            else:
+                size = len(piece)
+                cursor = at + size
+            count += 1
+            if count > MAX_HEALTH_UNITS:
+                label = rules.CODE_LABELS[rules.CODE_TOO_LONG]
+                found.append(rules.make_finding(rules.CODE_TOO_LONG, "health_units", label, base + at, base + at + size, index + 1))
+                return found
+            if health_stop(piece):
+                found.append(_gate_finding(req.CODE_HEALTH_CLAIM, "health_stop", base + at, base + at + size, index + 1))
+    return found
+
+
+def _quote_findings(view, grounds):
+    found = []
+    for index, norm in enumerate(view.norm_lines):
+        start, end = view.span_of_line(index)
+        exact = len(norm) == end - start                      # 고른 모양이 글자 수를 안 바꾼 줄은 따옴표 자리를 정확히, 바꾼 줄은 줄 전체로 알린다
+        for opened, closed, inner in quoted_texts(norm):
+            core = fold(inner)
+            if len(core) >= MIN_QUOTE_CHARS and core not in grounds:
+                found.append(_gate_finding(req.CODE_UNGROUNDED_QUOTE, "quote", start + opened if exact else start, start + closed if exact else end, index + 1))
+    return found
+
+
+def _name_findings(view, grounds):
+    found = []
+    for index, norm in enumerate(view.norm_lines):
+        if not norm:
+            continue
+        start, end = view.span_of_line(index)
+        exact = len(norm) == end - start                      # 고른 모양이 글자 수를 안 바꾼 줄은 이름 자리를 정확히, 바꾼 줄은 줄 전체로 알린다
+        for detail, begin, close in name_phrases(norm):
+            if fold(norm[begin:close]) not in grounds:
+                found.append(_gate_finding(req.CODE_UNGROUNDED_NAME, detail, start + begin if exact else start, start + close if exact else end, index + 1))
+    return found
+
+
+def _extra_findings(text, request):
+    view = rules.TextView(text)
+    grounds = _grounds(request)
+    return _health_findings(view) + _quote_findings(view, grounds) + _name_findings(view, grounds)
+
+
+def _order(finding):
+    return (0 if finding.level == rules.VERDICT_BLOCK else 1, finding.start, finding.end, finding.code, finding.detail)
+
+
+def _merge(verdict, extra):
+    """AI-4 판정에 이 패키지의 걸림을 합친다 — 같은 걸림은 하나로·막힘 먼저·위치 순·`MAX_FINDINGS` 까지(AI-4 `make_verdict` 와 같은 규칙, 걸림이 없으면 AI-4 판정 그대로)."""
+    if not extra:
+        return verdict
+    ordered = sorted(dict.fromkeys((*verdict.findings, *extra)), key=_order)
+    levels = {verdict.verdict, *(item.level for item in extra)}
+    overall = rules.VERDICT_BLOCK if rules.VERDICT_BLOCK in levels else rules.VERDICT_REVIEW
+    return rules.ReplyVerdict(overall, tuple(ordered[:rules.MAX_FINDINGS]), verdict.chars, verdict.limit, verdict.truncated or len(ordered) > rules.MAX_FINDINGS)
+
+
 # ---- 관문 -------------------------------------------------------------------------------------------------------------------------------
 def _failed_verdict(text):
     """관문이 돌지 못했다 — 막힘으로 닫는다(실패 닫힘)."""
@@ -362,10 +580,14 @@ def _failed_verdict(text):
     return rules.make_verdict([finding], len(text), 0)
 
 
-def _check(text, kind, target, request, profile, paths):
+def _check(text, kind, target, request, profile, paths, extras=True):
+    """AI-4 관문을 한 번 부르고(여기 한 곳뿐) 이 패키지의 셋을 합친다. AI-4 가 글을 읽지 않고 닫은 글(글이 아님·빔·너무 김·공백 이어짐)에는 셋을 걸지 않는다. 어디서든 예외가 나면 막힘으로 닫는다."""
     try:
-        return check_ai_reply(text, kind=kind, profile=profile, forbidden=request.forbidden, experience_given=bool(request.facts), user_sentences=request.facts,
-                              local_paths=paths, grounded_numbers=request.materials_text, target_chars=target)
+        verdict = check_ai_reply(text, kind=kind, profile=profile, forbidden=request.forbidden, experience_given=bool(request.facts), user_sentences=request.facts,
+                                 local_paths=paths, grounded_numbers=request.materials_text, target_chars=target)
+        if not extras or any(code in _UNREAD for code in verdict.codes(rules.VERDICT_BLOCK)):
+            return verdict
+        return _merge(verdict, _extra_findings(text, request))
     except Exception:
         return _failed_verdict(text)
 
@@ -400,7 +622,7 @@ def _edge_lines(verdict, view, kind, target, request, profile, paths):
             return []
         picked[index] = view[index][1]
     for index in sorted(picked):
-        if not _has_leak(_check(picked[index], kind, target, request, profile, paths)):
+        if not _has_leak(_check(picked[index], kind, target, request, profile, paths, extras=False)):
             return []
     return [view[index][0] for index in sorted(picked)]
 
@@ -589,6 +811,7 @@ def read_answer(text, request, *, profile=None, local_paths=()):
 
 
 __all__ = [
-    "Block", "CLEANED_LABELS", "Cleaned", "Counts", "MAX_ANSWER_CHARS", "NOTE_KINDS", "Note", "PROPOSAL_LABELS", "Part", "Proposal", "Reading", "SHAPE_KINDS", "STATUSES",
-    "STATUS_EMPTY", "STATUS_NOT_TEXT", "STATUS_OK", "STATUS_TOO_LONG", "STATUS_UNREADABLE", "ShapeIssue", "read_answer",
+    "Block", "CLEANED_LABELS", "Cleaned", "Counts", "GATE_LABELS", "GateFinding", "HEALTH_UNIT_MAX", "MAX_ANSWER_CHARS", "MAX_HEALTH_UNITS", "MAX_QUOTE_DEPTH", "MIN_QUOTE_CHARS", "NOTE_KINDS", "Note",
+    "ORG_SUFFIXES", "PROPOSAL_LABELS", "Part", "Proposal", "Reading", "SHAPE_KINDS", "STATUSES", "STATUS_EMPTY", "STATUS_NOT_TEXT", "STATUS_OK", "STATUS_TOO_LONG", "STATUS_UNREADABLE", "ShapeIssue",
+    "TITLE_SUFFIXES", "fold", "health_pieces", "health_stop", "name_phrases", "quoted_texts", "read_answer",
 ]

@@ -4,7 +4,7 @@
   1) 파일마다 **가져올 수 있는 것의 정확한 목록**(허용 목록 일치) — 접속·스레드·시계·무작위·파일·하위 프로세스·AI SDK·화면·게시·작업·로그·참고자료·사진·글자 읽기를 가져오는 파일이 하나도 없다.
   2) 가져올 때 도는 코드는 정의와 순수 호출(`re.compile`·`frozenset` 따위)뿐이다 — 새 프로세스에서 바깥을 건드리면 터지게 해 두고 가져와도 아무 일이 없음을 확인한다(K-5: 단추를 누르기 전엔 요청서를 준비하지도 부르지도 않는다).
   3) 한 곳에서만 일어나는 일 — 요청서 조립(`assemble_prompt` 는 `build_request` 에서만) · `Request` 는 `build_request` 에서만 만든다 · `Proposal` 은 `_proposal` 에서만 만든다 · 관문(`check_ai_reply`)은 `_check` 에서만 부른다 ·
-     공급자는 `ask_once` 에서 한 번만(반복문·재시도 없음) 부른다.
+     공급자는 `ask_once` 에서 한 번만(반복문·재시도 없음) 부른다 · 건강 판정기(`safety.check_text`)는 `health_stop` 에서만, 문장 나누기(`split_sentences`)는 `health_pieces` 에서만 부른다(D-1118 ⑫).
   4) **재료 허용 목록** — `MaterialKind` 와 값 객체의 칸 이름이 못박혀 있어 글 문단 원문을 실을 칸이 없다.
   5) 소스에 보이지 않는 글자·날것의 물결표·주소 글자가 없다.
 """
@@ -31,7 +31,7 @@ IMPORTS = {                                # 파일 → 가져오는 것의 정�
     "__init__": set(),
     "request": {"__future__.annotations", "dataclasses", "enum", "re", "check.garbage", "content.quality_rules", "content.photo_manifest.personal_number_problem", "security.scan", "security.shape",
                 "service.gate.local_path_problem", "topics.safety"},
-    "reply": {"__future__.annotations", "bisect", "dataclasses", "re", "content.quality_rules", "service.reply_gate.check_ai_reply", "assist.request"},
+    "reply": {"__future__.annotations", "bisect", "dataclasses", "re", "check.claims.split_sentences", "content.quality_rules", "service.reply_gate.check_ai_reply", "topics.safety", "assist.request"},
     "provider": {"__future__.annotations", "dataclasses", "re", "assist.request"},
     "session": {"__future__.annotations", "dataclasses"},
     "messages": {"__future__.annotations", "dataclasses", "re", "content.quality_rules", "assist.provider", "assist.reply", "assist.request", "assist.session"},
@@ -39,7 +39,7 @@ IMPORTS = {                                # 파일 → 가져오는 것의 정�
 IMPORT_TIME_CALLS = {                      # 파일 → 가져올 때 도는 호출의 정확한 목록
     "__init__": set(),
     "request": {"dataclasses.dataclass", "frozenset", "object", "range", "re.compile"},
-    "reply": {"Cleaned", "Counts", "dataclasses.dataclass", "re.compile"},
+    "reply": {"'|'.join", "Cleaned", "Counts", "dataclasses.dataclass", "re.compile", "str.maketrans"},
     "provider": {"dataclasses.dataclass", "re.compile"},
     "session": {"dataclasses.dataclass"},
     "messages": {"dataclasses.dataclass", "frozenset", "re.compile", "tuple"},
@@ -145,7 +145,8 @@ class ImportAllowListTest(unittest.TestCase):
         self.assertEqual(users["content.photo_manifest.personal_number_problem"], {"request"})                  # 사진 정리의 번호 모양 검사 함수 하나
         self.assertEqual(users["service.gate.local_path_problem"], {"request"})
         self.assertEqual(users["service.reply_gate.check_ai_reply"], {"reply"})
-        self.assertEqual(users["topics.safety"], {"request"})
+        self.assertEqual(users["topics.safety"], {"request", "reply"})                                          # 요청서는 글감의 안전 판정, 답 읽기는 건강 효과 단정 판정(D-1118 ⑫)
+        self.assertEqual(users["check.claims.split_sentences"], {"reply"})                                     # 글을 문장으로 나누는 앱의 함수 하나 — 건강 판정 조각을 앱의 복사 관문과 같게 자른다
         self.assertEqual(users["security.scan"], {"request"})
         self.assertEqual(users["assist.request"], {"reply", "provider", "messages"})
 
@@ -218,7 +219,7 @@ class NoOutsideWorldTest(unittest.TestCase):
             "sys.path.insert(0, SRC_PATH)",
             "import chanceblog_desktop.check.garbage, chanceblog_desktop.content.quality_rules, chanceblog_desktop.content.photo_manifest",          # 저장소의 다른 곳이 가져올 때 하는 일은 이 시험의 대상이 아니다
             "import chanceblog_desktop.security.scan, chanceblog_desktop.security.shape, chanceblog_desktop.service.gate",
-            "import chanceblog_desktop.service.reply_gate, chanceblog_desktop.topics.safety",
+            "import chanceblog_desktop.service.reply_gate, chanceblog_desktop.topics.safety, chanceblog_desktop.check.claims",
             "def boom(*args, **kwargs):",
             "    raise AssertionError('outside touched')",
             "threading.Thread.start = boom",
@@ -290,6 +291,21 @@ class SinglePlacesTest(unittest.TestCase):
         for name in FILES:
             if name != "reply":
                 self.assertEqual(self.calls(name, "Proposal") + self.calls(name, "check_ai_reply"), [], name)
+
+    def test_the_three_added_checks_are_built_and_called_in_single_places(self):
+        """AI-1b 가 더한 건강·인용·이름 관문(D-1118 ⑫) — 앱의 판정기는 `health_stop` 에서만, 문장 나누기는 `health_pieces` 에서만, 셋을 모으는 `_extra_findings` 와 합치는 `_merge` 는 `_check` 에서만 부른다.
+        걸림 값(`GateFinding`)은 `_gate_finding` 에서만 만들고 그 도우미는 세 검사만 부른다 — 다른 길로 걸림이 들어오거나 판정을 거치지 않고 합쳐지는 길이 없다."""
+        self.assertEqual([owner for owner, _line in self.calls("reply", "safety.check_text")], ["health_stop"])
+        self.assertEqual([owner for owner, _line in self.calls("reply", "split_sentences")], ["health_pieces"])
+        self.assertEqual([owner for owner, _line in self.calls("reply", "_extra_findings")], ["_check"])
+        self.assertEqual([owner for owner, _line in self.calls("reply", "_merge")], ["_check"])
+        self.assertEqual([owner for owner, _line in self.calls("reply", "GateFinding")], ["_gate_finding"])
+        self.assertEqual(sorted({owner for owner, _line in self.calls("reply", "_gate_finding")}), ["_health_findings", "_name_findings", "_quote_findings"])
+        for name in FILES:
+            if name != "reply":
+                self.assertEqual(self.calls(name, "split_sentences"), [], name)
+            if name not in ("reply", "request"):
+                self.assertEqual(self.calls(name, "safety.check_text"), [], name)
 
     def test_the_provider_is_called_once_and_never_in_a_loop(self):
         function = next(node for node in ast.walk(tree_of("provider")) if isinstance(node, ast.FunctionDef) and node.name == "ask_once")

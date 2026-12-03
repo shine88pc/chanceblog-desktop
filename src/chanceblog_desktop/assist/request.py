@@ -131,12 +131,21 @@ _FORMAT_LINES = {
     IMP_TITLE: (PLACEHOLDER_TITLE, PLACEHOLDER_TITLE),
 }
 
-# `추가 보완` 요청서에 한 줄로 더해지는 '앞 제안이 관문에 걸린 종류의 이름' — AI 에게 피하라고 이를 때와 사용자에게 보일 때 같은 말을 쓴다(걸린 문장은 넣지 않는다). 키는 관문의 막힘 이유 코드 전부다
+# 이 패키지(AI-1b)가 AI-4 의 이유 코드 17개에 **더하는** 이유 코드 셋(결정 D-1118 ⑫) — AI-4 파일(`content/quality_rules.py`·`service/reply_gate.py`)은 한 줄도 바꾸지 않고 코드·판정은 `assist/reply.py` 가 소유한다.
+# 건강 효과 단정과 요청서에 없던 인용은 막힘, 요청서에 없던 기관·사람 이름 같은 말은 확인 권장(막지 않는다). 막힘 둘만 `REASON_NAMES` 에 이름이 있다(확인 권장은 `추가 보완` 요청서의 '넣지 못한 이유' 재료가 아니다).
+CODE_HEALTH_CLAIM = "HEALTH_CLAIM"
+CODE_UNGROUNDED_QUOTE = "UNGROUNDED_QUOTE"
+CODE_UNGROUNDED_NAME = "UNGROUNDED_NAME"
+EXTRA_BLOCK_CODES = (CODE_HEALTH_CLAIM, CODE_UNGROUNDED_QUOTE)
+EXTRA_REVIEW_CODES = (CODE_UNGROUNDED_NAME,)
+
+# `추가 보완` 요청서에 한 줄로 더해지는 '앞 제안이 관문에 걸린 종류의 이름' — AI 에게 피하라고 이를 때와 사용자에게 보일 때 같은 말을 쓴다(걸린 문장은 넣지 않는다). 키는 막힘 이유 코드 전부다 — AI-4 의 13개와 이 패키지가 더한 둘(`EXTRA_BLOCK_CODES`)
 REASON_NAMES = {
     rules.CODE_NOT_TEXT: "글이 아닌 답", rules.CODE_EMPTY: "내용이 없는 답", rules.CODE_TOO_LONG: "너무 긴 답", rules.CODE_WHITESPACE: "공백이 너무 길게 이어진 답",
     rules.CODE_SECRET: "비밀번호·키 모양", rules.CODE_LOCAL_PATH: "이 PC 의 폴더 경로", rules.CODE_PERSONAL_NUMBER: "주민·카드 번호 모양", rules.CODE_AI_LEAK: "인사·서문 같은 AI 말투",
     rules.CODE_TITLE_BAN: "제목에 쓰지 않는 표현", rules.CODE_FORBIDDEN: "블로그에서 금지한 표현", rules.CODE_EXPERIENCE: "직접 써 본 것처럼 쓴 문장", rules.CODE_BROKEN_SHAPE: "깨지거나 숨은 글자",
     rules.CODE_UNGROUNDED_NUMBER: "재료에 없던 숫자",
+    CODE_HEALTH_CLAIM: "건강 효과를 단정한 문장", CODE_UNGROUNDED_QUOTE: "재료에 없던 인용문",
 }
 
 # ---- P0: 값마다 좁은 글자표 하나(진단 정보 복사 D-539 와 같은 방식) ----------------------------------------------------------------------
@@ -858,7 +867,7 @@ def recheck(request, *, local_paths=()):
 
 
 __all__ = [
-    "BlockedKinds", "CODE_OWNED", "EXCLUDED_ALWAYS", "FIXED_RULES", "FRONT_KINDS", "IMPROVEMENT_KINDS", "IMPROVEMENT_LABELS", "IMP_FREE", "IMP_INTRO", "IMP_LENGTH", "IMP_STRUCTURE", "IMP_TIMING",
+    "BlockedKinds", "CODE_HEALTH_CLAIM", "CODE_OWNED", "CODE_UNGROUNDED_NAME", "CODE_UNGROUNDED_QUOTE", "EXCLUDED_ALWAYS", "EXTRA_BLOCK_CODES", "EXTRA_REVIEW_CODES", "FIXED_RULES", "FRONT_KINDS", "IMPROVEMENT_KINDS", "IMPROVEMENT_LABELS", "IMP_FREE", "IMP_INTRO", "IMP_LENGTH", "IMP_STRUCTURE", "IMP_TIMING",
     "IMP_TITLE", "Improvement", "Improvements", "ItemSpec", "MATERIAL_NAMES", "MAX_ASK_CHARS", "MAX_ITEMS", "MAX_REQUEST_CHARS", "MaterialKind", "NO_HEADING_TEXT", "PLACEHOLDER_LINES", "PROBLEM_KINDS",
     "PROBLEM_LABELS", "PostInfo", "Problem", "REASON_NAMES", "ROLE_TEXT", "Refusal", "Request", "SENSITIVE_KINDS", "Structure", "Taboo", "TimingSignals", "UserAsk", "UserFacts", "assemble_prompt",
     "build_request", "check_ask", "check_user_text", "contact_spans", "recheck", "scan_text",
