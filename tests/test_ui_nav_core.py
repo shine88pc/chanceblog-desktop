@@ -11,7 +11,7 @@
      `go` 에는 그리다 예외가 나도 선택 표시를 지금 화면에 맞추는 덮개가 씌워져 있다(검증 S F5).
   6) (검증 S F1·F2·F3) 이어서 보기가 옛 검토 결과로 막힌 글의 승인을 열지 않는다 — 받아 둔 결과는 그 사이 끝난 쓰기가 하나도 없을 때만(`posts.epoch` 가 같을 때만) 되돌리고, 열린 글이 없을 때 도착한 결과는 받아 두지 않고,
      글 상세를 일부러 닫으면 낡은 한 줄을 거둔다. 시험은 진짜 흐름대로 만든다(검토를 시작하고·떠나고·끝나고·돌아와 누른다 — 검토 결과를 직접 대입하지 않는다).
-  7) (검증 S F4) 초안을 만드는 중에 같은 메뉴를 다시 눌러도 만들기를 끊지 않는다(`저장 안 하고 나가기`·다른 메뉴로 가는 길은 예전 그대로).
+  7) (검증 S F4) 초안을 만드는 중에 같은 메뉴를 다시 눌러도 만들기를 끊지 않는다(`저장 안 하고 나가기`·다른 메뉴로 가는 길은 예전 그대로). (검증 Q 의 Q3-4) 다른 메뉴로 가 끊긴 초안이 뒤에서 아직 도는 동안 그 메뉴를 다시 눌러도 첫 화면으로 간다(만드는 중 막음은 눈앞이 초안 작성일 때만).
   8) (검증 Q) 변이가 살아남던 틈을 메운다: 주제 후보 첫 화면이 거르기 넷을 그대로 두고 · 새 Seed 를 버리면 시도·문제 표시도 비우고 · 이어서 보기는 글 번호로 열고 읽을 수 없는 글엔 줄이 없고 일부만 읽힘·오프라인에도 줄이 있고
      읽는 중에 눌러도 따로 둔 글을 버리지 않고 · 다른 글을 일부러 열었다 닫으면 처음 글의 줄도 거두며(참-3) · 확인창 `저장` 의 이어서 할 일은 내 쓰기가 끝난 뒤에야 놓는다(권-4, 소스 읽기 — CI 에는 Qt 가 없다).
   9) (고침 라운드 3, 검증 S 필수급 후보 S3-1) 복원(또는 멈춘 복원 되돌리기)이 **도는 동안**, 그리고 작업은 끝났지만 결과를 아직 컨트롤러에 넣지 못한 **틈**에 누른 `이어서 보기` 도 옛 검토 결과를 되돌리지 않는다 —
@@ -1072,6 +1072,18 @@ class HeldPages(FakePagesProvider):
         super()._note(name)
 
 
+class HeldDrafts(drafts.FakeDraftsProvider):
+    """초안 만들기가 문이 열릴 때까지 기다리는 가짜 공급자 — 문은 닫힌 채 시작하고 시험이 연다. 취소를 눌러도 멈추지 않는다(끊긴 일이 뒤에서 끝나기를 기다리는 모습을 시간에 기대지 않고 만든다)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.gate = threading.Event()
+
+    def make_draft(self, request, progress, cancelled):
+        hold(self.gate, lambda: False)
+        return super().make_draft(request, progress, cancelled)
+
+
 class ResumeDuringWritesTest(unittest.TestCase):
     """고침 라운드 3 · 검증 S 필수급 후보 S3-1 — 복원(또는 멈춘 복원 되돌리기)이 **도는 동안** 누른 `이어서 보기` 도 옛 검토 결과를 되돌리지 않는다. 쓰기 세대 번호가 복원 **결과를 받을 때에야** 오르던 때는 그 전에는 번호가 같아
     옛 결과(A)가 돌아왔고, 번호가 올라도 이미 돌아온 검토를 버리는 곳이 없었다(승인이 열려 막힌 단정이 든 보관함이 승인됐다). 원칙: 글 보관함의 본문을 바꾸는 쓰기는 **시작과 끝에** 번호를 올린다 —
@@ -1641,6 +1653,34 @@ class DraftMakingTest(unittest.TestCase):
         self.assertTrue(state.nav("topics"), "다른 메뉴로 가는 길은 예전 그대로다 — 만들기를 끊고 간다")
         job.join(WAIT_LIMIT)
         self.assertEqual(state.drafts.state, "empty")
+
+    def test_a_draft_that_is_still_running_in_the_background_does_not_hold_back_another_menu_from_its_first_screen(self):
+        """검증 Q 의 Q3-4(변이 W3) — 초안을 만드는 중에 다른 메뉴로 가면 만들기는 끊기지만(`drafts.leave`) 돌던 일은 뒤에서 아직 돈다(`drafts.busy` 가 남는다). 그 사이 가 있는 메뉴를 다시 누르면 그 메뉴의 첫 화면으로 간다 —
+        '만드는 중' 막음(`nav_root.surface_busy`)은 **눈앞이 초안 작성일 때만**이다. `key == "drafts"` 검사가 빠지면 뒤에서 도는 초안이 다른 메뉴의 첫 화면 가기를 막는다(과잉 막음 — 이 시험이 빨개진다)."""
+        provider = HeldDrafts(lambda: CATALOG)
+        state = loaded_state(drafts=provider)
+        at(state, "drafts")
+        state.drafts.open_target(target_of(GENERIC))
+        status, job = state.drafts.start_make()
+        self.assertEqual(status, "started")
+        try:
+            self.assertTrue(state.nav("posts"), "다른 메뉴로 가는 길은 예전 그대로다 — 만들기를 끊고 간다")
+            self.assertTrue(state.drafts.busy, "끊었어도 돌던 일은 뒤에서 아직 돈다 — 이 시험의 전제")
+            self.assertIsNone(state.drafts.pending, "끊은 초안의 늦은 답은 받지 않는다")
+            open_post(state.posts, first_post_id(state))
+            self.assertIsNotNone(state.posts.open_id)
+            self.assertTrue(state.to_root("posts"), "뒤에서 도는 초안이 글 검토의 첫 화면 가기를 막지 않는다")
+            self.assertIsNone(state.posts.open_id, "글 검토의 첫 화면(목록)으로 갔다")
+            for key in MENUS:
+                if key in ("drafts", "posts"):
+                    continue
+                at(state, key)
+                self.assertTrue(state.drafts.busy, f"{key} — 뒤에서 도는 일이 그대로다")
+                self.assertTrue(state.to_root(key), f"{key} — 뒤에서 도는 초안이 첫 화면 가기를 막지 않는다")
+        finally:
+            provider.gate.set()
+            job.join(WAIT_LIMIT)
+        self.assertFalse(state.drafts.busy, "문을 열자 끊긴 일이 끝났다")
 
 
 class WorldsTest(unittest.TestCase):
