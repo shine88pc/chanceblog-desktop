@@ -145,7 +145,18 @@ class Base(unittest.TestCase):
         ui = self.dui(window)
         return next(button for button, spec in zip(ui.bar.buttons, ui.bar.specs, strict=True) if spec["key"] == key)
 
-    def type_into(self, window, name, value):
+    def open_input(self, window, name):
+        """접어 둔 입력 칸을 실제 사용자처럼 연다 — 그 칸의 '새로 적기'·'직접 추가' 칩, 칩이 없는 칸(제안 이유)은 '더 적기' 단추."""
+        view = self.dui(window).fields[name]
+        if view.custom_chip is not None:
+            view.custom_chip.click()
+        else:
+            next(button for button in window.drawer.findChildren(QAbstractButton) if button.property("focus_key") == "seeds:fold").click()
+        self.settle(4)
+
+    def type_into(self, window, name, value):    # 의도적 갱신(INPUTS-1, D-1090): 대분류·중분류·우선·제외 낱말·제안 이유의 입력 칸은 접혀 있어 보이지 않으면 사용자가 누르는 '새로 적기'·'직접 추가'·'더 적기' 를 먼저 누른다(숨은 칸에 글자를 몰래 넣지 않는다)
+        if not self.dui(window).fields[name].edit.isVisibleTo(window):
+            self.open_input(window, name)
         edit = self.dui(window).fields[name].edit
         edit.setFocus(Qt.OtherFocusReason)
         edit.selectAll()
@@ -558,6 +569,7 @@ class WritingTest(Base):
         window = self.make(provider)
         self.open_row(window, "EX001")
         self.type_into(window, "reason", "이유")
+        self.open_input(window, "excluded_keywords")                                              # 의도적 갱신(INPUTS-1, D-1094): 제외 낱말의 입력 칸은 '직접 추가' 뒤에 접혀 있어, 사용자가 그것을 먼저 눌러야 그 칸에 포커스를 둘 수 있다
         self.dui(window).fields["excluded_keywords"].edit.setFocus(Qt.OtherFocusReason)           # 거절될 칸이 아닌 다른 칸에 포커스가 있다
         self.settle(2)
         self.assertIs(window.focusWidget(), self.dui(window).fields["excluded_keywords"].edit)

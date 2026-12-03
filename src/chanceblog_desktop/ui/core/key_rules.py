@@ -31,6 +31,14 @@ def secret_problem(text):
     return ""
 
 
+def open_field_problem(text):
+    """글자로 보이는(비밀이 아닌) 키 칸의 글 검사 — 접두사가 있는 비밀 키·토큰 모양(`GOCSPX-`·`ghp_`·`AKIA`·`AIza`·`sk-` …)이면 `keyish`, 아니면 ''(고침 라운드 1, S 검증 F4).
+    **알려진 한계**: 접두사가 없는 짧은 비밀(예: 네이버 시크릿 10자)은 아이디와 구별할 수 없어 걸러지지 않는다 — 그 칸은 모양 줄과 '비밀이 아닌 값' 안내로 막는다. 받은 글을 되풀이하거나 보관하지 않는다.
+    가려지는(비밀) 칸에는 쓰지 않는다 — 거기에는 비밀 모양이 있는 것이 정상이다."""
+    from ...security import mask
+    return "keyish" if mask.has_key_shape(text) else ""
+
+
 def normalize_alias(text):
     """별칭의 앞뒤·연속 공백을 한 칸으로 줄인다(서비스는 연속 공백을 거절한다)."""
     return " ".join(str(text).split())

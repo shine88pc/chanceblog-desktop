@@ -387,8 +387,8 @@ class SingleKeyRuleTest(unittest.TestCase):
         """읽기만 하는 화면 — 용도 카드·묶음·화면 뷰모델의 칸이 이 목록뿐이다(키 더하기·지우기·시험 같은 동작 칸은 다음 묶음(P4f)이 더하면서 이 시험을 고친다)."""
         view = view_of(info("naver_apihub"))
         self.assertEqual(set(view), {"title", "sub", "sample", "sample_tag", "state", "fetched", "banners", "refresh", "section", "groups", "keys_note", "info", "loading", "empty", "error",
-                                     "writable", "notice", "busy"})         # 의도적 갱신(UI-C1b): 옛 칸 `advanced`(고급 > 진단 정보) 가 '정보' 묶음 `info`(버전 + 진단 정보)로 옮겨 갔다 · 의도적 갱신(P4f, D-251): 키 행동 칸 셋(`writable`·`notice`·`busy`)이 더해졌다 — 읽기 전용 공급자에서는 거짓·None·거짓이다
-        self.assertEqual((view["writable"], view["notice"], view["busy"]), (False, None, False))
+                                     "writable", "notice", "busy", "prep"})         # 의도적 갱신(INPUTS-1): 새 칸 `prep`('아직 앱이 쓰지 않는 연결(준비 중)' 구역 — 쓰는 공급자가 아니면 None, 이 시험의 읽기 전용 공급자에서도 None) · 의도적 갱신(UI-C1b): 옛 칸 `advanced`(고급 > 진단 정보) 가 '정보' 묶음 `info`(버전 + 진단 정보)로 옮겨 갔다 · 의도적 갱신(P4f, D-251): 키 행동 칸 셋(`writable`·`notice`·`busy`)이 더해졌다 — 읽기 전용 공급자에서는 거짓·None·거짓이다
+        self.assertEqual((view["writable"], view["notice"], view["busy"], view["prep"]), (False, None, False, None))
         self.assertEqual(set(view["info"]), {"key", "title", "open", "chips", "summary", "a11y", "version", "open_switches", "diag", "copy"})         # 의도적 갱신(UI1C-BASE, D-946): 새 칸 `open_switches`(열려 있는 인터넷 기능 줄 — 닫힌 판은 '없음') · 의도적 갱신(L3, D-539): `진단 정보 복사` 단추의 글 칸 `copy` 가 더해졌다(복사되는 글은 이 뷰모델에 없다 — 누를 때 만든다)
         self.assertEqual((set(view["info"]["version"]), set(view["info"]["diag"]), set(view["info"]["copy"])), ({"label", "text"}, {"show", "hide", "note", "text"}, {"text", "note"}))
         usage = cards_of(view_of(info("naver_apihub", usage=services.UsageInfo((("오늘", 1, 100),), True, 30000))))["naver_apihub"]["usage"]

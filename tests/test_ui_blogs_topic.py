@@ -56,7 +56,8 @@ def service_accepts(profile, fields):
 # ---- 1) 칸 표·구역·문구 ------------------------------------------------------------------------------------------------------------------
 class SpecTest(unittest.TestCase):
     def test_a_new_topic_section_sits_between_the_detail_and_look_sections_with_the_three_fields_in_order(self):
-        self.assertEqual(bf.SECTIONS, ("basic", "more", "topic", "look"))
+        self.assertEqual(bf.SECTIONS, ("basic", "more", "look", "topic"), "의도적 갱신(INPUTS-1, D-1091): 아직 앱이 쓰지 않는 세 칸의 구역은 '고급'(접어 둠)이 되어 맨 끝으로 갔다 — 이 시험의 이름(자세한 정보와 모양 사이)은 옛 자리를 가리킨다")
+        self.assertEqual(bf.FOLDED_SECTIONS, ("topic",))
         by_section = {section: [spec.name for spec in bf.FIELDS if spec.section == section] for section in bf.SECTIONS}
         self.assertEqual(by_section["topic"], ["priority_keywords", "exclude_keywords", "preferred_post_types"])
         self.assertEqual(by_section["look"], ["color_preset", "profile_image", "cover_image"])
@@ -92,7 +93,8 @@ class SpecTest(unittest.TestCase):
 
     def test_the_section_text_says_only_what_is_true_the_engine_does_not_use_these_three_fields_yet(self):
         desc = T["blogs_sec_topic_desc"]
-        self.assertEqual(T["blogs_sec_topic"], "주제 설정(선택)")
+        self.assertEqual(T["blogs_sec_topic"], "고급(선택)", "의도적 갱신(INPUTS-1, D-1091): 구역 이름이 '고급' 이 되었고 설명은 '아직 앱이 쓰지 않아요' 로 시작한다")
+        self.assertTrue(desc.startswith("아직 앱이 쓰지 않아요."))
         for part in ("저장만", "아직 연결되어 있지 않아요"):
             self.assertIn(part, desc)
         for claim in ("점수", "가산", "거르", "걸러", "제외돼", "반영돼요", "추천해"):
@@ -264,7 +266,9 @@ class ControllerTest(unittest.TestCase):
     def test_the_view_has_four_sections_and_the_topic_section_shows_the_saved_values_with_the_limits(self):
         controller = new_controller()
         sections = {section["key"]: section for section in controller.view()["form"]["sections"]}
-        self.assertEqual(list(sections), ["basic", "more", "topic", "look"])
+        self.assertEqual(list(sections), ["basic", "more", "look", "topic"], "의도적 갱신(INPUTS-1, D-1091): '고급'(옛 주제 설정)은 맨 끝이다")
+        self.assertEqual((sections["topic"]["fold"], sections["topic"]["open"]), (True, False), "접어 둔 구역이고 처음에는 닫혀 있다")
+        self.assertEqual([sections[key]["fold"] for key in ("basic", "more", "look")], [False, False, False])
         topic = sections["topic"]
         self.assertEqual((topic["title"], topic["desc"]), (T["blogs_sec_topic"], T["blogs_sec_topic_desc"]))
         fields = {field["name"]: field for field in topic["fields"]}
@@ -291,7 +295,7 @@ class ControllerTest(unittest.TestCase):
         for key in bf.SLOTS:
             controller.select(key)
             names = [field["name"] for section in controller.view()["form"]["sections"] for field in section["fields"]]
-            self.assertEqual(len(names), 18, key)         # 네이버: 폼 칸 18 / 나머지: 폼 칸 17 + 꺼진 '후보 만들기' 한 칸(이유와 함께 보인다 — P4b 그대로)
+            self.assertEqual(len(names), 17, key)         # 의도적 갱신(INPUTS-1): 별명 칸이 화면에서 빠졌다 — 네이버: 폼 칸 17 / 나머지: 폼 칸 16 + 꺼진 '후보 만들기' 한 칸(이유와 함께 보인다 — P4b 그대로) · 저장 형식의 칸 수(18/17)는 그대로
             self.assertEqual([name for name in names if name in THREE], list(THREE), key)
 
     def test_editing_the_three_fields_marks_only_those_dirty_and_putting_the_value_back_drops_the_draft(self):

@@ -578,3 +578,11 @@ def option_labels():
     """칸 이름(`message` …) → 서비스가 쓰는 한국어 이름 — 오류 문장에서 '어느 칸' 을 가리킬 때 쓴다."""
     from ...content.draft_options import LABELS
     return dict(LABELS)
+
+
+def option_limits():
+    """칸 이름 → (줄 수 한도, 한 줄(한 칸)의 글자 한도) — 서비스(`content/draft_options.py`)의 값 그대로다. 한 줄 칸은 줄 수 0 이다. 안내 글이 한도를 미리 알려 주는 데 쓴다(INPUTS-1) — 거절될 때만 알던 숫자다."""
+    from ...content import draft_options as options
+    return {"message": (0, options.MAX_MESSAGE), "experience": (0, options.MAX_EXPERIENCE), "opinion": (0, options.MAX_OPINION), "conclusion": (0, options.MAX_CONCLUSION),
+            "audience": (0, options.MAX_AUDIENCE), "must_include": (options.MAX_MUST_INCLUDE, options.MAX_SENTENCE), "price_date": (options.MAX_PRICE_DATE, options.MAX_PRICE_DATE_ITEM),
+            "urls": (options.MAX_URLS, options.MAX_URL)}

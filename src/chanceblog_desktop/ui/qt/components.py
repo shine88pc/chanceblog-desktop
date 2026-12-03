@@ -527,6 +527,16 @@ def SecretInput(accessible):
     return box
 
 
+def OpenInput(accessible):
+    """비밀이 아닌 값(구글 클라이언트 ID 처럼 서비스 표가 '화면에 값을 보이지 않는 칸' 이 아니라고 한 칸)의 입력 칸 — 글자로 보인다(INPUTS-1). 그 밖에는 키 입력 칸(`SecretInput`)과 같게 다룬다: 칸의 글은 신호에 싣지 않고 '다음'·'저장' 을 누를 때 읽으며 닫을 때 `wipe_input` 으로 비운다.
+    플레이스홀더는 두지 않는다 — 모양은 칸 아래 안내 글이 말한다(칸 안의 '입력 예' 가 진짜 값처럼 보이지 않게)."""
+    box = QLineEdit()
+    box.setMinimumHeight(K.SIZE["input_h"])
+    box.setAccessibleName(accessible)
+    box.setProperty("secret", False)
+    return box
+
+
 def wipe_input(box):
     """입력 칸을 비운다 — `setText("")` 는 선택·되돌리기(undo)·다시 하기(redo) 기록을 모두 지운다(`clear()` 는 지운 글을 되돌리기 기록에 남긴다). 비운 뒤 되돌리기가 가능하면 안 된다."""
     box.setText("")

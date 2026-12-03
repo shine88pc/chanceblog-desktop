@@ -4,6 +4,8 @@
 표현 `forbidden_claim` 도 서비스의 것을 부른다. 이 모듈은 어떤 규칙에 걸렸는지(`required`·`too_long`·`too_many`·`item_too_long`·`duplicate`·`markup`·`overlap`·`no_letters`·`claim`·`same_word`·`channels_none`·`tag_needed`·`brand_reason`·`bad_choice`)를
 가려 칸 옆에 보일 **쉬운 문장**을 만들 뿐이다 — 판정은 `Seed` 생성자와 같다(시험이 수백 가지 입력으로 둘의 판정을 견준다). 저장 직전의 진짜 심판은 서비스(`Seed` 생성자)이고, 키·토큰 모양 글(`key_shape`)은 서비스가 저장 전에 거른다.
 
+**키인 칸을 줄인다**(INPUTS-1): 대분류·중분류는 이미 등록한 Seed 의 낱말을 칩으로 고르고(새 분류만 '새로 적기'), 우선·제외 키워드는 블로그 관리와 같은 제안 칩(없는 낱말만 '직접 추가')이며, 제안 이유는 '더 적기(선택)' 로 접어 둔다. 저장하는 값·검사 규칙은 그대로다.
+
 값의 모양: 폼이 들고 있는 **입력값**(raw)은 칸마다 글(`line`·`words`)·켜짐 여부(`flag`)·고른 값들(`multi`)·고른 하나(`choice`)이고, 서비스로 보낼 **값**(typed)은 다듬은 글·낱말 목록(tuple)·채널 목록(tuple)·`None`(고르지 않음)이다.
 실제 Seed 낱말·분류는 이 코드에 없다.
 """
@@ -16,6 +18,7 @@ from ...content.profiles import find_markup
 from ...topics import channels as ch
 from ...topics import seeds as sd
 from ...topics import wording
+from . import blog_options as bo
 from . import channel_names as cn
 from .blog_form import clean_line, shown, split_words  # noqa: F401  — 같은 글 다듬기(한 줄·쉼표 낱말)와 가리고 줄이기를 그대로 쓴다
 from .text import T
@@ -27,6 +30,8 @@ DISPLAY_SCOPES = (sd.SCOPE_COMMON, *cn.ORDER)                                   
 IMPORTANCE_CREATE = tuple(item for item in sd.SEED_TYPES if item != sd.SEED_SEASONAL)           # 수동 등록의 중요도 — 계절형은 일정 칸이 있는 고급 편집이라 뺀다
 TARGET_ORDER = sd.TARGET_TYPES                                                                  # 대상 유형 열한 가지(묶음 행 셋은 제안 파일 이름이라 고르는 칸에 없다)
 TAG_ORDER = tuple(wording.TAG_KO)                                                               # 협찬 가능 분야 여섯
+PICK_LIMIT = 20                                                                                 # 대분류·중분류 칩의 수 상한 — 많이 쓴 것부터 보이고 나머지는 '새로 적기' 로 적는다
+KEYWORD_PAIR = {"excluded_keywords": "priority_keywords", "priority_keywords": "excluded_keywords"}   # 서로 같은 낱말이 없어야 하는 두 칸(우선 키워드와 겹치면 안 된다 — 서비스의 겹침 규칙)
 
 
 @dataclass(frozen=True)
@@ -36,6 +41,9 @@ class FieldSpec:
     limit: int = 0                  # line 의 글자 수 상한 / words 의 낱말 하나 상한
     count: int = 0                  # words 의 낱말 수 상한
     required: bool = False
+    suggest: tuple = ()             # words 의 제안 칩 낱말(블로그 관리와 같은 목록) — 직접 적는 입력 칸은 '직접 추가' 를 눌러야 보인다
+    pick: bool = False              # line 을 이미 등록한 Seed 의 낱말 칩으로 고른다(대분류·중분류) — 새 분류만 '새로 적기' 로 적는다
+    fold: bool = False              # 접어 두는 칸(제안 이유) — '더 적기(선택)' 를 눌러야 보인다
 
     @property
     def label(self):
@@ -43,31 +51,50 @@ class FieldSpec:
 
     def hint(self):
         key = "sf_hint_" + self.name
-        return T[key].format(limit=self.limit, count=self.count) if key in T else ""
+        return T[key].format(limit=self.limit, count=self.count, region=sd.REGION_PLACEHOLDER) if key in T else ""
 
 
 EDIT_FIELDS = (
     FieldSpec("priority", "flag"),
-    FieldSpec("excluded_keywords", "words", sd.MAX_EXCLUDED_WORD, sd.MAX_EXCLUDED),
-    FieldSpec("priority_keywords", "words", sd.MAX_EXCLUDED_WORD, sd.MAX_PRIORITY_KEYWORDS),
+    FieldSpec("excluded_keywords", "words", sd.MAX_EXCLUDED_WORD, sd.MAX_EXCLUDED, suggest=bo.KEYWORD_WORDS),
+    FieldSpec("priority_keywords", "words", sd.MAX_EXCLUDED_WORD, sd.MAX_PRIORITY_KEYWORDS, suggest=bo.KEYWORD_WORDS),
     FieldSpec("allowed_channels", "multi"),
-    FieldSpec("reason", "line", sd.MAX_REASON),
+    FieldSpec("reason", "line", sd.MAX_REASON, fold=True),
 )
 CREATE_FIELDS = (
     FieldSpec("keyword", "line", sd.MAX_KEYWORD, required=True),
-    FieldSpec("major", "line", ch.MAX_NAME, required=True),
-    FieldSpec("minor", "line", ch.MAX_NAME, required=True),
+    FieldSpec("major", "line", ch.MAX_NAME, required=True, pick=True),
+    FieldSpec("minor", "line", ch.MAX_NAME, required=True, pick=True),
     FieldSpec("seed_type", "choice", required=True),
     FieldSpec("target_type", "choice", required=True),
     FieldSpec("scope", "choice", required=True),
     FieldSpec("allowed_channels", "multi"),
-    FieldSpec("excluded_keywords", "words", sd.MAX_EXCLUDED_WORD, sd.MAX_EXCLUDED),
-    FieldSpec("priority_keywords", "words", sd.MAX_EXCLUDED_WORD, sd.MAX_PRIORITY_KEYWORDS),
+    FieldSpec("excluded_keywords", "words", sd.MAX_EXCLUDED_WORD, sd.MAX_EXCLUDED, suggest=bo.KEYWORD_WORDS),
+    FieldSpec("priority_keywords", "words", sd.MAX_EXCLUDED_WORD, sd.MAX_PRIORITY_KEYWORDS, suggest=bo.KEYWORD_WORDS),
     FieldSpec("sponsor_tag", "choice"),
-    FieldSpec("reason", "line", sd.MAX_REASON),
+    FieldSpec("reason", "line", sd.MAX_REASON, fold=True),
 )
 EDIT_SPEC = {spec.name: spec for spec in EDIT_FIELDS}
 CREATE_SPEC = {spec.name: spec for spec in CREATE_FIELDS}
+FOLDED = tuple(spec.name for spec in CREATE_FIELDS if spec.fold)                                # 접어 두는 칸(제안 이유) — 새 Seed 폼에서는 늘, 씨앗 상세에서는 이유가 비어 있을 때만 접는다
+
+
+def registered_words(seeds, name, major=""):
+    """이미 등록한 Seed 의 대분류(`name="major"`)·중분류(`"minor"`) 낱말 — 대분류·중분류 칩의 보기. 많이 쓰인 것부터(같은 수면 등록 순서) `PICK_LIMIT` 개까지이고, 같은 낱말은 대소문자 구분 없이 하나로 센다.
+    중분류는 고른(또는 적은) 대분류가 이미 등록된 분류이면 그 대분류의 중분류만이고, 아니면(안 골랐거나 새 분류) 등록된 중분류 전부다. 비밀 모양이 섞여 가려지거나 길어서 줄어드는 글은 칩으로 만들지 않는다(칩의 글 그대로 칸에 들어가기 때문이다)."""
+    wanted = clean_line(major).casefold() if name == "minor" else ""
+    scoped = bool(wanted) and any(clean_line(seed.major).casefold() == wanted for seed in seeds)
+    found = {}
+    for seed in seeds:
+        if scoped and clean_line(seed.major).casefold() != wanted:
+            continue
+        word = clean_line(getattr(seed, name))
+        if not word or shown(word, ch.MAX_NAME) != word:
+            continue
+        entry = found.setdefault(word.casefold(), [word, 0, len(found)])
+        entry[1] += 1
+    ranked = sorted(found.values(), key=lambda entry: (-entry[1], entry[2]))
+    return tuple(entry[0] for entry in ranked[:PICK_LIMIT])
 
 
 def edit_fields_for(seed):
