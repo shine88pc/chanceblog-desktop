@@ -19,7 +19,7 @@ Cookie·Session 사용·예약 게시·외부 초안 전송)을 **하지 않는�
 출하 표(`packaging/pkgcommon.py` 의 `SHIPPED_OPEN_SWITCHES`)에 적힌 것만 켠 채 내보낼 수 있다 — 지금은 빈 표다(켜진 것 0).
 업데이트 설치 스위치 하나(`UPDATE_APPLY`, UPDATE 갈래, 운영자 확인 038 ①)도 같은 방식의 상수다 — 접속이 아니라 **설치 도구를 띄우고 시작 때 업데이트 점검 표식을 읽고 쓰는 일**의 스위치라서
 `NET_USES` 에 없고 `require_update_apply(작업)` 이 관문이다(꺼져 있으면 `UPDATE_DISABLED`). `NET_UPDATE_CHECK`(확인·내려받기)와 따로 켠다 — 확인만 켜고 설치는 꺼 두는 단계가 가능해야 한다.
-AI 보조 접속 스위치 하나(`NET_AI_ASSIST`, AI-2a, 운영자 확인 072 ①)도 같은 방식의 상수다 — 글 일부를 Gemini 에 보내 보완 글을 받는 새 접속 용도 `ai_assist` 의 스위치이고 `NET_USES` 에 있어 `require_net` 이 관문이다.
+AI 보조 접속 스위치 하나(`NET_AI_ASSIST`, AI-2a, 운영자 확인 072 ①)도 같은 방식의 상수다 — 요청 내용(주제·키워드·소제목 이름·적어 둔 사실·시기 신호·세부 요청 글 — 글 문장은 넣지 않는다)을 Gemini 에 보내 보완 글을 받는 새 접속 용도 `ai_assist` 의 스위치이고 `NET_USES` 에 있어 `require_net` 이 관문이다.
 바깥 상태를 바꾸지 않는 읽기 비슷한 접속이라 `EXTERNAL_WRITE` 는 요구하지 않고 이 스위치 하나만 요구한다. 지금은 False 이고 켜는 것은 구현·독립 검증 뒤 새 번호로 따로 받는다.
 """
 from __future__ import annotations
@@ -36,7 +36,7 @@ PAGES_BRANCH_PUSH = False         # git 으로 새 가지에 올리기·병합 �
 NET_BLOGGER_OAUTH = False         # Blogger 로그인·토큰 갱신·연결 해제와 읽기 요청 — 함께 켜져 있어야 하는 것 없음
 NET_BLOGGER_DRAFT = False         # Blogger 초안 저장(쓰기 한 가지) — EXTERNAL_WRITE·NET_BLOGGER_OAUTH 와 함께
 UPDATE_APPLY = False              # 내려받은 업데이트를 설치 도구에 넘겨 적용하는 일과 시작 때의 점검 표식 — 켜는 확인은 구현·독립 검증 뒤 새 번호로(UPDATE 갈래)
-NET_AI_ASSIST = False             # AI 보조(글 일부를 Gemini 에 보내 보완 글 받기, 사용자가 단추를 누를 때만) 접속 — 함께 켜져 있어야 하는 것 없음. 켜는 확인은 구현·독립 검증 뒤 새 번호로(AI-2a, 확인 072 ①)
+NET_AI_ASSIST = False             # AI 보조(요청 내용을 Gemini 에 보내 보완 글 받기 — 글 문장은 보내지 않는다, 사용자가 단추를 누를 때만) 접속 — 함께 켜져 있어야 하는 것 없음. 켜는 확인은 구현·독립 검증 뒤 새 번호로(AI-2a, 확인 072 ①)
 
 # 모든 스위치 상수 이름의 표(시험이 소스의 대문자 상수 대입·출하 표·문서 표와 같음을 확인한다 — 새 상수를 빼먹으면 빨개진다)
 SWITCH_NAMES = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY", "NET_AI_ASSIST")

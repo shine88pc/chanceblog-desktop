@@ -147,7 +147,7 @@ class PinsTest(unittest.TestCase):
 
     def test_the_note_says_the_numbers_the_counting_rules_and_the_free_tier_warning(self):
         note = cn.PURPOSES[PURPOSE].providers[0].note
-        for phrase in ("1분 2회", "최근 24시간 20회", "시작값", "확인하지 못했습니다", "실패한 호출도 시도로 세고", "다른 키로 넘어가지 않고", "다시 보내지 않습니다", "결제수단이 연결되지 않은 프로젝트의 키만"):
+        for phrase in ("1분 2회", "최근 24시간 20회", "시작값", "확인하지 못했습니다", "실패한 호출도 시도로 세고", "다른 키로 넘어가지 않고", "다시 보내지 않습니다", "결제수단이 연결되지 않은 프로젝트의 키만", "우선순위에 따라 실제로 쓸 수 있는 횟수는 이보다 적을 수 있습니다"):
             self.assertIn(phrase, note)
 
     def test_the_starting_values_are_in_one_constant_spot_and_everything_else_follows_them(self):
@@ -249,6 +249,56 @@ class WindowTest(GeminiCase):
         self.assert_closed(self.denied(), "exhausted")
         self.at(datetime(2026, 11, 2, 1, 32, 0, tzinfo=UTC))                                               # 01:30 묶음은 시작 + 2분에 빠진다
         self.lease()
+
+    def test_calls_in_two_neighbouring_minutes_keep_both_minutes_counted_so_a_third_call_waits_until_the_older_minute_slides_out(self):
+        """독립 검증 Q 필수-3(변이 QM31): 호출 A(01:30:50)와 B(01:31:05)는 서로 다른 분 묶음이다 — 분 한도가 2회라 C(01:31:30)는 막혀야 하고 A 의 묶음은 시작 + 2분(01:32:00)에 빠진다.
+        쓸 때 낡은 묶음을 지우는 경계가 읽을 때 세는 경계보다 1분 이르면 B 를 적는 순간 A 의 묶음이 사라져 C 가 40초 안에 세 번째로 나간다."""
+        self.gemini()
+        for moment in (datetime(2026, 11, 2, 1, 30, 50, tzinfo=UTC), datetime(2026, 11, 2, 1, 31, 5, tzinfo=UTC)):
+            self.at(moment)
+            self.guard.report(self.lease(), q.OK, status=200)
+        self.assertEqual(sorted(self.bucket()["windows"]["minute"]["minutes"].values()), [1, 1], "서로 다른 두 분의 묶음이 둘 다 남아 있다")
+        self.at(datetime(2026, 11, 2, 1, 31, 30, tzinfo=UTC))
+        self.assert_closed(self.denied(), "exhausted", cause="최근 1분 내부 한도(2회)를 다 썼습니다")
+        self.assertEqual(self.counted("minute"), 2, "거절된 호출은 시도로 세지 않는다")
+        self.at(datetime(2026, 11, 2, 1, 31, 59, tzinfo=UTC))                                              # A 의 01:30 묶음은 시작 + 2분 = 01:32:00 에 빠진다 — 그 1초 전까지는 센다
+        self.assert_closed(self.denied(), "exhausted")
+        self.at(datetime(2026, 11, 2, 1, 32, 0, tzinfo=UTC))
+        self.guard.report(self.lease(), q.OK, status=200)                                                  # 이제 B 의 묶음 하나만 센다 → 하나 더 나간다
+        self.assert_closed(self.denied(), "exhausted")                                                     # 그리고 B 와 방금 것, 둘이라 다시 막힌다
+
+    def test_what_the_file_keeps_is_what_the_count_still_uses_through_many_minutes_for_both_window_lengths(self):
+        """독립 검증 Q 필수-3 의 성질 시험 — 17초마다 한 번씩(분 묶음의 경계를 이리저리 걸치며) 부른 뒤 매번 두 창이 '지금 세는 시도 수' 가 손으로 센 수와 같다: 호출 시각이 속한 분 묶음은 시작 + 1분 + 창 길이가 지나기 전까지 센다.
+        창 길이는 분 창 1분과 한도를 크게 올리고 하루 창을 4분으로 줄인 틀(상수만 바꾼 시험용 표 — 짧은 시간에 두 창의 경계를 모두 지나가게)이다. 쓸 때 지우는 경계가 읽을 때 세는 경계보다 이르면 어느 순간 덜 세어 한도를 넘게 내보낸다."""
+        with mock.patch.object(cn, "GEMINI_MINUTE_LIMIT", 100), mock.patch.object(cn, "GEMINI_DAY_LIMIT", 100), mock.patch.object(cn, "GEMINI_DAY_MINUTES", 4):
+            registry = {item.key: item for item in cn._purposes()}
+        self.guard = q.QuotaGuard(self.ctx, registry=registry, lock_wait=0)
+        self.gemini()
+        start = datetime(2026, 11, 2, 1, 30, 7, tzinfo=UTC)
+        called = []
+        for step in range(36):
+            moment = start + timedelta(seconds=17 * step)
+            self.at(moment)
+            self.guard.report(self.lease(), q.OK, status=200)
+            called.append(moment)
+            rows = {row.window: row.used for row in self.guard.usage(PURPOSE)[0].rows}
+            for name, length in (("minute", 1), ("day", 4)):
+                wanted = sum(1 for earlier in called if earlier.replace(second=0) + timedelta(minutes=1 + length) > moment)
+                self.assertEqual(rows[name], wanted, (name, moment.strftime("%H:%M:%S"), "손으로 센 수", wanted))
+        self.assertEqual(len(called), 36)
+
+    def test_the_time_a_denied_call_may_come_back_is_when_the_oldest_minute_alone_has_slid_out(self):
+        """독립 검증 Q 권고-1(변이 QM69): 서로 다른 두 분에 한 번씩 부른 뒤 세 번째가 거절되면 다시 열리는 시각은 첫 묶음(필요한 만큼을 혼자 비우는 가장 오래된 묶음)의 시작 + 2분이다 —
+        두 번째 묶음까지 기다리게 하는 경계(`>` 와 `>=`)가 어긋나면 안내 시각(`retry_at`·`resume_text`)이 1분 늦어진다."""
+        self.gemini()
+        for moment in (datetime(2026, 11, 2, 1, 30, 50, tzinfo=UTC), datetime(2026, 11, 2, 1, 31, 5, tzinfo=UTC)):
+            self.at(moment)
+            self.guard.report(self.lease(), q.OK, status=200)
+        self.at(datetime(2026, 11, 2, 1, 31, 30, tzinfo=UTC))
+        got = self.denied()
+        self.assertEqual((got.retry_at, got.resume_text), (datetime(2026, 11, 2, 1, 32, 0, tzinfo=UTC), "오늘 10:32 이후 자동 재개"), "첫 묶음(01:30) 하나만 비면 열리니 01:32:00 이지 02 분 뒤의 01:33:00 이 아니다")
+        self.at(got.retry_at)
+        self.lease()                                                                                      # 안내한 시각에 정말 열린다
 
     def test_in_the_same_minute_only_critical_gets_the_second_call(self):
         for priority in (q.BULK, q.NEW, q.SELECTED):
@@ -435,7 +485,7 @@ class LedgerTest(GeminiCase):
             self.assertEqual(set(row), set(q._LEDGER_KEYS), "열두 칸이 정확히 있다(토큰 수를 알려 주지 않았으니 선택 칸은 없다)")
             self.assertRegex(row["finished"], r"^2026-11-02T01:[0-9:]{5}Z$")
         view = self.guard.usage(PURPOSE)[0]
-        self.assertEqual((view.ledger.day_attempts, view.ledger.day_successes, view.ledger.month_attempts, view.ledger.month_successes), (7, 1, 0, 0))
+        self.assertEqual((view.ledger.day_attempts, view.ledger.day_successes, view.ledger.month_attempts, view.ledger.month_successes), (7, 1, None, None))        # 의도적 갱신(AI-2a 고침 라운드 1, D-1111): 월 창이 없으니 월 값은 0 이 아니라 없음(None)
         self.assertEqual(view.ledger.last_error, {"at": stamp(NOW + timedelta(minutes=10)), "outcome": "other_error", "status": 418})
         self.assertEqual(view.ledger.last_success, stamp(NOW + timedelta(minutes=12)))
         self.assertEqual(self.counted("day"), 7)
@@ -520,8 +570,8 @@ class LedgerTest(GeminiCase):
         self.assertEqual([(row.entry, row.provider, row.window, row.used, row.limit, row.near_limit, row.span, row.successes) for row in view.rows],
                          [("제미나이1", "Gemini", "minute", 0, 2, False, "최근 1분", 0), ("제미나이1", "Gemini", "day", 0, 20, False, "최근 1440분", 0)])
         ledger = view.ledger
-        self.assertEqual((ledger.day_attempts, ledger.day_successes, ledger.month_attempts, ledger.month_successes, ledger.day_limit, ledger.month_limit, ledger.console_limit),
-                         (0, 0, 0, 0, 20, 0, 0))
+        self.assertEqual((ledger.day_attempts, ledger.day_successes, ledger.month_attempts, ledger.month_successes, ledger.day_limit, ledger.month_limit, ledger.console_limit, ledger.day_span),
+                         (0, 0, None, None, 20, None, None, "최근 24시간"))        # 의도적 갱신(AI-2a 고침 라운드 1, D-1111): 월 창·콘솔 한도가 없으니 0 이 아니라 없음(None)이고 하루 줄 이름표는 '최근 24시간'이다
         self.assertEqual((ledger.stage, ledger.stopped, ledger.stop_code, ledger.stop_cause, ledger.stop_text, ledger.last_success, ledger.last_error), ("ok", False, "", "", "", "", None))
         self.guard.report(self.lease(), q.OK, status=200)
         view = self.guard.usage(PURPOSE)[0]
@@ -607,8 +657,28 @@ class FileTest(GeminiCase):
         self.assertEqual(self.path.read_text(encoding="utf-8"), "{ 깨진 파일", "깨진 파일을 스스로 옮기거나 고치지 않는다")
         self.assertEqual(sorted(path.name for path in self.path.parent.glob("quota_state*")), ["quota_state.json"])
         view = self.guard.usage(PURPOSE)[0]
-        self.assertEqual(view.notice, q.LOST_NOTICE)
+        self.assertEqual(view.notice, q.LOST_NOTICE_CALLS)        # 의도적 갱신(AI-2a 고침 라운드 1, D-1111 ㉢): AI 보조에는 '저장된 정보' 가 없어 NAVER 용 문장('…저장된 정보로 계속합니다')이 아니라 '새 호출을 멈춥니다' 안내다
         self.assertTrue(view.ledger.stopped)
+
+    def test_a_lost_state_file_repaired_by_another_provider_leaves_the_stop_mark_and_only_the_operator_opens_it(self):
+        """독립 검증 Q 참고-6(변이 QM53): NAVER API HUB 시험과 같은 모양 — 다른 제공자(이미지)의 호출이 깨진 파일을 옛 방식으로 옮기고 새로 시작해도 Gemini 는 '기록이 사라진 표시(hold)' 때문에
+        운영자가 확인(`acknowledge`)하기 전에는 열리지 않고, 확인하면 한도의 절반을 이미 쓴 것으로 두고 다시 센다(같은 공유 코드를 새 제공자도 지킨다)."""
+        self.gemini()
+        cn.add_entry(self.ctx, "image_provider", name="이미지1", fields={"access_key": "key01" + "Q" * 20}, project="앱1", terms_ack=True)
+        self.path.write_text("not json{", encoding="utf-8")
+        self.assert_closed(self.denied(), "unverifiable", cause="사용량 기록 파일을 읽을 수 없어")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "not json{", "Gemini 는 깨진 파일을 스스로 옮기거나 고치지 않는다")
+        self.assertIsInstance(self.guard.acquire("image_provider"), q.Lease)                                  # 다른 제공자는 지금까지처럼 절반을 쓴 것으로 보고 계속한다
+        self.assertEqual(self.path.with_name(self.path.name + ".bak").read_text(encoding="utf-8"), "not json{")
+        held = self.state()["buckets"][q.bucket_key(self.entry)]
+        self.assertEqual((held["windows"], held["audit"]["hold"]), ({}, "state_lost"), "절반으로 가정하지 않고 '확인 필요' 표시만 남긴다")
+        self.assert_closed(self.denied(), "unverifiable", cause="사라진 적이 있어")
+        self.assertEqual(self.guard.acquire_entry(self.entry).code, "unverifiable")
+        self.assertEqual(self.guard.acknowledge(PURPOSE, confirmed=True), 1)
+        self.assertEqual(self.bucket()["audit"]["hold"], "")
+        self.assertEqual((self.counted("minute"), self.counted("day")), (1, 10), "한도의 절반(분 창 2회의 1회·하루 창 20회의 10회)을 이미 쓴 것으로 두고 다시 센다")
+        self.lease()
+        self.assertEqual((self.counted("minute"), self.counted("day")), (2, 11))
 
     def test_a_call_row_with_a_shape_other_than_the_known_one_makes_the_file_unreadable_and_closes_the_gate(self):
         """호출 기록의 모양은 닫혀 있다 — 열두 칸에 선택 칸 `usage_total`(0 이상 10억 이하 정수) 하나까지만 믿는다. 손으로 고친 파일처럼 합계가 이상하거나 모르는 칸이 있으면 믿을 수 없는 파일로 보고 멈추며, 고치거나 지우지 않는다(모르는 칸에는 글이나 키가 실려 올 수 있다)."""

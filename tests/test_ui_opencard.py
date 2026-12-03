@@ -43,7 +43,7 @@ TEN = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK",
 CARD_ORDER = ("PAGES_BRANCH_PUSH", "NET_PAGES_SITE", "BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "NET_UPDATE_CHECK", "UPDATE_APPLY", "LOCAL_OCR", "EXTERNAL_WRITE", "NET_AI_ASSIST")
 WORDS = {"PAGES_BRANCH_PUSH": "GitHub 에 글 올리기", "NET_PAGES_SITE": "공개 주소 확인", "BLOGGER_OAUTH_INPUT": "Blogger 로그인 정보 입력", "NET_BLOGGER_OAUTH": "Blogger 로그인",
          "NET_BLOGGER_DRAFT": "Blogger 초안 저장", "NET_UPDATE_CHECK": "업데이트 확인", "UPDATE_APPLY": "업데이트 설치", "LOCAL_OCR": "글자 읽기(이 PC 안에서만)",
-         "EXTERNAL_WRITE": "글을 밖으로 보내는 일 허용(다른 기능과 함께일 때만 써요)", "NET_AI_ASSIST": "AI 에 글 일부를 보내 보완 받기"}
+         "EXTERNAL_WRITE": "글을 밖으로 보내는 일 허용(다른 기능과 함께일 때만 써요)", "NET_AI_ASSIST": "AI 에 요청 내용(주제나 키워드, 적어 둔 사실 등)을 보내 보완 받기(글 문장은 보내지 않아요)"}      # 의도적 갱신(AI-2a 고침 라운드 1, D-1111): 이름표가 '글의 일부를 보낸다' 고 말하던 것을 승인 범위(요청 내용·글 문장은 안 보냄)대로 고쳤다
 NONE_LINE = "이 버전에서 열려 있는 인터넷 기능: 없음"
 SOME_PREFIX = "이 버전에서 열려 있는 기능: "
 MISMATCH = "묶음 정보와 다르게 열려 있어요. 알려 주세요"

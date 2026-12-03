@@ -762,7 +762,7 @@ class CliHubTest(Base):
         for text in ("하루 100회", "이번 달 27,000회", "서비스 콘솔 월 한도 30,000회", "한도 단계(이번 달 시도 수 기준):", "70%(21,000회)를 넘으면", "80%(24,000회)를 넘으면", "90%(27,000회)를 넘으면",
                      "키를 1개만 둡니다", "어떤 오류에도 다른 키로 자동 전환하지 않음", "아직 실제 호출 코드가 없어"):
             self.assertIn(text, block)
-        self.assertEqual(out.rstrip().splitlines()[-1], "용도마다 키 항목은 3개까지입니다(예외: NAVER API HUB 검색어 트렌드 1개).")
+        self.assertEqual(out.rstrip().splitlines()[-1], "용도마다 키 항목은 3개까지입니다(예외: NAVER API HUB 검색어 트렌드 1개, 네이버 검색광고 API 1개, AI 보조(선택) 1개, Blogger 2개).")      # 의도적 갱신(AI-2a 고침 라운드 1, D-1111): 예외 목록을 용도 정의에서 만들어 실제 예외(AI 보조 1·검색광고 1·Blogger 2)가 더해졌다
         for word in WORDS:
             self.assertNotIn(word, out)
 
@@ -1081,7 +1081,10 @@ class SingleKeyWordingTest(Base):
         self.assertIn("절반으로 가정하지 않고", views[HUB].notice)
         self.assertNotIn("절반을 이미 쓴 것으로 가정했어요", views[HUB].notice)                                              # L4: 부정 단언도 새 문체로 — 옛 글만 막으면 새 글이 나와도 통과한다
         self.assertIn("오늘 한도의 절반을 이미 쓴 것으로 가정했어요", views["image_provider"].notice)
-        self.assertEqual(views["ai_assist"].notice, views[HUB].notice)                                                          # 의도적 갱신(AI-2a, D-1111): AI 보조도 Fail-Closed 라 같은 '절반으로 가정하지 않고 멈춘다' 안내다(옛: 이미지 공급자와 같은 안내)
+        self.assertEqual(views["ai_assist"].notice, q.LOST_NOTICE_CALLS)                                                       # 의도적 갱신(AI-2a 고침 라운드 1, D-1111 ㉢): AI 보조도 Fail-Closed 라 '절반으로 가정하지 않고 멈춘다' 안내지만 저장해 둔 조회 결과가 없어 NAVER 의 '(저장된 정보로 계속합니다)' 는 빼고 '새 호출을 멈춥니다' 로 말한다(앞 갱신: NAVER 와 같은 안내, 그 앞: 이미지 공급자와 같은 안내)
+        self.assertIn("절반으로 가정하지 않고", views["ai_assist"].notice)
+        self.assertNotIn("저장된 정보", views["ai_assist"].notice)
+        self.assertNotEqual(views["ai_assist"].notice, views[HUB].notice)
         self.assertNotEqual(views["ai_assist"].notice, views["image_provider"].notice)
         code, out, err, _ = self.run_keys("usage", HUB)
         self.assertEqual((code, err), (0, ""))

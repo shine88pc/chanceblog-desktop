@@ -36,14 +36,14 @@ ASSET_PATH = RELEASE_BASE + r"/download/v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9
 RELEASE_ASSET_HOST = "release-assets.githubusercontent.com"    # 릴리스 자산을 실제로 내려주는 호스트(github.com 이 넘겨 준다)
 MAX_UPDATE_FILE = 200 * MIB                 # 업데이트 파일 하나의 상한(매니페스트의 `size` 도 같은 상한이다)
 UPDATE_DOWNLOAD_SECONDS = 600.0             # 내려받기 전체 시간(10분)
-# AI 보조(`ai_assist`, AI-2a, 결정 D-1110·D-1111) — Gemini 에 글 일부를 보내 보완 글을 받는 길의 상수들
+# AI 보조(`ai_assist`, AI-2a, 결정 D-1110·D-1111) — Gemini 에 요청 내용(주제·키워드·적어 둔 사실 등, 글 문장은 넣지 않는다)을 보내 보완 글을 받는 길의 상수들
 KEY_HEADER_NAMES = ("x-goog-api-key",)      # 키를 `Authorization: Bearer` 대신 실어도 되는 머리글 이름의 허용 목록(소문자 정확히 일치) — 이 하나뿐이다. 표 검사(`table_problems`)와 요청 계획(`client._plan`)이 둘 다 지킨다
 AI_ASSIST_HOST = "generativelanguage.googleapis.com"
-# 모델 이름 표 — 공식 문서(가격·모델 쪽, 읽은 날 2026-12-03)에서 '무료 단계에서 글을 만드는 모델' 가운데 안정(Stable) 표시가 있는 넷에, 안정 표시는 없지만 무료이고 미리보기·폐기 표시도 없는 `gemini-2.5-flash-lite` 를 설계서의 표대로 더해 적었다(미리보기·별칭·무료가 아닌 모델, 안정 표시가 없고 청구 문구가 모호한 `gemini-4-hydrogen` 은 뺐다 — D-1110). 표 밖 이름은 연결 전에 거절된다.
+# 모델 이름 표 — 공식 문서(가격·모델 쪽, 읽은 날 2026-12-03)에서 '무료 단계에서 글을 만드는 모델' 가운데 안정(Stable) 표시가 있는 넷에, 안정 표시는 없지만 무료이고 미리보기·폐기 표시도 없는 `gemini-2.5-flash-lite` 를 더해 적었다(설계서의 표는 셋뿐이라 '모델 이름은 공식 가격 문서에서 다시 확인' 하기로 한 대로 이 다섯 모두 공식 문서에서 정했다. 미리보기·별칭·무료가 아닌 모델, 안정 표시가 없고 청구 문구가 모호한 `gemini-4-hydrogen` 은 뺐다 — D-1110). 표 밖 이름은 연결 전에 거절된다.
 # 모델 이름이 바뀌면 이 줄과 시험(`test_net_ai_assist_endpoint`)을 함께 고치는 코드 변경이다 — 표가 낡으면 거절되는 쪽(안전한 쪽)으로 어긋난다.
 AI_ASSIST_MODELS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")
 AI_ASSIST_PATH = "/v1beta/models/(?:" + "|".join(re.escape(name) for name in AI_ASSIST_MODELS) + "):generateContent"      # 정규식 글 — 표에 든 모델 다섯 중 하나의 `generateContent` 뿐
-MAX_AI_REQUEST = 64 * KIB                   # 보내는 본문 상한(글 일부와 요청 지시)
+MAX_AI_REQUEST = 64 * KIB                   # 보내는 본문 상한(요청 내용과 지시)
 MAX_AI_RESPONSE = 256 * KIB                 # 받는 본문 상한
 AI_ASSIST_TIMEOUT = 90.0                    # 요청 하나의 총 시간 — 글을 만드는 데 걸리는 시간을 감안해 다른 용도(30초)보다 길다(마감 감시가 강제한다)
 
@@ -142,7 +142,7 @@ ENDPOINTS = {
         routes=_routes(Route("POST", re.compile(_BLOGGER_POST), "/blogger/v3/blogs/<번호>/posts", bearer=True, query=(("isDraft", "true"),),
                              content_type="application/json; charset=UTF-8", max_body=1 * MIB)),
     ),
-    # AI 보조(AI-2a, D-1110) — Gemini 에 글 일부를 보내 보완 글을 받는다(쓰기 한 가지: JSON 본문 64 KiB 이하·답 256 KiB 이하). 이동 거절(기본 0)·자체 재시도 0·총 시간 90초.
+    # AI 보조(AI-2a, D-1110) — Gemini 에 요청 내용(글 문장은 넣지 않는다)을 보내 보완 글을 받는다(쓰기 한 가지: JSON 본문 64 KiB 이하·답 256 KiB 이하). 이동 거절(기본 0)·자체 재시도 0·총 시간 90초.
     # 키는 `x-goog-api-key` 로 나간다(`Authorization` 이 아니다). 길이 표에 있다고 열리는 것이 아니다 — 스위치 `NET_AI_ASSIST` 가 꺼져 있으면 관문(`require_net`)에서 끝난다(켜는 것은 별도 번호).
     "ai_assist": Endpoint(
         use="ai_assist", host=AI_ASSIST_HOST, accept="application/json", max_response=MAX_AI_RESPONSE, label="AI 보조", total_timeout=AI_ASSIST_TIMEOUT,

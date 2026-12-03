@@ -47,6 +47,7 @@ CONDITION_HEX = 12                     # 조건 해시로 남기는 앞부분 �
 HOLD_STATE_LOST = "state_lost"         # 사용량 기록이 사라졌다가 새로 만들어진 묶음 — 확인 절차(`acknowledge`)가 있기 전에는 호출하지 않는다
 MAX_KIND = 40
 LOST_NOTICE = "사용량 기록 파일을 읽을 수 없어 사용량을 확인하지 못합니다 — 절반으로 가정하지 않고 새 조회를 멈춥니다(저장된 정보로 계속합니다)"      # Fail-Closed 제공자용 안내(다른 제공자는 `QUOTA_STATE_INVALID` 의 '절반 가정' 안내)
+LOST_NOTICE_CALLS = "사용량 기록 파일을 읽을 수 없어 사용량을 확인하지 못합니다 — 절반으로 가정하지 않고 새 호출을 멈춥니다"      # 저장해 둔 조회 결과가 없는 Fail-Closed 제공자(AI 보조, `Provider.saved_info` 가 거짓)용 — '저장된 정보로 계속' 이라는 말이 없다
 _ERROR_CODE_NOTE = re.compile(r"\s*\(오류 코드 [A-Za-z0-9_]+\)")      # 거절 문구 속 '(오류 코드 XXX)' — 고정 문구를 쓰는 제공자의 사유에서는 지운다
 FILE_NAME = "quota_state.json"
 BULK, NEW, SELECTED, CRITICAL = "bulk_refresh", "new_candidate", "selected_candidate", "critical"
@@ -1067,8 +1068,9 @@ class QuotaGuard:
                 retry = until if retry is None or until < retry else retry
         switches = tuple(f"{self._stamp_text(item['at'])} '{item['from']}' → '{item['to']}' (이유: {item['reason']})" for item in state["failovers"] if item["purpose"] == spec.key)[-3:]
         ledger = self._ledger_usage(state, notice, data, spec, now) if any(item.ledger for item in spec.providers) else None
-        if notice and self._closed_provider(spec) is not None:      # 깨진 파일 안내('절반을 썼다고 가정')는 Fail-Closed 제공자에게 거짓이다 — 이 제공자는 절반으로 가정하지 않고 멈춘다
-            notice = LOST_NOTICE
+        closed = self._closed_provider(spec)
+        if notice and closed is not None:      # 깨진 파일 안내('절반을 썼다고 가정')는 Fail-Closed 제공자에게 거짓이다 — 이 제공자는 절반으로 가정하지 않고 멈춘다(저장해 둔 조회 결과가 없는 제공자에게는 '저장된 정보로 계속' 도 거짓이다)
+            notice = LOST_NOTICE if closed.saved_info else LOST_NOTICE_CALLS
         return UsageView(spec.key, spec.label, tuple(rows), saving, blocked, retry, self._resume_text(retry, now) if retry else "", notice, len(mine), switches, ledger)
 
     @staticmethod
@@ -1109,9 +1111,10 @@ class QuotaGuard:
                     stop_code, stop_cause = verdict, self._stop_cause(verdict, bucket, provider, windows, spec, 1, now)
         stage, _used = self._stage_after(bucket, provider, windows, spec, 1, now)
         error = audit["last_error"] if audit and audit["last_error"]["at"] else None
-        return LedgerUsage(count(day, "used"), count(day, "successes"), count(month, "used"), count(month, "successes"), day.limit if day else 0, month.limit if month else 0, provider.console_limit,
+        month_used, month_ok = (count(month, "used"), count(month, "successes")) if month is not None else (None, None)       # 월 창이 없는 제공자(AI 보조)는 '이번 달 0회' 도 '월 한도 0회' 도 거짓이다 — 없는 값은 None(JSON null)
+        return LedgerUsage(count(day, "used"), count(day, "successes"), month_used, month_ok, day.limit if day else 0, month.limit if month is not None else None, provider.console_limit or None,
                            audit["last_success"] if audit else "", dict(error) if error else None, stage.name if stage is not None else "ok", stage.text if stage is not None else "",
-                           bool(stop_code), stop_code, stop_cause, provider.stop_text if stop_code else "")
+                           bool(stop_code), stop_code, stop_cause, provider.stop_text if stop_code else "", _limit_phrase(day) if day is not None else "오늘")
 
     def acknowledge(self, purpose, *, confirmed=False):
         """운영자의 확인 — Fail-Closed 제공자의 '확인 필요' 멈춤(사용량 기록이 사라진 적이 있음)과 시계 이상을 **운영자가 명시적으로** 푼다(자동으로는 풀리지 않는다). `confirmed` 가 True 가 아니면 아무것도 바꾸지 않고 `ValueError`.
@@ -1220,11 +1223,11 @@ class LedgerUsage:
     """장부 제공자의 설정 화면용 값 — 시도와 성공을 따로 보인다."""
     day_attempts: int
     day_successes: int
-    month_attempts: int
-    month_successes: int
-    day_limit: int                  # 프로그램 안 하루 한도
-    month_limit: int                # 프로그램 안 월 한도
-    console_limit: int              # 서비스 콘솔의 월 한도(참고 — 단계 비율의 기준)
+    month_attempts: object          # 월 창이 없는 제공자(AI 보조)는 None — 없는 창을 0 으로 적지 않는다(AI-2a 고침 라운드 1)
+    month_successes: object
+    day_limit: int                  # 프로그램 안 하루 한도(하루 창이 미끄럼 창이면 그 창의 한도 — AI 보조는 최근 24시간)
+    month_limit: object             # 프로그램 안 월 한도 — 월 창이 없으면 None
+    console_limit: object           # 서비스 콘솔의 월 한도(참고 — 단계 비율의 기준) — 없으면 None
     last_success: str               # 마지막으로 성공한 호출의 시각(UTC 글자) 또는 ''
     last_error: object              # {'at', 'outcome', 'status'} 또는 None
     stage: str                      # ok · notice · limited · closed
@@ -1233,6 +1236,7 @@ class LedgerUsage:
     stop_code: str
     stop_cause: str                 # 멈춘 사유(쉬운 한국어)
     stop_text: str                  # 멈춘 때 사용자에게 보이는 고정 문구('' 이면 멈추지 않았다)
+    day_span: str = "오늘"          # '하루' 줄의 이름표 — 일 창은 '오늘', 미끄럼 창(AI 보조)은 '최근 24시간'(달력 날짜가 아니라 지나간 시간이라 자정에 풀리지 않는다). `to_dict`(JSON)에는 넣지 않는다
 
     def to_dict(self):
         return {"day_attempts": self.day_attempts, "day_successes": self.day_successes, "month_attempts": self.month_attempts, "month_successes": self.month_successes,

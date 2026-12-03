@@ -490,6 +490,13 @@ def usage_data(rows, sample=False):
     return services.ConnectionsData(purposes=(purpose,), sample=sample)
 
 
+def ai_usage_data(rows, console_limit=0):
+    """키 항목이 하나 있는 AI 보조 카드 하나 — AI-2a 고침 라운드 1: 사용량 줄은 '최근 24시간' 한 줄이고 이번 달·콘솔 줄이 없다(가짜 이름·가짜 값)."""
+    purpose = services.PurposeInfo("ai_assist", "AI 보조(선택)", max_entries=1, rotation="never", status="needs_check", entries=(services.EntryInfo("예시 키 1", "active", True),),
+                                   usage=services.UsageInfo(rows, True, console_limit))
+    return services.ConnectionsData(purposes=(purpose,), sample=False)
+
+
 class UsageBarsTest(Base):
     """UI-C1b — 설정 카드의 한도 줄은 기간마다 사용량 막대다(운영자 2026-11-06 확인 요청 004 의 답 7: 0~79% 파랑·80~89% 노랑·90% 이상 빨강·읽지 못하면 막대 없이 '확인할 수 없어요'·숫자·기간·사용량과 한도를 함께)."""
 
@@ -542,6 +549,17 @@ class UsageBarsTest(Base):
         bars = self.bars(window)
         self.assertEqual([(bar.view.text, bar.track is None) for bar in bars], [("오늘 확인할 수 없어요", True), ("이번 달 340 / 27,000회", False)])
         self.assertEqual([bar.percent_label is None for bar in bars], [True, False])
+
+    def test_an_ai_card_has_one_last_24_hours_bar_and_neither_a_month_bar_nor_a_console_line(self):
+        """AI-2a 고침 라운드 1(독립 검증 S 필수-3): AI 보조(Gemini)의 창은 분·최근 24시간뿐이다 — 막대는 '최근 24시간 3 / 20회' 하나이고 '이번 달' 막대·'확인할 수 없어요'·'서비스 콘솔 월 한도' 줄이 없다(실패한 호출도 센다는 작은 글은 그대로)."""
+        window = self.make(Static(ai_usage_data((("최근 24시간", 3, 20),))))
+        bars = self.bars(window)
+        self.assertEqual([bar.view.text for bar in bars], ["최근 24시간 3 / 20회"])
+        self.assertEqual([bar.percent_label.text() for bar in bars], ["15%"])
+        labels = self.labels(window)
+        for word in ("이번 달", "서비스 콘솔", "확인할 수 없어요"):
+            self.assertEqual([item for item in labels if word in item], [], word)
+        self.assertIn(text.T["usage_attempts_note"], labels)
 
     def test_the_bars_of_every_scenario_say_what_the_view_model_says(self):
         for scenario in ("normal", "partial", "offline", "not_connected", "needs_check", "connected", "auth_error", "rate_limited"):

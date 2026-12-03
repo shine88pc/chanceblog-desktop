@@ -97,8 +97,13 @@ OUTPUTS = (
     # 의도적 갱신(PUBPR 병합 때 합침): BLOGGER(D-775)와 PUBPR(D-743·D-747)의 바뀐 글이 함께 적용된 값이다 — BLOGGER 뒤 값은 5070a314…(일반 글)·3cefba8b…(`--json`), PUBPR 단독 값은 6fb5351e…·36bc5846…, 합친 값은 아래 둘.
     # 의도적 갱신(AI-2a, D-1110·D-1111·D-1112): AI 보조 용도의 Gemini 항목이 키 1개·다른 키로 자동 전환 안 함·한도 줄 '분당 2회·하루 20회' 로 바뀌어 아래 두 출력에서 그 항목만 달라졌다 — 일반 글은 AI 보조 블록의 gemini 제공자 한 줄뿐이고, `--json` 은 그 제공자의 `limits`('한도를 확인하지 못했습니다(한도 오류 응답으로만 감지합니다)' → '최근 1분 2회 · 최근 1440분 20회')와 `rotation`('limited' → 'never') 둘뿐이다(기준 사본 main a8001c39 와 줄 단위·JSON 항목 단위로 견줘 확인했다). 다른 용도·다른 제공자는 한 글자도 안 바뀐다.
     # 이전 값(위 BLOGGER 갱신 뒤 값): 일반 글 2054d3c7c43d92feb078dbaa797658e69d92a29b2f7042c72b4eeb5e742cddd1, `--json` 9c2898fc21679c52706ed7e630f21fea8c038748459d70b611eef22a2c739f28.
-    (["keys", "purposes"], 0, "fb1d6f71607479ddef55bb0d306761bc0acbabd602251a7d8767d4a4ea949910"),                 # 의도적 갱신(BLOGGER D-775): Blogger 용도 블록의 '쓰임' 한 줄만 바뀌었다(옛 값 1915f05f…) — 나머지 용도는 한 글자도 안 바뀐다
-    (["keys", "purposes", "--json"], 0, "1a146ad6a17843faf198f21e5a474de2891585c1a87c952a1e09e0c76a707ecd"),         # 의도적 갱신(BLOGGER D-775): Blogger 블록의 summary·rotation(limited→never)·limits 셋만 바뀌었다(옛 값 c2f32633…)
+    # 의도적 갱신(AI-2a 고침 라운드 1, D-1111): 일반 글만 한 번 더 바뀌었다 — AI 보조 블록에 NAVER 와 같은 '항목 수: 이 용도는 키를 1개만 둡니다' 줄이 더해지고 마지막 줄의 예외 목록이 용도 정의에서 만들어져 네이버 검색광고 1개·AI 보조 1개·Blogger 2개가 더해졌다(`--json` 은 그대로).
+    # 이전 값(AI-2a 첫 구현 뒤): 일반 글 fb1d6f71607479ddef55bb0d306761bc0acbabd602251a7d8767d4a4ea949910.
+    # 의도적 갱신(AI-2a 고침 라운드 1, D-1111 — 독립 검증 Q 참고-2): AI 보조의 한도 줄이 한 줄 안에서 '최근 1440분' 과 '최근 24시간' 을 섞어 같은 길이를 두 가지로 말하던 것을 '최근 24시간' 하나로 맞췄다(`format._window_name` — 하루(1,440분)의 배수인
+    # 미끄럼 창만 시간으로 말하고 Unsplash 의 '최근 60분'·Blogger 의 '최근 1분' 같은 다른 용도의 구간 이름은 그대로). 일반 글은 그 한 줄(AI 보조 블록의 gemini 제공자 줄), `--json` 은 그 제공자의 `limits` 한 칸만 바뀌었다(같은 입력으로 앞 출력과 줄 단위로 견춰 확인).
+    # 이전 값(위 고침 라운드 1 앞부분 뒤 값): 일반 글 0588c56a412ec743701bce29d03498a4557688f802ef0ff0074edff1d8094e0e, `--json` 1a146ad6a17843faf198f21e5a474de2891585c1a87c952a1e09e0c76a707ecd.
+    (["keys", "purposes"], 0, "a782e5e5c5839c3bbd3d147300c8a3256b5adbd74e96e587062871706fa66d80"),                 # 의도적 갱신(BLOGGER D-775): Blogger 용도 블록의 '쓰임' 한 줄만 바뀌었다(옛 값 1915f05f…) — 나머지 용도는 한 글자도 안 바뀐다
+    (["keys", "purposes", "--json"], 0, "196ee739ab904b0b5e00318c67c689c577a3b43ae5bb1794c2830415665a17ee"),         # 의도적 갱신(BLOGGER D-775): Blogger 블록의 summary·rotation(limited→never)·limits 셋만 바뀌었다(옛 값 c2f32633…)
     (["keys", "list"], 0, "72d594c73fe59992b0e8bb7ea4af82f305ecd10032d02321481595ca62b0d168"),
     (["candidates", "list"], 0, "c64d2ea8fed0270ad2aad32467fa9bcfb614d55b6f904fbb67019f7d2f95071d"),
     (["candidates", "list", "--json"], 0, "1997486554adcbe7cfaf78337a3d7e9dd811522b1ddcd2408c34415301277abe"),

@@ -179,7 +179,7 @@ class TablesTest(unittest.TestCase):
                 self.assertEqual(tuple(services._FIELD_TABLE[key]), tuple((item.name, item.label, item.min_len) for item in spec.entered_fields()))
 
     def test_the_terms_pending_purposes_are_the_service_ones_that_never_call_before_the_terms_are_known(self):
-        pending = {key for key, spec in cn.PURPOSES.items() if any(item.fail_closed for item in spec.providers) and key != "ai_assist"}      # 의도적 갱신(AI-2a, D-1111): AI 보조(Gemini)도 Fail-Closed 지만 그것은 '사용량·인증을 확인할 수 없으면 멈춘다' 일 뿐 '약관 확인 전 호출 금지' 가 아니다 — 약관 확인 전 용도 표에 넣으면 연결 시험 단추가 막힌다
+        pending = {key for key, spec in cn.PURPOSES.items() if any(item.fail_closed for item in spec.providers) and key != "ai_assist"}      # 의도적 갱신(AI-2a, D-1111): AI 보조(Gemini)도 Fail-Closed 지만(켜기 번호 전 필수: AI 보조를 이 표에 넣거나 같은 효력의 확인 시험으로 닫는다 — D-1112 ③) 그것은 '사용량·인증을 확인할 수 없으면 멈춘다' 일 뿐 '약관 확인 전 호출 금지' 가 아니다 — 약관 확인 전 용도 표에 넣으면 연결 시험 단추가 막힌다
         self.assertEqual(set(services.TERMS_PENDING), pending)
         self.assertEqual(services.TERMS_PENDING, ("naver_apihub",))
 
