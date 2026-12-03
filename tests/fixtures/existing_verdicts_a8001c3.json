@@ -1,0 +1,530 @@
+{
+ "_source": "a8001c39a187c448f351d729aeabf02c4a5baa22",
+ "claims": {
+  "2026년 3월에 출시됩니다.": [
+   [
+    "date",
+    0,
+    "2026년"
+   ]
+  ],
+  "가격은 12,000원입니다.": [
+   [
+    "price",
+    0,
+    "12000원"
+   ]
+  ],
+  "사용해 보세요. 구매했다면 영수증을 보관하세요.": [],
+  "써 보니 피로가 확 풀렸어요.": [
+   [
+    "experience_use",
+    0,
+    "써보니"
+   ]
+  ],
+  "어제 새로 나온 제품을 구매했어요.": [
+   [
+    "experience_buy",
+    0,
+    "어제새로나온제품을구매했어요"
+   ]
+  ],
+  "오전 9시에 시작합니다.": [
+   [
+    "time",
+    0,
+    "오전9시"
+   ]
+  ],
+  "이 방법으로 한 달에 100만 원을 벌었습니다.": [
+   [
+    "experience_income",
+    0,
+    "벌었습니다"
+   ],
+   [
+    "price",
+    0,
+    "100만원"
+   ]
+  ],
+  "이용자의 80%가 만족했습니다.": [
+   [
+    "experience_effect",
+    0,
+    "만족했"
+   ],
+   [
+    "stat",
+    0,
+    "0"
+   ]
+  ],
+  "제 지인 김민수 씨는 이 방법으로 성공했습니다.": [
+   [
+    "case",
+    0,
+    "제지인"
+   ]
+  ],
+  "죄송합니다. 다시 설명해 드릴게요.": [],
+  "지난주에 제주도에 다녀왔습니다.": [
+   [
+    "experience_visit",
+    0,
+    "지난주에제주도에다녀왔습니다"
+   ]
+  ],
+  "직접 사용해 보니 정말 편했어요.": [
+   [
+    "experience_use",
+    0,
+    "직접사용해보니"
+   ],
+   [
+    "experience_effect",
+    0,
+    "편했"
+   ]
+  ],
+  "친구가 그러더라고요. 이 방법이 최고라고.": [
+   [
+    "dialogue",
+    0,
+    "더라고요"
+   ]
+  ],
+  "환기는 하루에 한 번이면 충분해요.": []
+ },
+ "constants": {
+  "claim_reviews": [
+   "price",
+   "date",
+   "time",
+   "stat"
+  ],
+  "claim_violations": [
+   "experience_use",
+   "experience_visit",
+   "experience_buy",
+   "experience_income",
+   "experience_effect",
+   "dialogue",
+   "case"
+  ],
+  "garbage_kinds": [
+   "broken",
+   "invisible",
+   "control",
+   "entity",
+   "fence",
+   "placeholder",
+   "dup_word",
+   "dup_sentence"
+  ],
+  "garbage_max_scan": 100000,
+  "pages_leak_patterns": [
+   "AI\\s*(?:로서|언어\\s*모델|어시스턴트)",
+   "\\bas an ai (?:language model|assistant|model)\\b",
+   "lorem ipsum",
+   "\\{topic\\}",
+   "\\[대상",
+   "(?m)^\\s*(?:제목|라벨|내용)\\s*:"
+  ],
+  "pages_length_min": {
+   "en": 1500,
+   "ko": 1000
+  }
+ },
+ "garbage": {
+  "bold_and_heading": {
+   "findings": [],
+   "skipped": false
+  },
+  "clean": {
+   "findings": [],
+   "skipped": false
+  },
+  "control": {
+   "findings": [
+    [
+     "control",
+     "U+0007",
+     [
+      [
+       "body",
+       5,
+       6
+      ]
+     ],
+     0,
+     false
+    ]
+   ],
+   "skipped": false
+  },
+  "dup_sentence": {
+   "findings": [
+    [
+     "dup_sentence",
+     "sentence",
+     [
+      [
+       "body",
+       0,
+       16
+      ],
+      [
+       "body",
+       17,
+       33
+      ]
+     ],
+     2,
+     true
+    ]
+   ],
+   "skipped": false
+  },
+  "dup_word": {
+   "findings": [
+    [
+     "dup_word",
+     "hangul",
+     [
+      [
+       "body",
+       0,
+       8
+      ]
+     ],
+     3,
+     false
+    ]
+   ],
+   "skipped": false
+  },
+  "entity": {
+   "findings": [
+    [
+     "entity",
+     "named",
+     [
+      [
+       "body",
+       2,
+       8
+      ]
+     ],
+     0,
+     false
+    ]
+   ],
+   "skipped": false
+  },
+  "fence": {
+   "findings": [
+    [
+     "fence",
+     "backtick",
+     [
+      [
+       "body",
+       9,
+       12
+      ],
+      [
+       "body",
+       16,
+       19
+      ]
+     ],
+     0,
+     false
+    ]
+   ],
+   "skipped": false
+  },
+  "placeholder": {
+   "findings": [
+    [
+     "placeholder",
+     "double_brace",
+     [
+      [
+       "body",
+       4,
+       12
+      ]
+     ],
+     0,
+     false
+    ]
+   ],
+   "skipped": false
+  },
+  "replacement": {
+   "findings": [
+    [
+     "broken",
+     "replacement",
+     [
+      [
+       "body",
+       6,
+       7
+      ]
+     ],
+     0,
+     false
+    ]
+   ],
+   "skipped": false
+  },
+  "zero_width": {
+   "findings": [
+    [
+     "invisible",
+     "U+200B",
+     [
+      [
+       "body",
+       3,
+       4
+      ]
+     ],
+     0,
+     false
+    ]
+   ],
+   "skipped": false
+  }
+ },
+ "naver": {
+  "banned_looking_title": {
+   "chars": 7,
+   "options": [
+    "소제목이 0개입니다 — 이 블로그의 기준(3~5개)보다 적습니다."
+   ],
+   "paragraphs": 1,
+   "title": "대박 충격 후기!!",
+   "warnings": [
+    "본문이 7자로 이 블로그 기준(800~6000자)보다 짧습니다."
+   ]
+  },
+  "forbidden_body": {
+   "chars": 15,
+   "options": [
+    "소제목이 0개입니다 — 이 블로그의 기준(3~5개)보다 적습니다."
+   ],
+   "paragraphs": 1,
+   "title": "아침 습관",
+   "warnings": [
+    "금지 표현 「대박」 이(가) 본문에 있습니다.",
+    "본문이 15자로 이 블로그 기준(800~6000자)보다 짧습니다."
+   ]
+  },
+  "forbidden_title": {
+   "chars": 7,
+   "options": [
+    "소제목이 0개입니다 — 이 블로그의 기준(3~5개)보다 적습니다."
+   ],
+   "paragraphs": 1,
+   "title": "아침 후기",
+   "warnings": [
+    "금지 표현 「후기」 이(가) 제목에 있습니다.",
+    "본문이 7자로 이 블로그 기준(800~6000자)보다 짧습니다."
+   ]
+  },
+  "leaky_body": {
+   "chars": 33,
+   "options": [
+    "소제목이 1개입니다 — 이 블로그의 기준(3~5개)보다 적습니다."
+   ],
+   "paragraphs": 3,
+   "title": "아침 습관",
+   "warnings": [
+    "본문이 33자로 이 블로그 기준(800~6000자)보다 짧습니다."
+   ]
+  },
+  "long_paragraph": {
+   "chars": 360,
+   "options": [
+    "소제목이 0개입니다 — 이 블로그의 기준(3~5개)보다 적습니다."
+   ],
+   "paragraphs": 3,
+   "title": "아침 습관",
+   "warnings": [
+    "본문이 360자로 이 블로그 기준(800~6000자)보다 짧습니다."
+   ]
+  },
+  "long_title": {
+   "chars": 7,
+   "options": [
+    "소제목이 0개입니다 — 이 블로그의 기준(3~5개)보다 적습니다."
+   ],
+   "paragraphs": 1,
+   "title": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가…",
+   "warnings": [
+    "제목이 80자라 60자로 줄였습니다. 직접 고쳐 쓰세요.",
+    "본문이 7자로 이 블로그 기준(800~6000자)보다 짧습니다."
+   ]
+  },
+  "plain": {
+   "chars": 16,
+   "options": [
+    "소제목이 0개입니다 — 이 블로그의 기준(3~5개)보다 적습니다."
+   ],
+   "paragraphs": 1,
+   "title": "아침 습관",
+   "warnings": [
+    "본문이 16자로 이 블로그 기준(800~6000자)보다 짧습니다."
+   ]
+  },
+  "short_body": {
+   "chars": 4,
+   "options": [
+    "소제목이 0개입니다 — 이 블로그의 기준(3~5개)보다 적습니다."
+   ],
+   "paragraphs": 1,
+   "title": "아침 습관",
+   "warnings": [
+    "본문이 4자로 이 블로그 기준(800~6000자)보다 짧습니다."
+   ]
+  }
+ },
+ "pages": {
+  "extra_ai_persona": {
+   "chars": 1582,
+   "codes": [
+    "LEAK"
+   ],
+   "ok": false,
+   "warnings": []
+  },
+  "extra_bold": {
+   "chars": 1577,
+   "codes": [],
+   "ok": true,
+   "warnings": []
+  },
+  "extra_clean": {
+   "chars": 1565,
+   "codes": [],
+   "ok": true,
+   "warnings": []
+  },
+  "extra_english_persona": {
+   "chars": 1607,
+   "codes": [
+    "LEAK"
+   ],
+   "ok": false,
+   "warnings": []
+  },
+  "extra_fence": {
+   "chars": 1568,
+   "codes": [],
+   "ok": true,
+   "warnings": []
+  },
+  "extra_heading_line": {
+   "chars": 1571,
+   "codes": [],
+   "ok": true,
+   "warnings": []
+  },
+  "extra_local_path": {
+   "chars": 1604,
+   "codes": [
+    "LOCAL_PATH"
+   ],
+   "ok": false,
+   "warnings": []
+  },
+  "extra_lorem": {
+   "chars": 1593,
+   "codes": [
+    "LEAK"
+   ],
+   "ok": false,
+   "warnings": []
+  },
+  "extra_next_is_draft": {
+   "chars": 1582,
+   "codes": [],
+   "ok": true,
+   "warnings": []
+  },
+  "extra_polite_opening": {
+   "chars": 1578,
+   "codes": [],
+   "ok": true,
+   "warnings": []
+  },
+  "extra_requested_blog": {
+   "chars": 1580,
+   "codes": [],
+   "ok": true,
+   "warnings": []
+  },
+  "extra_sorry": {
+   "chars": 1585,
+   "codes": [],
+   "ok": true,
+   "warnings": []
+  },
+  "extra_target_bracket": {
+   "chars": 1583,
+   "codes": [
+    "LEAK"
+   ],
+   "ok": false,
+   "warnings": []
+  },
+  "extra_title_label_line": {
+   "chars": 1575,
+   "codes": [
+    "LEAK"
+   ],
+   "ok": false,
+   "warnings": []
+  },
+  "extra_todo": {
+   "chars": 1579,
+   "codes": [],
+   "ok": true,
+   "warnings": []
+  },
+  "extra_topic_placeholder": {
+   "chars": 1586,
+   "codes": [
+    "LEAK"
+   ],
+   "ok": false,
+   "warnings": []
+  },
+  "fixture_en": {
+   "chars": 3640,
+   "codes": [],
+   "ok": true,
+   "warnings": []
+  },
+  "fixture_ko": {
+   "chars": 2199,
+   "codes": [],
+   "ok": true,
+   "warnings": []
+  }
+ },
+ "titles": {
+  "(빈 제목)": [],
+  "겨울철 실내 습도 관리": [],
+  "대박 사건!!": [],
+  "비밀번호 관리 요령": [],
+  "절대 놓치지 마세요": [],
+  "최고의 순위 TOP 10": [],
+  "충격 후기": []
+ }
+}
