@@ -10,6 +10,7 @@
 """
 import ast
 import dataclasses
+import json
 import random
 import re
 import time
@@ -17,6 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import quality_rules_baseline as baseline
 import quality_samples as S
 
 from chanceblog_desktop.check import claims, garbage, similarity
@@ -225,6 +227,16 @@ class DeterminismTest(unittest.TestCase):
         as_lists = dataclasses.replace(base, must_include=list(base.must_include), core_keywords=list(base.core_keywords), own_styles=list(base.own_styles), other_posts=list(base.other_posts), season_months=list(base.season_months))
         self.assertEqual(q.assess("제목", S.markdown(4), materials=as_lists), q.assess("제목", S.markdown(4), materials=base))
 
+    def test_the_line_ending_style_of_the_body_does_not_change_the_report(self):
+        """윈도 편집기에서 붙여 넣은 CRLF·옛 Mac 의 CR 줄 끝도 LF 글과 같게 읽는다 — 줄 끝 때문에 소제목·문단·문장이 달리 세어지지 않는다(재료를 다 줘서 열다섯 지표를 모두 본다)."""
+        materials = rich_materials()
+        for kind in (NAVER, PAGES, BLOGGER):
+            for body in (S.markdown(5), S.plain(5), "## 준비물\n\n- 첫째\n- 둘째\n\n1. 하나\n2. 둘\n\n" + S.paragraph(8) + "\n\n" + S.CLAIM_BUY + "\n\n반드시 넣을 사실입니다"):
+                expected = q.assess("제목", body, kind=kind, materials=materials)
+                for ending in ("\r\n", "\r"):
+                    with self.subTest(kind=kind, ending=repr(ending), body=body[:10]):
+                        self.assertEqual(q.assess("제목", body.replace("\n", ending), kind=kind, materials=materials), expected)
+
     def test_a_generator_is_read_once_and_gives_the_same_result(self):
         base = rich_materials()
         generated = dataclasses.replace(base, must_include=(item for item in base.must_include), core_keywords=(item for item in base.core_keywords))
@@ -239,6 +251,31 @@ class DeterminismTest(unittest.TestCase):
     def test_the_result_does_not_depend_on_the_clock_or_the_randomness_of_the_process(self):
         with mock.patch("time.time", side_effect=AssertionError("시계를 읽었다")), mock.patch("random.random", side_effect=AssertionError("무작위를 썼다")):
             q.assess("제목", S.markdown(4), materials=rich_materials())
+
+    def test_the_whole_call_chain_touches_no_clock_randomness_file_network_or_process_at_runtime(self):
+        import contextlib
+        import socket
+        import subprocess
+        materials = rich_materials()
+        q.assess("제목", S.markdown(3), materials=materials)                 # 늦게 가져오는 보안 묶음을 미리 불러 둔다(가져오기는 파일을 읽는다)
+
+        def refuse(name):
+            def raiser(*args, **kwargs):
+                raise AssertionError(f"{name} 을 불렀다")
+            return raiser
+        targets = ("time.time", "time.monotonic", "time.process_time", "time.localtime", "time.gmtime", "time.sleep", "random.random", "random.randint", "random.choice", "random.shuffle", "random.sample", "random.getrandbits",
+                   "builtins.open", "io.open", "os.listdir", "os.scandir", "os.getenv", "socket.socket", "socket.create_connection", "socket.getaddrinfo", "subprocess.Popen")
+        self.assertTrue(socket and subprocess)
+        with contextlib.ExitStack() as stack:
+            for target in targets:
+                stack.enter_context(mock.patch(target, side_effect=refuse(target)))
+            for kind in (NAVER, PAGES, BLOGGER):
+                report = q.assess("제목", S.markdown(4), kind=kind, materials=materials)
+                other = q.assess("다른 제목", S.markdown(5), kind=kind, materials=materials)
+                comparison = q.compare(report, other)
+                q.shortfall_order(report, include_hints=True)
+                q.mode_availability(report)
+                repr(comparison)
 
 
 class ContentFreeTest(unittest.TestCase):
@@ -319,6 +356,16 @@ class ContentFreeTest(unittest.TestCase):
                 self.assertIsInstance(delta.before, int)
                 self.assertIsInstance(delta.after, int)
                 self.assertRegex(delta.name, self.NAMES)
+
+    def test_a_forbidden_phrase_of_the_profile_and_the_title_it_hits_never_come_back_in_a_result(self):
+        fake = S.profile(forbidden_phrases=(S.CANARY_TITLE,))
+        report = q.assess(S.CANARY_TITLE + "입니다", S.markdown(3), profile=fake)
+        title = report.result(q.TITLE)
+        self.assertEqual((title.measure("forbidden_hits"), "title_forbidden" in title.signals), (1, True))
+        self.assertEqual(title.basis_value("profile.forbidden_phrases"), 1)
+        text = repr(report)
+        for piece in ("카나리아", "쿼츠"):
+            self.assertNotIn(piece, text, piece)
 
 
 class KindDifferenceTest(unittest.TestCase):
@@ -809,6 +856,40 @@ class PathologicalInputTest(unittest.TestCase):
         self.assertEqual(q.MAX_MARK_RUN, 30)
         self.assertLess(q.MAX_MARK_RUN, garbage.NFKC_CHUNK)
 
+    def spent(self, make, size, repeats=3, **kwargs):
+        body = make(size)
+        best = None
+        for _ in range(repeats):
+            started = time.perf_counter()
+            q.assess("제목", body, **kwargs)
+            elapsed = time.perf_counter() - started
+            best = elapsed if best is None else min(best, elapsed)
+        return best
+
+    def assert_roughly_linear(self, make, **kwargs):
+        """입력을 두 배로 하면 시간은 약 두 배다 — 네 배를 넘으면 어느 규칙이 제곱이다(소음을 감안해 넉넉하게)."""
+        small, large = self.spent(make, 20_000, **kwargs), self.spent(make, 40_000, **kwargs)
+        self.assertLess(large, max(small, 0.05) * 4, f"{small:.3f}s → {large:.3f}s")
+
+    def test_the_intro_rules_are_linear_in_a_very_long_first_paragraph(self):
+        make = lambda size: ("안녕하세요 여러분 이번 포스팅에서 알아볼까요 " * (size // 22 + 1))[:size]
+        self.assert_roughly_linear(make, materials=q.Materials(core_keywords=("없는 키워드",)))
+
+    def test_the_user_fact_comparison_is_linear_in_the_length_of_the_post(self):
+        facts = tuple(f"사실 {S.sentence(index)}" for index in range(60))
+        make = lambda size: ". ".join(S.sentence(index % 700) for index in range(size // 24 + 1))[:size]
+        self.assert_roughly_linear(make, materials=q.Materials(must_include=facts))
+
+    def test_the_voice_numbers_are_linear_in_the_length_of_the_post(self):
+        own = rich_materials().own_styles
+        make = lambda size: "\n\n".join(S.paragraph(8, (index * 8) % 600) for index in range(size // 190 + 1))[:size]
+        self.assert_roughly_linear(make, materials=q.Materials(own_styles=own))
+
+    def test_the_similarity_step_is_linear_in_the_length_of_the_post(self):
+        others = (similarity.Comparable("다른 글", S.paragraph(40, 100)),)
+        make = lambda size: "\n\n".join(S.paragraph(5, (index * 5) % 600) for index in range(size // 120 + 1))[:size]
+        self.assert_roughly_linear(make, materials=q.Materials(other_posts=others))
+
     def test_a_very_long_whitespace_run_is_read_without_the_quadratic_leak_table_cost(self):
         body = S.paragraph(3) + " " * 90_000 + "\n죄송합니다. 다시 쓸게요"
         report = self.run_all(body)
@@ -917,6 +998,174 @@ class TextShapeAgreementTest(unittest.TestCase):
         self.assertEqual(report.result(q.SHAPE).state, OK)
         self.assertEqual(report.result(q.AI_LEAK).state, OK)
         self.assertEqual(report.result(q.PRIVACY).state, OK)
+
+    TOPICS = (("겨울 보일러 점검 순서", "보일러 점검"), ("현관 신발장 정리 방법", "신발장 정리"), ("건강검진 결과표 읽는 법", "건강검진"))
+
+    def test_the_rough_rules_flag_none_of_the_drafts_the_app_itself_makes(self):
+        """앱이 만든 초안에 새 어림 규칙(도입부 셋·단정)이나 분량이 걸리면 거짓 경고다 — 5가지 글 종류 × 주제 셋 = 15편을 재 본다(60편 실측: 첫 문단 64자에서 79자·분량 1,880자에서 1,939자, 걸린 것 0).
+        구조(2)는 소제목이 7개에서 8개라 프로필 기본(3개에서 5개)보다 많다는 기존 `draft_body` 검사와 같은 경고만 나오고, 그 경고는 AI 도움을 켜지 않는다."""
+        from chanceblog_desktop.content.profiles import POST_TYPES
+        for post_type in POST_TYPES:
+            for topic, keyword in self.TOPICS:
+                with self.subTest(post_type=post_type, topic=topic):
+                    draft = self.draft(topic, keyword, post_type)
+                    report = q.assess(draft.selected_title, draft.body_text, materials=q.Materials(core_keywords=draft.core_keywords))
+                    self.assertEqual(report.result(q.INTRO).signals, ())
+                    self.assertGreater(report.result(q.INTRO).measure("first_chars"), q.INTRO_TABLE.min_chars)
+                    for metric in (q.LENGTH, q.INTRO, q.REPEAT, q.SHAPE, q.AI_LEAK, q.NO_INVENT, q.ADVICE, q.TITLE, q.PRIVACY):
+                        self.assertEqual(report.result(metric).state, OK, metric)
+                    self.assertTrue(set(report.result(q.STRUCTURE).signals) <= {"headings_many"}, report.result(q.STRUCTURE).signals)
+                    self.assertNotIn(q.STRUCTURE, q.shortfall_order(report))
+
+
+class ExistingVerdictsUnchangedTest(unittest.TestCase):
+    """점검표는 기존 검사를 **부르기만** 한다 — 점검표를 돌려도(어떤 글이든) 기존 판정은 기준 앱 main 에서 박제한 표와 글자 그대로 같고(`test_quality_rules_existing` 와 같은 표), 점검표의 되풀이·글 모양·지어내지 않기 숫자는
+    박제한 기존 검사의 결과와 같다(점검표가 기존 판정을 다르게 읽지 않는다)."""
+
+    FROZEN = json.loads((baseline.FIXTURES / "existing_verdicts_a8001c3.json").read_text(encoding="utf-8"))
+
+    def test_running_the_sheet_over_every_baseline_text_in_every_kind_changes_no_existing_verdict(self):
+        materials = rich_materials()
+        texts = [text for text in baseline.CLAIM_TEXTS] + [text for _name, text in baseline.GARBAGE_TEXTS] + [body for _name, _title, body, _forbidden in baseline.NAVER_CASES]
+        texts += [baseline._pages_text(extra) for _name, extra in baseline.PAGES_EXTRAS[:6]]
+        for kind in (NAVER, PAGES, BLOGGER):
+            for title in baseline.TITLES:
+                q.assess(title, S.markdown(3), kind=kind, materials=materials)
+            for text in texts:
+                q.assess("제목", text, kind=kind, materials=materials)
+        after = json.loads(json.dumps(baseline.collect()))
+        self.assertEqual(after, self.FROZEN)
+
+    def test_the_repeat_and_shape_numbers_equal_the_frozen_existing_scan(self):
+        for name, text in baseline.GARBAGE_TEXTS:
+            with self.subTest(case=name):
+                report = q.assess("제목", text)
+                findings = self.FROZEN["garbage"][name]["findings"]
+                for metric in (q.REPEAT, q.SHAPE):
+                    item = report.result(metric)
+                    if item.state == UNKNOWN:
+                        continue
+                    for value in item.measured:
+                        self.assertEqual(value.value, sum(1 for found in findings if found[0] == value.name), value.name)
+
+    def test_the_no_invent_numbers_equal_the_frozen_existing_claims(self):
+        for text, found in self.FROZEN["claims"].items():
+            with self.subTest(text=text[:12]):
+                item = q.assess("제목", text).result(q.NO_INVENT)
+                self.assertEqual(item.measure("violations"), sum(1 for claim in found if claim[0] in claims.VIOLATIONS))
+                self.assertEqual(item.measure("reviews"), sum(1 for claim in found if claim[0] in claims.REVIEWS))
+
+    TOUCHED = (claims, garbage, similarity, rules, style_stats, draft_body)
+
+    @staticmethod
+    def tables(module):
+        """모듈 전역에 놓인 값(목록·딕셔너리·집합·튜플·글·숫자) — 부르는 쪽이 몰래 바꾸면 달라지는 것들(모양은 repr 로 못박는다)."""
+        return {name: repr(value) for name, value in sorted(vars(module).items()) if isinstance(value, (list, dict, set, frozenset, tuple, str, bytes, int, float, bool))}
+
+    def test_the_sheet_leaves_the_module_level_tables_of_the_modules_it_calls_as_it_found_them(self):
+        """기존 검사를 '불러 쓰다가' 모듈 전역 상태(캐시·전역 목록)를 바꾸지 않는다 — 어떤 글이든 돌린 뒤에도 그 모듈들의 전역 값이 그대로다."""
+        before = [self.tables(module) for module in self.TOUCHED]
+        materials = rich_materials()
+        for kind in (NAVER, PAGES, BLOGGER):
+            for text in (S.markdown(3), S.plain(4), S.paragraph(40, 100), " ".join(S.sentence(index) for index in range(30)), "", "  ", chr(0x301) * 80, S.fake_token()):
+                q.assess("제목", text, kind=kind, materials=materials)
+        self.assertEqual([self.tables(module) for module in self.TOUCHED], before)
+
+
+class DecisionRowTest(unittest.TestCase):
+    """결정 행 D-1117 이 코드의 숫자·표와 같은 말을 한다 — 행을 고치거나 코드의 표를 고치면 어느 한쪽이 빨개진다(문서와 코드가 따로 늙지 않게). 읽는 문서는 `docs/DECISIONS.md` 뿐이다
+    (정본 문서 AI_QUALITY 는 AI-0 가지에만 있어 이 시험이 읽지 않는다)."""
+
+    DECISIONS = ROOT / "docs" / "DECISIONS.md"
+    AI_NAMES = {1: "분량", 2: "구조", 3: "도입부", 4: "되풀이", 5: "글 모양", 6: "AI 흘림", 7: "지어내지 않기", 8: "단정", 9: "비슷함", 10: "제목", 11: "말투", 12: "시기", 13: "사용자 사실", 14: "비밀", 15: "AI 표시"}
+    AI_WORDS = {"yes": "예", "conditional": "조건부", "no": "아니오", "na": "해당 없음"}
+
+    def raw_and_lines(self):
+        with open(self.DECISIONS, encoding="utf-8", newline="") as handle:
+            raw = handle.read()
+        return raw, re.split(r"\r\n|\n", raw)                     # 작업 나무(Windows)는 CRLF, CI(리눅스) 나무는 LF 다 — 둘 다 읽는다
+
+    def row(self):
+        found = [line for line in self.raw_and_lines()[1] if line.startswith("| D-1117 |")]
+        self.assertEqual(len(found), 1, "D-1117 행은 정확히 하나여야 한다")
+        return found[0]
+
+    def test_the_row_is_one_line_right_after_d_1116_and_the_file_does_not_mix_its_line_ends(self):
+        raw, lines = self.raw_and_lines()
+        index = next(number for number, line in enumerate(lines) if line.startswith("| D-1117 |"))
+        self.assertTrue(lines[index - 1].startswith("| D-1116 |"))
+        self.assertIn(raw.count("\r\n"), (0, raw.count("\n")), "줄 끝이 섞이면 안 된다 — LF 뿐이거나 CRLF 뿐이다")
+
+    def test_the_row_has_the_shape_of_the_table_and_is_a_t2_row_dated_today(self):
+        row = self.row()
+        self.assertEqual(row.count("|"), 5)
+        self.assertTrue(row.startswith("| D-1117 | 2026-12-03 | **") and row.endswith(" |"))
+        self.assertIn("변경 등급 T2", row)
+        self.assertNotIn(chr(0x7E), row)
+        self.assertNotIn("{" * 2, row)
+        self.assertIsNone(re.search(r"(?i)https?://|www[.]", row))
+
+    def test_d_1106_is_not_written_again_by_this_lane(self):
+        self.assertLessEqual(sum(1 for line in self.raw_and_lines()[1] if line.startswith("| D-1106 |")), 1)
+
+    def test_the_row_admits_the_known_limits_and_the_code_really_behaves_that_way(self):
+        """감추지 않는다 — 행이 적은 한계(전화·이메일·실명·주소 없음·AI 활용 표시 칸 없음·사용자 거짓 사실·기존 탐지기가 놓치는 비밀 모양)는 코드의 알림 코드·이유 코드·예외 규칙과 같은 말이다."""
+        row = self.row()
+        for clause in ("전화·이메일·실명·주소를 찾는 점검은 아직 없으며", "제로폭 글자로 가른 AWS 키", "사용자가 거짓 사실을 넣으면 걸리지 않는다", "표시 칸이 없어 늘 재지 못함", "모두 결과의 알림 코드로 알린다",
+                       "줄 끝(CRLF·CR)은 읽기 전에 모두 LF 로 통일한다"):
+            self.assertIn(clause, row, clause)
+        report = q.assess("제목", S.paragraph(3))
+        self.assertIn(q.NOTE_LIMIT_PERSONAL, report.result(q.PRIVACY).notes)
+        self.assertEqual(report.result(q.AI_NOTICE).reason, q.REASON_NO_SLOT)
+        body = S.paragraph(2) + " " + S.CLAIM_VISIT
+        self.assertEqual(q.assess("제목", body).result(q.NO_INVENT).state, LACKING)
+        given = q.Materials(user_sentences=(S.CLAIM_VISIT,), experience_given=True)
+        self.assertEqual(q.assess("제목", body, materials=given).result(q.NO_INVENT).state, OK)          # 사용자가 넣은 문장과 같은 문장은 따지지 않는다 — 행이 말한 한계다
+
+    def test_the_numbers_in_the_row_are_the_numbers_in_the_code(self):
+        from chanceblog_desktop.check import claims as existing_claims
+        row = self.row()
+        self.assertIn("SHORTFALL_ORDER` = (" + ", ".join(str(number) for number in q.SHORTFALL_ORDER) + ")", row)
+        self.assertIn(f"공백 포함 {q.INTRO_TABLE.min_chars}자 미만", row)
+        self.assertIn(f"사전 {len(q.INTRO_TABLE.cliches)}개", row)
+        self.assertEqual(q.INTRO_TABLE.keyword_sentences, 2)
+        self.assertIn("첫 두 문장", row)
+        self.assertIn(f"`MIN_OWN_POSTS`({q.MIN_OWN_POSTS})편", row)
+        self.assertIn(f"`claims.MIN_FLAT`({existing_claims.MIN_FLAT})자", row)
+        self.assertIn(f"{q.MAX_MARK_RUN}개(`MAX_MARK_RUN`", row)
+        self.assertIn(f"문단 {q.MAX_PARAGRAPHS_COMPARED:,}개·다른 글 {q.MAX_OTHER_POSTS}편·사용자 문장 {q.MAX_USER_SENTENCES}개", row)
+        self.assertIn(f"`garbage.MAX_SCAN_CHARS`({garbage.MAX_SCAN_CHARS // 10_000}만 자)", row)
+        self.assertIn(f"목표 분량의 3배, {rules.REPLY_LIMIT_MIN:,}자에서 {rules.REPLY_LIMIT_MAX:,}자 사이", row)
+        for name in ("MIN_OWN_POSTS", "MAX_MARK_RUN", "INTRO_TABLE", "SHORTFALL_ORDER", "REDUCE_ONLY_SIGNALS", "LEAK_RULES_MARKDOWN_OK"):
+            self.assertIn(name, row, name)
+            self.assertTrue(hasattr(q, name), name)
+
+    def test_the_ai_help_table_in_the_row_is_the_table_in_the_code(self):
+        row = self.row()
+        self.assertEqual(set(self.AI_NAMES), set(q.AI_HELP))
+        for metric, name in self.AI_NAMES.items():
+            self.assertIn(f"{name} {self.AI_WORDS[q.AI_HELP[metric]]}", row, name)
+
+    def test_the_reasons_and_marks_the_row_tells_are_the_ones_the_screen_text_shows(self):
+        from chanceblog_desktop.ui.core import quality_text as qt
+        row = self.row()
+        phrase = qt.QUALITY_T["quality_mode_toomuch_structure"].rstrip(".")
+        self.assertEqual(phrase, "소제목이 이미 충분히 많아요")
+        self.assertIn("'" + phrase + "'", row)
+        self.assertEqual(sorted(q.REDUCE_ONLY_SIGNALS), [q.LENGTH, q.STRUCTURE])
+        self.assertIn("`소제목·구조 잡기`", row)
+        self.assertIn("총괄 확정 12-03", row)
+
+    def test_no_test_of_this_lane_reads_the_document_that_lives_only_on_another_branch(self):
+        needle = "AI_QUALITY" + ".md"
+        for path in sorted(ROOT.joinpath("tests").glob("test_content_quality_*.py")) + [ROOT / "tests" / "test_ui_quality_text.py", ROOT / "tests" / "quality_samples.py"]:
+            text = path.read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"[\"'/]" + re.escape(needle) + r"[\"']", text), path.name)
+            self.assertIsNone(re.search(r"(read_text|open|Path)\([^)]*AI_QUALITY", text), path.name)
+
+    def test_the_generated_index_lists_the_row(self):
+        index = (ROOT / "docs" / "DECISIONS_INDEX.md").read_text(encoding="utf-8")
+        self.assertIn("D-1117", index)
 
 
 class SourceRulesTest(unittest.TestCase):
@@ -1044,6 +1293,18 @@ class SourceRulesTest(unittest.TestCase):
         for name in ("assess", "compare", "shortfall_order", "mode_availability", "QualityReport", "MetricResult", "Materials", "Comparison", "ModeAvailability", "AI_HELP", "SHORTFALL_ORDER", "INTRO_TABLE", "LENGTH", "AI_NOTICE",
                      "REASON_EMPTY", "REASON_NO_SLOT", "NOTE_HEADINGS_ESTIMATED", "NOTE_TITLE_NOT_SCANNED", "MODE_REASON_NO_SHORTFALL", "SIG_LENGTH_LOW", "SIG_LOCAL_PATH"):
             self.assertIn(name, listed, name)
+
+    def test_importing_the_module_pulls_in_no_forbidden_layer_and_no_qt(self):
+        import os
+        import subprocess
+        import sys
+        code = ("import sys\nimport chanceblog_desktop.content.quality\nlayers = %r\n"
+                "bad = [name for name in sys.modules if name.split('.')[0] in ('PySide6', 'PyQt5', 'PyQt6') or any(name == 'chanceblog_desktop.' + layer or name.startswith('chanceblog_desktop.' + layer + '.') for layer in layers)]\n"
+                "print(','.join(sorted(bad)))\n") % (self.FORBIDDEN_LAYERS,)
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "src"), PYTHONDONTWRITEBYTECODE="1")
+        done = subprocess.run([sys.executable, "-X", "utf8", "-c", code], capture_output=True, text=True, env=env, timeout=180, cwd=str(ROOT))
+        self.assertEqual(done.returncode, 0, done.stderr[-400:])
+        self.assertEqual(done.stdout.strip(), "")
 
 
 if __name__ == "__main__":

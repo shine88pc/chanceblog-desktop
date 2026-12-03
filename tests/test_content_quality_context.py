@@ -6,6 +6,7 @@
 import random
 import unittest
 from datetime import date
+from unittest import mock
 
 import quality_samples as S
 
@@ -199,6 +200,19 @@ class VoiceTest(unittest.TestCase):
         item = self.voice(prose(50, 60), self.own, kind=PAGES)
         self.assertEqual((item.state, item.level, item.signals, item.gap), (HINT, NONE, ("sentence_length",), 1))
         self.assertEqual(self.voice(prose(50, 10), self.own, kind=PAGES).signals, ("sentence_length",))          # 문장 수는 내 글 범위 안(50)이고 문장만 더 짧다
+
+    def test_the_minimum_number_of_own_posts_moves_the_result(self):
+        one = (self.stats(15),)
+        self.assertEqual(self.voice(prose(50, 15), one, kind=PAGES).reason, q.REASON_OWN_STYLES_FEW)
+        with mock.patch.object(q, "MIN_OWN_POSTS", 1):
+            inside = self.voice(prose(50, 15), one, kind=PAGES)
+            outside = self.voice(prose(50, 20), one, kind=PAGES)
+        self.assertEqual((inside.state, outside.state, outside.signals), (OK, HINT, ("sentence_length",)))
+        self.assertEqual(inside.basis_value("quality.MIN_OWN_POSTS"), 1)
+        with mock.patch.object(q, "MIN_OWN_POSTS", 3):
+            few = self.voice(prose(50, 20), self.own, kind=PAGES)
+        self.assertEqual((few.state, few.reason), (UNKNOWN, q.REASON_OWN_STYLES_FEW))
+        self.assertEqual(self.voice(prose(50, 20), self.own, kind=PAGES).state, OK)
 
     def test_the_range_edges_are_inside(self):
         edge_low = self.voice(prose(50, 15), self.own, kind=PAGES)

@@ -109,6 +109,15 @@ class LengthTest(unittest.TestCase):
         item = self.length(500, kind=PAGES, materials=materials)
         self.assertEqual((item.state, item.measure("chars")), (LACKING, 3))
 
+    def test_a_count_of_zero_from_the_caller_is_a_real_count_and_a_negative_or_fractional_one_is_not(self):
+        """부르는 쪽이 `gate.readable_chars` 가 준 0(읽을 글자가 없음)을 그대로 넘길 수 있다 — 0 은 값이고 오류가 아니다(하한·상한은 1 이상)."""
+        item = self.length(500, kind=PAGES, materials=q.Materials(length_min=10, chars=0))
+        self.assertEqual((item.state, item.level, item.measure("chars"), item.gap), (LACKING, WARN, 0, 10))
+        for bad in (-1, True, 1.5, "3"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    q.assess("제목", "글", kind=PAGES, materials=q.Materials(length_min=10, chars=bad))
+
     def test_the_kind_limits_do_not_apply_to_the_naver_path(self):
         item = self.length(500, materials=q.Materials(length_min=10_000))
         self.assertEqual(item.basis_value("profile.min_chars"), rules.profile_value(None, "min_chars"))

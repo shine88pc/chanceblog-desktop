@@ -402,6 +402,16 @@ class PrivacyTest(unittest.TestCase):
                 self.assertEqual((item.state, item.signals), (OK, ()))
                 self.assertIn(q.NOTE_LIMIT_PERSONAL, item.notes)
 
+    def test_the_sheet_adds_no_new_way_around_the_existing_secret_detectors(self):
+        """비밀 모양을 공백·제로폭 글자·줄바꿈·결합 글자 이음으로 갈라 넣어도 점검표는 기존 탐지기와 같은 판정을 한다(우회를 새로 만들지 않는다 — 기존 탐지기가 못 잡는 모양은 점검표도 못 잡는 알려진 한계다)."""
+        from chanceblog_desktop.security import scan, shape
+        token = S.fake_token()
+        for name, glue in (("space", " "), ("zero-width space", chr(0x200B)), ("zero-width joiner", chr(0x200D)), ("newline", "\n"), ("marks", chr(0x301) * 5), ("marks over the cap", chr(0x301) * (q.MAX_MARK_RUN + 5))):
+            with self.subTest(glue=name):
+                body = S.paragraph(2) + "\n\n" + token[:7] + glue + token[7:] + "\n\n" + S.paragraph(1)
+                existing = len(scan.scan_secrets(body)) + len(shape.named_secret_spans(body)) or int(shape.looks_secret(body))
+                self.assertEqual(self.privacy(body).measure("secret_findings"), existing)
+
     def test_the_note_of_the_known_limit_is_always_there(self):
         self.assertIn(q.NOTE_LIMIT_PERSONAL, self.privacy(S.paragraph(3)).notes)
         self.assertIn(q.NOTE_LIMIT_PERSONAL, self.privacy(S.paragraph(3) + " " + S.fake_token()).notes)

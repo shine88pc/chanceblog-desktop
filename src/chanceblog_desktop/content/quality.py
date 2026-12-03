@@ -119,7 +119,7 @@ VOICE_ITEMS = ("sentence_length", "per_paragraph", "headings", "endings", "quest
 
 # ---- 새로 정하는 표와 상한(D-1117) ----------------------------------------------------------------------------------------------------
 class IntroTable(NamedTuple):
-    min_chars: int                   # 첫 문단(공백 포함)이 이보다 짧으면 '너무 짧다' — 규칙 초안의 첫 문단은 66자 이상이라 걸리지 않는다
+    min_chars: int                   # 첫 문단(공백 포함)이 이보다 짧으면 '너무 짧다' — 앱이 만든 초안 60편의 첫 문단은 64자에서 79자라 걸리지 않는다
     keyword_sentences: int           # 핵심 키워드가 들어 있어야 하는 앞 문장 수
     cliches: tuple                   # (번호, 상투구) — 상투구는 `claims.flat` 모양(띄어쓰기·기호 없음·소문자)이다. 앱이 새로 만든 어림 표다(앱·클라우드 모두 측정이 없다 — 설계서 B 3행)
 
@@ -339,9 +339,9 @@ def _clean(value, name):
     return tuple(_trim_marks(item) for item in _texts(value, name))
 
 
-def _optional_int(value, name):
-    if value is not None and not _is_int(value):
-        raise ValueError(f"{name} 는 1 이상의 정수나 None 이어야 한다")
+def _optional_int(value, name, low=1):
+    if value is not None and not _is_int(value, low):
+        raise ValueError(f"{name} 는 {low} 이상의 정수나 None 이어야 한다")
     return value
 
 
@@ -397,7 +397,7 @@ def _given(materials):
         raise ValueError("local_path_found 는 참/거짓이나 None 이어야 한다")
     return _Given(_clean(materials.must_include, "must_include"), _clean(materials.user_sentences, "user_sentences"), materials.experience_given, _clean(materials.core_keywords, "core_keywords"), styles,
                   tuple(_trim_other(item) for item in others),
-                  thresholds, months, today, materials.local_path_found, _optional_int(materials.length_min, "length_min"), _optional_int(materials.length_max, "length_max"), _optional_int(materials.chars, "chars"),
+                  thresholds, months, today, materials.local_path_found, _optional_int(materials.length_min, "length_min"), _optional_int(materials.length_max, "length_max"), _optional_int(materials.chars, "chars", 0),
                   _optional_int(materials.paragraph_max_chars, "paragraph_max_chars"), _optional_int(materials.title_max_chars, "title_max_chars"))
 
 
@@ -522,8 +522,14 @@ def _unknown(metric, reason, *, measured=(), basis=(), notes=()):
     return MetricResult(metric, STATE_UNKNOWN, LEVEL_NONE, reason, 0, (), tuple(measured), tuple(basis), tuple(notes))
 
 
+def _unify_line_ends(text):
+    """줄 끝을 모두 LF 로 — CRLF(윈도 편집기)·CR(옛 Mac)도 같은 글로 읽는다(기존 비슷함 검사가 문단을 `\\n` 으로만 가르는 일 등이 줄 끝 때문에 달라지지 않게). 보이지 않는 글자는 세지 않으므로 글자 수는 같다."""
+    return text.replace("\r\n", "\n").replace("\r", "\n") if "\r" in text else text
+
+
 class _Context:
     def __init__(self, title, body, kind, profile, given):
+        title, body = _unify_line_ends(title), _unify_line_ends(body)
         self.raw_title, self.raw_body, self.kind, self.profile, self.given = title, body, kind, profile, given
         body_too_long, title_too_long = len(body) > _garbage.MAX_SCAN_CHARS, len(title) > _garbage.MAX_SCAN_CHARS
         self.title = title if title_too_long else _trim_marks(title)          # 정규화하는 기존 검사에는 이 글을 넘긴다 — 길이를 재는 곳(분량·문단·제목 글자 수)은 `raw_*` 로 잰다(`_trim_marks` 설명)
