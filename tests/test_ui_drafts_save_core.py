@@ -119,7 +119,7 @@ class SaveStateTest(unittest.TestCase):
         normal = view["normal"]
         self.assertTrue(controller.can_save)
         self.assertEqual(controller.save_state(), "unsaved")
-        self.assertEqual([button["key"] for button in normal["actions"]["buttons"]], ["save", "title", "body", "all", "open"])
+        self.assertEqual([button["key"] for button in normal["actions"]["buttons"]], ["save", "title", "body", "all", "bridge", "open"])        # 의도적 갱신(BRIDGE, D-1070): `글 검토로 보내기`(bridge) 가 `open` 앞에 더해졌다
         self.assertEqual(normal["actions"]["buttons"][0]["kind"], "secondary")
         self.assertEqual([button["kind"] for button in normal["actions"]["buttons"]].count("primary"), 1, "화면의 주요 단추는 하나 — 전체 복사")
         self.assertEqual(normal["save"]["state"], "unsaved")
@@ -136,7 +136,7 @@ class SaveStateTest(unittest.TestCase):
         controller = made()
         view = controller.view()
         self.assertFalse(controller.can_save)
-        self.assertEqual([button["key"] for button in view["normal"]["actions"]["buttons"]], ["title", "body", "all", "open"])
+        self.assertEqual([button["key"] for button in view["normal"]["actions"]["buttons"]], ["title", "body", "all", "bridge", "open"])        # 의도적 갱신(BRIDGE, D-1070): 저장 기능이 없는 공급자에도 `글 검토로 보내기`(bridge) 는 있다 — 글 검토로 옮기는 일이지 초안 저장이 아니다
         self.assertNotIn("save", view["normal"])
         self.assertNotIn("save_text", view["normal"]["editor"])
         self.assertNotIn("saved_list", view)

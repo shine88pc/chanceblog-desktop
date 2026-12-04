@@ -80,7 +80,7 @@ class ScreenTest(SaveBase):
     def test_the_save_button_is_first_in_the_action_row_and_the_status_is_text_below_the_editor(self):
         window = self.drafted(drafts_provider=provider())
         ui = self.ui(window)
-        self.assertEqual(list(ui.actions), ["save", "title", "body", "all", "open"])
+        self.assertEqual(list(ui.actions), ["save", "title", "body", "all", "bridge", "open"])        # 의도적 갱신(BRIDGE, D-1070): 행동 줄에 `글 검토로 보내기`(bridge) 가 `open` 앞에 더해졌다
         self.assertEqual(ui.actions["save"].text(), T["drf_save"])
         self.assertEqual(ui.actions["save"].accessibleName(), T["drf_save_a11y"])
         self.assertEqual(self.saved_status(window), T["drf_state_unsaved"])
@@ -92,7 +92,7 @@ class ScreenTest(SaveBase):
     def test_without_a_saving_provider_there_is_no_save_button_and_no_status(self):
         window = self.drafted(drafts_provider=drafts.FakeDraftsProvider(lambda: CATALOG))
         ui = self.ui(window)
-        self.assertEqual(list(ui.actions), ["title", "body", "all", "open"])
+        self.assertEqual(list(ui.actions), ["title", "body", "all", "bridge", "open"])        # 의도적 갱신(BRIDGE, D-1070): 저장 기능이 없어도 `글 검토로 보내기`(bridge) 는 있다
         self.assertIsNone(ui.save_status)
         self.assertIsNone(ui.saved_list)
 

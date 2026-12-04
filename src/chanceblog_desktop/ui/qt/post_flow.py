@@ -63,14 +63,16 @@ class PostFlowMixin:
         self.render()
         return True
 
-    def post_open(self, project_id):
-        """글 줄을 눌러 상세를 연다(읽기뿐 — 글을 읽는 동안 '읽는 중' 이 보인다)."""
-        status, _job = self.state.posts.start_open(project_id, **self.post_detail_bridge.callbacks())
+    def post_open(self, project_id, *, known=False):
+        """글 줄을 눌러 상세를 연다(읽기뿐 — 글을 읽는 동안 '읽는 중' 이 보인다). `known` — 번호를 서비스가 방금 알려 준 글(`그 글 열기`)이라 화면의 목록에 없어도 읽는다. 열 수 없으면 말없이 넘어가지 않고 한 줄로 알린다."""
+        status, _job = self.state.posts.start_open(project_id, known=known, **self.post_detail_bridge.callbacks())
         if status == "started":
             self.render()
             self._restore_focus("post:back")
         elif status == "busy":
             self.notify(T["load_busy"])
+        else:
+            self.notify(T["post_detail_error_title"])                                  # 목록에 없거나 읽을 수 없는 글(`unknown`) — 말없이 아무것도 안 여는 길이 없다(BRIDGE 고침 R1)
 
     def post_close(self):
         posts = self.state.posts
@@ -145,6 +147,47 @@ class PostFlowMixin:
         form.refresh()
         form.focus_start()
         return form
+
+    def _post_open_bridge(self, title, body):
+        """초안 화면에서 온 글로 글 가져오기 대화를 연다(BRIDGE, D-1070) — 제목·본문이 미리 채워져 있고 안내 한 줄('초안 화면에서 보낸 글이에요 …')이 보인다. 열 수 없으면(다른 대화가 열려 있거나 그 사이 쓰기가 시작됐다) 안내만 한다.
+        `go('posts', arrive=…)` 가 화면을 옮겨 그린 뒤에 부른다."""
+        posts = self.state.posts
+        if self.dialog.is_open or not posts.open_bridge():
+            self.notify(T["post_busy"])
+            return None
+        form = ImportDialog(self, posts)
+        self.post_import_form = form
+        self._post_present(form, T["post_im_title"], self._post_import_discard)
+        form.fill(title, body)
+        form.refresh()
+        form.focus_start()
+        return form
+
+    def post_practice(self):
+        """`연습용 글 만들기`(BRIDGE, D-1070) — 글 검토 목록의 보조 단추. 대화 없이 고정 연습 글 하나를 **실제 가져오기 서비스**로 만들고 끝나면 그 글의 상세를 보인다. 쓰기 열쇠가 하나라 연타해도 글은 하나다(둘째 누름은 `busy` 안내)."""
+        if self.dialog.is_open:
+            return None
+        status, _job = self.state.posts.start_practice(**self.posts_write_bridge.callbacks())
+        self._post_start_notice(status)
+        return status
+
+    def post_import_open_same(self):
+        """확인 줄의 `그 글 열기` — 이미 있는 같은 글의 상세를 연다(새 글은 만들지 않는다). 가져오기 대화는 닫힌다. 그 글이 화면의 목록에 없어도(목록이 낡았거나 읽지 못했다) 서비스가 알려 준 번호로 연다 —
+        열지 못하면 까닭을 알린다(말없이 창만 닫지 않는다)."""
+        if self._post_import_live() is None:
+            return None
+        project_id = self.state.posts.open_same_post()
+        if project_id is None:
+            return None
+        self.close_dialog()                                                           # 정리 훅이 칸을 비운다
+        self.post_open(project_id, known=True)                                        # 서비스가 알려 준 번호다 — 화면의 목록에 있는지는 보지 않는다(낡았거나 읽지 못한 목록 때문에 말없이 창만 닫지 않는다)
+        return project_id
+
+    def post_import_again(self):
+        """확인 줄의 `그래도 새 글로 가져오기` — 같은 글 검사를 건너뛰고 이번에는 가져온다(막지 않는다 — 일부러 하나 더 만들 수 있다)."""
+        if self._post_import_live() is None or not self.state.posts.again_import():
+            return None
+        return self.post_import_start()
 
     def _post_import_discard(self):
         """대화상자가 닫히거나 바뀔 때 — 제목·본문 칸을 비우고(되돌리기 기록까지) 컨트롤러의 대화 상태를 닫는다. 여러 번 불러도 같다."""
@@ -753,6 +796,13 @@ class PostFlowMixin:
 
     def _show_posts_written(self, outcome):
         todo = self.state.posts.apply_write_ok(outcome)
+        if outcome.kind == "same":                                                    # 같은 글이 이미 있다 — 새 글은 만들지 않았다. 대화는 그대로 두고 확인 줄(`그 글 열기`·`그래도 새 글로 가져오기`)만 보인다(BRIDGE, D-1070)
+            self._render_posts()
+            form = self._post_import_live()
+            if form is not None:
+                form.refresh()
+                form.focus_same()
+            return
         self._post_close_finished_forms()                                             # 가져왔다·검토를 시작했다 — 대화를 닫고(정리 훅이 칸을 비운다) 그 글의 상세를 보인다
         if todo.get("reload_list"):
             self.state.posts.start_load(**self.posts_bridge.callbacks())

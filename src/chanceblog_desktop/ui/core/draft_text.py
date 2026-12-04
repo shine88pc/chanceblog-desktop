@@ -169,4 +169,8 @@ DRAFT_T = {
     "drf_choice_save": "저장", "drf_choice_stay": "계속 고치기",
     "drf_choice_discard_leave": "저장 안 하고 나가기", "drf_choice_discard_close": "저장 안 하고 닫기",
     "drf_savefail_leave_title": "저장하지 못했어요", "drf_savefail_leave_tail": "그래도 나가면 고친 내용이 사라져요. 계속 고치면서 다시 저장할 수도 있어요.",
+    # ---- 초안 → 글 검토 다리(BRIDGE, 결정 D-1070) — 아래 행동 줄의 `글 검토로 보내기` ----
+    "drf_bridge": "글 검토로 보내기", "drf_bridge_a11y": "초안을 글 검토로 보내기",
+    "drf_bridge_tip": "이 초안의 제목과 본문이 채워진 가져오기 창을 글 검토에서 열어요. 다시 붙여 넣지 않아도 돼요. 아직 어디에도 올리지 않아요.",
+    "drf_bridge_why_making": "새 초안을 만드는 동안에는 보낼 수 없어요.",
 }

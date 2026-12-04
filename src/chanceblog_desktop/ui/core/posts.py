@@ -164,6 +164,7 @@ class ImportRequest:
     kind: str
     title: str = field(repr=False)
     body: str = field(repr=False)
+    check_same: bool = False                                 # 참이면(초안 화면의 `글 검토로 보내기` 가 연 가져오기 대화 — BRIDGE, D-1070) 같은 제목·같은 본문의 글이 이미 있을 때 새 글을 만들지 않고 `same` 결과를 돌려준다. 그 밖의 가져오기는 예전 그대로다
 
 
 @dataclass(frozen=True)
@@ -256,11 +257,12 @@ class BodyMeasure:
 
 @dataclass(frozen=True)
 class PostOutcome:
-    kind: str                                                # imported · reviewed · approved · revoked · copied · uncopied · recorded · edited · file
+    kind: str                                                # imported · reviewed · approved · revoked · copied · uncopied · recorded · edited · file · same(새 글을 만들지 않았다 — 같은 제목·같은 본문의 글이 이미 있다, BRIDGE D-1070)
     detail: object = None                                    # PostDetail — 일을 마친 뒤의 글 모습
     review: object = None                                    # ReviewReport (reviewed)
     file: object = None                                      # ImportFile (file)
     edit: object = None                                      # EditResult (edited — 글 고치기를 저장했다, POSTEDIT D-1060)
+    same: object = None                                      # PostRow (same) — 이미 있는 같은 제목·같은 본문의 글 줄
 
 
 class PostsProvider:

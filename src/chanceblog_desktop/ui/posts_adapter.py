@@ -34,6 +34,7 @@ from .core.posts import (NAVER_PLATFORMS, PAGES, PLATFORMS, BodyMeasure, EditRes
                          SimilarityInfo)
 from .core.text import T
 
+SAME_CHECK_MAX = 20                                                            # 같은 글 검사(`_same_post`)가 본문까지 읽어 견주는 같은 제목 글의 최대 편수(가장 최근 것부터) — 같은 제목이 아주 많아도 한 번의 가져오기가 느려지지 않게
 KIND_OF_CODE = {"CONTENT_INVALID": "input", "CONFIRMATION_REQUIRED": "input", "CHECK_FAILED": "check", "SECRET_SHAPE_FOUND": "secret", "CONTENT_NOT_FOUND": "notfound", "STATUS_TRANSITION_INVALID": "state",
                 "NAVER_SIMILARITY_HIGH": "similarity", "NAVER_PROFILE_MISSING": "profile", "STORE_LOCKED": "locked", "STORE_CONFLICT": "stale", "DISK_FULL": "disk", "FILE_WRITE_FAILED": "io", "FILE_IN_USE": "io",
                 "FILE_PATH_TOO_LONG": "io", "DATA_DIR_UNSAFE": "io", "STORE_RECOVERY_PENDING": "io", "MIGRATION_BLOCKED": "io", "MIGRATION_FAILED": "io", "STORE_CORRUPT": "corrupt", "SETTINGS_INVALID": "corrupt",
@@ -206,11 +207,38 @@ class ServicePostsProvider(PostsProvider):
         except AppError as error:
             raise failure_of(error, action=action) from None
 
+    def _same_post(self, ctx, title, body):
+        """초안 화면에서 보낸 글(`ImportRequest.check_same`)과 **제목·본문이 모두 같은 글**이 이미 있나 → 그 글의 줄(`PostRow`) 또는 None(BRIDGE, D-1070). 읽기 전용 컨텍스트로 제목이 같은 글만(가장 최근 것부터 `SAME_CHECK_MAX` 편까지)
+        본문을 읽어 견준다 — 파일도 폴더도 만들지 않고 새 서비스 함수도 부르지 않는다(이미 쓰는 `list_projects`·`show_project`). **막는 검사가 아니다**: 읽다가 오류가 나면 같은 글이 없는 것으로 보고 가져오기를 이어 간다."""
+        wanted = rules.title_key(title)
+        if not wanted:
+            return None
+        reading = ctx.reading_only()
+        try:
+            rows = project_service.list_projects(reading)
+        except AppError:
+            return None
+        found = sorted((row for row in rows if not row.error and rules.title_key(row.title) == wanted), key=lambda row: (str(row.updated_at), row.project_id), reverse=True)
+        for row in found[:SAME_CHECK_MAX]:
+            try:
+                view = project_service.show_project(reading, row.project_id)
+            except AppError:
+                continue
+            if rules.same_content(title, body, view.title, view.source_content):
+                return _row(row)
+        return None
+
     def import_post(self, request, progress, cancelled):
         ctx = self._context("import")
         title = request.title.strip()
         try:
             own_posts.check_pasted_text(request.body)                              # 파일과 같은 한도(10만 자·NUL·빈 글) — 같은 고정 문장
+            if request.check_same and request.kind != "html":                      # 초안 화면에서 보낸 글만 — 같은 글이 이미 있으면 새 글을 만들지 않고 알린다(고쳐 쓴 글·붙여 넣은 글·복제는 예전 그대로)
+                same = self._same_post(ctx, title, request.body)
+                if cancelled():
+                    raise JobCancelled()
+                if same is not None:
+                    return PostOutcome("same", same=same)
             view = project_service.import_html(ctx, title, request.body) if request.kind == "html" else project_service.new_project(ctx, title, request.body)
         except AppError as error:
             if str(error.slots.get("항목", "")).startswith(own_posts.SUBJECT):
