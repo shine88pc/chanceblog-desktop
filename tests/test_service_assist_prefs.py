@@ -1,0 +1,330 @@
+"""AI 글쓰기 길 설정 값 셋 저장 시험 — `service/assist_prefs.py` (AI-1c, 결정 D-1130 이후). 접속·Qt 없음 — 임시 데이터 폴더만 쓴다.
+
+지키는 것:
+  · 파일은 `assist_prefs.json` 하나이고 모양이 `{schema, on, mode, ask}` 뿐이다. 설정 파일(`settings.json`)은 건드리지 않는다(칸을 더하면 옛 앱이 깨짐으로 읽는다).
+  · 읽기는 실패 닫힘 — 없음·깨짐·너무 큼·모양 틀림·새 판은 기본값 셋, 칸 하나가 틀리면 그 칸만 기본값, 읽기가 파일을 고치지 않는다(변조 표).
+  · 쓰기는 먼저 읽고 바뀐 칸만 갈아 끼우며 원자적이다 — 쓰다 끊기면 옛 파일이 남고 임시 파일이 남지 않는다. 같은 값은 쓰지 않는다. 새 판·깨진 옛 파일은 `.bak` 으로 옮겨 둔다(다운그레이드).
+  · 새 값이 맞지 않으면 저장하지 않고 종류뿐인 예외를 낸다 — 프롬프트의 비밀 모양(전각 포함)·300자 초과·모르는 방식·글 아님. 원문은 예외 글·`repr`·파일 이름 어디에도 없다.
+  · 소스는 `ui`·`assist`·`content` 를 가져오지 않고 상수가 쓰는 쪽(`assist/request.MAX_ASK_CHARS`·`content/quality.MODES`)과 같으며, `Workspace` 에 새 칸이 없고 백업에 담기지 않는다(알려진 한계).
+모든 글은 지어낸 예시다.
+"""
+import ast
+import errno
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import quality_samples as S
+
+from chanceblog_desktop.assist import request
+from chanceblog_desktop.content import quality
+from chanceblog_desktop.errors import AppError
+from chanceblog_desktop.service import assist_prefs as ap
+from chanceblog_desktop.service import context
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "src" / "chanceblog_desktop" / "service" / "assist_prefs.py"
+CANARY = S.CANARY_USER
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.path = ap.prefs_path(self.root)
+
+    def put(self, data):
+        """파일 내용을 바이트 그대로 둔다(윈도의 줄바꿈 바꿔 쓰기에 흔들리지 않게) — 글·바이트·JSON 으로 만들 값을 받는다."""
+        raw = data if isinstance(data, bytes) else (data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)).encode("utf-8")
+        self.path.write_bytes(raw)
+
+    def stored(self, **changes):
+        base = {"schema": 1, "on": True, "mode": "length", "ask": "소제목을 더 늘려 주세요"}
+        base.update(changes)
+        return base
+
+    def files(self):
+        return sorted(item.name for item in self.root.iterdir())
+
+
+class DefaultsTest(Base):
+    def test_no_file_means_the_defaults_and_reading_creates_nothing(self):
+        self.assertEqual(ap.read(self.path), ap.Prefs(False, "auto", ""))
+        self.assertEqual(ap.read(self.path), ap.DEFAULTS)
+        self.assertEqual(self.files(), [])
+
+    def test_the_path_is_one_file_in_the_data_folder_and_workspace_has_no_new_member(self):
+        self.assertEqual(self.path, self.root / "assist_prefs.json")
+        self.assertEqual(ap.prefs_path(context.Workspace(self.root)), self.path)
+        self.assertEqual(ap.prefs_path(str(self.root)), self.path)
+        members = {name for name in dir(context.Workspace) if not name.startswith("_")}
+        self.assertFalse(any("assist" in name or "prefs" in name for name in members))
+
+    def test_the_constants_match_the_sides_that_decide_them(self):
+        self.assertEqual(ap.MAX_ASK_CHARS, request.MAX_ASK_CHARS)
+        self.assertEqual(ap.MODES, tuple(quality.MODES))
+        self.assertEqual(ap.DEFAULT_MODE, quality.MODE_AUTO)
+        self.assertEqual(ap.SCHEMA, 1)
+        self.assertEqual(ap.KEYS, {"schema", "on", "mode", "ask"})
+
+    def test_the_decided_defaults(self):
+        self.assertFalse(ap.DEFAULTS.on)
+        self.assertEqual((ap.DEFAULTS.mode, ap.DEFAULTS.ask), ("auto", ""))
+
+
+class RoundTripTest(Base):
+    def test_every_value_comes_back_as_saved_and_the_file_has_exactly_the_four_keys(self):
+        for on, mode, ask in ((True, "length", "소제목을 더 늘려 주세요"), (False, "title", ""), (True, "structure", "여러 줄\n프롬프트\n둘째 줄"), (True, "intro", "가" * 300), (False, "auto", "탭\t과 따옴표 \" ' 와 역슬래시 \\")):
+            saved = ap.save(self.path, on=on, mode=mode, ask=ask)
+            self.assertEqual(saved, ap.Prefs(on, mode, ask))
+            self.assertEqual(ap.read(self.path), saved)
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            self.assertEqual(set(data), {"schema", "on", "mode", "ask"})
+            self.assertEqual(data, {"schema": 1, "on": on, "mode": mode, "ask": ask})
+        self.assertEqual(self.files(), ["assist_prefs.json"])               # 임시 파일이 남지 않는다
+
+    def test_a_value_not_given_keeps_what_is_stored(self):
+        ap.save(self.path, on=True, mode="intro", ask="앞 문단을 다시 써 주세요")
+        ap.save(self.path, on=False)
+        self.assertEqual(ap.read(self.path), ap.Prefs(False, "intro", "앞 문단을 다시 써 주세요"))
+        ap.save(self.path, mode="title")
+        self.assertEqual(ap.read(self.path), ap.Prefs(False, "title", "앞 문단을 다시 써 주세요"))
+        ap.save(self.path, ask="")
+        self.assertEqual(ap.read(self.path), ap.Prefs(False, "title", ""))
+
+    def test_saving_from_a_missing_file_fills_the_other_values_with_the_defaults(self):
+        self.assertEqual(ap.save(self.path, on=True), ap.Prefs(True, "auto", ""))
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")), {"schema": 1, "on": True, "mode": "auto", "ask": ""})
+
+    def test_the_same_value_again_does_not_write_the_file(self):
+        ap.save(self.path, on=True, mode="length", ask="같은 값")
+        with mock.patch.object(ap, "write_json", wraps=ap.write_json) as writer:
+            ap.save(self.path, on=True)
+            ap.save(self.path, mode="length", ask="같은 값")
+            ap.save(self.path)
+            self.assertEqual(writer.call_count, 0)
+            ap.save(self.path, ask="다른 값")
+            self.assertEqual(writer.call_count, 1)
+
+    def test_the_settings_file_is_never_touched(self):
+        settings = self.root / "settings.json"
+        settings.write_text(json.dumps({"schema": 1, "repo_path": "", "naver_profiles": {}}), encoding="utf-8")
+        before = settings.read_bytes()
+        ap.save(self.path, on=True, mode="title", ask="저장")
+        ap.read(self.path)
+        self.assertEqual(settings.read_bytes(), before)
+        self.assertEqual(context.Settings(settings).repo_path(), "")                    # 옛 앱이 설정을 그대로 읽는다
+
+
+class TamperTest(Base):
+    def snapshot(self):
+        return {item.name: item.read_bytes() for item in self.root.iterdir() if item.is_file()}
+
+    def test_unreadable_or_misshaped_files_read_as_the_defaults_and_stay_as_they_are(self):
+        bad = {
+            "empty": "", "spaces": "   \n", "not_json": "이건 JSON 이 아니다", "truncated": '{"schema": 1, "on": tr', "list": "[1, 2]", "string": '"가"', "number": "3", "null": "null",
+            "missing_key": json.dumps({"schema": 1, "on": True, "mode": "length"}), "extra_key": json.dumps(self.stored(extra=1)), "other_key": json.dumps({"schema": 1, "enabled": True, "mode": "auto", "ask": ""}),
+            "schema_zero": json.dumps(self.stored(schema=0)), "schema_two": json.dumps(self.stored(schema=2)), "schema_text": json.dumps(self.stored(schema="1")), "schema_bool": json.dumps(self.stored(schema=True)),
+            "schema_float": json.dumps(self.stored(schema=1.0)), "schema_null": json.dumps(self.stored(schema=None)), "bom": "﻿" + json.dumps(self.stored()), "deep": "[" * 5000,
+            "garbage_bytes": b"\xff\xfe\x00\x01\x80\x81", "nul": json.dumps(self.stored()) + "\x00", "huge": json.dumps(self.stored(ask="가" * (ap.MAX_FILE_BYTES + 10))),
+        }
+        for name, content in bad.items():
+            with self.subTest(case=name):
+                self.put(content)
+                before = self.snapshot()
+                self.assertEqual(ap.read(self.path), ap.DEFAULTS)
+                self.assertEqual(self.snapshot(), before)                                          # 읽기는 파일을 고치지 않고 `.bak` 도 만들지 않는다
+
+    def test_a_directory_in_the_place_of_the_file_reads_as_the_defaults(self):
+        self.path.mkdir()
+        self.assertEqual(ap.read(self.path), ap.DEFAULTS)
+
+    def test_one_wrong_value_falls_back_alone_and_the_others_stay(self):
+        cases = (
+            (self.stored(on="true"), ap.Prefs(False, "length", "소제목을 더 늘려 주세요")), (self.stored(on=1), ap.Prefs(False, "length", "소제목을 더 늘려 주세요")),
+            (self.stored(on=None), ap.Prefs(False, "length", "소제목을 더 늘려 주세요")),
+            (self.stored(mode="other"), ap.Prefs(True, "auto", "소제목을 더 늘려 주세요")), (self.stored(mode=3), ap.Prefs(True, "auto", "소제목을 더 늘려 주세요")),
+            (self.stored(mode="Length"), ap.Prefs(True, "auto", "소제목을 더 늘려 주세요")), (self.stored(mode=["length"]), ap.Prefs(True, "auto", "소제목을 더 늘려 주세요")),
+            (self.stored(mode="length "), ap.Prefs(True, "auto", "소제목을 더 늘려 주세요")),
+            (self.stored(ask=5), ap.Prefs(True, "length", "")), (self.stored(ask=None), ap.Prefs(True, "length", "")), (self.stored(ask=["가"]), ap.Prefs(True, "length", "")),
+            (self.stored(ask="가" * 301), ap.Prefs(True, "length", "")), (self.stored(ask="가" * 300), ap.Prefs(True, "length", "가" * 300)),
+            (self.stored(on="x", mode="y", ask=7), ap.DEFAULTS),
+        )
+        for data, expected in cases:
+            with self.subTest(data=json.dumps(data, ensure_ascii=False)[:60]):
+                self.put(data)
+                before = self.snapshot()
+                self.assertEqual(ap.read(self.path), expected)
+                self.assertEqual(self.snapshot(), before)
+
+    def test_a_secret_shaped_prompt_in_the_file_is_dropped_alone_and_never_comes_back(self):
+        shapes = (S.fake_token(), "참고 " + S.fake_token(), S.fake_aws_key(), S.fake_named_secret(), "토큰 " + "Ab3" * 12, S.fake_token().translate({ord(c): ord(c) + 0xFEE0 for c in "ghpAb3"}))
+        for secret in shapes:
+            with self.subTest(shape=secret[:6]):
+                self.put(self.stored(ask=secret))
+                self.assertEqual(ap.read(self.path), ap.Prefs(True, "length", ""))
+
+    def test_the_stored_values_never_leak_into_the_repr_of_the_result(self):
+        self.put(self.stored(ask=CANARY))
+        self.assertNotIn("카나리아", repr(ap.read(self.path)))
+        self.assertNotIn("카나리아", str(ap.read(self.path)))
+        self.assertIn("ask_chars=", repr(ap.read(self.path)))
+
+
+class DowngradeTest(Base):
+    def test_a_file_a_newer_app_wrote_is_read_as_the_defaults_and_kept_as_bak_when_this_app_saves(self):
+        newer = {"schema": 2, "on": True, "mode": "length", "ask": "새 앱의 값", "future": {"x": 1}}
+        self.put(newer)
+        self.assertEqual(ap.read(self.path), ap.DEFAULTS)
+        saved = ap.save(self.path, on=True)
+        self.assertEqual(saved, ap.Prefs(True, "auto", ""))
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")), {"schema": 1, "on": True, "mode": "auto", "ask": ""})
+        self.assertEqual(json.loads((self.root / "assist_prefs.json.bak").read_text(encoding="utf-8")), newer)
+
+    def test_a_broken_file_is_kept_as_bak_too_and_the_next_save_works(self):
+        self.put("깨진 글")
+        ap.save(self.path, mode="intro")
+        self.assertEqual((self.root / "assist_prefs.json.bak").read_text(encoding="utf-8"), "깨진 글")
+        self.assertEqual(ap.read(self.path), ap.Prefs(False, "intro", ""))
+        ap.save(self.path, ask="다시 저장")
+        self.assertEqual(ap.read(self.path), ap.Prefs(False, "intro", "다시 저장"))
+        self.assertEqual(self.files(), ["assist_prefs.json", "assist_prefs.json.bak"])
+
+    def test_a_good_file_makes_no_bak_copy(self):
+        ap.save(self.path, on=True)
+        ap.save(self.path, on=False)
+        self.assertEqual(self.files(), ["assist_prefs.json"])
+
+
+class RefusalTest(Base):
+    def refused(self, **values):
+        with self.assertRaises(ap.PrefsRefused) as caught:
+            ap.save(self.path, **values)
+        return caught.exception
+
+    def test_values_that_do_not_fit_are_refused_by_kind_and_nothing_is_written(self):
+        ap.save(self.path, on=True, mode="length", ask="처음 값")
+        before = self.path.read_bytes()
+        cases = (
+            (dict(on="true"), ap.REFUSE_SHAPE), (dict(on=1), ap.REFUSE_SHAPE), (dict(mode="other"), ap.REFUSE_MODE), (dict(mode="Auto"), ap.REFUSE_MODE), (dict(mode=3), ap.REFUSE_SHAPE),
+            (dict(ask=5), ap.REFUSE_SHAPE), (dict(ask=b"x"), ap.REFUSE_SHAPE), (dict(ask="가" * 301), ap.REFUSE_TOO_LONG), (dict(ask="\ud800"), ap.REFUSE_SHAPE),
+            (dict(ask=S.fake_token()), ap.REFUSE_SECRET), (dict(ask="내용 " + S.fake_aws_key()), ap.REFUSE_SECRET), (dict(ask=S.fake_named_secret()), ap.REFUSE_SECRET),
+            (dict(ask="Ａｂ３" * 12), ap.REFUSE_SECRET), (dict(on=True, mode="bad", ask="정상"), ap.REFUSE_MODE),
+        )
+        for values, kind in cases:
+            with self.subTest(values=repr(values)[:40]):
+                self.assertEqual(self.refused(**values).kind, kind)
+                self.assertEqual(self.path.read_bytes(), before)
+                self.assertEqual(self.files(), ["assist_prefs.json"])
+
+    def test_the_refusal_text_is_fixed_and_never_holds_the_value(self):
+        for value in (CANARY + S.fake_token(), CANARY * 20):
+            error = self.refused(ask=value)
+            self.assertNotIn("카나리아", str(error))
+            self.assertNotIn("카나리아", repr(error))
+            self.assertNotIn("카나리아", repr(error.args))
+            self.assertIn(error.kind, ap.REFUSE_KINDS)
+        self.assertEqual(sorted(ap._REFUSE_TEXT), sorted(ap.REFUSE_KINDS))
+        self.assertEqual(ap.PrefsRefused("other").kind, ap.REFUSE_SHAPE)
+
+    def test_a_refusal_is_a_value_error_so_a_caller_that_expects_bad_input_catches_it(self):
+        self.assertTrue(issubclass(ap.PrefsRefused, ValueError))
+
+    def test_secret_like_sees_the_shapes_the_request_side_sees_and_folds_full_width(self):
+        for secret in (S.fake_token(), S.fake_aws_key(), S.fake_named_secret(), "a1" * 15, "Ａｂ３" * 12):
+            self.assertTrue(ap.secret_like(secret), secret[:8])
+        for fine in ("", "소제목을 더 늘려 주세요", "첫 문단을 부드럽게 다시 써 주세요", "제목 후보 셋", "여러 줄\n프롬프트"):
+            self.assertFalse(ap.secret_like(fine), fine)
+
+    def test_a_check_that_blows_up_counts_as_a_secret(self):
+        with mock.patch.object(ap.scan, "scan_secrets", side_effect=RuntimeError("boom")):
+            self.assertTrue(ap.secret_like("평범한 글"))
+            self.assertEqual(self.refused(ask="평범한 글").kind, ap.REFUSE_SECRET)
+        with mock.patch.object(ap.shape, "looks_secret", side_effect=RuntimeError("boom")):
+            self.assertTrue(ap.secret_like("평범한 글"))
+
+
+class AtomicWriteTest(Base):
+    def test_a_write_that_dies_midway_leaves_the_old_file_and_no_temp_file(self):
+        ap.save(self.path, on=True, mode="length", ask="옛 값")
+        before = self.path.read_bytes()
+        with mock.patch.object(context.os, "replace", side_effect=OSError(errno.EIO, "입출력 오류")):
+            with self.assertRaises(AppError) as caught:
+                ap.save(self.path, ask="새 값")
+        self.assertEqual(caught.exception.code, "FILE_WRITE_FAILED")
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.files(), ["assist_prefs.json"])
+        self.assertEqual(ap.read(self.path), ap.Prefs(True, "length", "옛 값"))
+
+    def test_a_full_disk_is_the_disk_full_error_and_the_old_file_stays(self):
+        ap.save(self.path, on=True)
+        before = self.path.read_bytes()
+        with mock.patch.object(context.os, "write", side_effect=OSError(errno.ENOSPC, "No space")):
+            with self.assertRaises(AppError) as caught:
+                ap.save(self.path, mode="title")
+        self.assertEqual(caught.exception.code, "DISK_FULL")
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.files(), ["assist_prefs.json"])
+
+    def test_the_data_folder_is_created_when_missing_and_no_other_file_appears(self):
+        deeper = self.root / "새 폴더" / "데이터"
+        path = ap.prefs_path(deeper)
+        ap.save(path, on=True)
+        self.assertEqual(sorted(item.name for item in deeper.iterdir()), ["assist_prefs.json"])
+
+    def test_the_file_is_small_utf8_json_with_a_trailing_newline(self):
+        ap.save(self.path, on=True, mode="structure", ask="가" * 300)
+        raw = self.path.read_bytes()
+        self.assertTrue(raw.endswith(b"\n"))
+        self.assertLess(len(raw), ap.MAX_FILE_BYTES // 2)
+        self.assertEqual(json.loads(raw.decode("utf-8"))["ask"], "가" * 300)
+        self.assertEqual(ap.read(self.path).ask, "가" * 300)
+
+
+class SourceTest(unittest.TestCase):
+    def tree(self):
+        return ast.parse(SOURCE.read_text(encoding="utf-8"))
+
+    def test_the_source_imports_no_screen_assistant_or_content_package(self):
+        found = []
+        for node in ast.walk(self.tree()):
+            if isinstance(node, ast.ImportFrom):
+                found.append(("." * node.level) + (node.module or ""))
+            elif isinstance(node, ast.Import):
+                found += [item.name for item in node.names]
+        self.assertEqual(sorted(found), ["..security", ".context", "__future__", "dataclasses", "json", "pathlib", "unicodedata"])
+
+    def test_the_source_has_no_log_print_network_clock_or_closed_switch_name(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        for word in ("print(", "logging", "log.", "socket", "urllib", "subprocess", "datetime", "time.", "random", "NET_AI_ASSIST", "ai_assist", "go(", "QTimer", "environ", "getenv"):
+            self.assertNotIn(word, source, word)
+
+    def test_the_public_names_are_exactly_the_ones_listed_in_all(self):
+        public = set()
+        for node in self.tree().body:
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and not node.name.startswith("_"):
+                public.add(node.name)
+            elif isinstance(node, ast.Assign):
+                for target in node.targets:
+                    names = [target] if isinstance(target, ast.Name) else list(getattr(target, "elts", ()))
+                    public |= {item.id for item in names if isinstance(item, ast.Name) and not item.id.startswith("_") and item.id != "__all__"}
+        self.assertEqual(public, set(ap.__all__))
+        for name in ap.__all__:
+            self.assertTrue(hasattr(ap, name), name)
+
+
+class OutsideBackupTest(Base):
+    def test_the_backup_component_list_does_not_name_this_file_so_a_restore_brings_the_check_back_to_off(self):
+        """알려진 한계 — 백업에 담기지 않는다. 담는 쪽으로 바뀌면(저장 형식 변경은 별도 번호) 이 시험이 빨개져 문서와 함께 고치게 한다."""
+        backup_flow = (ROOT / "src" / "chanceblog_desktop" / "service" / "backup_flow.py").read_text(encoding="utf-8")
+        self.assertNotIn("assist_prefs", backup_flow)
+        note = (ROOT / "src" / "chanceblog_desktop" / "security" / "backup_note.py").read_text(encoding="utf-8")
+        self.assertNotIn("assist_prefs", note)
+
+
+if __name__ == "__main__":
+    unittest.main()
