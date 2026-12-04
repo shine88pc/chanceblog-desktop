@@ -802,6 +802,19 @@ class MirrorAndTextTest(unittest.TestCase):
         self.assertEqual(labels, ["클라이언트 ID", "클라이언트 시크릿"])
         self.assertIn(f"‘{save}’ 을 눌러야 해요", T["keyfile_hint"])
         self.assertIn(f"‘{save}’ 을 눌러야 해요", T["keyfile_filled"])
+        # 키 등록 창은 두 단계다 — '파일로 채우기' 단추와 이 두 안내가 사는 첫 화면에는 '취소'·'다음' 뿐이고 '저장' 은 확인 화면(`step == "confirm"`)에 있다. 그래서 안내는 '다음' 을 먼저 말하고 단추 이름은 진짜 단추 글과 같아야 한다
+        following = text.T["keys_reg_next"]
+        self.assertEqual(following, "다음")
+        tail = f"저장은 ‘{following}’ 을 눌러 확인 화면에서 ‘{save}’ 을 눌러야 해요."
+        self.assertTrue(T["keyfile_hint"].endswith(tail), "첫 화면 안내가 '다음' → 확인 화면의 '저장' 을 말한다")
+        self.assertTrue(T["keyfile_filled"].endswith(tail), "채운 뒤 안내도 같다")
+        self.assertTrue(T["keyfile_filled"].startswith("클라이언트 ID와 클라이언트 시크릿 칸을 채웠어요. "), "문서가 글자로 옮겨 적는 앞 문장은 그대로다")
+        self.assertTrue(T["keyfile_hint"].startswith("구글 클라우드에서 내려받은 JSON 파일을 고르면 클라이언트 ID와 클라이언트 시크릿 칸을 대신 채워 드려요. "))
+        from chanceblog_desktop.ui.core import keys_view
+        spec = services.FieldInfo("client_id", "클라이언트 ID", 20, False), services.FieldInfo("client_secret", "클라이언트 시크릿", 8)
+        draft = keys_view.RegisterDraft(services.PurposeInfo("blogger", "Blogger", True, True, 2, "never", False, "not_connected", (), None, False, (services.ProviderInfo("", "Google", 2, False),), spec, False, "", ("영문", "한글")))
+        buttons = draft.vm()["buttons"]
+        self.assertEqual((draft.step, buttons["next"], buttons["save"]["text"], buttons["cancel"], draft.can_save()), ("input", following, save, text.T["keys_reg_cancel"], False), "첫 화면에서는 저장할 수 없고 단추 글이 안내가 부르는 이름과 같다")
         for label in labels:
             self.assertIn(label, T["keyfile_hint"])
             self.assertIn(label, T["keyfile_pick_a11y"])
@@ -866,7 +879,7 @@ class MirrorAndTextTest(unittest.TestCase):
 
     def test_the_dialog_filter_text_is_a_plain_json_filter_and_the_text_module_is_not_yet_merged_into_the_screen_table(self):
         self.assertEqual(T["keyfile_dialog_filter"], "JSON 파일 (*.json)")
-        self.assertTrue(set(T).isdisjoint(text.T) or all(key in text.T for key in T), "B 단계에서 한 번에 합친다 — 반쯤 합쳐진 상태가 없다")
+        self.assertEqual({key: text.T.get(key) for key in T}, dict(T), "B 단계에서 합쳤다 — 키 파일 문구가 화면 문구 표에 키마다 값까지 그대로 들어 있다(반쯤 합쳐진 상태가 없다; 시험 이름은 시험 id 를 지키려고 그대로 둔다 — 'not yet merged' 는 A 단계 때 말이다)")
 
 
 class DocsFactTest(unittest.TestCase):

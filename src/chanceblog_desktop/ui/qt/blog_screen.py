@@ -14,6 +14,7 @@ from ..core import tokens as K
 from ..core.text import T
 from . import components as UI
 from .bars import ActionBar
+from .blog_import import ImportBox
 from .blog_parts import AddCard, FieldView, FormScroll, IgnoreDoubleClick, KindCard, NoticeBar, SlotCard, fold_box
 from .screens import FlowGrid, page_head
 
@@ -29,6 +30,7 @@ class BlogsUi:
         self.bar = None
         self.unsaved = None
         self.first_error = None
+        self.import_slot, self.import_box, self.import_vm = None, None, None              # Blogger 폼의 '내 블로그 가져오기' 자리(위젯 하나)·그 안의 상자·상자가 그려진 뷰모델 — 상자만 그 자리에서 바꾼다(INPUTS-2 B)
 
 
 class BlogsBody(QWidget):
@@ -129,6 +131,51 @@ def _fold(shell, section, part):
                     on_flip=lambda opened: shell.blog_fold(section["key"], opened), spacing=K.SPACE["5"])
 
 
+def _import_box(shell, data):
+    box = ImportBox(data)
+    box.started.connect(shell.blog_import_start)
+    box.picked.connect(shell.blog_import_pick)
+    return box
+
+
+def _import_slot(shell, ui, data):
+    """번호 칸 아래 '내 블로그 가져오기' 자리 — 상자가 이 자리 안에서 바뀐다(목록이 도착하거나 칩을 골랐을 때 폼의 다른 칸을 건드리지 않는다)."""
+    holder = QWidget()
+    holder.slot_key = data["slot"]
+    layout = QVBoxLayout(holder)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(0)
+    ui.import_box, ui.import_vm = _import_box(shell, data), data
+    layout.addWidget(ui.import_box)
+    return holder
+
+
+def update_blogs_import(shell, page, vm):
+    """'내 블로그 가져오기' 상자만 그 자리에서 다시 짠다(치던 글·한글 조합이 사라지지 않게). 돌려주는 값: 참이면 처리했다(바꿨거나 바꿀 것이 없다), 거짓이면 화면을 다시 그려야 한다(상자가 새로 생기거나 사라지거나 다른 슬롯의 상자가 됐다)."""
+    ui = getattr(page, "blogs_ui", None)
+    if ui is None:
+        return True                                                                     # 블로그 관리 화면이 아니다
+    form = vm.get("form") if isinstance(vm, dict) else None
+    data = (form or {}).get("import") or {"visible": False}
+    shown = ui.import_slot is not None
+    if not data["visible"]:
+        return not shown
+    if not shown or form is None or ui.import_slot.slot_key != data["slot"]:
+        return False
+    if data == ui.import_vm:
+        return True                                                                     # 같은 모습이면 그대로 둔다(타자 한 번마다 상자를 다시 짜지 않는다)
+    layout, old = ui.import_slot.layout(), ui.import_box
+    ui.import_box, ui.import_vm = _import_box(shell, data), data
+    layout.addWidget(ui.import_box)
+    ui.import_box.show()                                                                # 새 상자가 바로 '보임' 이어야 곧 이어지는 포커스 복원이 새 칩·단추를 찾는다(레이아웃은 이벤트 루프가 돈 뒤에야 보이게 한다)
+    if old is not None:
+        layout.removeWidget(old)
+        old.hide()
+        old.setParent(None)
+        old.deleteLater()
+    return True
+
+
 def _form(shell, vm, ui):
     form = vm["form"]
     frame, outer = UI.Card((0, 0, 0, 0))
@@ -176,6 +223,9 @@ def _form(shell, vm, ui):
             view.used_suggestion.connect(shell.blog_use_suggestion)
             ui.fields[field["name"]] = view
             holder.addWidget(view)
+            if field["name"] == "blog_ref" and (form.get("import") or {}).get("visible"):          # Blogger 폼에서 로그인한 슬롯·로그인 전 안내 — 번호 칸 바로 아래(스위치가 닫힌 판·다른 종류 폼에는 없다)
+                ui.import_slot = _import_slot(shell, ui, form["import"])
+                holder.addWidget(ui.import_slot)
         body.addLayout(part)
     if form["saving"]:
         body.addWidget(UI.label(form["saving_text"], "sub"))

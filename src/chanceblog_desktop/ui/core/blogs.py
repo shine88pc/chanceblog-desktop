@@ -73,6 +73,7 @@ class BlogsData:
     version: str = VERSION_MISSING                           # 읽은 때의 판 — 쓸 때 되돌려 준다(다른 곳이 먼저 바꿨는지 보려고)
     state: str = "missing"                                   # missing(파일이 없음 — 기본 프로필) · ok
     sample: bool = False
+    site_address: str = ""                                  # 저장소 연결에서 만든 GitHub Pages 공개 주소 제안(없으면 빈 글) — 새 GitHub 블로그 폼이 미리 채우는 값일 뿐이다(INPUTS-2 B, D-1128). 읽기에서만 채우고 쓴 뒤 자료에는 비어 있다
 
     def by_key(self):
         return {slot.key: slot for slot in self.slots}
@@ -129,10 +130,10 @@ class FakeBlogsProvider(BlogsProvider):
     """메모리에서만 일하는 가짜 공급자 — 저장·복제·삭제도 메모리 안에서만 바뀐다(파일·서비스를 부르지 않는다). 규칙은 서비스와 같다(시험이 같은 일을 둘에 해 보고 견준다)."""
     sample = True
 
-    def __init__(self, scenario="normal", delay=0.0):
+    def __init__(self, scenario="normal", delay=0.0, site_address=""):
         if scenario not in SCENARIOS:
             raise ValueError(scenario)
-        self.scenario, self.delay = scenario, delay
+        self.scenario, self.delay, self.site_address = scenario, delay, site_address
         self.slots = _sample_slots(scenario)
         self.revision = 1
         self.calls = []
@@ -157,7 +158,7 @@ class FakeBlogsProvider(BlogsProvider):
         _pause(self.delay, cancelled)
         if self.scenario == "error":
             raise BlogFailure(T["blogs_error_desc"], code="SAMPLE_BLOGS_UNREADABLE", kind="corrupt")
-        return self._data()
+        return replace(self._data(), site_address=self.site_address)
 
     def save_blog(self, key, fields, version, progress, cancelled):
         self._enter("save", version, cancelled)
