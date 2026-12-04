@@ -13,6 +13,7 @@ import collections
 import copy
 import dataclasses
 import datetime
+import itertools
 import json
 import pickle
 import random
@@ -827,7 +828,7 @@ class ModeAvailabilityTest(unittest.TestCase):
 
 
 class PathologicalInputTest(unittest.TestCase):
-    """아주 긴 글·병적 입력 — 한계 안에서 시간이 글 길이에 선형이고(비슷함(9)의 문단 쌍 견주기만 문단 수의 제곱이라 여기서 재지 않는다 — D-1117 ⑨ 가 최악의 시간을 적는다) 예외 없이 끝난다. AI-4 의 길이 상한을 **그대로 재사용하지 않는다**(결정 D-1117): 점검표는 글을 막지 않고 읽으므로,
+    """아주 긴 글·병적 입력 — 한계 안에서 시간이 글 길이에 선형이고(비슷함(9)의 문단·제목 견주기만 입력 모양에 따라 시간이 크게 다르고 되풀이 입력에서 세제곱에 가까워 여기서 시간으로 재지 않는다 — 두 한도(견주기에 넘기는 글의 크기)는 `SimilarLimitsTest` 가 모양으로 지키고 최악의 시간은 D-1117 ⑨·⑮ 가 참고 측정으로 적는다) 예외 없이 끝난다. AI-4 의 길이 상한을 **그대로 재사용하지 않는다**(결정 D-1117): 점검표는 글을 막지 않고 읽으므로,
     상한은 `garbage.MAX_SCAN_CHARS` 하나이고 그 위에서는 분량·제목만 잰다. AI 흘림 표 하나만 AI-4 의 큰 입력 가드(`REPLY_LIMIT_MAX` 조각·공백 접기)를 따른다."""
 
     LIMIT = garbage.MAX_SCAN_CHARS
@@ -847,6 +848,7 @@ class PathologicalInputTest(unittest.TestCase):
             "headings": "# 가\n" * (size // 4), "bullets": "- 가\n" * (size // 4), "quotes": "> 가\n" * (size // 4), "fences": "```\n가\n" * (size // 6), "braces": "{{가}}" * (size // 5), "brackets": "[링크 가]" * (size // 6),
             "paragraphs": "가\n\n" * (size // 3), "long lines": ("가" * 5000 + "\n") * (size // 5000), "tabs and spaces": ("가 \t" * (size // 3))[:size], "star": "**" * (size // 2), "hash": "#" * size,
         }
+        shapes.update({f"heading blanks {name}": make(size) for name, make in self.HEADING_LINE_SHAPES.items()})              # 소제목 줄 하나 안의 긴 공백 일곱 모양(WIP9, D-1117 ⑮ (라)) — 본문 한도 크기로
         for name, body in shapes.items():
             with self.subTest(shape=name):
                 report = self.run_all(body[:size])
@@ -931,18 +933,21 @@ class PathologicalInputTest(unittest.TestCase):
         self.assertEqual(q.MAX_MARK_RUN, 30)
         self.assertLess(q.MAX_MARK_RUN, garbage.NFKC_CHUNK)
 
-    def spent(self, make, size, repeats=3, **kwargs):
+    def spent(self, make, size, repeats=5, **kwargs):
+        """`assess` 한 번의 **CPU 시간**(`time.process_time` — 벽시계로 재면 공용 PC 가 바쁠 때 흔들린다, WIP7 Q-3)의 최솟값(WIP9 Q9-1). 윈도의 CPU 시계 눈금은 약 15.6밀리초라 작은 표본이 0.062·0.078·0.109 처럼 뛴다 — 그래서 다섯 번 재서 최솟값을 쓰고
+        (눈금에 갇힌 값이 한 번 크게 나와도 버린다), 비율 시험의 바닥값 0.05초(`max(small, 0.05)`)는 눈금의 약 3.2배다(작은 쪽이 눈금 한두 칸으로 나와도 바닥값이 문턱을 받친다)."""
         body = make(size)
         best = None
         for _ in range(repeats):
-            started = time.perf_counter()
+            started = time.process_time()
             q.assess("제목", body, **kwargs)
-            elapsed = time.perf_counter() - started
+            elapsed = time.process_time() - started
             best = elapsed if best is None else min(best, elapsed)
         return best
 
     def assert_roughly_linear(self, make, **kwargs):
-        """입력을 두 배로 하면 시간은 약 두 배다 — 네 배를 넘으면 어느 규칙이 제곱이다(소음을 감안해 넉넉하게)."""
+        """입력을 두 배로 하면 시간은 약 두 배다 — 네 배를 넘으면 어느 규칙이 제곱이다(소음을 감안해 넉넉하게). 한계: 제곱 시간의 2만→4만 배수는 3.5에서 4.0 이라 문턱 4 와 같아 이 도우미는 제곱을 못 가를 수 있다(S 의 실측 3.98) —
+        소제목 줄 안의 긴 공백 계열은 아래 `assert_linear_in_the_line`(크기 네 배·문턱 8·절대 상한)이 본다."""
         small, large = self.spent(make, 20_000, **kwargs), self.spent(make, 40_000, **kwargs)
         self.assertLess(large, max(small, 0.05) * 4, f"{small:.3f}s → {large:.3f}s")
 
@@ -964,6 +969,44 @@ class PathologicalInputTest(unittest.TestCase):
         others = (similarity.Comparable("다른 글", S.paragraph(40, 100)),)
         make = lambda size: "\n\n".join(S.paragraph(5, (index * 5) % 600) for index in range(size // 120 + 1))[:size]
         self.assert_roughly_linear(make, materials=q.Materials(other_posts=others))
+
+    HEADING_LINE_SHAPES = {
+        "공백": lambda size: "# a" + " " * (size - 5) + "b",
+        "탭": lambda size: "# a" + "\t" * (size - 5) + "b",
+        "공백·탭 섞기": lambda size: "# a" + (" \t" * size)[:size - 5] + "b",
+        "줄 가운데": lambda size: "# 가나다" + " " * (size - 10) + "라마 바사",
+        "##": lambda size: "## a" + " " * (size - 6) + "b",
+        "######": lambda size: "###### a" + " " * (size - 10) + "b",
+        "소제목 줄 셋": lambda size: "\n".join("# a" + " " * (size // 3 - 5) + "b" for _ in range(3)),
+    }
+
+    def cpu_best(self, make, size, repeats=5, give_up_above=None):
+        """`assess` 한 번의 CPU 시간 최솟값(`spent` 와 같은 재는 법) — `give_up_above` 초를 넘으면 더 재지 않는다(제곱 시간이면 한 번에 수십 초라 다시 재도 문턱 안으로 못 들어오고, 되돌린 정규식을 시험할 때 시간을 아낀다)."""
+        body = make(size)
+        best = None
+        for _ in range(repeats):
+            started = time.process_time()
+            q.assess("제목", body)
+            elapsed = time.process_time() - started
+            best = elapsed if best is None else min(best, elapsed)
+            if give_up_above is not None and best > give_up_above:
+                break
+        return best
+
+    def assert_linear_in_the_line(self, make):
+        """소제목 줄 하나 안의 긴 공백(WIP9, D-1117 ⑮ (라)) — 1만 자와 4만 자의 `assess` CPU 시간이 **크기 네 배에 배수 8 미만**이고(바닥값 `max(small, 0.05)`) 4만 자가 절대 상한 2.0초 안이다.
+        왜 기존 `assert_roughly_linear`(2만→4만 자, 문턱 4)를 쓰지 않나: 제곱 시간의 2만→4만 배수는 3.5에서 4.0 이라 문턱 4 와 같다(S 가 옛 정규식으로 잰 CPU: 1만 자 1.58초·2만 자 5.45초·4만 자 21.67초 — 2만→4만 배수 3.98 로 문턱 4 아래) —
+        옛 정규식으로 되돌려도 초록일 수 있다. 크기를 네 배로 하면 선형은 4배·제곱은 16배(1만→4만 13.7배)이고 문턱 8 은 그 기하평균이라 양쪽에서 가장 멀다. 바닥값 0.05초는 윈도 CPU 시계 눈금(약 15.6밀리초)의 약 3.2배다. 절대 상한 2.0초는 새 방법 0.1초 아래·옛 방법 21초 사이라
+        양쪽 10배 이상 여유가 있어 PC 부하 ±30% 에도 안전하다."""
+        small = self.cpu_best(make, 10_000, give_up_above=0.5)
+        large = self.cpu_best(make, 40_000, give_up_above=2.0)
+        self.assertLess(large, max(small, 0.05) * 8, f"{small:.3f}s → {large:.3f}s")
+        self.assertLess(large, 2.0, f"4만 자 {large:.3f}s")
+
+    def test_a_heading_line_with_a_very_long_run_of_blanks_is_read_in_linear_time_for_every_awkward_shape(self):
+        for name, make in self.HEADING_LINE_SHAPES.items():
+            with self.subTest(shape=name):
+                self.assert_linear_in_the_line(make)
 
     def test_a_very_long_whitespace_run_is_read_without_the_quadratic_leak_table_cost(self):
         body = S.paragraph(3) + " " * 90_000 + "\n죄송합니다. 다시 쓸게요"
@@ -1053,7 +1096,8 @@ class PathologicalInputTest(unittest.TestCase):
         self.assertEqual(report.result(q.TITLE).measure("forbidden_hits"), 0, "금지 표현은 제목에만 건다 — 본문에 있어도 제목 지표는 걸리지 않는다")
 
     def test_many_headings_and_many_paragraphs_do_not_make_the_similarity_step_quadratic(self):
-        """문단이 한도(`MAX_PARAGRAPHS_COMPARED`)만큼 많은 글도 느려지지 않는다(WIP8: 한도를 1,000개에서 300개로 낮추면서 900개이던 것을 한도로 바꿨다 — 한도 위의 글은 바로 아래 새 시험이 본다)."""
+        """문단이 한도(`MAX_PARAGRAPHS_COMPARED`)만큼 많은 글이 `SECONDS` 안에 끝난다(WIP8 이 한도 1,000개 때 900개이던 것을 한도로 바꿨고 한도는 WIP9 에서 더 낮아졌다). 이 시험의 입력은 되풀이 입력의 최악이 아니라 한도 크기의 글이 느려지지 않는지만 본다 —
+        한도와 견주기 호출은 `SimilarLimitsTest` 가 모양으로 지키고 최악의 시간은 D-1117 ⑨·⑮ 의 참고 측정이다. 한도 위의 글은 바로 아래 새 시험이 본다."""
         others = tuple(similarity.Comparable(f"다른 {n}", "\n\n".join("나" * (n + 1) for _ in range(q.MAX_PARAGRAPHS_COMPARED))) for n in range(5))
         started = time.perf_counter()
         report = q.assess("제목", "\n\n".join("가" * (n % 9 + 1) for n in range(q.MAX_PARAGRAPHS_COMPARED)), materials=q.Materials(other_posts=others))
@@ -1069,14 +1113,15 @@ class PathologicalInputTest(unittest.TestCase):
         self.assertEqual(report.result(q.USER_FACTS).measure("given"), q.MAX_USER_SENTENCES)
 
     def test_the_limits_are_below_the_scan_limit_and_pinned(self):
-        self.assertEqual((q.MAX_OTHER_POSTS, q.MAX_PARAGRAPHS_COMPARED, q.MAX_USER_SENTENCES), (200, 300, 200))
+        limits = S.documented_limits()
+        self.assertEqual((q.MAX_OTHER_POSTS, q.MAX_PARAGRAPHS_COMPARED, q.MAX_TITLE_COMPARED_CHARS, q.MAX_USER_SENTENCES), (200, limits.paragraphs, limits.title, 200))
         self.assertLess(q.MAX_MARK_RUN, rules.REPLY_LIMIT_MAX)
         self.assertLess(rules.REPLY_LIMIT_MAX, self.LIMIT)
         self.assertEqual(q.LEAK_RULES_MARKDOWN_OK, (15, 16))
 
     def test_posts_over_the_paragraph_limit_up_to_a_thousand_paragraphs_are_not_compared_and_the_quadratic_step_never_runs(self):
-        """WIP8 — 한도를 1,000개에서 300개로 낮췄다(D-1117 ⑨): 문단이 301개에서 1,000개인 글은 전에는 견줬고(한 쌍에 약 0.3초) 이제는 견주지 않는다. 시간이 아니라 모양으로 본다 — 견주지 않은 글은 문단 모양을 견주는 `similarity.compare` 를 부르지도 않는다.
-        내 글이 그렇게 길면 `재지 못함(TOO_LONG)`, 다른 글이 그렇게 길면 그 글만 건너뛰고 알림 `OTHER_POSTS_SKIPPED`(나머지 글은 그대로 견준다)."""
+        """한도(`MAX_PARAGRAPHS_COMPARED`)를 넘는 글은 견주지 않는다 — 한도 바로 위(한도+1·+2·두 배)부터 1,001개까지(WIP8 에서 한도를 1,000개에서 낮췄고(D-1117 ⑨) WIP9 에서 더 낮췄다). 시간이 아니라 모양으로 본다 — 견주지 않은 글은 문단 모양을 견주는
+        `similarity.compare` 를 부르지도 않는다. 내 글이 그렇게 길면 `재지 못함(TOO_LONG)`, 다른 글이 그렇게 길면 그 글만 건너뛰고 알림 `OTHER_POSTS_SKIPPED`(나머지 글은 그대로 견준다)."""
         real, calls = similarity.compare, []
 
         def spy(first, second, thresholds):
@@ -1085,7 +1130,7 @@ class PathologicalInputTest(unittest.TestCase):
 
         normal = similarity.Comparable("보통 글", S.paragraph(5, 40), date="2026-10-01")
         with mock.patch.object(similarity, "compare", spy):
-            for count in (301, 302, 500, 999, 1000, 1001):
+            for count in (q.MAX_PARAGRAPHS_COMPARED + 1, q.MAX_PARAGRAPHS_COMPARED + 2, 2 * q.MAX_PARAGRAPHS_COMPARED, 301, 302, 500, 999, 1000, 1001):               # 앞 셋은 한도에서 파생, 301 부터는 전의 한도(300·1,000)의 경계 — 지금은 모두 한도 위다
                 with self.subTest(paragraphs=count):
                     del calls[:]
                     mine = q.assess("내 글", "\n\n".join(f"가 {n}" for n in range(count)), materials=q.Materials(other_posts=(normal,))).result(q.SIMILAR)
@@ -1095,6 +1140,70 @@ class PathologicalInputTest(unittest.TestCase):
                     theirs = q.assess("내 글", S.markdown(3), materials=q.Materials(other_posts=(*big, normal))).result(q.SIMILAR)
                     self.assertEqual((theirs.measure("compared"), theirs.measure("skipped"), q.NOTE_OTHERS_SKIPPED in theirs.notes), (1, 3, True))
                     self.assertEqual(calls, [("내 글", "보통 글")], "건너뛴 글은 견주기를 부르지 않는다")
+
+
+class HeadingLineReadingTest(unittest.TestCase):
+    """소제목 줄 읽기(`_ATX` 와 `_atx_text`) — 선형 시간으로 고친 뒤(WIP9, D-1117 ⑮ (라))에도 읽는 소제목 글이 옛 한 줄 정규식과 모든 줄에서 같다. 옛 정규식은 소스에 없어 시험이 비교용 정본으로 들고 있다."""
+
+    OLD = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")                  # WIP8 까지의 정규식(줄 안 긴 공백에서 글자 수의 제곱 시간이라 소스에서 뺐다)
+    ALPHABET = ("#", " ", "\t", "a", "b", "\u00a0")                                               # 샵·공백·탭·글자 둘·NBSP(공백으로 보지 않는 글자)
+
+    def old(self, line):
+        found = self.OLD.match(line)
+        return None if found is None else (found.group(1), found.group(2) or "")
+
+    def new(self, line):
+        found = q._ATX.match(line)
+        return None if found is None else (found.group(1), q._atx_text(found.group(2)))
+
+    def test_every_short_line_over_a_small_alphabet_is_read_the_same_as_by_the_old_regular_expression(self):
+        total, bad, headings = 0, [], 0
+        for length in range(8):
+            for chars in itertools.product(self.ALPHABET, repeat=length):
+                line = "".join(chars)
+                total += 1
+                before, after = self.old(line), self.new(line)
+                headings += before is not None
+                if before != after:
+                    bad.append((line, before, after))
+        self.assertEqual(total, sum(len(self.ALPHABET) ** length for length in range(8)))
+        self.assertGreater(headings, total // 20, "소제목 줄이 너무 적으면 시험이 비어 있다")
+        self.assertEqual(bad[:3], [])
+
+    def test_random_and_repeating_lines_are_read_the_same_as_by_the_old_regular_expression(self):
+        rng = random.Random(20261204)
+        lines = ["".join(rng.choices(self.ALPHABET, (4, 5, 2, 2, 2, 1), k=rng.randint(8, 80))) for _ in range(20_000)]
+        for unit in ("#", " ", "\t", " #", "# ", "a ", "\t#", "#\t", " ##", "\u00a0"):
+            for repeat in (1, 2, 3, 7, 21, 55, 144):
+                for prefix in ("", "# ", "## a", "   ### ", "#", "# a ", "###### "):
+                    for suffix in ("", " #", " ##", "#", "b", " b ", "\t#\t", " "):
+                        lines.append(prefix + unit * repeat + suffix)
+        headings = 0
+        for line in lines:
+            before = self.old(line)
+            headings += before is not None
+            self.assertEqual(self.new(line), before, repr(line))
+        self.assertGreater(headings, len(lines) // 10)
+
+    def test_the_block_reader_gives_the_same_heading_text_as_the_old_regular_expression(self):
+        """끝에서 끝까지 — `_blocks` 가 소제목 줄에서 내는 글(앞뒤 공백을 뗀 뒤)이 옛 정규식으로 읽은 글과 같고, 소제목이 아닌 줄은 소제목 블록이 되지 않는다. 몇 줄은 손으로 적은 정답과도 맞춘다."""
+        for length in range(6):
+            for chars in itertools.product(self.ALPHABET, repeat=length):
+                line = "".join(chars)
+                actual = [(block.kind, block.text) for block in q._blocks(line)[0]]
+                if not line.strip():
+                    self.assertEqual(actual, [], repr(line))
+                    continue
+                before = self.old(line)
+                if before is None:
+                    self.assertTrue(all(kind != "heading" for kind, _ in actual), repr(line))
+                else:
+                    text = before[1].strip()
+                    self.assertEqual(actual, [("heading", text)] if text else [], repr(line))
+        by_hand = {"## 소제목": "소제목", "# 소제목 ##": "소제목", "###### 소제목   ": "소제목", "#\t소제목\t#\t": "소제목", "# 소제목#": "소제목#", "# #소제목": "#소제목", "   # 소제목": "소제목", "#소제목": None, "####### 소제목": None, "    # 소제목": None, "#": None, "# ": None}
+        for line, text in by_hand.items():
+            with self.subTest(line=line):
+                self.assertEqual([block.text for block in q._blocks(line)[0] if block.kind == "heading"], [] if text is None else [text])
 
 
 class MarkRunTest(unittest.TestCase):
@@ -1493,6 +1602,7 @@ class DecisionRowTest(unittest.TestCase):
         self.assertIn(f"`claims.MIN_FLAT`({existing_claims.MIN_FLAT})자", row)
         self.assertIn(f"{q.MAX_MARK_RUN}개(`MAX_MARK_RUN`", row)
         self.assertIn(f"문단 {q.MAX_PARAGRAPHS_COMPARED:,}개·다른 글 {q.MAX_OTHER_POSTS}편·사용자 문장 {q.MAX_USER_SENTENCES}개", row)
+        self.assertIn(f"제목은 정규화한 앞 {q.MAX_TITLE_COMPARED_CHARS}자만 견준다", row)
         self.assertIn(f"`garbage.MAX_SCAN_CHARS`({garbage.MAX_SCAN_CHARS // 10_000}만 자)", row)
         self.assertIn(f"목표 분량의 3배, {rules.REPLY_LIMIT_MIN:,}자에서 {rules.REPLY_LIMIT_MAX:,}자 사이", row)
         for name in ("MIN_OWN_POSTS", "MAX_MARK_RUN", "INTRO_TABLE", "SHORTFALL_ORDER", "REDUCE_ONLY_SIGNALS", "LEAK_RULES_MARKDOWN_OK"):
@@ -1533,17 +1643,20 @@ class DecisionRowTest(unittest.TestCase):
             self.assertIn(fact, row, fact)
 
     def test_the_row_and_the_source_say_the_similar_check_is_quadratic_in_paragraphs_and_the_caller_keeps_it_off_the_screen_thread(self):
-        """WIP7 R1·Q-2 — '선형 시간' 이라던 문장을 사실로: 점검표는 글 길이와 다른 글 수에는 선형이고 비슷함(9)의 문단 쌍 견주기만 문단 수의 제곱이다. 한도 안의 최악은 문단 1,000개 × 다른 글 200편이 수십 초에서 2분 남짓이어서 한도를 300개로 낮췄고(WIP8) 지금은 6초에서 22초이므로 부르는 쪽은 화면 스레드 밖에서 부른다.
-        한도 숫자는 코드 상수와 같아야 하고, 시간 숫자는 참고 측정이라 시험이 지키지 않는다(그렇다고 행에 적는다)."""
+        """(이름은 WIP7 때의 것이라 id 를 지키려고 그대로 둔다 — '제곱' 은 WIP9 에서 사실로 고쳤다: 비슷함(9)의 문단 모양·제목 견주기는 입력 모양에 따라 시간이 크게 다르고 되풀이 입력에서 세제곱에 가깝다.)
+        WIP7 R1·Q-2·WIP9 — 점검표는 글 길이와 다른 글 수에는 선형이고 비슷함(9)만 모양에 따라 다르다. 한도 안의 최악도 길어서 부르는 쪽은 화면 스레드 밖에서 부른다. 한도 숫자는 코드 상수와 같고, 시간 숫자는 참고 측정이라 시험이 지키지 않는다(Q9-5) —
+        시험은 숫자가 아니라 '참고 측정' 표시·'되풀이 입력'·측정 방법 낱말·한도를 못박는다."""
         row, doc = self.row(), q.__doc__
-        worst = f"문단 {q.MAX_PARAGRAPHS_COMPARED:,}개인 글을 문단 {q.MAX_PARAGRAPHS_COMPARED:,}개인 다른 글 {q.MAX_OTHER_POSTS}편과 견주는"
-        self.assertIn(worst, row)
-        for clause in ("비슷함(9)만은 문단 수의 제곱", "화면 스레드 밖에서 부른다", "참고 측정이며 시험이 지키지 않는다", "새 결정으로 한다", "글 길이에 선형인 시간으로 읽는다"):
+        marker = "참고 측정(CPU 시간·PC 부하에 따라 달라짐)"
+        for clause in ("세제곱", "모양에 따라", "되풀이 입력", marker, "화면 스레드 밖에서 부른다", "새 결정으로 한다", "글 길이에 선형인 시간으로 읽는다", "CPU 시간"):
             self.assertIn(clause, row, clause)
-        for clause in ("비슷함(9)만은 문단 수의 제곱", "화면 스레드 밖에서 부른다", "MAX_PARAGRAPHS_COMPARED", "MAX_OTHER_POSTS", "시험이 지키지 않는 참고 측정"):
+        for clause in ("세제곱", "모양에 따라", "되풀이 입력", marker, "이며 시험이 지키지 않는다", "화면 스레드 밖에서 부른다", "`MAX_PARAGRAPHS_COMPARED`", "`MAX_TITLE_COMPARED_CHARS`", "`MAX_OTHER_POSTS`", "CPU 시간", "정정 이력은 D-1117 ⑮"):
             self.assertIn(clause, doc, clause)
-        self.assertNotIn("이 한계 안에서 시간은 글 길이에 선형이다", doc)
-        self.assertNotIn("점검표 전체가 선형 시간으로 읽는다", row)
+        for old in ("비슷함(9)만은 문단 수의 제곱", "점검표 전체가 선형 시간으로 읽는다", "이 한계 안에서 시간은 글 길이에 선형이다", "약 6초에서 22초", "약 50초에서 80초"):
+            self.assertNotIn(old, doc, old)
+        outside = row.replace(self.item_15(), "")                                     # 틀렸던 옛 문장은 ⑮ 의 정정 이력에만 따옴표로 남는다(그 밖의 곳에는 없다)
+        for old in ("비슷함(9)만은 문단 수의 제곱", "점검표 전체가 선형 시간으로 읽는다", "약 6초에서 22초", "약 50초에서 80초", "문단 수의 제곱"):
+            self.assertNotIn(old, outside, old)
 
     def test_the_row_quotes_the_grey_reason_of_the_auto_item_as_the_screen_text_has_it(self):
         """WIP7 Q-7 — 자동 항목의 회색 이유는 AI 도움 범위로 한정한 문장이다(AI 가 돕지 않는 지표만 부족이어도 같은 이유 코드가 나오므로). 행이 인용한 글이 화면 문구 표와 같다."""
@@ -1600,26 +1713,97 @@ class DecisionRowTest(unittest.TestCase):
         self.assertNotIn("올렸으며 AI-1c 화면이 붙기 전에 정한다(초안 만들기를 프로필에 맞출지, 점검표의 등급을 낮출지 — 총괄 확정 12-03)", row)
 
     def test_the_row_says_the_paragraph_limit_was_lowered_why_and_how_it_was_measured_and_the_numbers_are_the_code(self):
-        """WIP8 — ⑨ 의 새 결정 문장: 한도(코드 상수)와 전의 값(1,000개)·경계·이유·측정 근거·새 최악이 적혀 있고 ⑧ 이 같은 한도를 말하며 머리말과 행이 새 최악을 같은 숫자로 말한다.
-        머리말은 견주지 않을 때의 이유·알림을 코드 값 그대로 부르고(이름이 바뀌면 빨개진다) 상수의 주석은 전의 값을 적는다."""
-        row, limit = self.row(), q.MAX_PARAGRAPHS_COMPARED
-        self.assertEqual(limit, 300)
-        for clause in (f"**문단이 {limit}개를 넘는 글은 비슷함을 견주지 않는다(전에는 1,000개 — WIP8, 총괄 결정 12-04)**", f"문단이 정확히 {limit}개인 글은 견준다", f"(문단 한도는 1,000개에서 {limit}개로 낮췄다 — ⑨. ",
-                       f"내 글이 그렇게 길면 비슷함(9)은 재지 못함(`{q.REASON_TOO_LONG}`)이고, 다른 글이 그렇게 길면 그 글만 건너뛰고 알림 `{q.NOTE_OTHERS_SKIPPED}` 로 알리며(견준 글 수와 건너뛴 글 수는 결과 칸에 남는다)", "측정 근거: 잰 글 가운데 문단이 300개를 넘는 것은 없다", "사람이 쓴 긴 글 표본은 저장소에 없어 재지 못했다",
-                       f"새 최악: 문단 {limit}개인 글을 문단 {limit}개인 다른 글 {q.MAX_OTHER_POSTS}편과 견주는 `assess` 한 번이 개발 PC 에서 약 6초에서 22초", "문단 200개짜리 200편이면 3초에서 6초이다",
-                       "한도를 더 낮추는 일도 견주지 않는 글이 늘어나는 동작 변경이라 이 행의 문장이 아니라 새 결정으로 한다"):
+        """WIP8·WIP9 — ⑨ 의 결정 문장: 한도(코드 상수 = 문서에 적힌 숫자)와 전의 값·경계·이유·측정 근거·새 최악이 적혀 있고 ⑧ 이 같은 한도를 말하며 머리말과 행이 같은 말을 한다. 머리말은 견주지 않을 때의 이유·알림을 코드 값 그대로 부르고(이름이 바뀌면 빨개진다)
+        상수의 주석은 전의 값을 적는다. 시간 숫자는 시험이 못박지 않는다 — 참고 측정이라 PC 마다 달라지고 WIP8 에서는 무작위 모양만 잰 숫자가 문장에 남아 틀렸다(Q9-5)."""
+        row, limit, title_limit = self.row(), q.MAX_PARAGRAPHS_COMPARED, q.MAX_TITLE_COMPARED_CHARS
+        self.assertEqual(limit, S.documented_limits().paragraphs)
+        self.assertRegex(row, rf"\*\*문단이 {limit}개를 넘는 글은 비슷함을 견주지 않는다\(전에는 [0-9,]+개, WIP8 에서 [0-9,]+개 — WIP9, 총괄 결정 12-04\)\*\*")
+        for clause in (f"문단이 정확히 {limit}개인 글은 견준다", f"(나머지는 재지 못함 {q.REASON_TOO_LONG})", "(두 한도는 낮춘 것이다 — ⑨·⑮. ",
+                       f"내 글이 그렇게 길면 비슷함(9)은 재지 못함(`{q.REASON_TOO_LONG}`)이고, 다른 글이 그렇게 길면 그 글만 건너뛰고 알림 `{q.NOTE_OTHERS_SKIPPED}` 로 알리며(견준 글 수와 건너뛴 글 수는 결과 칸에 남는다)",
+                       f"측정 근거: 잰 글 가운데 문단이 {limit}개를 넘는 것은 없다", "사람이 쓴 긴 글 표본은 저장소에 없어 재지 못했다",
+                       f"새 최악: 문단 모양 항은 문단 {limit}개, 제목 항은 정규화한 제목 {title_limit}자", "세 항을 한 입력이 다 키워도 다른 글 한 편에 개발 PC 에서 CPU 시간 약",
+                       "그래서 부르는 쪽(AI-1c 화면)은 `assess` 를 화면 스레드 밖에서 부른다", "한도를 더 낮추는 일도 견주지 않는 글이 늘어나는 동작 변경이라 이 행의 문장이 아니라 새 결정으로 한다",
+                       "진짜 `assess` 한 번이 다른 글 한 편에", "이유: 문단 모양이 되풀이되는 입력"):
             self.assertIn(clause, row, clause)
-        self.assertIn("약 6초에서 22초", q.__doc__)
-        self.assertIn(f"상한이 1,000 개이던 때는 같은 최악이 약 50초에서 80초여서 {limit} 개로 낮췄다(D-1117 ⑨)", q.__doc__)
-        self.assertNotIn("한도를 낮추는 일은 견주지 않는 글이 늘어나는 동작 변경이라 이 행의 문장이 아니라 새 결정으로 한다.", row, "옛 문장(한도를 낮추는 일은 새 결정으로)은 이 결정이 되었다")
+        for clause in ("비슷함(9)의 시간은 입력 모양에 따라 크게 다르고 되풀이 입력에서는 크기의 세제곱에 가까워 한도 안에서도 최악이 길어서 한도를 낮췄다(WIP9 정정 — ⑮)",
+                       "되풀이 입력에서는 세제곱에 가깝게 늘어난다 — 그래서 점검표의 시간은 글 길이와 다른 글의 수에는 선형이지만 비슷함(9)만은 모양에 따라 다르고, 한도 안의 최악의 시간은 ⑨ 에 적었다)"):
+            self.assertIn(clause, row, clause)
+        measured_max = int(re.search(r"구현자 시험 표본은 최대 ([0-9]+)개", row).group(1))
+        self.assertLess(measured_max, limit, "'잰 글 가운데 한도를 넘는 것은 없다' 가 거짓이 되지 않으려면 잰 가장 큰 글이 한도 아래여야 한다")
+        for old in ("한도를 낮추는 일은 견주지 않는 글이 늘어나는 동작 변경이라 이 행의 문장이 아니라 새 결정으로 한다.", "문단 200개짜리 200편이면 3초에서 6초이다", "문단 모양 견주기의 제곱 몫은 줄었지만", "문단 수의 제곱이라 한도 안에서도 최악이 길어서"):
+            self.assertNotIn(old, row, old)
         self.assertIn(f"(내 글이면 `재지 못함({q.REASON_TOO_LONG})`, 다른 글이면 그 글만 건너뛰고 알림 `{q.NOTE_OTHERS_SKIPPED}`)", q.__doc__)
-        self.assertIn("# 문단이 이보다 많은 글은 비슷함을 견주지 않는다(전에는 1,000 — D-1117 ⑨)", SOURCE.read_text(encoding="utf-8"))
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertRegex(source, rf"MAX_PARAGRAPHS_COMPARED = {limit}\s+# 문단이 이보다 많은 글은 비슷함을 견주지 않는다\(전에는 [0-9,]+ 에서 [0-9,]+ 으로 — D-1117 ⑨·⑮\)")
+        self.assertRegex(source, rf"MAX_TITLE_COMPARED_CHARS = {title_limit}\s+# 견줄 때 정규화한 제목의 앞 이만큼만 본다\(전에는 `check/similarity` 가 정하는 [0-9]+자 — D-1117 ⑮\)")
+        for tail in ("— `check/similarity` 의 문단 모양 견주기는 되풀이 모양에서 문단 수의 세제곱에 가깝게 늘고 시간이 모양에 따라 크게 다르다",
+                     "— 제목 견주기도 되풀이 모양에서 글자 수의 세제곱에 가깝다. 정규화한 제목이 이 길이 이하면 한 글자도 안 달라진다"):
+            self.assertIn(tail, source, "상수 주석의 이유(세제곱·모양에 따라)가 문서와 같은 말을 한다")
+
+    def test_the_limits_the_row_writes_in_its_decision_sentences_are_the_limits_in_the_code(self):
+        """WIP9 — 한도 숫자를 시험에 또 적지 않으려고 문서의 굵은 결정 문장·제한 문장에서 정규식으로 읽어(`S.documented_limits()`) 코드 상수와 맞댄다: 문서만 고치거나 상수만 고치면 빨개진다. 상수를 따라가는 문장(`f"…{상수}…"`)은 늘 맞으므로 이 시험이 '숫자 자체' 를 못박는다."""
+        limits = S.documented_limits()
+        self.assertEqual((q.MAX_PARAGRAPHS_COMPARED, q.MAX_TITLE_COMPARED_CHARS), (limits.paragraphs, limits.title))
+        row = self.row()
+        self.assertIn(f"문단 {q.MAX_PARAGRAPHS_COMPARED:,}개·다른 글 {q.MAX_OTHER_POSTS}편·사용자 문장 {q.MAX_USER_SENTENCES}개까지만 견주고 제목은 정규화한 앞 {q.MAX_TITLE_COMPARED_CHARS}자만 견준다", row)
 
     def item_14(self):
-        """결정 행의 ⑭(호출자가 알아야 할 동작 변경) 한 항목의 글."""
+        """결정 행의 ⑭(호출자가 알아야 할 동작 변경) 한 항목의 글 — 뒤에 ⑮ 가 붙은 뒤로는 ⑮ 앞에서 끊는다."""
         row = self.row()
         start = row.index(" ⑭ 호출자가 알아야 할 동작 변경")
-        return row[start:].split(" | ")[0]
+        return row[start:].split(" | ")[0].split(" ⑮ ")[0]
+
+    def item_15(self):
+        """결정 행의 ⑮(비교 항의 제한과 소제목 정규식, WIP9) 한 항목의 글."""
+        row = self.row()
+        self.assertEqual(row.count(" ⑮ "), 1)
+        return row[row.index(" ⑮ "):].split(" | ")[0]
+
+    def test_the_row_item_15_says_the_title_cut_the_honest_limits_the_unwired_unknown_reason_the_rewritten_regular_expression_and_the_correction_history(self):
+        """WIP9 ⑮ — 문장이 코드·시험과 같은 말을 한다: (가) 제목은 정규화한 앞 N자(한도는 상수에서 파생)·정렬 열쇠는 전체 제목 (나) 정직한 한계 둘 (다) '아직 어떤 관문에도 연결돼 있지 않다' — 짝 시험이 `SourceRulesTest` 에 있다 (라) `_ATX` 를 선형으로 고침, 동작은 그대로
+        (마) 정정 이력 — 틀렸던 옛 문장은 이 항목 안에서만 따옴표로 남고 행의 다른 곳에는 없다 (바) 자르기와 건너뛰기의 순서."""
+        row, item = self.row(), self.item_15()
+        limit, title_limit = q.MAX_PARAGRAPHS_COMPARED, q.MAX_TITLE_COMPARED_CHARS
+        for clause in (f"(가) **비슷함(9)이 견주는 제목은 정규화(NFKC·소문자·공백과 기호 빼기)한 뒤의 앞 {title_limit}자다**(`MAX_TITLE_COMPARED_CHARS`, 내 글·다른 글의 제목 모두)", "(`_comparable_key`)는 전체 제목을 그대로 쓴다",
+                       f"정규화한 제목이 {title_limit}자 이하이면 제목을 그대로 넘겨 판정이 한 글자도 안 달라지고", f"날것 앞 {title_limit}자를 자르지 않는 이유는 합자 같은 글자가 정규화로 늘어나 한도를 새기 때문이다", f"이유가 하나 더 있다: 정규화한 글을 견주기가 한 번 더 정규화하면 기호로 떨어져 있던 한글 자모(`가(\u11a8가` 꼴)가 합쳐져 드물게 달라지므로 정규화한 길이가 한도 이하인 제목은 정규화한 글이 아니라 원래 제목을 넘긴다",
+                       "모두 짧아지기만 했으며 늘어난 것은 0개", f"정규화한 길이가 {title_limit}자 이하인 제목은 자르지 않고 그대로 견준다",
+                       f"(나) 정직한 한계: 정규화한 제목이 {title_limit}자를 넘는 두 글은 앞 {title_limit}자만 견주므로 앞 {title_limit}자가 같고 그 뒤만 다른 긴 제목 둘은 같은 제목처럼 보일 수 있다",
+                       f"빈 줄로 가른 항목이 많은 긴 안내글은 문단이 {limit}개를 넘어 비슷함(9)이 `재지 못함({q.REASON_TOO_LONG})` 이 될 수 있다",
+                       f"(다) `재지 못함({q.REASON_TOO_LONG})`(과 건너뜀 알림)은 아직 어떤 관문에도 연결돼 있지 않다(AI-1c 가 붙기 전)", "`ui/core/quality_text.py` 하나뿐이고", "짝 시험이 이 집합을 못박아",
+                       "(라) **소제목 줄 정규식(`_ATX`)을 선형 시간으로 고쳤다 — 동작은 그대로**", "`_atx_text`", "참고 측정(CPU 시간·PC 부하에 따라 달라짐)", "(시험이 작은 알파벳 전수로 옛 정규식과 맞대 본다)",
+                       "옛 한 줄 정규식은 소제목 줄 안의 긴 공백에서 글자 수의 제곱 시간이었다",
+                       "(마) 정정 이력(WIP9)", "WIP7·WIP8 이 '비슷함(9)만 빼면 점검표의 시간은 글 길이에 선형' 이라 쓴 것도", "되풀이 입력에서는 세제곱에 가깝고 한 편에 한도",
+                       f"(바) 순서: 다른 글이 `MAX_OTHER_POSTS` 편을 넘으면 먼저 최근 그만큼으로 자르고(알림 `{q.NOTE_OTHERS_TRIMMED}`) 그 안에서 문단이 한도를 넘는 글을 건너뛴다(알림 `{q.NOTE_OTHERS_SKIPPED}`)"):
+            self.assertIn(clause, item, clause)
+        for old in (r"'비슷함\(9\)만은 문단 수의 제곱'", r"'한도 [0-9,]+개에서 약 50초에서 80초'", r"'한도 [0-9,]+개에서 약 6초에서 22초'"):
+            self.assertRegex(item, old)
+        outside = row.replace(item, "")
+        for old in ("약 6초에서 22초", "약 50초에서 80초", "문단 수의 제곱"):
+            self.assertNotIn(old, outside, "틀렸던 옛 문장은 ⑮ 의 정정 이력에만 남는다")
+        self.assertIn("아직 어떤 관문에도 연결돼 있지 않다(AI-1c 가 붙기 전)", q.__doc__)
+        for clause in ("정규화한 제목이 `MAX_TITLE_COMPARED_CHARS` 자를 넘는 두 글은 앞부분만 견주므로 앞이 같고 뒤만 다른 긴 제목 둘은 같은 제목처럼 보일 수 있고",
+                       "빈 줄로 가른 항목이 많은 긴 안내글은 문단이 한도를 넘어 `재지 못함(TOO_LONG)` 이 될 수 있다"):
+            self.assertIn(clause, q.__doc__, "머리말도 결정 행과 같은 정직한 한계 둘을 적는다")
+        self.assertIn("정규화한 길이가 `MAX_TITLE_COMPARED_CHARS` 자 이하인 제목은 자르지 않고 원래 제목 그대로 견준다", q.__doc__)
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertNotIn("정규화한 글은 다시 정규화해도 같다", row + source, "S9-8 — 다시 정규화하면 달라질 수 있어(자모) 이 문장은 사실이 아니다")
+        self.assertIn("기호로 떨어져 있던 한글 자모(`가(\u11a8가` 꼴)가 합쳐져 드물게 달라지므로(길이는 줄 뿐 늘지 않는다", source)
+
+    def test_the_row_says_a_symbol_only_paragraph_is_counted_and_a_skipped_post_takes_a_place_in_the_window_of_recent_posts(self):
+        """WIP9 S9-5·S9-6 — ⑨ 의 두 문장: (S9-5) 기호만 있는 문단도 점검표는 한 문단으로 세므로 견주기가 실제로 보는 문단보다 먼저 건너뛸 수 있다(보수적) — 공백만 있는 조각은 세지 않는다 (S9-6) 건너뛴 글도 '최근 200편 창' 자리를 차지한다(세 경우).
+        숫자는 상수에서 파생하고 동작은 `SimilarLimitsTest` 가 견주기 호출 수·견줌/건너뜀 수로 못박는다."""
+        row, window = self.row(), q.MAX_OTHER_POSTS
+        for clause in ("기호만 있는 문단(`...` 같은)도 점검표는 한 문단으로 세므로 견주기가 실제로 보는 문단보다 먼저 건너뛸 수 있다 — 보수적이고 안전한 쪽이다", "공백만 있는 조각은 세지 않는다, 시험이 견주기 호출 수로 못박는다",
+                       f"건너뛴 글도 '최근 {window}편 창' 자리를 차지한다", f"다른 글이 {window + 1}편이고 가장 최근 한 편의 문단이 한도를 넘으면 견준 글은 {window - 1}편·건너뛴 글은 1편이고",
+                       f"가장 오래된 한 편이 그렇다면 그 글은 자르기에서 먼저 빠져 견준 글은 {window}편이며",
+                       f"창 안이 모두 문단이 한도를 넘는 글이면 창 밖에 짧은 글이 있어도 비슷함(9)은 `재지 못함({q.REASON_NO_OTHER_POSTS})` 이다"):
+            self.assertIn(clause, row, clause)
+
+    def test_the_row_says_the_heading_fix_lane_changes_the_test_and_the_numbers_together(self):
+        """WIP9 Q9-6 — 계획된 소제목 불일치 고치기 갈래가 들어가면 `DraftHeadingFactsTest.counted()`(운영 경로로 세는 값)를 쓰는 시험과 ⑦ 의 숫자가 함께 빨개진다 — 의도된 묶음이라고 ⑦ 끝에 적었다(고치는 갈래가 둘을 같이 고친다)."""
+        sentence = "그 고침 갈래가 시험(`DraftHeadingFactsTest.counted()` — 운영 경로로 세는 값)과 이 ⑦ 의 숫자를 같이 고친다(고침이 들어가면 둘이 함께 빨개지는 것이 의도다)."
+        self.assertIn("그때까지 `headings_many` 의 등급은 '경고' 그대로 둔다(정직한 값). " + sentence, self.row())
+        self.assertTrue(callable(DraftHeadingFactsTest.counted))
 
     def test_the_row_lists_what_changed_for_callers_and_every_listed_shape_is_really_refused_with_the_fixed_message(self):
         """WIP8 D-3(S 새 참고 6) — ⑭ ⓑ 가 적은 '전에 받던 모양' 목록이 코드가 실제로 거절하는 것과 같다: 목록의 항목이 시험의 표와 같은 말이고 순서까지 같으며(항목을 더하거나 빼면 빨개진다), 항목마다 실제 입력을 넣어 고정 문구 `ValueError` 를
@@ -1662,9 +1846,11 @@ class DecisionRowTest(unittest.TestCase):
         self.assertIn("전에 조용히 받거나 원시 `TypeError` 가 새던 모양이 이제 고정 문구 `ValueError`(입력한 글은 담지 않는다)다(WIP7)", item)
 
     def test_the_row_says_the_four_tables_are_read_only_and_how_to_copy_them_and_it_is_so(self):
-        """WIP8 D-3 ⓐ — 표 넷은 읽기 전용 `MappingProxyType`: 읽기·`in`·`items`·`get`·`len`·`dict(표)` 복사는 되고, 쓰기·`json.dumps`·`copy.deepcopy`·`pickle` 은 `TypeError` 다(문서가 적은 그대로)."""
+        """WIP8 D-3 ⓐ — 표 넷은 읽기 전용 `MappingProxyType`: 읽기·`in`·`items`·`get`·`len`·`dict(표)` 복사는 되고, 대입·삭제는 `TypeError`, `update` 같은 바꾸는 메서드는 아예 없어 `AttributeError`, `json.dumps`·`copy.deepcopy`·`pickle` 은 `TypeError` 다(문서가 적은 그대로 — WIP9 S9-4:
+        '쓰려 하면 TypeError' 는 메서드(`update` 등)에는 틀렸다)."""
         item = self.item_14()
-        self.assertIn("읽기·`in`·`items`·`get`·`len` 은 그대로 되고 복사는 `dict(표)` 로 하며, 쓰려 하면 `TypeError` 이고 `json.dumps`·`copy.deepcopy`·`pickle` 도 `TypeError` 다", item)
+        self.assertIn("읽기·`in`·`items`·`get`·`len` 은 그대로 되고 복사는 `dict(표)` 로 하며, 대입·삭제는 `TypeError`(`update` 등 메서드는 `AttributeError`)이고 `json.dumps`·`copy.deepcopy`·`pickle` 도 `TypeError` 다", item)
+        self.assertNotIn("쓰려 하면 `TypeError`", item)
         for name in ("AI_HELP", "METRIC_KEYS", "MODE_METRIC", "REDUCE_ONLY_SIGNALS"):
             table = getattr(q, name)
             with self.subTest(table=name):
@@ -1678,6 +1864,10 @@ class DecisionRowTest(unittest.TestCase):
                 self.assertNotIn("새 열쇠", table)
                 with self.assertRaises(TypeError):
                     table["새 열쇠"] = 1
+                with self.assertRaises(TypeError):
+                    del table[key]
+                with self.assertRaises(AttributeError):
+                    table.update({})
                 for dump in (json.dumps, copy.deepcopy, pickle.dumps):
                     with self.assertRaises(TypeError, msg=dump.__name__):
                         dump(table)
@@ -1686,6 +1876,7 @@ class DecisionRowTest(unittest.TestCase):
         """WIP8 D-3 ⓒ — 오늘 날짜는 글이면 `YYYY-MM-DD` 한 모양(날짜 객체는 그대로)이고 견줄 다른 글의 날짜 칸은 글이기만 하면 모양을 따지지 않는다(정렬 열쇠로만 쓴다) — 문서가 적은 그대로."""
         item = self.item_14()
         self.assertIn("오늘 날짜(`Materials.today`)는 글이면 `YYYY-MM-DD` 한 모양이다(날짜 객체는 그대로 된다", item)
+        self.assertIn("(날짜 객체는 그대로 된다 — 파이썬 판마다 달리 받던 모양을 접었다)", item)
         self.assertIn("견줄 다른 글의 날짜 칸은 글이기만 하면 되고 모양은 따지지 않는다", item)
         for value in ("2026-12-03", datetime.date(2026, 12, 3)):
             q.assess("제목", S.markdown(3), materials=q.Materials(today=value, season_months=(12,)))
@@ -1726,7 +1917,7 @@ class DecisionRowTest(unittest.TestCase):
         """WIP8 D-3 ⓔ·ⓕ — 프로필 칸 값의 모양은 보지 않아 이름 맞는 속성에 엉뚱한 값이 있으면 원시 오류가 그 값을 되풀이할 수 있다(머리말과 같은 말)·비슷함(9)의 문단 한도가 ⓕ 에 적혀 코드 상수와 같다."""
         item = self.item_14()
         self.assertIn("ⓔ 프로필 칸 값의 모양은 보지 않는다 — 이름 맞는 속성에 엉뚱한 값이 들어 있으면 원시 오류가 그 값을 되풀이할 수 있다(설정 값이며 글 문장은 아니다, 머리말에도 적었다).", item)
-        self.assertIn(f"ⓕ 비슷함(9)은 문단이 {q.MAX_PARAGRAPHS_COMPARED}개를 넘는 글을 견주지 않는다(⑨, WIP8)", item)
+        self.assertRegex(item, rf"ⓕ 비슷함\(9\)은 문단이 {q.MAX_PARAGRAPHS_COMPARED}개를 넘는 글을 견주지 않고\(⑨, [^)]*\) 제목은 정규화한 앞 {q.MAX_TITLE_COMPARED_CHARS}자만 견준다\(⑮, WIP9\)\.")
         with self.assertRaises(ValueError) as caught:
             q.assess("제목", S.markdown(3), profile=S.profile(min_chars=S.CANARY_USER))
         self.assertIn("카나리아", str(caught.exception))                       # 문서가 '되풀이할 수 있다' 고 한 그대로(원시 `int()` 오류가 값을 담는다)
@@ -1765,7 +1956,7 @@ class SourceRulesTest(unittest.TestCase):
         "LENGTH": {1, 16},                                      # 지표 번호 1에서 15(range 의 끝)
         "METRICS": {1, 16},
         "INTRO_TABLE": {2, 50} | set(range(1, 17)),             # 도입부 표 — 첫 문단 최소 글자 50·키워드 앞 문장 수 2·상투구 번호 1에서 16
-        "MAX_OTHER_POSTS": {200}, "MAX_PARAGRAPHS_COMPARED": {300}, "MAX_USER_SENTENCES": {200},
+        "MAX_OTHER_POSTS": {200}, "MAX_PARAGRAPHS_COMPARED": {S.documented_limits().paragraphs}, "MAX_TITLE_COMPARED_CHARS": {S.documented_limits().title}, "MAX_USER_SENTENCES": {200},     # 두 한도는 결정 행 D-1117 이 적은 숫자(시험에 또 적지 않는다)
         "LEAK_RULES_MARKDOWN_OK": {15, 16},                     # AI 흘림 표(AI-4)의 줄 번호 — 마크다운 정상 서식인 두 줄(번호는 시험이 표에서 다시 대 본다)
         "MIN_OWN_POSTS": {2}, "MAX_VALUE_TEXT": {40}, "MONTHS_PER_YEAR": {12}, "PERMILLE": {1000},
         "MAX_MARK_RUN": {30},                                   # 결합 글자 연속 상한 — 유니코드 스트림 안전 형식의 한도
@@ -1826,7 +2017,7 @@ class SourceRulesTest(unittest.TestCase):
         self.assertEqual(wrapped, {"AI_HELP", "METRIC_KEYS", "MODE_METRIC", "REDUCE_ONLY_SIGNALS"})
 
     def test_the_four_tables_are_read_only_mappings_that_refuse_writes_and_every_reader_still_reads_them(self):
-        """WIP7 R2 — 맨 위의 표 넷은 `MappingProxyType` 이라 쓰려 하면 TypeError 이고 바꾸는 메서드가 없다. 읽는 쪽(값 비교·`in`·`items`·`get`)은 그대로 된다."""
+        """WIP7 R2 — 맨 위의 표 넷은 `MappingProxyType` 이라 대입·삭제는 TypeError 이고 바꾸는 메서드(`update` 등)는 없다(WIP9 S9-4). 읽는 쪽(값 비교·`in`·`items`·`get`)은 그대로 된다."""
         for name, expected_type in (("AI_HELP", str), ("METRIC_KEYS", str), ("MODE_METRIC", int), ("REDUCE_ONLY_SIGNALS", tuple)):
             table = getattr(q, name)
             with self.subTest(table=name):
@@ -1900,7 +2091,9 @@ class SourceRulesTest(unittest.TestCase):
             self.assertRegex(source, rf'profile_number\("{name}"\)|profile_value\(profile, "{name}"\)', name)
 
     def test_the_new_tables_this_module_decides_are_pinned(self):
-        self.assertEqual((q.MAX_OTHER_POSTS, q.MAX_PARAGRAPHS_COMPARED, q.MAX_USER_SENTENCES, q.MIN_OWN_POSTS, q.MAX_VALUE_TEXT, q.MONTHS_PER_YEAR, q.PERMILLE, q.MAX_MARK_RUN), (200, 300, 200, 2, 40, 12, 1000, 30))
+        limits = S.documented_limits()
+        self.assertEqual((q.MAX_OTHER_POSTS, q.MAX_PARAGRAPHS_COMPARED, q.MAX_TITLE_COMPARED_CHARS, q.MAX_USER_SENTENCES, q.MIN_OWN_POSTS, q.MAX_VALUE_TEXT, q.MONTHS_PER_YEAR, q.PERMILLE, q.MAX_MARK_RUN),
+                         (200, limits.paragraphs, limits.title, 200, 2, 40, 12, 1000, 30))
         self.assertEqual(q.PRIVACY_DETECTORS, ("scan_secrets", "named_secret_spans", "looks_secret", "personal_number_problem"))
         self.assertEqual((q.INTRO_TABLE.min_chars, q.INTRO_TABLE.keyword_sentences, len(q.INTRO_TABLE.cliches)), (50, 2, 16))
         self.assertEqual([number for number, _phrase in q.INTRO_TABLE.cliches], list(range(1, 17)))
@@ -1924,9 +2117,44 @@ class SourceRulesTest(unittest.TestCase):
         self.assertEqual(set(listed), public)
         for name in listed:
             self.assertTrue(hasattr(q, name), name)
-        for name in ("assess", "compare", "shortfall_order", "mode_availability", "QualityReport", "MetricResult", "Materials", "Comparison", "ModeAvailability", "AI_HELP", "SHORTFALL_ORDER", "INTRO_TABLE", "LENGTH", "AI_NOTICE",
+        for name in ("assess", "compare", "shortfall_order", "mode_availability", "QualityReport", "MetricResult", "Materials", "Comparison", "ModeAvailability", "AI_HELP", "SHORTFALL_ORDER", "INTRO_TABLE", "LENGTH", "AI_NOTICE", "MAX_TITLE_COMPARED_CHARS",
                      "REASON_EMPTY", "REASON_NO_SLOT", "NOTE_HEADINGS_ESTIMATED", "NOTE_TITLE_NOT_SCANNED", "MODE_REASON_NO_SHORTFALL", "SIG_LENGTH_LOW", "SIG_LOCAL_PATH"):
             self.assertIn(name, listed, name)
+
+    def test_no_regular_expression_of_the_module_repeats_lazily_without_a_bound(self):
+        """WIP9(D-1117 ⑮ (라)) — `.*?` 처럼 제한 없는 느긋한 반복(`*?`·`+?`) 뒤에 선택 묶음이나 끝 맞춤이 오면 줄 안 긴 공백에서 글자 수의 제곱 시간이 된다(옛 `_ATX` 가 그랬다). 소스의 모든 정규식(`re.` 로 부르는 글)에 그런 반복이 없다 — `{0,N}?` 처럼 제한이 있는 것만 쓴다."""
+        found = 0
+        for node in ast.walk(self.tree()):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and node.func.value.id == "re" and node.args:
+                pattern = ast.unparse(node.args[0])
+                found += 1
+                self.assertIsNone(re.search(r"[*+]\?", pattern), pattern)
+        self.assertGreaterEqual(found, 10, "정규식을 하나도 못 찾았다 — 시험이 비어 있다")
+
+    def test_only_the_screen_text_table_imports_the_sheet_so_nothing_gates_on_the_unknown_reasons_yet(self):
+        """D-1117 ⑮ (다)·머리말의 '재지 못함(TOO_LONG)은 아직 어떤 관문에도 연결돼 있지 않다(AI-1c 가 붙기 전)' 는 사실인 동안만 참인 문장이다 — `src` 에서 `content.quality` 를 가져오는 모듈의 집합을 못박는다(점검표 결과를 읽어 승인·올리기를 막는 코드는 아직 없다).
+        **의도적 못**: AI-1c 가 점검표를 관문에 붙이면 이 시험이 빨개지고, 그때 결정 행·머리말의 그 문장을 사실에 맞게 다시 쓰고 이 집합을 고친다."""
+        source_root = ROOT / "src" / "chanceblog_desktop"
+        target = "chanceblog_desktop.content.quality"
+        importers = set()
+        for path in sorted(source_root.rglob("*.py")):
+            relative = path.relative_to(source_root)
+            package = ".".join(("chanceblog_desktop",) + relative.parent.parts)
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                modules = []
+                if isinstance(node, ast.Import):
+                    modules = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    if node.level:
+                        parts = package.split(".")
+                        base = ".".join(parts[:len(parts) - (node.level - 1)] + ([node.module] if node.module else []))
+                    else:
+                        base = node.module or ""
+                    modules = [base] + [base + "." + alias.name for alias in node.names]
+                if target in modules:
+                    importers.add(relative.as_posix())
+        importers.discard("content/quality.py")
+        self.assertEqual(importers, {"ui/core/quality_text.py"})
 
     def test_importing_the_module_pulls_in_no_forbidden_layer_and_no_qt(self):
         import os

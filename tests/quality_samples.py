@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 ADJECTIVES = ("작은", "따뜻한", "조용한", "넓은", "낡은", "푸른", "단단한", "가벼운", "깊은", "맑은")
@@ -87,3 +89,27 @@ SENSITIVE_PLAIN = "당뇨 환자는 의사와 상담하세요."
 CANARY_BODY = "카나리아본문문장쿼츠는절대로결과에나오면안되는글입니다"
 CANARY_TITLE = "카나리아제목쿼츠"
 CANARY_USER = "카나리아사용자문장쿼츠를반드시넣어주세요"
+
+
+def decision_row():
+    """결정 행 D-1117 한 줄(`docs/DECISIONS.md` — 줄 끝이 CRLF 든 LF 든 읽는다). 정확히 한 줄이 아니면 AssertionError."""
+    with open(Path(__file__).resolve().parent.parent / "docs" / "DECISIONS.md", encoding="utf-8", newline="") as handle:
+        found = [line for line in re.split(r"\r\n|\n", handle.read()) if line.startswith("| D-1117 |")]
+    assert len(found) == 1, "D-1117 행은 정확히 하나여야 한다"
+    return found[0]
+
+
+def documented_limits():
+    """결정 행 D-1117 이 **글로 적은** 비슷함(9)의 두 한도 — 문단 한도 `.paragraphs`·제목 한도 `.title`(정수, 못 읽으면 None).
+
+    한도 숫자를 시험에 또 적지 않으려고(WIP9: 숫자 리터럴이 시험 여러 곳에 박혀 한도를 바꿀 때 하나씩 고쳐야 했다) 상수를 따라가는 문장(`f"…{상수}…"`)이 아니라 **행의 굵은 결정 문장·제한 문장**에서 정규식으로 읽는다:
+    문단 한도는 '**문단이 N개를 넘는 글은 비슷함을 견주지 않는다(' 한 곳, 제목 한도는 '제목은 정규화한 앞 N자' 와 '제목은 정규화(…)한 뒤의 앞 N자다' 모든 곳이 같은 숫자여야 읽힌다.
+    코드 상수가 이 숫자와 같아야 한다고 못박는 시험이 따로 있어 한쪽만 고치면 빨개진다(문서와 코드가 따로 늙지 않게)."""
+    try:
+        row = decision_row()
+    except (OSError, AssertionError):
+        return SimpleNamespace(paragraphs=None, title=None)
+    paragraphs = re.findall(r"\*\*문단이 ([0-9,]+)개를 넘는 글은 비슷함을 견주지 않는다\(", row)
+    titles = re.findall(r"제목은 정규화한 앞 ([0-9,]+)자", row) + re.findall(r"제목은 정규화\([^)]*\)한 뒤의 앞 ([0-9,]+)자다", row)
+    as_int = lambda found: int(found[0].replace(",", "")) if found and len({item.replace(",", "") for item in found}) == 1 else None
+    return SimpleNamespace(paragraphs=as_int(paragraphs) if len(paragraphs) == 1 else None, title=as_int(titles) if len(titles) >= 3 else None)

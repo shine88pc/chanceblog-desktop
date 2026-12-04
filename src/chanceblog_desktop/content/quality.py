@@ -9,7 +9,7 @@
 `해당 없음`(`STATE_NA`) 다섯이다. `AI 도움` 표지는 아래 `AI_HELP` 표 하나가 정본이다(`MetricResult.ai_help` 는 그 표를 읽는다). 맨 위의 표 넷(`AI_HELP`·`METRIC_KEYS`·`MODE_METRIC`·`REDUCE_ONLY_SIGNALS`)은 읽기 전용(`MappingProxyType`)이라 실행 중 바뀌지 않는다.
 
 **기준 숫자를 복제하지 않는다**(D-1106): 분량·소제목 수·문단 길이·제목 길이·금칙·표 크기는 프로필(`NaverProfile`)·게이트·검사 모듈의 상수를 **읽는다**(`quality_rules.profile_value`·`draft_body.LOW_CHARS`·`garbage.KINDS`·`style_stats.MIN_SENTENCES` …).
-이 모듈이 새로 정하는 숫자는 `INTRO_TABLE`(도입부 어림 규칙)·`SHORTFALL_ORDER`(보완 순서)·몇 가지 상한(`MAX_OTHER_POSTS`·`MAX_PARAGRAPHS_COMPARED`·`MAX_USER_SENTENCES`) 뿐이고 모두 한 곳에 표로 있다.
+이 모듈이 새로 정하는 숫자는 `INTRO_TABLE`(도입부 어림 규칙)·`SHORTFALL_ORDER`(보완 순서)·몇 가지 상한(`MAX_OTHER_POSTS`·`MAX_PARAGRAPHS_COMPARED`·`MAX_TITLE_COMPARED_CHARS`·`MAX_USER_SENTENCES`) 뿐이고 모두 한 곳에 표로 있다.
 기준을 읽은 곳은 결과의 `basis`(이름·값)에 남는다 — 이름은 '프로필의 어느 칸/어느 상수'다.
 
 **글 읽기**: 본문은 마크다운(`#` 소제목·`-`/`1.` 목록·`>` 인용·코드 블록)이거나 규칙 초안처럼 소제목이 한 줄뿐인 평문이다. 소제목(`#` 줄)이 하나라도 있으면 마크다운으로 읽고, 없으면 평문으로 읽어 '한 줄뿐이고 제목 길이 이하이며 마침표로 끝나지 않는 문단'을 소제목으로
@@ -22,10 +22,11 @@
 `MAX_WHITESPACE_RUN` 자를 넘게 이어진 공백은 줄바꿈 둘로 접어 읽는다(AI 의 답을 막는 AI-4 와 달리 점검표는 글을 막지 않으므로 읽기를 계속한다). 제목 금칙표(10)는 제목의 공백을 하나로 접고 `quality_rules.reply_limit`(제목)
 이하일 때만 `title_ban_hits` 를 부른다(넘으면 알림 `TITLE_TABLE_SKIPPED`) — 금지 표현은 그 함수 안에서 제목에만 걸리고 본문에는 `forbidden_hits` 를 부르지 않는다. 그래서 AI-4 의 찾기 함수 셋(`leak_hits`·`title_ban_hits`·`forbidden_hits`)은 늘
 AI-4 두 가드의 한도(읽을 길이 — 제목은 `reply_limit`(제목)·본문은 상한 `REPLY_LIMIT_MAX` — 와 `MAX_WHITESPACE_RUN` 넘는 공백 이음)를 지킨 글만 받는다(정규화로 길어지는 합자 같은 글은 늘어난 뒤 길이가 한도를
-넘을 수 있으나 선형이다) — 시험이 호출마다 지켜본다. 비슷함(9)은 문단이 `MAX_PARAGRAPHS_COMPARED` 개를 넘는 글을 견주지 않고(내 글이면 `재지 못함(TOO_LONG)`, 다른 글이면 그 글만 건너뛰고 알림 `OTHER_POSTS_SKIPPED`) 다른 글은 `MAX_OTHER_POSTS` 편까지만 견준다
-(`check/similarity` 의 문단 모양 견주기가 문단 수에 제곱이라). 그래서 점검표의 시간은 글 길이와 견주는 다른 글의 수에는 선형이지만 비슷함(9)만은 문단 수의 제곱이다(병적 입력 시험이 재는 것은 선형인 쪽이다).
-상한 안에서도 문단 `MAX_PARAGRAPHS_COMPARED` 개인 글을 같은 크기의 다른 글 `MAX_OTHER_POSTS` 편과 견주는 최악의 `assess` 한 번이 개발 PC 에서 약 6초에서 22초(CPU 시간 — 다른 글 한 편에 0.03초에서 0.11초이고 글자 수가 10만 자에 가까운 글이 오래 걸리는 쪽이다, 시험이 지키지 않는 참고 측정)다.
-상한이 1,000 개이던 때는 같은 최악이 약 50초에서 80초여서 300 개로 낮췄다(D-1117 ⑨). **그래도 부르는 쪽은 `assess` 를 화면 스레드 밖에서 부른다.** 상한을 더 낮추는 것은 견주지 않는 글이 늘어나는 동작 변경이라 문장이 아니라 새 결정으로 한다(D-1117 ⑨).
+넘을 수 있으나 선형이다) — 시험이 호출마다 지켜본다. 비슷함(9)은 문단이 `MAX_PARAGRAPHS_COMPARED` 개를 넘는 글을 견주지 않고(내 글이면 `재지 못함(TOO_LONG)`, 다른 글이면 그 글만 건너뛰고 알림 `OTHER_POSTS_SKIPPED`) 다른 글은 `MAX_OTHER_POSTS` 편까지만 견주며, 제목은 정규화(NFKC·소문자·공백과 기호 빼기)한 뒤의 앞 `MAX_TITLE_COMPARED_CHARS` 자만 견준다
+(`check/similarity` 의 문단 모양 견주기와 제목 견주기는 되풀이 입력에서 크기의 세제곱에 가깝게 늘어난다). 그래서 점검표의 시간은 글 길이와 견주는 다른 글의 수에는 선형이지만 비슷함(9)만은 입력 모양에 따라 시간이 크게 다르다(무작위 모양은 빠르고 되풀이 모양이 최악이다 — 병적 입력 시험이 재는 것은 선형인 쪽이다).
+한도 안의 최악(한 입력이 문단 모양·제목·글자 수 세 항을 다 키울 때)은 다른 글 한 편에 개발 PC 에서 CPU 시간 약 0.16초이고 200편이면 약 32초다 — 참고 측정(CPU 시간·PC 부하에 따라 달라짐)이며 시험이 지키지 않는다. 전의 한도에서 같은 되풀이 입력은 문단 300개에서 한 편에 약 0.9초(200편이면 3분 남짓)·문단 1,000개에서 약 35초(200편이면 약 2시간)·제목 500자에서 약 4.4초(200편이면 약 15분)였고,
+전에 적은 시간은 문단 모양이 무작위인 입력만 재서 틀렸다(정정 이력은 D-1117 ⑮). 한도에는 알려진 한계가 있다: 정규화한 제목이 `MAX_TITLE_COMPARED_CHARS` 자를 넘는 두 글은 앞부분만 견주므로 앞이 같고 뒤만 다른 긴 제목 둘은 같은 제목처럼 보일 수 있고, 빈 줄로 가른 항목이 많은 긴 안내글은 문단이 한도를 넘어 `재지 못함(TOO_LONG)` 이 될 수 있다. 정규화한 길이가 `MAX_TITLE_COMPARED_CHARS` 자 이하인 제목은 자르지 않고 원래 제목 그대로 견준다.
+`재지 못함(TOO_LONG)` 은 아직 어떤 관문에도 연결돼 있지 않다(AI-1c 가 붙기 전). **그래도 부르는 쪽은 `assess` 를 화면 스레드 밖에서 부른다.** 한도를 더 낮추는 것은 견주지 않는 글이 늘어나는 동작 변경이라 문장이 아니라 새 결정으로 한다(D-1117 ⑨·⑮).
 
 계약(AI-1b·AI-1c 가 부르는 것) — 이 파일 맨 아래 `__all__` 과 같다:
   `assess(title, body, *, kind=KIND_NAVER, profile=None, materials=None)` → `QualityReport`. 글(str)이 아니거나 `kind`·`profile`·재료 모양이 틀리면 ValueError(고정 문구, 입력한 글은 담지 않는다 — 견줄 다른 글의 칸 모양과 오늘 날짜의 `YYYY-MM-DD` 모양도 본다). 프로필 칸 값의 모양은 보지 않는다: 이름 맞는 속성에 엉뚱한 값이 들어 있으면 원시 오류가 그 값을 되풀이할 수 있다(설정 값이며 글 문장은 아니다). 글 내용 때문에 예외가 나지 않는다.
@@ -144,7 +145,8 @@ SHORTFALL_ORDER = (USER_FACTS, STRUCTURE, INTRO, LENGTH, SIMILAR, TITLE, SEASON)
 # 소제목 적음·문단 너무 김·목록 필요·분량 모자람은 '모자람'이라 켠다.
 REDUCE_ONLY_SIGNALS = MappingProxyType({STRUCTURE: (_rules.STRUCT_HEADINGS_MANY,), LENGTH: (SIG_LENGTH_HIGH,)})
 MAX_OTHER_POSTS = 200                # 견주는 다른 글의 수 — 넘으면 날짜가 최근인 글부터(입력 순서와 상관없이 같은 글들)
-MAX_PARAGRAPHS_COMPARED = 300        # 문단이 이보다 많은 글은 비슷함을 견주지 않는다(전에는 1,000 — D-1117 ⑨) — `check/similarity` 의 문단 모양 견주기가 문단 수에 제곱이다
+MAX_PARAGRAPHS_COMPARED = 100        # 문단이 이보다 많은 글은 비슷함을 견주지 않는다(전에는 1,000 에서 300 으로 — D-1117 ⑨·⑮) — `check/similarity` 의 문단 모양 견주기는 되풀이 모양에서 문단 수의 세제곱에 가깝게 늘고 시간이 모양에 따라 크게 다르다
+MAX_TITLE_COMPARED_CHARS = 100       # 견줄 때 정규화한 제목의 앞 이만큼만 본다(전에는 `check/similarity` 가 정하는 500자 — D-1117 ⑮) — 제목 견주기도 되풀이 모양에서 글자 수의 세제곱에 가깝다. 정규화한 제목이 이 길이 이하면 한 글자도 안 달라진다
 MAX_USER_SENTENCES = 200             # 견주는 사용자 문장의 수 — 넘는 문장은 견주지 않는다(정렬한 차례로 앞 200개 — 입력 순서와 상관없이 같다)
 MAX_MARK_RUN = 30                    # 결합 글자(악센트·모음 표시 등)가 연달아 이어질 수 있는 길이 — 유니코드 '스트림 안전 형식'의 한도다. 넘게 이어진 곳은 넘는 글자를 버리고 읽는다: 기존 검사들의 정규화(NFKC)가 이런 이음에서 제곱 시간이다(D-322)
 LEAK_RULES_MARKDOWN_OK = (15, 16)    # 마크다운 글에서는 정상 서식인 AI 흘림 표 줄(`**` 굵게·`#` 제목 줄) — 평문 글(네이버 초안)에서만 흘림으로 센다
@@ -429,7 +431,7 @@ def _given(materials):
 
 
 # ---- 본문 읽기(마크다운·평문) --------------------------------------------------------------------------------------------------------
-_ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")          # `render/markdown.py` 와 같은 모양 — 어느 단계든 소제목 하나
+_ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*))?$")          # `render/markdown.py` 와 같은 모양 — 어느 단계든 소제목 하나. 글은 줄 끝까지 받고 닫는 샵·끝 공백은 `_atx_text` 가 뗀다(느긋한 `(.*?)` 뒤에 선택 묶음과 `$` 가 오는 옛 한 줄 정규식은 줄 안 긴 공백에서 글자 수의 제곱 시간이었다 — D-1117 ⑮)
 _FENCE = re.compile(r"^ {0,3}(`{3,}|" + _style.TILDE + r"{3,})[^\n]*$")                # 물결 글자는 소스에 직접 쓰지 않는다 — `style_stats.TILDE` 를 쓴다
 _RULE = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 _QUOTE = re.compile(r"^ {0,3}>[ ]?")
@@ -439,6 +441,18 @@ _ORDERED = re.compile(r"^ *\d{1,9}[.)][ \t]+\S")
 _MARK = re.compile(r"^ *(?:[-*+•ㆍ▪○●□■▶✔]|\d{1,9}[.)])[ \t]+")
 _DECLARATIVE_END = re.compile(r"[.!。！…][\"'”’」』)\]]*$")                       # 평서문·감탄문으로 끝남 — 평문에서 소제목이 아니라 문단으로 본다
 _INVISIBLE = _garbage._INVISIBLE
+
+
+def _atx_text(rest):
+    """소제목 줄에서 `_ATX` 가 받은 글(`#` 묶음과 공백 뒤, 없으면 None)에서 닫는 샵(앞에 공백이나 탭이 있는 `#` 이음)과 끝 공백을 뗀 글. 옛 한 줄 정규식(소제목 글을 느긋한 반복으로 받고 닫는 샵·끝 공백을 정규식 안에서 맞췄다 — D-1117 ⑮)이 돌려주던
+    소제목 글과 모든 줄에서 같다(시험이 작은 알파벳 전수와 긴 무작위·되풀이 줄로 옛 정규식과 맞대 본다). `str` 메서드뿐이라 줄 길이에 선형이다."""
+    if not rest:
+        return ""
+    text = rest.rstrip(" \t")
+    without = text.rstrip("#")
+    if len(without) < len(text) and without.endswith((" ", "\t")):
+        text = without.rstrip(" \t")
+    return text
 
 
 class _Block(NamedTuple):
@@ -484,7 +498,7 @@ def _blocks(text):
             continue
         atx = _ATX.match(line)
         if atx:
-            content = (atx.group(2) or "").strip()
+            content = _atx_text(atx.group(2)).strip()
             if content:
                 out.append(_Block("heading", content, 1))
                 markdown = True
@@ -842,6 +856,14 @@ def _paragraph_count(body):
     return sum(1 for part in _PARAGRAPH_SPLIT.split(body) if part.strip())
 
 
+def _compared_title(title):
+    """견주기(`similarity.compare`)에 넘기는 제목 — 정규화한 제목이 `MAX_TITLE_COMPARED_CHARS` 자를 넘으면 정규화한 앞 그만큼, 아니면 그 제목 그대로(같은 객체). 합자처럼 정규화로 길어지는 글자가 있어 줄이지 않은 글자 수가 아니라 정규화한 글자 수로 센다
+    정규화한 길이가 한도 이하인 제목은 자르지 않고 원래 제목을 그대로 넘긴다 — 정규화한 글을 `compare` 가 한 번 더 정규화하면 기호로 떨어져 있던 한글 자모(`가(ᆨ가` 꼴)가 합쳐져 드물게 달라지므로(길이는 줄 뿐 늘지 않는다 — 시험이 확인한다)
+    한도 이하의 제목은 옛 판정과 글자 그대로 같게 둔다. 다른 글을 줄 세우는 열쇠(`_comparable_key`)에는 쓰지 않는다: 그쪽은 늘 전체 제목이다."""
+    head = _similarity.normalize(title)
+    return title if len(head) <= MAX_TITLE_COMPARED_CHARS else head[:MAX_TITLE_COMPARED_CHARS]
+
+
 def _permille(value):
     return int(round(value * PERMILLE))
 
@@ -862,13 +884,14 @@ def _m_similar(ctx):
     if len(others) > MAX_OTHER_POSTS:
         others = others[-MAX_OTHER_POSTS:]
         notes.append(NOTE_OTHERS_TRIMMED)
-    me = _similarity.Comparable(ctx.title, ctx.body)
+    me = _similarity.Comparable(_compared_title(ctx.title), ctx.body)
     rank, best, compared, skipped = 0, {"overall": 0.0, "body": 0.0, "title": 0.0, "intro": 0.0}, 0, 0
     for other in others:
         if _paragraph_count(other.body) > MAX_PARAGRAPHS_COMPARED:
             skipped += 1
             continue
-        report = _similarity.compare(me, other, thresholds)
+        title = _compared_title(other.title)
+        report = _similarity.compare(me, other if title is other.title else replace(other, title=title), thresholds)
         compared += 1
         best = {name: max(best[name], getattr(report, name)) for name in best}
         rank = max(rank, {"ok": 0, "warn": 1, "high": 2}[report.level])
@@ -1157,7 +1180,7 @@ def mode_availability(report):
 __all__ = (
     "ADVICE", "AI_CONDITIONAL", "AI_HELP", "AI_LEAK", "AI_NA", "AI_NO", "AI_NOTICE", "AI_VALUES", "AI_YES", "CHANGES", "CHANGE_IMPROVED", "CHANGE_NEW", "CHANGE_SAME", "CHANGE_UNKNOWN", "CHANGE_WORSE", "Comparison",
     "Delta", "INTRO", "INTRO_TABLE", "IntroTable", "KINDS", "KIND_BLOGGER", "KIND_NAVER", "KIND_PAGES", "LEAK_RULES_MARKDOWN_OK", "LENGTH", "LEVELS", "LEVEL_ADVISE", "LEVEL_NONE", "LEVEL_WARN", "MAX_MARK_RUN",
-    "MAX_OTHER_POSTS", "MAX_PARAGRAPHS_COMPARED", "MAX_USER_SENTENCES", "MAX_VALUE_TEXT", "METRICS", "METRIC_KEYS", "MIN_OWN_POSTS", "MODES", "MODE_AUTO", "MODE_INTRO", "MODE_LENGTH", "MODE_METRIC", "MODE_REASONS",
+    "MAX_OTHER_POSTS", "MAX_PARAGRAPHS_COMPARED", "MAX_TITLE_COMPARED_CHARS", "MAX_USER_SENTENCES", "MAX_VALUE_TEXT", "METRICS", "METRIC_KEYS", "MIN_OWN_POSTS", "MODES", "MODE_AUTO", "MODE_INTRO", "MODE_LENGTH", "MODE_METRIC", "MODE_REASONS",
     "MODE_REASON_NONE", "MODE_REASON_NOT_APPLICABLE", "MODE_REASON_NO_SHORTFALL", "MODE_REASON_TOO_MUCH", "MODE_REASON_UNMEASURED", "MODE_STRUCTURE", "MODE_TITLE", "MONTHS_PER_YEAR", "Materials", "MetricChange",
     "MetricResult", "ModeAvailability", "NOTES", "NOTE_CONSULT_DENIAL_UNCHECKED", "NOTE_DEFAULT_PROFILE", "NOTE_FACTS_TRIMMED", "NOTE_HEADINGS_ESTIMATED", "NOTE_KEYWORD_SKIPPED", "NOTE_LIMIT_PERSONAL",
     "NOTE_LOCAL_PATH_UNCHECKED", "NOTE_OTHERS_SKIPPED", "NOTE_OTHERS_TRIMMED", "NOTE_PARAGRAPH_LIMIT_SKIPPED", "NOTE_PREPARING_UNCHECKED", "NOTE_PROMISE_UNCHECKED", "NOTE_STOP_STAGE_UNCHECKED",

@@ -1026,15 +1026,18 @@ class QualityDocTest(unittest.TestCase):
         self.assertIn("15", row("D-1106"))
 
     def test_the_limit_parentheses_of_the_sheet_rows_name_what_the_sheet_does_and_the_names_are_defined_in_the_code(self):
-        """WIP8(Q N-4·DM16) — 점검표가 한 일을 적은 한계 괄호가 사실이다: 9번 줄(비슷함·중복)은 문단 상한을 넘는 글을 견주지 않고(내 글 `REASON_TOO_LONG`·다른 글 `NOTE_OTHERS_SKIPPED`) 다른 글은 `MAX_OTHER_POSTS` 편까지만(`NOTE_OTHERS_TRIMMED`)
-        견준다 — 이 문서는 기준 숫자를 적지 않는다(이름만). 3번 줄(도입부)·10번 줄(제목)의 괄호도 같은 모양으로 못박는다. 이름은 점검표 소스에 정의돼 있어야 한다."""
+        """WIP8(Q N-4·DM16)·WIP9 — 점검표가 한 일을 적은 한계 괄호가 사실이다: 9번 줄(비슷함·중복)은 문단 상한을 넘는 글을 견주지 않고(내 글 `REASON_TOO_LONG`·다른 글 `NOTE_OTHERS_SKIPPED`) 다른 글은 `MAX_OTHER_POSTS` 편까지만(`NOTE_OTHERS_TRIMMED`)
+        견주며 제목은 정규화한 앞 `MAX_TITLE_COMPARED_CHARS` 자만 견주고, 두 한도를 둔 이유(되풀이 입력에서 세제곱에 가까운 시간)와 정직한 한계 둘을 적는다 — 이 문서는 기준 숫자를 적지 않는다(이름만, '(점검표는' 에서 'D-1117' 사이에 숫자가 없다).
+        3번 줄(도입부)·10번 줄(제목)의 괄호도 같은 모양으로 못박는다. 이름은 점검표 소스에 정의돼 있어야 한다."""
         found = self.table()
         similar_cell = found[9][2]
         self.assertIn("(점검표는 문단이 `MAX_PARAGRAPHS_COMPARED` 개를 넘는 글을 견주지 않는다 — 내 글이면 이유 `REASON_TOO_LONG`, 다른 글이면 그 글만 건너뛰고 알림 `NOTE_OTHERS_SKIPPED` — "
-                      "다른 글은 `MAX_OTHER_POSTS` 편까지만 견주고 넘으면 알림 `NOTE_OTHERS_TRIMMED`, D-1117 ⑨)", similar_cell)
+                      "다른 글은 `MAX_OTHER_POSTS` 편까지만 견주고 넘으면 알림 `NOTE_OTHERS_TRIMMED`, 제목은 정규화한 앞 `MAX_TITLE_COMPARED_CHARS` 자만 견준다(정규화한 길이가 그 이하인 제목은 그대로 견준다) — "
+                      "시간이 입력 모양에 따라 달라 되풀이 입력에서 세제곱에 가까워서 두 한도를 두었고, 빈 줄로 가른 항목이 많은 긴 안내글은 문단 한도를 넘어 견주지 못할 수 있으며 "
+                      "앞부분이 같은 긴 제목 둘은 같게 보일 수 있다, D-1117 ⑨·⑮)", similar_cell)
         self.assertIsNone(re.search(r"\d", similar_cell.split("(점검표는")[1].split("D-1117")[0]), "이 문서는 기준 숫자를 적지 않는다")
         source = (SRC / "content" / "quality.py").read_text(encoding="utf-8")
-        for name in ("MAX_PARAGRAPHS_COMPARED", "MAX_OTHER_POSTS", "REASON_TOO_LONG", "NOTE_OTHERS_SKIPPED", "NOTE_OTHERS_TRIMMED"):
+        for name in ("MAX_PARAGRAPHS_COMPARED", "MAX_TITLE_COMPARED_CHARS", "MAX_OTHER_POSTS", "REASON_TOO_LONG", "NOTE_OTHERS_SKIPPED", "NOTE_OTHERS_TRIMMED"):
             with self.subTest(name=name):
                 self.assertIsNotNone(re.search(rf"^{name} = ", source, re.M), f"content/quality.py 에 {name} 의 정의가 없다 — 문서의 이름을 함께 고친다")
         self.assertIn("(점검표는 첫 문단의 길이·핵심 키워드·상투구만 잼 — 독자 상황을 재는 점검과 그 알림은 없다, D-1117 ⑨)", found[3][2])

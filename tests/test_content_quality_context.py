@@ -151,31 +151,36 @@ class SimilarTest(unittest.TestCase):
         self.assertEqual((item.measure("compared"), item.measure("skipped"), q.NOTE_OTHERS_SKIPPED in item.notes), (1, 0, False))
 
     def test_the_paragraph_limit_is_three_hundred_for_my_post_and_for_another_post_and_a_skipped_post_never_reaches_the_comparison(self):
-        """WIP8 — 한도를 1,000개에서 300개로 낮췄다(D-1117 ⑨). 위의 시험들은 상수 이름으로 경계를 보므로 상수를 바꾸면 경계가 따라 움직여 잡지 못한다 — 여기서는 숫자 그대로 못박는다: 정확히 300 문단은 견주고 301 문단은 견주지 않는다
-        (내 글이면 `재지 못함(TOO_LONG)`, 다른 글이면 그 글만 건너뛰고 알림 `OTHER_POSTS_SKIPPED`). 견주지 않은 글은 문단 모양을 견주는 `similarity.compare` 를 부르지도 않는다(견줌 수가 아니라 호출 수로 본다)."""
-        self.assertEqual(q.MAX_PARAGRAPHS_COMPARED, 300)
+        """(이름의 '300' 은 WIP8 때의 값이다 — id 를 지키려고 그대로 둔다. 한도는 WIP9 에서 낮췄고 지금 값은 결정 행 D-1117 의 굵은 결정 문장이 정한다.) 위의 시험들은 상수 이름으로 경계를 보므로 상수를 바꾸면 경계가 따라 움직여 잡지 못한다 —
+        여기서는 상수가 **문서에 적힌 숫자**와 같음을 못박고(`S.documented_limits()` — 시험에 숫자를 또 적지 않는다) 그 앞뒤로 경계를 본다: 정확히 한도 문단은 견주고 한도+1 문단은 견주지 않는다(내 글이면 `재지 못함(TOO_LONG)`, 다른 글이면 그 글만 건너뛰고
+        알림 `OTHER_POSTS_SKIPPED`). 견주지 않은 글은 문단 모양을 견주는 `similarity.compare` 를 부르지도 않는다(견줌 수가 아니라 호출 수로 본다). 문단을 세는 법(빈 줄 사이에 공백·탭·NBSP·전각 공백이 끼거나 줄 끝이 CRLF 인 글)도 같은 경계 쌍으로 본다."""
+        limit = S.documented_limits().paragraphs
+        self.assertIsNotNone(limit, "결정 행 D-1117 에서 문단 한도를 읽지 못했다")
+        self.assertEqual(q.MAX_PARAGRAPHS_COMPARED, limit)
         real, calls = similarity.compare, []
 
         def spy(first, second, thresholds):
             calls.append((first.title, second.title))
             return real(first, second, thresholds)
 
-        def paragraphs(count, mark):
-            return "\n\n".join(f"{mark} {number}" for number in range(count))
+        def paragraphs(count, mark, separator="\n\n"):
+            return separator.join(f"{mark} {number}" for number in range(count))
 
         other = comparable(2)
+        cases = [(count, compared, "빈 줄", "\n\n") for count, compared in ((limit - 1, True), (limit, True), (limit + 1, False))]
+        cases += [(count, compared, name, separator) for name, separator in SEPARATORS.items() if separator != "\n\n" for count, compared in ((limit, True), (limit + 1, False))]
         with mock.patch.object(similarity, "compare", spy):
-            for count, compared in ((299, True), (300, True), (301, False)):
-                with self.subTest(post="mine", paragraphs=count):
+            for count, compared, name, separator in cases:
+                with self.subTest(post="mine", paragraphs=count, separator=name):
                     del calls[:]
-                    item = result(q.SIMILAR, title="내 글", body=paragraphs(count, "가"), materials=q.Materials(other_posts=(other,)))
+                    item = result(q.SIMILAR, title="내 글", body=paragraphs(count, "가", separator), materials=q.Materials(other_posts=(other,)))
                     if compared:
                         self.assertEqual((item.state != UNKNOWN, item.measure("compared"), len(calls)), (True, 1, 1))
                     else:
                         self.assertEqual((item.state, item.reason, len(calls)), (UNKNOWN, q.REASON_TOO_LONG, 0))
-                with self.subTest(post="other", paragraphs=count):
+                with self.subTest(post="other", paragraphs=count, separator=name):
                     del calls[:]
-                    big = similarity.Comparable("큰 글", paragraphs(count, "나"), date="2026-01-01")
+                    big = similarity.Comparable("큰 글", paragraphs(count, "나", separator), date="2026-01-01")
                     item = self.similar((big, other))
                     self.assertEqual((item.measure("compared"), item.measure("skipped"), q.NOTE_OTHERS_SKIPPED in item.notes, len(calls)), (2, 0, False, 2) if compared else (1, 1, True, 1))
 
@@ -527,6 +532,272 @@ class AiNoticeTest(unittest.TestCase):
     def test_it_does_not_depend_on_any_material(self):
         full = q.Materials(must_include=("가나다",), core_keywords=("가나",), experience_given=True, local_path_found=True, season_months=(1,), today="2026-01-01")
         self.assertEqual(result(q.AI_NOTICE, body=S.paragraph(3), materials=full), result(q.AI_NOTICE, body=S.paragraph(3)))
+
+
+SEPARATORS = {"빈 줄": "\n\n", "줄 끝이 CRLF 인 빈 줄": "\r\n\r\n", "공백만 있는 줄": "\n \n", "탭만 있는 줄": "\n\t\n", "NBSP 줄": "\n\u00a0\n", "전각 공백 줄": "\n\u3000\n"}
+
+
+class SimilarLimitsTest(unittest.TestCase):
+    """지표 9 의 두 한도 — 문단 `MAX_PARAGRAPHS_COMPARED`·제목 `MAX_TITLE_COMPARED_CHARS`(WIP9, D-1117 ⑨·⑮). 시간이 아니라 **모양**으로 본다: 견주기(`similarity.compare`)에 무엇을 몇 번 넘기는지·판정이 어떻게 나오는지를 보고,
+    시험에 한도 숫자를 적지 않는다(상수에서 파생하고, 상수가 문서에 적힌 숫자와 같음은 `S.documented_limits()` 로 못박는다)."""
+
+    BODY = "\n\n".join(S.paragraph(2, n * 2) for n in range(3))
+
+    @staticmethod
+    def hangul(count, start=0):
+        """정규화해도 그대로이고 서로 다른 한글 `count` 자 — 정규화한 길이가 곧 `count` 다."""
+        return "".join(chr(0xAC00 + (start + index) % 11000) for index in range(count))
+
+    def run_one(self, mine, theirs, other_date="2026-01-01"):
+        """내 글(제목 `mine`)과 다른 글 하나(제목 `theirs`)로 점검표를 돌려 견주기에 실제로 넘어간 두 글을 돌려준다."""
+        other = similarity.Comparable(theirs, S.paragraph(4, 300), date=other_date)
+        real, seen = similarity.compare, []
+
+        def spy(first, second, thresholds):
+            seen.append((first, second))
+            return real(first, second, thresholds)
+
+        with mock.patch.object(similarity, "compare", spy):
+            item = q.assess(mine, self.BODY, materials=q.Materials(other_posts=(other,))).result(q.SIMILAR)
+        self.assertEqual(len(seen), 1)
+        return seen[0][0], seen[0][1], other, item
+
+    def test_the_documented_limits_are_the_limits_in_the_code(self):
+        limits = S.documented_limits()
+        self.assertEqual((q.MAX_PARAGRAPHS_COMPARED, q.MAX_TITLE_COMPARED_CHARS), (limits.paragraphs, limits.title), "결정 행 D-1117 의 굵은 결정 문장이 적은 한도와 코드 상수가 같아야 한다")
+        self.assertTrue(isinstance(limits.paragraphs, int) and isinstance(limits.title, int))
+
+    def test_the_title_given_to_the_comparison_is_the_normalized_title_cut_to_the_limit_for_my_post_and_for_another_post_alike(self):
+        limit = q.MAX_TITLE_COMPARED_CHARS
+        for length in (1, limit - 1, limit, limit + 1, limit * 2, limit * 5):
+            title = self.hangul(length)
+            self.assertEqual(len(similarity.normalize(title)), length)
+            for place in ("mine", "other"):
+                with self.subTest(length=length, place=place):
+                    first, second, other, _item = self.run_one(title if place == "mine" else "짧은 제목", title if place == "other" else "짧은 제목")
+                    passed, untouched = (first.title, second.title) if place == "mine" else (second.title, first.title)
+                    self.assertEqual(untouched, "짧은 제목")
+                    self.assertLessEqual(len(similarity.normalize(passed)), limit)
+                    if length <= limit:
+                        self.assertEqual(passed, title)
+                        if place == "other":
+                            self.assertIs(second, other, "한도 이하인 다른 글은 고쳐 만들지 않고 그대로 넘긴다")
+                    else:
+                        self.assertEqual(passed, similarity.normalize(title)[:limit])
+
+    def test_two_long_titles_that_agree_in_the_first_limit_characters_look_the_same_and_a_difference_inside_the_limit_still_shows(self):
+        """정직한 한계(D-1117 ⑮ (나))와 그 반대쪽 — 정규화한 앞 N자가 같으면 그 뒤가 달라도 같은 제목처럼 보고, N자 안에서 다르면 다르게 본다."""
+        limit = q.MAX_TITLE_COMPARED_CHARS
+        same_head = self.run_one(self.hangul(limit) + self.hangul(50, 3000), self.hangul(limit) + self.hangul(80, 6000))[3]
+        self.assertEqual(same_head.measure("title_permille"), 1000)
+        inside = self.run_one(self.hangul(limit) + self.hangul(50, 3000), self.hangul(limit - 1) + "힣" + self.hangul(50, 3000))[3]
+        self.assertLess(inside.measure("title_permille"), 1000)
+
+    def test_the_order_in_which_other_posts_are_cut_uses_the_whole_title_and_not_the_cut_one(self):
+        """다른 글을 최근 순으로 줄 세워 자르는 열쇠(`_comparable_key`)는 전체 제목이다 — 한도 뒤에서만 다른 제목 둘이 같은 날짜일 때 어느 쪽이 남는지가 전체 제목으로 정해진다. 잘린 제목으로 줄 세우면 본문 길이가 갈라 반대쪽이 남는다.
+        어느 쪽이 남았는지는 판정(`state`·`signals`)으로는 못 가른다 — 둘 다 잘린 제목이 같아 제목 점수가 1000 이라 어느 쪽이 남아도 `similar_high` 가 나온다(WIP9 변이 W9-T09 가 이 단언만으로는 살아남았다).
+        그래서 남은 쪽을 가르는 값으로 단언한다: 쌍둥이(본문이 내 글과 같다)가 남으면 본문 점수가 1000 이고 낯선 글이 남으면 그보다 낮다."""
+        head = self.hangul(q.MAX_TITLE_COMPARED_CHARS)
+        twin = similarity.Comparable(head + "나", self.BODY, date="2026-03-01")
+        stranger = similarity.Comparable(head + "가", S.paragraph(6, 500) + "\n\n" + S.paragraph(6, 520), date="2026-03-01")
+        self.assertLess(len(twin.body), len(stranger.body))
+        fillers = tuple(similarity.Comparable(f"채움 {number}", S.paragraph(3, number), date=f"2026-09-{1 + number % 28:02d}") for number in range(q.MAX_OTHER_POSTS - 1))
+        item = result(q.SIMILAR, title=head + "나", body=self.BODY, materials=q.Materials(other_posts=(twin, stranger) + fillers))
+        self.assertEqual((item.measure("compared"), q.NOTE_OTHERS_TRIMMED in item.notes), (q.MAX_OTHER_POSTS, True))
+        self.assertEqual((item.state, item.signals), (LACKING, ("similar_high",)), "남은 쪽은 제목이 뒤인 쌍둥이여야 한다")
+        self.assertEqual(item.measure("body_permille"), q.PERMILLE, "남은 글이 쌍둥이면(본문이 내 글과 같다) 본문 점수가 1000 이다 — 낯선 글이 남으면 이 값이 낮다")
+
+    EXPANDERS = ("ﷺ", "ß", "ﬃ", "㎱", "¼", "℡", "Ⅷ", "㌇", "㌖", "ﷻ")                  # 정규화로 2배에서 15배 늘어나는 글자(첫째가 15배)
+
+    def test_titles_of_characters_that_grow_when_normalized_are_cut_by_the_normalized_length_too(self):
+        """날것 앞 N자를 자르면 정규화가 글자를 늘려 한도를 샌다(합자 한 글자가 15글자) — 견주기에 넘기는 제목은 정규화한 뒤의 길이가 N 이하여야 한다(내 글·다른 글 모두)."""
+        limit = q.MAX_TITLE_COMPARED_CHARS
+        for char in self.EXPANDERS:
+            grown = len(similarity.normalize(char))
+            self.assertGreaterEqual(grown, 2, char)
+            for raw in (limit, limit + limit // 4, limit * 5):
+                title = char * raw
+                for place in ("mine", "other"):
+                    with self.subTest(char=hex(ord(char)), raw=raw, place=place):
+                        first, second, _other, item = self.run_one(title if place == "mine" else "짧은 제목", title if place == "other" else "짧은 제목")
+                        passed = (first if place == "mine" else second).title
+                        self.assertEqual(len(similarity.normalize(passed)), min(limit, raw * grown))
+                        self.assertNotEqual(item.state, UNKNOWN)
+
+    LEAD = tuple(chr(code) for code in range(0x1100, 0x1113))                                  # 한글 초성 자모
+    VOWEL = tuple(chr(code) for code in range(0x1161, 0x1176))                                 # 중성
+    TRAIL = tuple(chr(code) for code in range(0x11A8, 0x11C3))                                 # 종성
+    SYMBOLS = tuple("()[]{}!?.,;:·-_/*+=<>'\"") + (" ", "\t", "\u200b", "\u00a0", "\u3000", "—", "…", "「", "」")
+    BASES = tuple("aeiouAEIOUnNcCsSzZ") + ("ß", "ǰ", "İ", "ı", "ﬃ", "ﷺ", "㎱", "¼", "ǆ", "ǅ", "ᾳ", "ΐ", "ŉ", "ǩ", "ᵃ", "ⓐ", "ℌ")
+    COMBINING = tuple(chr(code) for code in list(range(0x0300, 0x0320)) + [0x0345, 0x3099, 0x309A, 0x0653, 0x064B])
+    JAMO_SPECIMEN = "가(\u11a8가"                                                                  # 기호 뒤에 떨어진 자모 — 한 번 정규화하면 가·종성 자모·가(3글자), 다시 하면 각·가(2글자)
+
+    def test_normalizing_a_normalized_text_again_never_makes_it_longer_and_changes_it_only_where_symbols_had_separated_hangul_jamo(self):
+        """S9-8(추가 8) — 견주기가 정규화한 제목을 한 번 더 정규화할 때: 한 글자씩은 달라지지 않고(BMP 전부와 그 위 글자 표본) 늘어난 글자가 낀 무작위 이음도 같지만, 기호로 떨어져 있던 한글 자모(`가(ᆨ가` 꼴)는 두 번째에 합쳐져 드물게 달라진다 —
+        길이는 줄 뿐 늘지 않는다. 그래서 정규화한 길이가 한도 이하인 제목은 정규화한 글이 아니라 원래 제목을 넘긴다(바로 아래 차분 시험이 점수로 못박는다). WIP9 앞부분에는 '정규화한 글은 다시 정규화해도 같다' 고 적었으나 자모에서는 틀려서 고쳤다.
+        (전 범위 111만 글자와 자모·결합 글자·기호를 섞은 30만 개는 보고에 적은 일회성 확인 — 여기서는 표본으로 같은 모양을 본다.)"""
+        bad = []
+        for code in range(0x110000):
+            if 0xD800 <= code <= 0xDFFF or (code >= 0x10000 and code % 13):
+                continue
+            once = similarity.normalize(chr(code))
+            if similarity.normalize(once) != once:
+                bad.append(hex(code))
+        self.assertEqual(bad[:5], [], "한 글자씩은 다시 정규화해도 같다")
+        rng = random.Random(9)
+        pool = self.EXPANDERS + tuple("가나다라abc ·!1") + tuple(chr(0xFB00 + index) for index in range(7)) + tuple(chr(0x3300 + index) for index in range(0, 80, 7))
+        for _ in range(5000):
+            text = "".join(rng.choice(pool) for _ in range(rng.randint(1, 8)))
+            once = similarity.normalize(text)
+            self.assertEqual(similarity.normalize(once), once, repr(text))
+        pools = {"자모와 기호": self.LEAD + self.VOWEL + self.TRAIL + tuple("가각개") + self.SYMBOLS * 3, "결합 글자와 기호": self.BASES + self.COMBINING + self.SYMBOLS * 3,
+                 "전부": self.LEAD + self.VOWEL + self.TRAIL + tuple("가각개") + self.BASES + self.COMBINING + self.SYMBOLS * 4}
+        rng, changed = random.Random(20261204), 0
+        for name, pool in pools.items():
+            for _ in range(12_000):
+                text = "".join(rng.choice(pool) for _ in range(rng.randint(1, 10)))
+                once = similarity.normalize(text)
+                twice = similarity.normalize(once)
+                self.assertLessEqual(len(twice), len(once), (name, repr(text)))
+                if twice != once:
+                    changed += 1
+                    self.assertTrue(any("\u1100" <= char <= "\u11ff" for char in once), (name, repr(text), "달라지는 것은 자모가 든 글뿐이다"))
+        self.assertGreater(changed, 0, "자모가 합쳐지는 글을 하나도 못 만났다 — 시험이 비어 있다")
+        once = similarity.normalize(self.JAMO_SPECIMEN)
+        self.assertEqual((len(once), len(similarity.normalize(once))), (3, 2))
+
+    TITLE_SPECIMENS = (JAMO_SPECIMEN, "각가", "\u1100-\u1161", "가", "\u1112·\u1161·\u11ab", "한", "e!\u0301", "é", "a(\u030a", "å", "가 · 나 · 다", "가나다", "제목!!", "ﬃ 제목", "Ⅷ장 제목", "\u1161(\u11a8)\u1100", "【후기】 가(\u11a8가 나")
+
+    def test_a_title_that_is_short_after_normalizing_keeps_exactly_the_old_score_even_when_normalizing_it_twice_would_change_it(self):
+        """차분(WIP8 ↔ WIP9, S9-8): 정규화한 길이가 한도 이하인 제목은 견주기에 원래 제목이 그대로 가므로 점수가 옛 판정(날것 제목을 `similarity.compare` 에 직접 넘긴 값)과 같다 — 자모·결합 글자·기호가 섞인 제목도(모든 쌍).
+        이빨: 정규화한 글을 넘기면 점수가 달라지는 쌍(`가(ᆨ가` 대 `각가`)가 있다는 것을 이 시험이 직접 확인한다 — 그 쌍이 있어야 '늘 정규화한 글을 넘기는' 변이가 빨개진다."""
+        other_body, own_body = S.paragraph(4, 300), self.BODY
+        thresholds = similarity.Thresholds()
+        for mine in self.TITLE_SPECIMENS:
+            self.assertLessEqual(len(similarity.normalize(mine)), q.MAX_TITLE_COMPARED_CHARS)
+            for theirs in self.TITLE_SPECIMENS:
+                other = similarity.Comparable(theirs, other_body, date="2026-01-01")
+                direct = similarity.compare(similarity.Comparable(mine, own_body), other, thresholds)
+                item = result(q.SIMILAR, title=mine, body=own_body, materials=q.Materials(other_posts=(other,)))
+                with self.subTest(mine=ascii(mine), theirs=ascii(theirs)):
+                    self.assertEqual((item.measure("title_permille"), item.measure("overall_permille")), (int(round(direct.title * q.PERMILLE)), int(round(direct.overall * q.PERMILLE))))
+        raw = similarity.compare(similarity.Comparable(self.JAMO_SPECIMEN, own_body), similarity.Comparable("각가", other_body), thresholds)
+        normalized_first = similarity.compare(similarity.Comparable(similarity.normalize(self.JAMO_SPECIMEN), own_body), similarity.Comparable("각가", other_body), thresholds)
+        self.assertNotEqual(int(round(raw.title * q.PERMILLE)), int(round(normalized_first.title * q.PERMILLE)), "정규화한 글을 넘기면 점수가 달라지는 쌍이 있어야 이 시험에 이빨이 있다")
+
+    def test_a_title_that_is_short_after_normalizing_is_given_to_the_comparison_unchanged_even_when_the_raw_title_is_long(self):
+        limit = q.MAX_TITLE_COMPARED_CHARS
+        raws = {"공백 많음": "가" + " " * (limit * 5) + "나", "기호 많음": "가" + "!?" * (limit * 3) + "나", "한도 딱 맞는 정규화": self.hangul(limit - 1) + " " * limit + "가"}
+        for name, title in raws.items():
+            self.assertLessEqual(len(similarity.normalize(title)), limit)
+            for place in ("mine", "other"):
+                with self.subTest(title=name, place=place):
+                    first, second, other, _item = self.run_one(title if place == "mine" else "짧은 제목", title if place == "other" else "짧은 제목")
+                    passed = (first if place == "mine" else second).title
+                    self.assertEqual(similarity.normalize(passed), similarity.normalize(title), "정규화한 글자는 하나도 안 잘렸다")
+                    if place == "other":
+                        self.assertIs(second, other)
+
+    SHAPES = {"교대": lambda count: ["가" if index % 2 else "가가가" for index in range(count)], "한 가지만": lambda count: ["가"] * count, "세 칸 주기": lambda count: ["가" * (1 + index % 3) for index in range(count)]}
+
+    def test_posts_with_repeating_paragraph_shapes_are_compared_up_to_exactly_the_limit_and_not_above_it(self):
+        """한도가 막는 것은 되풀이 모양에서 세제곱에 가까워지는 문단 모양 견주기다 — 되풀이 모양의 글도 정확히 한도는 견주고 한도+1 은 견주지 않는다(내 글·다른 글, 견주기 호출 수로 본다)."""
+        limit = q.MAX_PARAGRAPHS_COMPARED
+        real, calls = similarity.compare, []
+
+        def spy(first, second, thresholds):
+            calls.append(second.title)
+            return real(first, second, thresholds)
+
+        steady = similarity.Comparable("꾸준한 글", "\n\n".join(["가"] * 10), date="2026-01-01")
+        for name, shape in self.SHAPES.items():
+            for count, compared in ((limit, True), (limit + 1, False)):
+                body = "\n\n".join(shape(count))
+                with mock.patch.object(similarity, "compare", spy):
+                    with self.subTest(shape=name, paragraphs=count, post="mine"):
+                        del calls[:]
+                        item = result(q.SIMILAR, title="내 글", body=body, materials=q.Materials(other_posts=(steady,)))
+                        self.assertEqual((item.state != UNKNOWN, len(calls)), (True, 1) if compared else (False, 0))
+                        self.assertEqual(item.reason, "" if compared else q.REASON_TOO_LONG)
+                    with self.subTest(shape=name, paragraphs=count, post="other"):
+                        del calls[:]
+                        big = similarity.Comparable("큰 글", body, date="2026-01-02")
+                        item = result(q.SIMILAR, title="내 글", body="\n\n".join(shape(limit)), materials=q.Materials(other_posts=(big, steady)))
+                        self.assertEqual((item.measure("compared"), item.measure("skipped"), len(calls)), (2, 0, 2) if compared else (1, 1, 1))
+
+    def test_the_paragraphs_are_counted_the_same_way_by_the_sheet_and_by_the_similarity_check_for_every_kind_of_blank_line(self):
+        """문단 세는 법(Q9-10·11): 빈 줄 사이에 공백·탭·NBSP·전각 공백이 끼거나 줄 끝이 CRLF 여도, 앞뒤에 빈 줄이 붙거나 빈 줄이 이어져도 점검표(`_paragraph_count`)와 `similarity._paragraphs` 가 같은 개수를 센다 — 한도 경계의 그 개수다."""
+        count = 400
+        for name, separator in SEPARATORS.items():
+            body = separator.join(["가나다라"] * count)
+            variants = {"그대로": body, "앞에 빈 줄": separator + body, "뒤에 빈 줄": body + separator, "앞뒤에 이어진 빈 줄": separator * 2 + body + separator * 2, "사이마다 이어진 빈 줄": (separator * 2).join(["가나다라"] * count)}
+            for variant, text in variants.items():
+                with self.subTest(separator=name, variant=variant):
+                    self.assertEqual(q._paragraph_count(text), count)
+                    self.assertEqual(len(similarity._paragraphs(text)), count)
+        limit, steady = q.MAX_PARAGRAPHS_COMPARED, similarity.Comparable("꾸준한 글", "\n\n".join(["가"] * 10), date="2026-01-01")
+        for name, separator in SEPARATORS.items():                                      # 끝에서 끝까지 — 한도 문단 + 뒤의 빈 줄은 한도에 안 걸리고, 한도+1 문단은 걸린다(빈 조각이 문단으로 세어지면 빨강)
+            with self.subTest(separator=name, edge="한도 경계"):
+                exact = separator.join(["가나다라"] * limit) + separator
+                over = separator.join(["가나다라"] * (limit + 1)) + separator
+                self.assertNotEqual(result(q.SIMILAR, title="내 글", body=exact, materials=q.Materials(other_posts=(steady,))).state, UNKNOWN)
+                self.assertEqual(result(q.SIMILAR, title="내 글", body=over, materials=q.Materials(other_posts=(steady,))).reason, q.REASON_TOO_LONG)
+                for post, expected in ((exact, (2, 0)), (over, (1, 1))):                 # 다른 글 쪽도 같은 끝(한도 문단 + 뒤의 빈 줄은 견주고 한도+1 은 건너뛴다)
+                    item = result(q.SIMILAR, title="내 글", body=self.BODY, materials=q.Materials(other_posts=(similarity.Comparable("긴 글", post, date="2026-01-02"), steady)))
+                    self.assertEqual((item.measure("compared"), item.measure("skipped")), expected, "다른 글의 문단도 점검표와 같은 방식으로 센다")
+
+    def test_other_posts_are_cut_to_the_most_recent_first_and_a_skipped_post_counts_among_them(self):
+        """순서(Q9-8): 먼저 최근 `MAX_OTHER_POSTS` 편으로 자르고(알림 `OTHER_POSTS_TRIMMED`) 그 안에서 문단이 한도를 넘는 글을 건너뛴다(알림 `OTHER_POSTS_SKIPPED`) — 건너뛴 글도 그 편수에 든다. 순서를 바꾸면(건너뛴 뒤에 자름) 두 경우의 견줌·건너뜀 수와 알림이 달라진다."""
+        big = "\n\n".join(["가"] * (q.MAX_PARAGRAPHS_COMPARED + 1))
+
+        def normal(number, month):
+            return similarity.Comparable(f"보통 {number}", S.paragraph(3, number % 600), date=f"2026-{month:02d}-{1 + number % 28:02d}")
+
+        newer = tuple(normal(number, 9) for number in range(q.MAX_OTHER_POSTS))
+        oldest_is_big = result(q.SIMILAR, title="내 글", body=self.BODY, materials=q.Materials(other_posts=(similarity.Comparable("오래된 큰 글", big, date="2026-01-01"),) + newer))
+        self.assertEqual((oldest_is_big.measure("compared"), oldest_is_big.measure("skipped"), q.NOTE_OTHERS_TRIMMED in oldest_is_big.notes, q.NOTE_OTHERS_SKIPPED in oldest_is_big.notes), (q.MAX_OTHER_POSTS, 0, True, False),
+                         "가장 오래된 큰 글은 자르기에서 먼저 빠지므로 건너뜀이 아니다")
+        old_normal = normal(900, 1)
+        recent_big = newer[1:] + (similarity.Comparable("최근 큰 글", big, date="2026-12-01"),)
+        big_inside = result(q.SIMILAR, title="내 글", body=self.BODY, materials=q.Materials(other_posts=(old_normal,) + recent_big))
+        self.assertEqual((big_inside.measure("compared"), big_inside.measure("skipped"), q.NOTE_OTHERS_TRIMMED in big_inside.notes, q.NOTE_OTHERS_SKIPPED in big_inside.notes), (q.MAX_OTHER_POSTS - 1, 1, True, True),
+                         "최근 큰 글은 200편에 들어 있다가 건너뛰므로 견준 글은 199편이다")
+        window_all_big = tuple(similarity.Comparable(f"큰 글 {number}", big, date=f"2026-09-{1 + number % 28:02d}") for number in range(q.MAX_OTHER_POSTS))
+        covered = result(q.SIMILAR, title="내 글", body=self.BODY, materials=q.Materials(other_posts=(normal(901, 1),) + window_all_big))
+        self.assertEqual((covered.state, covered.reason, q.NOTE_OTHERS_TRIMMED in covered.notes, q.NOTE_OTHERS_SKIPPED in covered.notes), (UNKNOWN, q.REASON_NO_OTHER_POSTS, True, True),
+                         "창(최근 200편) 안이 모두 한도를 넘는 글이면 창 밖에 짧은 글이 있어도 견줄 글이 없다(S9-6)")
+
+    def test_a_paragraph_made_only_of_symbols_counts_for_the_limit_but_a_blank_piece_does_not_and_the_call_count_shows_it(self):
+        """S9-5(추가 8) — `_paragraph_count` 는 `part.strip()` 으로 거르고 `similarity._paragraphs` 는 정규화한 글이 남는 조각만 문단으로 본다: 기호만 있는 문단(`...`)은 점검표가 세지만 견주기는 안 센다 —
+        견주기가 실제로 보는 문단보다 먼저 건너뛸 수 있다(보수적이고 안전한 쪽, D-1117 ⑨ 에 적었다). 내 글은 정확히 한도 문단이고 다른 글은 한도 문단(견줌)·한도+1 문단(건너뜀)이며, 둘 다 글 문단은 하나뿐이다. 대조: 공백만 있는 조각은 문단 셈에서 빠진다."""
+        limit = q.MAX_PARAGRAPHS_COMPARED
+        real, calls, original = S.paragraph(3, 7), [], similarity.compare
+
+        def spy(first, second, thresholds):
+            calls.append(second.title)
+            return original(first, second, thresholds)
+
+        def symbols(count):
+            return "\n\n".join([real] + ["..."] * (count - 1))
+
+        mine = "\n\n".join(["가나다라"] * limit)
+        with mock.patch.object(similarity, "compare", spy):
+            for count, compared in ((limit, True), (limit + 1, False)):
+                with self.subTest(paragraphs=count):
+                    del calls[:]
+                    post = similarity.Comparable("기호 글", symbols(count), date="2026-01-01")
+                    item = result(q.SIMILAR, title="내 글", body=mine, materials=q.Materials(other_posts=(post,)))
+                    self.assertEqual((q._paragraph_count(post.body), len(similarity._paragraphs(post.body))), (count, 1), "점검표는 기호 문단을 세고 견주기는 세지 않는다")
+                    self.assertEqual(calls, ["기호 글"] if compared else [])
+                    if compared:
+                        self.assertEqual((item.measure("compared"), item.measure("skipped")), (1, 0))
+                    else:
+                        self.assertEqual((item.state, item.reason, q.NOTE_OTHERS_SKIPPED in item.notes), (UNKNOWN, q.REASON_NO_OTHER_POSTS, True))
+            del calls[:]
+            blanks = real + "\n\n" + "\n\n".join(["   "] * (limit + 5))
+            self.assertEqual((q._paragraph_count(blanks), len(similarity._paragraphs(blanks))), (1, 1), "공백만 있는 조각은 문단으로 세지 않는다")
+            item = result(q.SIMILAR, title="내 글", body=mine, materials=q.Materials(other_posts=(similarity.Comparable("공백 글", blanks, date="2026-01-01"),)))
+            self.assertEqual((calls, item.measure("compared"), item.measure("skipped")), (["공백 글"], 1, 0))
 
 
 if __name__ == "__main__":
