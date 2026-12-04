@@ -1204,6 +1204,7 @@ class SourceRulesTest(unittest.TestCase):
                 self.assertNotIn(leak, body, "잡은 오류의 글을 그대로 다른 곳에 쓰지 않는다")
 
     PHOTO_FILES = {
+        "assist/request.py": "AI 보완 요청서 만들기(결정 D-1102·D-1118) — 사진 정리의 주민·카드 번호 모양 검사 함수(`personal_number_problem`) 하나를 읽기만 하고 요청서 재료의 번호 모양 점검(P3)에 재사용한다(사진 정리와 무관 — 사진 목록·파일은 모른다)",
         "content/photo_manifest.py": "1단계 — 사진 정보 규칙", "service/photo_manifest.py": "1단계 — 사진 정보 보관·사진 파일 읽기 확인", "ui/core/photo_rules.py": "2단계 — 화면의 규칙표", "ui/core/photo_text.py": "2단계 — 화면 문구",
         "ui/core/photo_view.py": "2단계 — 사진 정리 컨트롤러", "ui/photo_adapter.py": "2단계 — 실제 사진 공급자(읽기만)", "ui/qt/photo_parts.py": "2단계 — 줄 부품", "ui/qt/photo_screen.py": "2단계 — 사진 정리 창",
         "ui/adapters.py": "홈 공급자의 짝 사진 공급자(읽기만)", "ui/core/app_state.py": "짝 공급자를 초안 컨트롤러의 사진 목록에 연결", "ui/core/drafts_view.py": "초안 컨트롤러가 사진 목록(메모리)을 들고 카드 뷰모델을 낸다",
