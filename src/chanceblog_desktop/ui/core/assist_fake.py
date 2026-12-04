@@ -37,7 +37,7 @@ SENTENCES = {
     "rounds_exhausted": {"text": "이 글은 추가 보완을 세 번 모두 썼어요. 직접 고치거나 '되돌리기' 로 돌아갈 수 있어요.", "actions": ("edit", "undo")},
     "save_confirm": {"text": "저장하면 AI 반영 전으로 되돌릴 수 없어요.", "actions": ("save", "leave", "continue")},
 }
-VERDICT_LABELS = {"pass": "넣어도 돼요", "review": "확인해 보세요", "block": "넣을 수 없어요"}
+VERDICT_LABELS = {"pass": "통과", "review": "확인 권장", "block": "막힘"}          # 진짜 공급자가 싣는 판정 이름(`content/quality_rules.VERDICT_LABELS`)과 같다 — 어댑터 시험이 견준다(가짜로만 보던 화면이 진짜와 다른 말을 보이지 않게)
 
 
 class FakeCall(NamedTuple):
@@ -85,7 +85,7 @@ def default_reading(request):
     """요청서 손잡이에서 만든 기본 읽기 결과 — 첫 소제목(없으면 맨 앞) 아래에 문단 하나를 더하는 분량 제안 하나."""
     heading = request.headings[0] if getattr(request, "headings", ()) else ""
     piece = make_piece(1, am.PIECE_LENGTH, heading, ("AI 가 더한 문단입니다. 같은 이야기를 한 번 더 풀어 씁니다.",))
-    return reading_of((piece, make_item(1, "분량 채우기", preview=("AI 가 더한 문단입니다.",))), counts_line="넣을 수 있는 제안 1")
+    return reading_of((piece, make_item(1, "분량 채우기", preview=("AI 가 더한 문단입니다.",))), counts_line="통과 1 · 막힘 0 · 확인 권장 0")
 
 
 class FakeAssistProvider:
@@ -159,12 +159,14 @@ class FakeAssistProvider:
     def _card(self, snap):
         body = snap.get("body", "") if isinstance(snap, dict) else ""
         short = len(body) < ENOUGH_CHARS
-        rows = [{"key": "length", "name": "분량", "state": "lacking" if short else "ok", "line": "분량이 모자라요." if short else "분량은 충분해요.", "help": ""}]
+        rows = [{"key": "length", "number": 1, "name": "분량", "state": "lacking" if short else "ok", "state_label": "부족" if short else "충분", "line": "보완이 필요해요" if short else "문제 없어요",
+                 "level": "warn" if short else "", "level_label": "경고" if short else "", "level_line": "이 블로그의 기준에 못 미쳐요" if short else "", "help": "AI 도움 일부", "help_long": "정해 둔 재료 안에서만 AI 가 도울 수 있어요",
+                 "notes": [], "hint": ""}]          # 진짜 점검표 카드의 줄(`assist_plan.card_of`)과 같은 열세 칸 — 어댑터 시험이 칸 이름을 견준다
         modes = [{"key": key, "label": label, "enabled": True, "reason": ""} for key, label in self.constants["modes"]]
         for mode in modes:
             if mode["key"] == "length" and not short:
                 mode["enabled"], mode["reason"] = False, T["quality_mode_none_length"]
-        return {"counts": {"lacking": 1 if short else 0, "unknown": 0, "ok": 0 if short else 1}, "rows": rows, "notes": [], "modes": modes, "report": ("fake-report", len(body))}
+        return {"counts": {"lacking": 1 if short else 0, "unknown": 0, "ok": 0 if short else 1, "hint": 0, "na": 0}, "rows": rows, "notes": [], "modes": modes, "report": ("fake-report", len(body))}
 
     def assess(self, spec, progress, cancelled):
         return self._call("assess", spec, cancelled, lambda: self._card(spec.get("snapshot")))
@@ -177,8 +179,10 @@ class FakeAssistProvider:
             ask = spec.get("ask", "")
             text = f"[가짜 요청서] 방식 {spec.get('mode')} · {spec.get('round')} 차" + (f" · 부탁: {ask}" if ask else "")
             request = FakeRequest(text, spec.get("round"), headings, spec.get("mode"))
-            card = self._card(snap) if spec.get("report") is None else None
-            return {"request": request, "preview": {"included": ("글 정보", "점검표"), "excluded": ("글 원문",), "text": text}, "card": card}
+            found = {"request": request, "preview": {"included": ("글 정보", "점검표"), "excluded": ("글 원문",), "text": text}}
+            if spec.get("report") is None:                           # 진짜 공급자도 이 호출 안에서 새로 쟀을 때만 카드를 싣는다
+                found["card"] = self._card(snap)
+            return found
         return self._call("prepare", spec, cancelled, make)
 
     def recheck(self, spec, progress, cancelled):
@@ -198,7 +202,7 @@ class FakeAssistProvider:
         return self._call("check_merged", spec, cancelled, lambda: {"ok": True})
 
     def summarize(self, spec, progress, cancelled):
-        return self._call("summarize", spec, cancelled, lambda: {"title": "이런 부분이 보완됐어요", "lines": [{"text": "분량이 늘었어요.", "kind": "up"}], "none": False})
+        return self._call("summarize", spec, cancelled, lambda: {"title": "이런 부분이 보완됐어요", "lines": [{"metric": 1, "text": "분량이 늘었어요.", "kind": "up"}], "worse_title": "", "worse": [], "skipped": "", "none": False})
 
 
 __all__ = ["ACTIONS", "ASK_LIMIT", "ENOUGH_CHARS", "FakeAssistProvider", "FakeCall", "FakeRequest", "LABEL_EXTRA", "LABEL_FIRST", "MAX_ROUNDS", "MODE_KEYS", "SENTENCES", "VERDICT_LABELS", "default_reading",

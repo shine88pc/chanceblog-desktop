@@ -204,6 +204,12 @@ class ServiceHomeProvider(HomeProvider):
         from .blogger_adapter import ServiceBloggerProvider
         return ServiceBloggerProvider(self._data_dir, context_factory=self._factory)
 
+    def assist_provider(self):
+        """AI 글쓰기 길(결정 D-1100–D-1109)의 짝 공급자 — 초안 화면의 'AI 자동 보완' 카드와 글 고치기의 같은 카드가 쓴다. 같은 데이터 폴더를 쓴다. 이 메서드는 어댑터 객체만 만든다(어댑터 모듈이 요청서·점검표·설정 값 모듈을 가져오지만 접속 부품은 불러오지 않고 — `tests/test_ui_import_time.py` — 파일도 읽지 않는다.
+        일은 모두 작업 스레드에서 사용자가 화면을 열거나 `보완하기`·`다시 점검` 같은 단추를 눌렀을 때만 시작한다, `ui/assist_adapter.py`). 앱이 AI 를 직접 부르는 공급자는 이 판에 들어가지 않아 `available` 은 늘 거짓이고 복사 길이다(`AppState` 짝 얻기가 이 메서드를 부른다 — 짝이 없으면 가짜가 쓰인다)."""
+        from .assist_adapter import ServiceAssistProvider
+        return ServiceAssistProvider(self._data_dir, context_factory=self._factory)
+
     def _projects(self, ctx):
         """(작성 완료 수, 발행 완료 수) — 집계할 수 없으면 (None, None). 글 저장소가 없으면 0 이다. 읽은 글 목록(`rows`)과 오류(`error`)도 들고 있다(`Counts`)."""
         try:
