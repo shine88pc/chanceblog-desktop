@@ -1,6 +1,6 @@
 """화면이 **지금 어떤 인터넷 기능이 열려 있는지** 읽는 유일한 새 순수 모듈(UI1C-BASE B3, 결정 D-945) — PySide6·서비스·파일·환경 변수를 모른다.
 
-`read_open_state()` 는 `capabilities.py` 의 **읽는 함수만** 부른다(`external_write_enabled()` 같은 `…_enabled()` 아홉과 `open_switch_names()`). 스위치 상수 이름은 이 파일에 글자로도 이름으로도 없다
+`read_open_state()` 는 `capabilities.py` 의 **읽는 함수만** 부른다(`external_write_enabled()` 같은 `…_enabled()` 열과 `open_switch_names()`). 스위치 상수 이름은 이 파일에 글자로도 이름으로도 없다
 (`tests/test_net_switches.py` 가 `capabilities.py` 밖의 소스에서 그 이름을 찾는다 — 그래서 쉬운 설명은 스위치 이름이 아니라 **용도** 이름(`KINDS`)으로 만든다). 이 모듈에는 스위치를 켜는 길이 없다:
 값을 쓰지 않고(`= True` 도 없다) 읽은 값을 어디에 담아 두지도 않는다 — 부를 때마다 읽는다(값 읽기는 값싸고 시험이 `mock.patch.object` 로 바꾼다).
 
@@ -32,7 +32,8 @@ KIND_UPDATE_CHECK = "update_check"
 KIND_UPDATE_APPLY = "update_apply"
 KIND_LOCAL_OCR = "local_ocr"
 KIND_EXTERNAL_WRITE = "external_write"
-KINDS = (KIND_PAGES_BRANCH, KIND_PAGES_SITE, KIND_BLOGGER_INPUT, KIND_BLOGGER_OAUTH, KIND_BLOGGER_DRAFT, KIND_UPDATE_CHECK, KIND_UPDATE_APPLY, KIND_LOCAL_OCR, KIND_EXTERNAL_WRITE)
+KIND_AI_ASSIST = "ai_assist"
+KINDS = (KIND_PAGES_BRANCH, KIND_PAGES_SITE, KIND_BLOGGER_INPUT, KIND_BLOGGER_OAUTH, KIND_BLOGGER_DRAFT, KIND_UPDATE_CHECK, KIND_UPDATE_APPLY, KIND_LOCAL_OCR, KIND_EXTERNAL_WRITE, KIND_AI_ASSIST)
 
 
 @dataclass(frozen=True)
@@ -58,8 +59,9 @@ def read_open_state():
     update_check = capabilities.net_update_check_enabled()
     update_apply = capabilities.update_apply_enabled()
     local_ocr = capabilities.local_ocr_enabled()
+    ai_assist = capabilities.net_ai_assist_enabled()
     on = {KIND_PAGES_BRANCH: branch, KIND_PAGES_SITE: site, KIND_BLOGGER_INPUT: entry, KIND_BLOGGER_OAUTH: oauth, KIND_BLOGGER_DRAFT: draft, KIND_UPDATE_CHECK: update_check,
-          KIND_UPDATE_APPLY: update_apply, KIND_LOCAL_OCR: local_ocr, KIND_EXTERNAL_WRITE: external}
+          KIND_UPDATE_APPLY: update_apply, KIND_LOCAL_OCR: local_ocr, KIND_EXTERNAL_WRITE: external, KIND_AI_ASSIST: ai_assist}
     return OpenState(pages_push=external and branch, pages_site=external and site, blogger_input=entry, blogger_login=oauth, blogger_draft=external and oauth and draft,
                      names=tuple(capabilities.open_switch_names()), kinds=tuple(kind for kind in KINDS if on[kind]))
 

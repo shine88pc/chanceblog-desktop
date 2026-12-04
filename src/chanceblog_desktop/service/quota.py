@@ -15,10 +15,14 @@
 상태는 데이터 폴더의 `quota_state.json`(원자적 쓰기·구조 버전·잠금)에 있고 깨졌으면 보수적으로 '오늘 한도의 절반을 이미 썼다' 고 가정한다. 시계는 `ctx.now()`(주입)다 — 시험은 고정 시각을 쓴다.
 막는 쪽은 실패 열림이 없다: 잠금을 못 잡거나 상태를 못 쓰면 호출을 허용하지 않고 `Denied` 로 물러난다.
 
-**장부·Fail-Closed 제공자**(`Provider.ledger`·`fail_closed` — 지금은 NAVER API HUB 검색어 트렌드뿐, 결정 D-35): 이 제공자만 ① 창마다 시도(`used`)와 성공(`successes`)을 따로 센다(실패한 호출도 시도다 — 공식 사용량에 들어가는지 모른다)
+**장부·Fail-Closed 제공자**(`Provider.ledger`·`fail_closed` — 지금은 NAVER API HUB 검색어 트렌드와 AI 보조(Gemini)뿐, 결정 D-35·D-1111): 이 제공자만 ① 창마다 시도(`used`)와 성공(`successes`)을 따로 센다(실패한 호출도 시도다 — 공식 사용량에 들어가는지 모른다)
 ② 월 창(한국 시간 달력 월)을 일 창과 **함께** 지킨다(먼저 닿는 쪽이 막는다) ③ 최근 200건의 호출 장부(`audit.ledger` — 비밀·응답 본문·요청 본문 없이 종류·시각·조건 해시·성공 여부·HTTP 상태·재시도·응답 사용·캐시 적중)를 남기고
 ④ 사용량을 확인할 수 없을 때 호출하지 않는다 — 상태 파일이 깨졌거나 읽을 수 없음·월 계수가 한도·과거 값·장부와 모순·시계가 마지막으로 본 시각보다 5분 넘게 되돌아감·인증 상태가 불명확 — '절반 썼다고 보고 계속' 이 아니다
 ⑤ 단계는 콘솔 월 한도 기준(70% 안내·80% 자동 새로고침 중지·90% 신규 호출 모두 중지). 다른 제공자의 동작과 상태 파일 모양은 그대로다(판 2 는 장부가 생긴 파일만).
+
+AI 보조(Gemini, AI-2a·D-1111)도 이 틀을 쓴다 — 단 창이 모두 **미끄럼 창**(1분·최근 1,440분)이라 월 창·단계는 없고(먼저 닿는 창이 막는다), 우선순위 몫(`FLOOR_PERCENT`)이 그대로 적용된다(`critical` 만 한도 끝까지).
+제공자의 `no_retry` 가 참이라 일시 오류(5xx·시간 초과) 뒤에도 같은 키로 다시 보내지 않고(재시도 0), 서버가 기간 한도 소진을 알리면(`quota_exhausted`) 미끄럼 창뿐이라 가장 긴 창의 길이(24시간)만큼 쉰다(분·일을 구분할 신호가 없어 둘 다 멈추는 보수적 선택).
+응답이 토큰 합계를 알려 주면 `report` 의 마지막 선택 인자로 받아 호출 장부 기록에 선택 칸 `usage_total` 로 남긴다. 미끄럼 창의 성공 수는 창 기록이 아니라 호출 장부에서 센다(사용량 보기 전용).
 """
 from __future__ import annotations
 
@@ -43,6 +47,7 @@ CONDITION_HEX = 12                     # 조건 해시로 남기는 앞부분 �
 HOLD_STATE_LOST = "state_lost"         # 사용량 기록이 사라졌다가 새로 만들어진 묶음 — 확인 절차(`acknowledge`)가 있기 전에는 호출하지 않는다
 MAX_KIND = 40
 LOST_NOTICE = "사용량 기록 파일을 읽을 수 없어 사용량을 확인하지 못합니다 — 절반으로 가정하지 않고 새 조회를 멈춥니다(저장된 정보로 계속합니다)"      # Fail-Closed 제공자용 안내(다른 제공자는 `QUOTA_STATE_INVALID` 의 '절반 가정' 안내)
+LOST_NOTICE_CALLS = "사용량 기록 파일을 읽을 수 없어 사용량을 확인하지 못합니다 — 절반으로 가정하지 않고 새 호출을 멈춥니다"      # 저장해 둔 조회 결과가 없는 Fail-Closed 제공자(AI 보조, `Provider.saved_info` 가 거짓)용 — '저장된 정보로 계속' 이라는 말이 없다
 _ERROR_CODE_NOTE = re.compile(r"\s*\(오류 코드 [A-Za-z0-9_]+\)")      # 거절 문구 속 '(오류 코드 XXX)' — 고정 문구를 쓰는 제공자의 사유에서는 지운다
 FILE_NAME = "quota_state.json"
 BULK, NEW, SELECTED, CRITICAL = "bulk_refresh", "new_candidate", "selected_candidate", "critical"
@@ -241,7 +246,8 @@ def _valid_window(item, *, ledger=False):
 
 
 def _valid_ledger_entry(item):
-    return (isinstance(item, dict) and set(item) == _LEDGER_KEYS and _count(item["id"]) and isinstance(item["kind"], str) and _KIND_KEY.fullmatch(item["kind"])
+    """호출 기록 하나의 모양 — 열두 칸이 정확히 있어야 하고, 토큰 수를 알려 주는 제공자(AI 보조)의 기록만 선택 칸 `usage_total`(0 이상 정수)이 하나 더 있을 수 있다(없는 제공자의 기록은 지금까지와 같은 모양)."""
+    return (isinstance(item, dict) and (set(item) == _LEDGER_KEYS or (set(item) == _LEDGER_KEYS | {"usage_total"} and _count(item["usage_total"]))) and _count(item["id"]) and isinstance(item["kind"], str) and _KIND_KEY.fullmatch(item["kind"])
             and isinstance(item["started"], str) and item["started"] != "" and _is_stamp(item["started"]) and isinstance(item["finished"], str) and _is_stamp(item["finished"])
             and isinstance(item["condition"], str) and _CONDITION_KEY.fullmatch(item["condition"]) and isinstance(item["ok"], bool) and _count(item["status"]) and item["status"] <= 599
             and isinstance(item["outcome"], str) and item["outcome"] in ("", *OUTCOMES) and _count(item["retries"]) and isinstance(item["used_response"], bool)
@@ -372,6 +378,15 @@ def _record(state, window, spec, now, calls):
 
 def _floor(limit, percent):
     return -(-limit * percent // 100)                      # 올림
+
+
+def _limit_phrase(window):
+    """내부 한도를 사용자에게 말할 때 쓰는 구간 이름 — 일 창은 '오늘', 월 창은 '이번 달', 미끄럼 창은 '최근 N분'(60분의 배수면 'N시간')."""
+    if window.kind == "day":
+        return "오늘"
+    if window.kind == "month":
+        return "이번 달"
+    return f"최근 {window.minutes // 60}시간" if window.minutes % 60 == 0 else f"최근 {window.minutes}분"
 
 
 def _frees_at(state, window, now, need):
@@ -574,7 +589,7 @@ class QuotaGuard:
 
     @staticmethod
     def _closed_provider(spec):
-        """이 용도에서 Fail-Closed 인 제공자(고정 문구를 가진 것) 또는 None — 지금은 NAVER API HUB 하나."""
+        """이 용도에서 Fail-Closed 인 제공자(고정 문구를 가진 것) 또는 None — 용도마다 하나(NAVER API HUB·AI 보조의 Gemini)."""
         return next((item for item in spec.providers if item.fail_closed), None)
 
     def _gate(self, state, notice, data, entry, spec, provider, windows, now, *, check_auth):
@@ -815,8 +830,9 @@ class QuotaGuard:
         self._touch_audit(bucket, windows, spec, now)
         return call_id
 
-    def _audit_finish(self, bucket, windows, spec, lease, now, outcome, status, used_response):
-        """호출 결과를 장부에 채우고 성공이면 창의 성공 수를 올린다(시도 수는 호출 전에 이미 셌다). 성공 수는 **호출을 잡은 때가 속한 창**에만 올려 시도 수를 넘지 않는다."""
+    def _audit_finish(self, bucket, windows, spec, lease, now, outcome, status, used_response, tokens=None):
+        """호출 결과를 장부에 채우고 성공이면 창의 성공 수를 올린다(시도 수는 호출 전에 이미 셌다). 성공 수는 **호출을 잡은 때가 속한 창**에만 올려 시도 수를 넘지 않는다.
+        마지막 인자(응답이 알려 준 토큰 합계 — 0 이상 정수일 때만)가 있으면 그 호출 기록에 칸 `usage_total` 하나로 남긴다(AI-2a). 없으면 칸을 만들지 않는다."""
         audit = _ensure_audit(bucket)
         ok = outcome == OK
         record = next((item for item in reversed(audit["ledger"]) if lease.call_id and item["id"] == lease.call_id), None)
@@ -828,6 +844,8 @@ class QuotaGuard:
             audit["ledger"].append(record)
             del audit["ledger"][:-MAX_LEDGER]
         record.update({"finished": _stamp(now), "ok": ok, "status": status, "outcome": outcome, "used_response": ok if used_response is None else bool(used_response)})
+        if tokens is not None:
+            record["usage_total"] = tokens
         if ok:
             for window in windows:
                 held = _window_state(bucket, window)
@@ -869,18 +887,20 @@ class QuotaGuard:
             return self._closed_wording(entry.purpose, Denied(entry.purpose, "unavailable", f"사용량 기록을 읽거나 쓰지 못해 건너뜁니다(오류 코드 {error.code})", degraded=True))
 
     # ---- 결과 알리기 ---------------------------------------------------------------------------------------------------------------------
-    def report(self, lease, outcome, *, retry_after=None, reset_at=None, headers=None, status=None, used_response=None):
+    def report(self, lease, outcome, *, retry_after=None, reset_at=None, headers=None, status=None, used_response=None, tokens=None):
         """호출 결과를 알린다. 전환·재시도는 여기서 정해 `ReportResult.action` 으로 알려 준다: `done`(끝) · `try_next`(다음 항목으로 `acquire` 를 다시) · `retry_same`(`wait_seconds` 뒤 같은 항목으로 한 번) · `stop`(멈춤 — `advice` 대로).
-        `status`(HTTP 상태 번호)·`used_response`(응답을 실제로 썼나 — 안 적으면 성공일 때 참)는 장부 제공자의 호출 장부에만 적힌다."""
+        `status`(HTTP 상태 번호)·`used_response`(응답을 실제로 썼나 — 안 적으면 성공일 때 참)와 응답이 알려 준 토큰 합계 인자(0 이상 정수가 아니면 버린다 — 장부에는 칸 `usage_total` 로 남는다)는 장부 제공자의 호출 장부에만 적힌다.
+        제공자가 `no_retry` 이면 일시 오류(5xx·시간 초과) 뒤에도 `retry_same` 이 나오지 않는다(재시도 0)."""
         if outcome not in OUTCOMES:
             raise ValueError("알 수 없는 결과 종류")
         status = status if isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599 else 0
+        tokens = tokens if _count(tokens) else None
         with cn.locked(self.ctx, "quota-state", wait=self.lock_wait):
             data = cn.load(self.ctx, self.registry)
             state, _notice = self._load(data, for_write=True)
-            return self._report(state, data, lease, outcome, retry_after, reset_at, headers, status, used_response)
+            return self._report(state, data, lease, outcome, retry_after, reset_at, headers, status, used_response, tokens)
 
-    def _report(self, state, data, lease, outcome, retry_after, reset_at, headers, status=0, used_response=None):
+    def _report(self, state, data, lease, outcome, retry_after, reset_at, headers, status=0, used_response=None, tokens=None):
         now = self.ctx.now()
         request = lease.request
         entry = next((item for item in data.entries if item.entry_id == lease.entry_id), None)
@@ -917,7 +937,7 @@ class QuotaGuard:
         elif outcome in (TRANSIENT, TIMEOUT):
             if self._has_next(state, data, chain, entry, request, now):
                 action = ACT_NEXT
-            elif not request.retried:
+            elif not request.retried and not provider.no_retry:       # 재시도 0 제공자(AI 보조)는 같은 키로도 다시 보내지 않는다 — 한 번의 부탁이 한도를 두 번 쓰지 않게
                 request.retried, request.pending_retry, action, wait = True, entry.entry_id, ACT_RETRY, SAME_KEY_RETRY_WAIT
         elif outcome == AUTH_FAILED:
             cn.mark_check(self.ctx, entry.entry_id, cn.CHECK_AUTH, registry=self.registry)
@@ -926,7 +946,7 @@ class QuotaGuard:
         elif action == ACT_NEXT and entry.entry_id not in request.tried:
             request.tried.append(entry.entry_id)
         if provider.ledger:
-            self._audit_finish(bucket, windows, spec, lease, now, outcome, status, used_response)
+            self._audit_finish(bucket, windows, spec, lease, now, outcome, status, used_response, tokens)
         self._save(state)
         if outcome == OK and provider.fail_closed and _confirms_auth(status, used_response):
             cn.mark_call_ok(self.ctx, entry.entry_id, registry=self.registry)      # 성공한 실제 호출은 인증이 통한다는 증거 — 인증 '맑음'(`auth_state`)의 24시간 창을 이어 준다(한도 기록을 저장한 뒤에 적는다: 못 적어도 사용량은 남는다)
@@ -994,7 +1014,7 @@ class QuotaGuard:
             held = _peek(bucket, window)
             limit = _limit_of(held, window, now)
             if limit - _used_of(held, window, spec, now) - calls < 0:
-                parts.append(("오늘 내부 한도" if window.kind == "day" else "이번 달 내부 한도") + f"({limit:,}회)를 다 썼습니다")
+                parts.append(_limit_phrase(window) + f" 내부 한도({limit:,}회)를 다 썼습니다")
         if parts:
             return " · ".join(parts)
         stage, _used = self._stage_after(bucket, provider, windows, spec, calls, now)
@@ -1036,7 +1056,10 @@ class QuotaGuard:
                 else:
                     near = limit - used <= _floor(limit, RESERVE_PERCENT)
                 saving = saving or near
-                successes = (held.get("successes", 0) if held["label"] == _label_of(window, spec, now) else 0) if provider.ledger else None
+                successes = None
+                if provider.ledger:                                     # 미끄럼 창의 성공 수는 창 기록에 없어 호출 장부에서 센다(일·월 창은 지금까지처럼 창 기록)
+                    successes = (self._sliding_successes(held_bucket, window, now) if window.kind == "sliding"
+                                 else held.get("successes", 0) if held["label"] == _label_of(window, spec, now) else 0)
                 span = "하루" if window.kind == "day" else "이번 달" if window.kind == "month" else f"최근 {window.minutes}분"
                 rows.append(UsageRow(entry.name, provider.label or spec.label, window.name, used, limit, near, span, successes))
             if held_bucket and held_bucket["blocked_until"] and now < _parse(held_bucket["blocked_until"]):
@@ -1045,9 +1068,19 @@ class QuotaGuard:
                 retry = until if retry is None or until < retry else retry
         switches = tuple(f"{self._stamp_text(item['at'])} '{item['from']}' → '{item['to']}' (이유: {item['reason']})" for item in state["failovers"] if item["purpose"] == spec.key)[-3:]
         ledger = self._ledger_usage(state, notice, data, spec, now) if any(item.ledger for item in spec.providers) else None
-        if notice and self._closed_provider(spec) is not None:      # 깨진 파일 안내('절반을 썼다고 가정')는 Fail-Closed 제공자에게 거짓이다 — 이 제공자는 절반으로 가정하지 않고 멈춘다
-            notice = LOST_NOTICE
+        closed = self._closed_provider(spec)
+        if notice and closed is not None:      # 깨진 파일 안내('절반을 썼다고 가정')는 Fail-Closed 제공자에게 거짓이다 — 이 제공자는 절반으로 가정하지 않고 멈춘다(저장해 둔 조회 결과가 없는 제공자에게는 '저장된 정보로 계속' 도 거짓이다)
+            notice = LOST_NOTICE if closed.saved_info else LOST_NOTICE_CALLS
         return UsageView(spec.key, spec.label, tuple(rows), saving, blocked, retry, self._resume_text(retry, now) if retry else "", notice, len(mine), switches, ledger)
+
+    @staticmethod
+    def _sliding_successes(bucket, window, now):
+        """미끄럼 창(최근 `window.minutes` 분)의 성공 횟수 — 창의 분 묶음에는 성공이 없어 묶음의 호출 장부(최근 200건)에서 센다. 장부가 없으면 0. 시도 수를 넘지 않는다(장부의 시각은 분 묶음 시각 이후다)."""
+        audit = bucket.get("audit") if bucket else None
+        if audit is None:
+            return 0
+        edge = now - timedelta(minutes=window.minutes)
+        return sum(item["calls"] for item in audit["ledger"] if item["ok"] and item["started"] and _parse(item["started"]) > edge)
 
     def _ledger_usage(self, state, notice, data, spec, now):
         """장부 제공자의 설정 화면용 값 — 오늘·이번 달 시도/성공, 내부 일/월 한도, 콘솔 월 한도, 마지막 성공·오류, 단계, 호출 중지 사유. 읽기만 한다."""
@@ -1055,13 +1088,15 @@ class QuotaGuard:
         windows = provider.windows(data.policy(spec.key).tier)
         entry = cn.primary_entry(data, spec.key) or next(iter(data.of_purpose(spec.key)), None)
         bucket = state["buckets"].get(bucket_key(entry)) if entry is not None else None
-        day = next((window for window in windows if window.kind == "day"), None)
+        day = next((window for window in windows if window.kind == "day"), None) or max((window for window in windows if window.kind == "sliding"), key=lambda item: item.minutes, default=None)      # 일 창이 없으면 가장 긴 미끄럼 창(AI 보조의 최근 24시간)이 '하루' 자리다
         month = next((window for window in windows if window.kind == "month"), None)
 
         def count(window, name):
             if window is None:
                 return 0
             held = _peek(bucket, window)
+            if window.kind == "sliding":
+                return _used_of(held, window, spec, now) if name == "used" else self._sliding_successes(bucket, window, now)
             return held.get(name, 0) if held["label"] == _label_of(window, spec, now) else 0
 
         audit = bucket.get("audit") if bucket else None
@@ -1076,9 +1111,10 @@ class QuotaGuard:
                     stop_code, stop_cause = verdict, self._stop_cause(verdict, bucket, provider, windows, spec, 1, now)
         stage, _used = self._stage_after(bucket, provider, windows, spec, 1, now)
         error = audit["last_error"] if audit and audit["last_error"]["at"] else None
-        return LedgerUsage(count(day, "used"), count(day, "successes"), count(month, "used"), count(month, "successes"), day.limit if day else 0, month.limit if month else 0, provider.console_limit,
+        month_used, month_ok = (count(month, "used"), count(month, "successes")) if month is not None else (None, None)       # 월 창이 없는 제공자(AI 보조)는 '이번 달 0회' 도 '월 한도 0회' 도 거짓이다 — 없는 값은 None(JSON null)
+        return LedgerUsage(count(day, "used"), count(day, "successes"), month_used, month_ok, day.limit if day else 0, month.limit if month is not None else None, provider.console_limit or None,
                            audit["last_success"] if audit else "", dict(error) if error else None, stage.name if stage is not None else "ok", stage.text if stage is not None else "",
-                           bool(stop_code), stop_code, stop_cause, provider.stop_text if stop_code else "")
+                           bool(stop_code), stop_code, stop_cause, provider.stop_text if stop_code else "", _limit_phrase(day) if day is not None else "오늘")
 
     def acknowledge(self, purpose, *, confirmed=False):
         """운영자의 확인 — Fail-Closed 제공자의 '확인 필요' 멈춤(사용량 기록이 사라진 적이 있음)과 시계 이상을 **운영자가 명시적으로** 푼다(자동으로는 풀리지 않는다). `confirmed` 가 True 가 아니면 아무것도 바꾸지 않고 `ValueError`.
@@ -1187,11 +1223,11 @@ class LedgerUsage:
     """장부 제공자의 설정 화면용 값 — 시도와 성공을 따로 보인다."""
     day_attempts: int
     day_successes: int
-    month_attempts: int
-    month_successes: int
-    day_limit: int                  # 프로그램 안 하루 한도
-    month_limit: int                # 프로그램 안 월 한도
-    console_limit: int              # 서비스 콘솔의 월 한도(참고 — 단계 비율의 기준)
+    month_attempts: object          # 월 창이 없는 제공자(AI 보조)는 None — 없는 창을 0 으로 적지 않는다(AI-2a 고침 라운드 1)
+    month_successes: object
+    day_limit: int                  # 프로그램 안 하루 한도(하루 창이 미끄럼 창이면 그 창의 한도 — AI 보조는 최근 24시간)
+    month_limit: object             # 프로그램 안 월 한도 — 월 창이 없으면 None
+    console_limit: object           # 서비스 콘솔의 월 한도(참고 — 단계 비율의 기준) — 없으면 None
     last_success: str               # 마지막으로 성공한 호출의 시각(UTC 글자) 또는 ''
     last_error: object              # {'at', 'outcome', 'status'} 또는 None
     stage: str                      # ok · notice · limited · closed
@@ -1200,6 +1236,7 @@ class LedgerUsage:
     stop_code: str
     stop_cause: str                 # 멈춘 사유(쉬운 한국어)
     stop_text: str                  # 멈춘 때 사용자에게 보이는 고정 문구('' 이면 멈추지 않았다)
+    day_span: str = "오늘"          # '하루' 줄의 이름표 — 일 창은 '오늘', 미끄럼 창(AI 보조)은 '최근 24시간'(달력 날짜가 아니라 지나간 시간이라 자정에 풀리지 않는다). `to_dict`(JSON)에는 넣지 않는다
 
     def to_dict(self):
         return {"day_attempts": self.day_attempts, "day_successes": self.day_successes, "month_attempts": self.month_attempts, "month_successes": self.month_successes,

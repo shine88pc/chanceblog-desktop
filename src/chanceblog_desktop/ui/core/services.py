@@ -383,7 +383,7 @@ _CONN_TABLE = (           # (열쇠, 이름, 호출 코드, 키를 받나, 항�
     ("naver_apihub", "NAVER API HUB 검색어 트렌드", False, True, 1, "never", False),
     ("naver_searchad", "네이버 검색광고 API", False, True, 3, "limited", False),
     ("image_provider", "이미지 공급자", True, True, 3, "never", False),
-    ("ai_assist", "AI 보조(선택)", False, True, 3, "limited", False),
+    ("ai_assist", "AI 보조(선택)", False, True, 3, "never", False),             # 전환 없음 — AI-2a(결정 D-1112)가 Gemini 를 키 하나·돌려쓰기 없음으로 좁혔다(읽을 때 천장 3은 옛 파일 때문에 그대로)
     ("blogger", "Blogger", False, True, 3, "never", False),
     ("github_repo", "GitHub 저장소", False, False, 3, "never", False),
     ("naver_openapi", "옛 항목 — 네이버 오픈 API(검색·데이터랩)", False, True, 3, "limited", True),
@@ -393,7 +393,7 @@ _PROVIDER_TABLE = {       # 용도 → ((제공자 열쇠, 이름, 키를 더할
     "naver_apihub": (("", "NAVER API HUB", 1, True),),
     "naver_searchad": (("", "네이버 검색광고", 1, True),),
     "image_provider": (("unsplash", "Unsplash", 1, True), ("pexels", "Pexels", 1, True), ("pixabay", "Pixabay", 1, True)),
-    "ai_assist": (("gemini", "Gemini", 3, True),),
+    "ai_assist": (("gemini", "Gemini", 1, True),),                       # 키를 더할 때 상한 1 — AI-2a(결정 D-1112)
     "blogger": (("", "Google", 2, False),),
 }
 _FIELD_TABLE = {          # 용도 → ((칸 이름, 화면 이름, 최소 글자 수), …) — 서비스 표의 입력 칸과 같다(시험이 견준다)

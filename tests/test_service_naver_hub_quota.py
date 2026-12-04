@@ -453,6 +453,7 @@ class AttemptsAndSuccessesTest(HubCase):
         self.assertFalse(self.path.exists())
 
     def test_other_providers_keep_the_old_state_shape_and_the_old_dict_shape(self):
+        ss.use_old_gemini(self)                                       # 의도적 갱신(AI-2a, D-1111): 실제 Gemini 는 이제 장부 제공자(미끄럼 창·인증 확인 전 멈춤)라 '장부 없는 다른 제공자' 는 바뀌기 전 모양으로 본다 — 실제 Gemini 장부는 test_service_gemini_ledger 가 본다
         image = self.image()
         ai = cn.add_entry(self.ctx, "ai_assist", name="보조", fields={"key": "aikey" + "Z" * 20}).entry
         first = self.guard.acquire("image_provider")

@@ -52,7 +52,7 @@ class RowTest(unittest.TestCase):
     def test_the_asset_host_belongs_to_no_other_use_and_the_table_has_exactly_five_hosts(self):
         hosts = {use: ({endpoint.host} | set(endpoint.redirect_hosts)) for use, endpoint in endpoints.ENDPOINTS.items()}
         self.assertEqual([use for use, found in hosts.items() if endpoints.RELEASE_ASSET_HOST in found], ["update_check"])
-        self.assertEqual(len(set().union(*hosts.values())), 5)
+        self.assertEqual(len(set().union(*hosts.values())), 6)     # AI-2a 의도적 갱신: 새 용도 `ai_assist` 의 호스트 하나가 늘어 다섯이 여섯(시험 이름은 id 를 지키려고 그대로 — 호스트 이름 여섯은 test_net_client 가 따로 못박는다)
         self.assertLessEqual(len(hosts["update_check"]), 2, "NET 의 '업데이트 확인의 호스트는 최대 둘' 규칙 그대로")
 
     def test_the_route_texts_are_module_constants_built_from_the_owner_constant(self):

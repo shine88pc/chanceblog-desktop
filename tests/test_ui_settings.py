@@ -43,7 +43,8 @@ GOOGLE_KEY = "AI" + "za" + "SyD4e7Kq9ZmW2xV8bN5tR1cY6uH3jL0pGfA1B"[:35]         
 GITHUB_KEY = "gh" + "p_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 HUB = {"client_id": "hubclient001", "client_secret": GOOGLE_KEY}
 IMAGE = {"access_key": GITHUB_KEY}
-AI = {"key": GOOGLE_KEY[::-1]}                                                          # 거꾸로 뒤집어 또 다른 모양의 가짜 값
+SEARCHAD = {"customer_id": "1234567", "access_license": "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6", "secret_key": "Q7r8S9t0U1v2W3x4Y5z6A7b8C9d0E1f2"}   # 검색광고 카드는 항목이 있어야 보인다(§34) — 전환하는 용도의 카드를 보는 시험이 쓴다(AI-2a, D-1112)
+AI = {"key": GOOGLE_KEY[::-1]}                                                        # 거꾸로 뒤집어 또 다른 모양의 가짜 값
 FIVE = ("not_connected", "needs_check", "connected", "auth_error", "rate_limited")
 INTERNAL = re.compile(r"\b(?:rotation|failover|active|standby|needs_check|not_connected|auth_error|rate_limited|connected|implemented|takes_keys|max_entries|legacy|fail_closed|unverifiable|"
                       r"naver_apihub|naver_searchad|naver_openapi|image_provider|ai_assist|blogger|github_repo)\b")
@@ -348,9 +349,11 @@ class SingleKeyRuleTest(unittest.TestCase):
         self.assertTrue(sv.single_choice(info("blogger", max_entries=1)))                                                 # 키 하나만 두면 전환 규칙이 무엇이든 '예비' 가 없다
         self.assertTrue(sv.single_choice(info("blogger", rotation="never")))                                              # 전환이 없으면 키가 몇 개든 '예비' 가 없다
         self.assertTrue(sv.single_choice(info("blogger")))                                                                # Blogger 는 전환이 없어 키가 둘이어도 '예비' 가 없다(D-775)
-        for key in ("naver_searchad", "ai_assist"):                                                                       # 전환하는 용도는 그대로 세 가지
+        for key in ("naver_searchad",):                                                                                   # 전환하는 용도는 그대로 세 가지(의도적 갱신 AI-2a, D-1112: AI 보조는 이제 전환하지 않는다 — 바로 아래)
             self.assertFalse(sv.single_choice(info(key)), key)
             self.assertEqual(sv.state_choices(info(key)), ("active", "standby", "off"), key)
+        self.assertTrue(sv.single_choice(info("ai_assist")))                                                              # AI 보조(Gemini)는 키 하나·돌려쓰기 없음이라 '예비' 가 없다
+        self.assertEqual(sv.state_choices(info("ai_assist")), ("active", "off"))
 
     def test_the_api_hub_card_says_what_happens_at_the_limit_in_the_handoff_words(self):
         """통합 전달서 §34 — '한도 도달 시 저장된 데이터로 계속' + 보조 설명. 다른 용도 카드에는 이 문장이 없다(Seed·캘린더로 후보를 만드는 일은 NAVER API HUB 이야기다)."""
@@ -369,10 +372,14 @@ class SingleKeyRuleTest(unittest.TestCase):
         self.assertEqual([entry["state_line"] for entry in multi["naver_searchad"]["entries"]], ["키 사용 설정: 사용", "키 사용 설정: 예비", "키 사용 설정: 꺼짐"])
 
     def test_the_other_purposes_offer_all_three_settings_and_the_standby_sentence(self):
-        for key in ("naver_searchad", "ai_assist"):
+        for key in ("naver_searchad",):                                                                                   # 의도적 갱신(AI-2a, D-1112): AI 보조는 전환하지 않아 이 묶음에서 빠졌다 — 아래에서 따로 본다
             card = cards_of(view_of(info(key)))[key]
             self.assertEqual(card["choices"]["items"], ["사용", "예비", "꺼짐"], key)
             self.assertEqual(card["policy"], "예비: 한도·일시 오류일 때만 다음 키로 넘어가요(용도당 최대 3개)", key)
+        card = cards_of(view_of(info("ai_assist")))["ai_assist"]
+        self.assertEqual(card["choices"]["items"], ["사용", "꺼짐"])
+        self.assertEqual(card["policy"], text.T["policy_never"])
+        self.assertNotIn("예비", json.dumps(card, ensure_ascii=False))
 
     def test_the_screen_text_says_the_single_key_does_not_switch_and_unsplash_does_not_switch_automatically(self):
         self.assertIn("다른 키로 넘어가지 않아요", text.T["policy_single"])
@@ -614,7 +621,8 @@ class UsageTest(unittest.TestCase):
             view = sv.build_settings_view(data, "partial")
             self.assertEqual([banner[1] for banner in view["banners"]], [text.T["conn_partial_usage"]])
             self.assertEqual(cards_of(view)["naver_apihub"]["usage"]["rows"][0]["text"], text.T["usage_unreadable_closed"])
-            self.assertTrue(all(card["usage"] is None for key, card in cards_of(view).items() if key != "naver_apihub"))      # 키 항목이 없는 용도는 셀 것도 없다
+            self.assertTrue(all(card["usage"] is None for key, card in cards_of(view).items() if key not in ("naver_apihub", "ai_assist")))      # 키 항목이 없는 용도는 셀 것도 없다(의도적 갱신 AI-2a, D-1111: 장부 제공자인 AI 보조는 NAVER API HUB 처럼 키가 없어도 사용량 줄이 있다)
+            self.assertEqual(cards_of(view)["ai_assist"]["usage"]["rows"][0]["text"], text.T["usage_unreadable_closed"])             # 사용량 기록이 깨졌으면 AI 보조도 숫자를 짓지 않고 같은 '확인할 수 없어요' 로 보인다
 
     def test_each_period_gets_its_own_bar_row_and_its_numbers_are_plain_whole_numbers(self):
         """UI-C1b — 뷰모델은 막대에 줄 **숫자 칸**(`bar`: 기간 이름·쓴 수·한도·단위)만 더한다. 글은 막대 부품과 같은 규칙(`gauges.usage_view`) 한 곳에서 나오므로 둘이 어긋날 수 없고, 실제 0회는 모르는 값이 아니다."""
@@ -812,6 +820,7 @@ class AdapterTest(Base):
 
     def test_the_adapter_hands_over_the_service_table_entry_limit_so_the_api_hub_card_offers_only_use_and_off(self):
         """점검 A08 — 어댑터가 항목 수 상한(`max_entries`)을 굳은 값(3)으로 넘기면 NAVER API HUB 카드에 '예비' 가 생긴다. 어댑터가 넘긴 값이 서비스 표와 같고, 같은 화면의 API HUB 선택지는 [사용, 꺼짐]이다."""
+        self.add("naver_searchad", "광고 키", SEARCHAD)                                                                      # 의도적 갱신(AI-2a, D-1112): 전환하는 용도의 카드가 이제 검색광고 하나라 — 항목이 있어야 카드가 보인다(§34)
         by_key = {item.key: item for item in self.read().purposes}
         for key, spec in cn.PURPOSES.items():
             if not spec.legacy_to:
@@ -821,21 +830,24 @@ class AdapterTest(Base):
         cards = cards_of(view_of(*by_key.values()))
         self.assertEqual(cards["naver_apihub"]["choices"]["items"], ["사용", "꺼짐"])                                        # 같은 화면에서 API HUB 선택지는 [사용, 꺼짐]
         self.assertNotIn("예비", json.dumps(cards["naver_apihub"], ensure_ascii=False))
-        self.assertEqual(cards["ai_assist"]["choices"]["items"], ["사용", "예비", "꺼짐"])                                   # 전환하는 용도는 그대로 세 가지
+        self.assertEqual(cards["naver_searchad"]["choices"]["items"], ["사용", "예비", "꺼짐"])                              # 전환하는 용도는 그대로 세 가지(의도적 갱신 AI-2a, D-1112: 예전엔 AI 보조가 이 자리였다)
+        self.assertEqual(cards["ai_assist"]["choices"]["items"], ["사용", "꺼짐"])                                          # AI 보조(Gemini)는 키 하나·돌려쓰기 없음 — '예비' 가 없다
         self.assertEqual(cards["blogger"]["choices"]["items"], ["사용", "꺼짐"])                                            # Blogger 는 영문·한글이 서로 다른 블로그라 넘어가지 않으니 '예비' 가 없다(D-775)
 
     def test_the_adapter_hands_over_the_service_table_switch_rule_so_the_image_card_does_not_promise_a_switch(self):
         """점검 A07 — 어댑터가 전환 규칙(`rotation`)을 굳은 값(limited)으로 넘기면 이미지 공급자가 거짓으로 '다음 키로 넘어가요' 라고 말한다."""
+        self.add("naver_searchad", "광고 키", SEARCHAD)                                                                      # 의도적 갱신(AI-2a, D-1112): 위와 같은 까닭 — 검색광고 카드는 항목이 있어야 보인다
         by_key = {item.key: item for item in self.read().purposes}
         for key, spec in cn.PURPOSES.items():
             if not spec.legacy_to:
                 self.assertEqual(by_key[key].rotation, spec.providers[0].rotation, key)
-        self.assertEqual([(key, by_key[key].rotation) for key in ("naver_apihub", "image_provider", "blogger")], [("naver_apihub", "never"), ("image_provider", "never"), ("blogger", "never")])
+        self.assertEqual([(key, by_key[key].rotation) for key in ("naver_apihub", "image_provider", "ai_assist", "blogger")], [("naver_apihub", "never"), ("image_provider", "never"), ("ai_assist", "never"), ("blogger", "never")])      # 의도적 갱신(AI-2a, D-1112): AI 보조 추가
         cards = cards_of(view_of(*by_key.values()))
         self.assertEqual(cards["image_provider"]["policy"], text.T["policy_never"])
         self.assertNotIn("다음 키로 넘어가요", cards["image_provider"]["policy"])                                            # 이미지 공급자는 넘어가지 않는다
         self.assertEqual(cards["image_provider"]["choices"]["items"], ["사용", "꺼짐"])
-        self.assertEqual(cards["ai_assist"]["policy"], "예비: 한도·일시 오류일 때만 다음 키로 넘어가요(용도당 최대 3개)")
+        self.assertEqual(cards["naver_searchad"]["policy"], "예비: 한도·일시 오류일 때만 다음 키로 넘어가요(용도당 최대 3개)")           # 의도적 갱신(AI-2a, D-1112): 전환하는 용도는 이제 검색광고 — AI 보조는 넘어가지 않는다
+        self.assertEqual(cards["ai_assist"]["policy"], text.T["policy_never"])
         self.assertEqual(cards["blogger"]["policy"], text.T["policy_never"], "Blogger 도 넘어가지 않는다 — 영문 글이 한글 블로그로 가지 않게(D-775)")
 
     def test_a_broken_usage_record_makes_a_purpose_without_a_ledger_unreadable_instead_of_half_used(self):

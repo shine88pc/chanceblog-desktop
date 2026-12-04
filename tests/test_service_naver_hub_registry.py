@@ -259,7 +259,8 @@ class ApiHubSpecTest(unittest.TestCase):
             self.assertEqual((other.tiers, other.default_tier), ((("default", ()),), "default"))
         ai = c.PURPOSES["ai_assist"]
         self.assertEqual([(item.name, item.label, item.secret, item.min_len, item.max_len) for item in ai.fields], [("key", "API 키", True, 16, 256)])
-        self.assertEqual([(item.key, item.label, item.rotation, item.tiers) for item in ai.providers], [("gemini", "Gemini", "limited", (("default", ()),))])
+        self.assertEqual([(item.key, item.label, item.rotation, item.tiers) for item in ai.providers],                       # 의도적 갱신(AI-2a, D-1111): 전환 없음 + 분 1·최근 24시간(1,440분) 미끄럼 창 둘(시작값 2회·20회) — 직접 적은 값으로 못박는다
+                         [("gemini", "Gemini", "never", (("default", (c.Window("minute", "sliding", 2, 1), c.Window("day", "sliding", 20, 1440))),))])
         blogger = c.PURPOSES["blogger"]
         self.assertEqual([(item.name, item.secret, item.min_len, item.max_len) for item in blogger.fields], [("client_id", False, 20, 128), ("client_secret", True, 8, 128), ("refresh_token", True, 20, 512)])
         self.assertEqual(([(item.key, item.label, item.rotation, item.tiers) for item in blogger.providers], blogger.identity_field), ([("", "Google", "never", (("default", (c.Window("day", "day", 30), c.Window("minute", "sliding", 6, 1))),))], "client_id"))
@@ -267,7 +268,8 @@ class ApiHubSpecTest(unittest.TestCase):
         self.assertEqual((git.takes_keys, git.fields, [(item.key, item.label, item.rotation, item.tiers) for item in git.providers]), (False, (), [("", "GitHub", "never", (("default", ()),))]))
 
     def test_no_other_purpose_or_provider_has_the_new_flags(self):
-        """새 칸(항목 상한·옛 용도·장부·Fail-Closed·콘솔 한도·단계표·고정 문구·글자 종류)은 NAVER API HUB 와 옛 용도 표시 말고는 모두 기본값이다."""
+        """새 칸(항목 상한·옛 용도·장부·Fail-Closed·콘솔 한도·단계표·고정 문구·글자 종류)은 NAVER API HUB 와 옛 용도 표시 말고는 모두 기본값이다.
+        의도적 갱신(AI-2a, D-1111): AI 보조(Gemini)만 장부·Fail-Closed·고정 문구·재시도 0(`no_retry`)을 더 가진다 — 콘솔 한도와 단계표는 없다."""
         self.assertEqual(c.MAX_ENTRIES_PER_PURPOSE, 3)
         for key, spec in c.PURPOSES.items():
             if key == HUB:
@@ -276,7 +278,10 @@ class ApiHubSpecTest(unittest.TestCase):
                 self.assertEqual(spec.max_entries, c.MAX_ENTRIES_PER_PURPOSE)
                 self.assertEqual(spec.legacy_to, HUB if key == OLD else "")
                 for provider in spec.providers:
-                    self.assertEqual((provider.ledger, provider.fail_closed, provider.console_limit, provider.stages, provider.stop_text), (False, False, 0, (), ""))
+                    expected = (False, False, 0, (), "", False)
+                    if key == "ai_assist":
+                        expected = (True, True, 0, (), "AI 보조(Gemini)를 지금은 쓸 수 없습니다. 요청서를 복사해 붙이는 방식과 앱의 기본 규칙으로 계속합니다.", True)
+                    self.assertEqual((provider.ledger, provider.fail_closed, provider.console_limit, provider.stages, provider.stop_text, provider.no_retry), expected)
                 for item in spec.fields:
                     self.assertEqual(item.charset, "")
 
@@ -339,7 +344,9 @@ class OneKeyTest(Base):
             self.assertIn(phrase, error.detail)
 
     def test_another_purpose_keeps_three_entries_and_the_old_limit_message_without_the_extra_detail(self):
-        """3개까지 두는 제공자는 4번째 거절 문구에 '1개' 설명(세부)이 붙지 않는다. 의도적 갱신(P4f, D-250): 이미지 공급자(Unsplash)는 운영자 정책 표로 1개가 되어, 3개를 두는 AI 보조(Gemini)로 같은 일을 본다."""
+        """3개까지 두는 제공자는 4번째 거절 문구에 '1개' 설명(세부)이 붙지 않는다. 의도적 갱신(P4f, D-250): 이미지 공급자(Unsplash)는 운영자 정책 표로 1개가 되어, 3개를 두는 AI 보조(Gemini)로 같은 일을 본다.
+        의도적 갱신(AI-2a, D-1112): 실제 Gemini 도 1개가 되어 바뀌기 전 Gemini 모양(`ss.use_old_gemini`)으로 본다."""
+        ss.use_old_gemini(self)
         for number in range(3):
             c.add_entry(self.ctx, "ai_assist", name=f"키{number}", fields={"key": f"aikey{number}" + "Q" * 20}, terms_ack=True)
         error = ss.code_of(c.add_entry, self.ctx, "ai_assist", name="넷째", fields={"key": "aikey9" + "Q" * 20}, terms_ack=True)
@@ -379,7 +386,8 @@ class OneKeyTest(Base):
         self.assertEqual(len(self.store.list_refs()), 1)
 
     def test_other_purposes_still_ask_for_the_terms_before_the_key_is_read_and_before_the_limit(self):
-        """다른 용도의 검사 순서는 그대로다: 둘째 키는 약관 확인이 먼저(키를 읽기 전에), 이미 3개여도 확인 표시가 없으면 약관 안내가 먼저이고 표시가 있으면 한도 거절이다."""
+        """다른 용도의 검사 순서는 그대로다: 둘째 키는 약관 확인이 먼저(키를 읽기 전에), 이미 3개여도 확인 표시가 없으면 약관 안내가 먼저이고 표시가 있으면 한도 거절이다. 의도적 갱신(AI-2a, D-1112): 실제 Gemini 는 1개라 바뀌기 전 모양으로 본다."""
+        ss.use_old_gemini(self)
         c.add_entry(self.ctx, "ai_assist", name="가", fields={"key": "aikeyA0" + "Q" * 20})                    # 의도적 갱신(P4f, D-250): 3개를 두는 AI 보조(Gemini)로 — 이미지 공급자(Unsplash)는 이제 1개라 둘째 키를 키 읽기 전에 거절한다
         code, out, err, source = self.run_keys("add", "ai_assist", "--name", "나", "--stdin", stdin=json.dumps({"key": "aikeyB0" + "Q" * 20}))
         self.assertEqual((code, out, source.reads), (1, "", 0))
@@ -754,7 +762,7 @@ class CliHubTest(Base):
         for text in ("하루 100회", "이번 달 27,000회", "서비스 콘솔 월 한도 30,000회", "한도 단계(이번 달 시도 수 기준):", "70%(21,000회)를 넘으면", "80%(24,000회)를 넘으면", "90%(27,000회)를 넘으면",
                      "키를 1개만 둡니다", "어떤 오류에도 다른 키로 자동 전환하지 않음", "아직 실제 호출 코드가 없어"):
             self.assertIn(text, block)
-        self.assertEqual(out.rstrip().splitlines()[-1], "용도마다 키 항목은 3개까지입니다(예외: NAVER API HUB 검색어 트렌드 1개).")
+        self.assertEqual(out.rstrip().splitlines()[-1], "용도마다 키 항목은 3개까지입니다(예외: NAVER API HUB 검색어 트렌드 1개, 네이버 검색광고 API 1개, AI 보조(선택) 1개, Blogger 2개).")      # 의도적 갱신(AI-2a 고침 라운드 1, D-1111): 예외 목록을 용도 정의에서 만들어 실제 예외(AI 보조 1·검색광고 1·Blogger 2)가 더해졌다
         for word in WORDS:
             self.assertNotIn(word, out)
 
@@ -1073,7 +1081,11 @@ class SingleKeyWordingTest(Base):
         self.assertIn("절반으로 가정하지 않고", views[HUB].notice)
         self.assertNotIn("절반을 이미 쓴 것으로 가정했어요", views[HUB].notice)                                              # L4: 부정 단언도 새 문체로 — 옛 글만 막으면 새 글이 나와도 통과한다
         self.assertIn("오늘 한도의 절반을 이미 쓴 것으로 가정했어요", views["image_provider"].notice)
-        self.assertEqual(views["ai_assist"].notice, views["image_provider"].notice)
+        self.assertEqual(views["ai_assist"].notice, q.LOST_NOTICE_CALLS)                                                       # 의도적 갱신(AI-2a 고침 라운드 1, D-1111 ㉢): AI 보조도 Fail-Closed 라 '절반으로 가정하지 않고 멈춘다' 안내지만 저장해 둔 조회 결과가 없어 NAVER 의 '(저장된 정보로 계속합니다)' 는 빼고 '새 호출을 멈춥니다' 로 말한다(앞 갱신: NAVER 와 같은 안내, 그 앞: 이미지 공급자와 같은 안내)
+        self.assertIn("절반으로 가정하지 않고", views["ai_assist"].notice)
+        self.assertNotIn("저장된 정보", views["ai_assist"].notice)
+        self.assertNotEqual(views["ai_assist"].notice, views[HUB].notice)
+        self.assertNotEqual(views["ai_assist"].notice, views["image_provider"].notice)
         code, out, err, _ = self.run_keys("usage", HUB)
         self.assertEqual((code, err), (0, ""))
         self.assertIn(f"주의: {q.LOST_NOTICE}", out)

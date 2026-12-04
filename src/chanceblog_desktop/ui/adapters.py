@@ -372,7 +372,7 @@ class ServiceHomeProvider(HomeProvider):
         return HomeData(topics=topics, blogs=blogs, done=done, pub=published, sample=False, board=board)
 
 
-LEDGER_SPANS = ("오늘", "이번 달")                                                      # 장부 제공자(NAVER API HUB)의 한도 줄 — 하루·한 달 시도 수
+LEDGER_SPANS = ("오늘", "이번 달")                                                      # 장부 제공자(NAVER API HUB)의 한도 줄 — 하루·한 달 시도 수(하루 줄 이름표는 장부가 주고 첫 값은 그 기본이다 — AI 보조는 '최근 24시간')
 LIMIT_STOPS = ("blocked", "exhausted")                                                 # 서비스가 '한도에 실제로 닿아' 새 조회를 멈춘 때의 코드 — 서비스의 고정 멈춤 문구는 이때만 화면에 낸다(인증이 아직 확실하지 않은 처음 모습에는 내지 않는다)
 SETTINGS_WORDED = {"CONNECTIONS_FILE_INVALID": "conn_file_invalid", "DATA_DIR_UNSAFE": "conn_dir_unsafe"}      # 설정 화면을 읽다 날 수 있는 오류 — 카탈로그 하실 일의 명령줄 글(`keys add`·`.bak` 이름)은 꼬리로 나뉘어 카드에 안 나오지만(D-544), 이 코드들은 화면 전용 문장이 더 알맞아 따로 쓴다(코드는 진단 정보에 그대로)
 
@@ -394,7 +394,8 @@ def usage_of(spec, view):
         if view.notice or ledger.stop_code == "unverifiable":
             return UsageInfo(readable=False, fail_closed=closed, stop_cause=ledger.stop_cause)
         stop_text = ledger.stop_text if ledger.stop_code in LIMIT_STOPS else ""            # 고정 문구('…사용할 수 없습니다')는 한도에 실제로 닿았을 때만 — 처음 상태(인증 확인 전)에는 고장 난 것처럼 읽힌다
-        return UsageInfo(((LEDGER_SPANS[0], ledger.day_attempts, ledger.day_limit), (LEDGER_SPANS[1], ledger.month_attempts, ledger.month_limit)), True, ledger.console_limit,
+        spans = ((ledger.day_span, ledger.day_attempts, ledger.day_limit),) + (((LEDGER_SPANS[1], ledger.month_attempts, ledger.month_limit),) if ledger.month_limit is not None else ())       # 하루 줄 이름표는 장부가 준다('오늘' 또는 AI 보조의 '최근 24시간'). 월 창이 없는 제공자는 이번 달 줄을 싣지 않는다 — 없는 값을 0 이나 '확인할 수 없어요' 로 그리지 않게
+        return UsageInfo(spans, True, ledger.console_limit or 0,
                          "" if ledger.stopped else ledger.stage_text, stop_text, ledger.stop_cause, view.resume_text if view.blocked else "", True, closed)       # 멈춘 때는 사유 한 줄(단계 안내가 곧 사유일 수 있다)
     if not view.entries:                                                                 # 키 항목이 없으면 셀 것도 없다(기록 파일이 깨졌어도 말할 것이 없다)
         return None

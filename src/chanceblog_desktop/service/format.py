@@ -554,12 +554,22 @@ def profile_saved_options_text(profile):
 
 
 # ---- 연결 설정(keys) ---------------------------------------------------------------------------------------------------------------
+def _window_name(window):
+    """한도 줄의 구간 이름 — 일 창은 '하루'·월 창은 '이번 달'·미끄럼 창은 '최근 N분'. 하루(1,440분)의 배수인 미끄럼 창(AI 보조)만 사용량 줄의 이름표(`quota._limit_phrase`)와 같은 '최근 24시간' 꼴이다 —
+    한 줄 안에서 '최근 1440분' 과 '최근 24시간' 이 섞여 같은 길이를 두 가지로 말하지 않게(AI-2a 고침 라운드 1, 독립 검증 Q 참고-2). 다른 용도의 구간 이름은 한 글자도 안 바뀐다(Unsplash 의 '최근 60분' 등)."""
+    if window.kind == "day":
+        return "하루"
+    if window.kind == "month":
+        return "이번 달"
+    return f"최근 {window.minutes // 60}시간" if window.minutes % 1440 == 0 else f"최근 {window.minutes}분"
+
+
 def _limit_text(provider):
     """제공자의 한도 한 줄 — 모르면 '한도를 확인하지 못했습니다'. 서비스 콘솔의 월 한도(`console_limit`)를 아는 제공자는 뒤에 참고로 붙인다."""
     parts = []
     for tier, windows in provider.tiers:
         if windows:
-            text = " · ".join(f"{'하루' if window.kind == 'day' else '이번 달' if window.kind == 'month' else f'최근 {window.minutes}분'} {window.limit:,}회" for window in windows)
+            text = " · ".join(f"{_window_name(window)} {window.limit:,}회" for window in windows)
             parts.append(text if len(provider.tiers) == 1 else f"{tier} 등급 {text}")
     if not parts:
         return "한도를 확인하지 못했습니다(한도 오류 응답으로만 감지합니다)"
@@ -602,12 +612,12 @@ def keys_purposes_lines(registry):
             if provider.stages:
                 lines.append("  한도 단계(이번 달 시도 수 기준):")
                 lines += _stage_lines(provider)
-        if spec.max_entries < connections.MAX_ENTRIES_PER_PURPOSE:
-            lines.append(f"  항목 수: 이 용도는 키를 {spec.max_entries}개만 둡니다 — 한도를 늘리려고 키를 돌려 쓰지 않습니다(키를 바꾸려면 기존 항목을 지운 뒤 새로 넣습니다)")
+        if connections.keeps_one_key(spec):                                  # 키를 하나만 두는 용도(NAVER API HUB·AI 보조) — 개수는 읽을 때의 천장이 아니라 더하기 상한에서 읽는다(`connections.entry_limit`)
+            lines.append(f"  항목 수: 이 용도는 키를 {connections.entry_limit(spec)}개만 둡니다 — 한도를 늘리려고 키를 돌려 쓰지 않습니다(키를 바꾸려면 기존 항목을 지운 뒤 새로 넣습니다)")
         lines.append("  준비 상태: " + ("실제 호출 코드가 있어 연결 시험을 할 수 있습니다" if spec.implemented else "아직 실제 호출 코드가 없어 연결 시험을 하지 않습니다(키를 저장해 둘 수는 있습니다)"))
         lines.append(f"  범위: {spec.client_scope}")
-    lines.append(f"용도마다 키 항목은 {connections.MAX_ENTRIES_PER_PURPOSE}개까지입니다" + ("(예외: " + ", ".join(f"{item.label} {item.max_entries}개" for item in registry.values() if item.max_entries < connections.MAX_ENTRIES_PER_PURPOSE) + ")." if any(
-        item.max_entries < connections.MAX_ENTRIES_PER_PURPOSE for item in registry.values()) else "."))
+    exceptions = [(item.label, connections.entry_limit(item)) for item in registry.values() if connections.entry_limit(item) < connections.MAX_ENTRIES_PER_PURPOSE]      # 실제 예외 — 같은 접근자(AI-2a 고침 라운드 1)
+    lines.append(f"용도마다 키 항목은 {connections.MAX_ENTRIES_PER_PURPOSE}개까지입니다" + ("(예외: " + ", ".join(f"{label} {count}개" for label, count in exceptions) + ")." if exceptions else "."))
     return lines
 
 
@@ -673,11 +683,14 @@ _OUTCOME_TEXT = {"rate_limited": "한도 초과 응답", "quota_exhausted": "기
 
 
 def keys_ledger_lines(view):
-    """장부 제공자(NAVER API HUB)의 설정 화면용 값 — 오늘·이번 달 시도/성공, 내부·콘솔 한도, 마지막 성공·오류, 단계, 호출 중지와 그 사유(멈췄을 때는 고정 문구)."""
+    """장부 제공자(NAVER API HUB·AI 보조)의 설정 화면용 값 — 하루 줄(이름표는 장부가 준다: NAVER 는 '오늘', AI 보조는 지나간 24시간이라 '최근 24시간')·이번 달 줄(월 창이 있는 제공자만 — 내부·콘솔 한도), 마지막 성공·오류, 단계,
+    호출 중지와 그 사유(멈췄을 때는 고정 문구). 월 창이 없는 제공자는 '이번 달 0회 / 월 한도 0회' 같은 없는 값을 말하지 않고 그 줄을 그리지 않는다(AI-2a 고침 라운드 1)."""
     ledger = view.ledger
-    lines = [f"  오늘 시도 {ledger.day_attempts:,}회 · 성공 {ledger.day_successes:,}회 / 내부 한도 {ledger.day_limit:,}회",
-             f"  이번 달 시도 {ledger.month_attempts:,}회 · 성공 {ledger.month_successes:,}회 / 내부 한도 {ledger.month_limit:,}회(서비스 콘솔 월 한도 {ledger.console_limit:,}회 — 마지막 안전장치)",
-             "  마지막 성공 호출: " + (local_time(ledger.last_success) if ledger.last_success else "없음")]
+    lines = [f"  {ledger.day_span} 시도 {ledger.day_attempts:,}회 · 성공 {ledger.day_successes:,}회 / 내부 한도 {ledger.day_limit:,}회"]
+    if ledger.month_limit is not None:
+        console = f"(서비스 콘솔 월 한도 {ledger.console_limit:,}회 — 마지막 안전장치)" if ledger.console_limit else ""
+        lines.append(f"  이번 달 시도 {ledger.month_attempts:,}회 · 성공 {ledger.month_successes:,}회 / 내부 한도 {ledger.month_limit:,}회{console}")
+    lines.append("  마지막 성공 호출: " + (local_time(ledger.last_success) if ledger.last_success else "없음"))
     if ledger.last_error:
         error = ledger.last_error
         status = f", 상태 {error['status']}" if error["status"] else ""
@@ -720,20 +733,23 @@ def keys_usage_lines(views, statuses):
 
 
 def keys_policy_lines(spec, policy, *, changed, view=None):
-    first = "키가 하나뿐이라 다른 키로 넘어가지 않음(절약·중단만)" if spec.max_entries == 1 else connections.ON_LIMIT_TEXT[policy.on_limit]            # 키를 하나만 두는 용도는 전환 정책 글이 거짓이 되지 않게
+    one = connections.keeps_one_key(spec)            # '키가 하나뿐인가' 는 읽을 때의 천장(AI 보조는 옛 파일 때문에 3)이 아니라 더하기 상한·전환 안 함으로 읽는다(AI-2a 고침 라운드 1 — 같은 뿌리의 오해가 `keys purposes` 에도 있었다)
+    first = "키가 하나뿐이라 다른 키로 넘어가지 않음(절약·중단만)" if one else connections.ON_LIMIT_TEXT[policy.on_limit]            # 키를 하나만 두는 용도는 전환 정책 글이 거짓이 되지 않게
     lines = [("정책을 바꿨습니다" if changed else "지금 정책") + f"({spec.label}): " + first]
     lines.append("  한도 등급: " + (policy.tier or "기본") + (f"(바꾼 때 {local_time(policy.changed_at)})" if policy.changed_at else ""))
     for provider in spec.providers:
         if provider.rotation == connections.ROTATION_NEVER:
-            if spec.max_entries == 1:
-                lines.append(f"  {provider.label or spec.label}: 키는 하나만 쓰고 어떤 오류(429 포함)에도 다른 키로 넘어가지 않습니다(한도를 늘리려고 키·계정을 돌려 쓰지 않습니다).")
+            if one:
+                stop = "넘어가지 않으며 실패해도 같은 부탁을 다시 보내지 않고 한도에 닿으면 새 호출을 멈춥니다" if provider.no_retry else "넘어가지 않습니다"       # 재시도 0 인 제공자(AI 보조)는 그 사실도 사실대로
+                lines.append(f"  {provider.label or spec.label}: 키는 하나만 쓰고 어떤 오류(429 포함)에도 다른 키로 {stop}(한도를 늘리려고 키·계정을 돌려 쓰지 않습니다).")
             else:
                 lines.append(f"  {provider.label or spec.label}: 어떤 오류에도 다른 키로 자동 전환하지 않습니다(키가 여러 개여도 개발용·운영용 구분이나 직접 고른 전환에만 씁니다).")
         if provider.stages:
             lines.append(f"  한도 단계(서비스 콘솔 월 한도 {provider.console_limit:,}회 기준):")
             lines += _stage_lines(provider)
-    if spec.max_entries == 1:
-        lines.append("  전환은 하지 않습니다 — 인증·잘못된 요청·정책 차단·한도 응답은 숨기지 않고 안내만 하고, 사용량·시계·인증 상태를 확인할 수 없으면 새 호출을 하지 않습니다(저장된 정보로 계속합니다).")
+    if one:
+        saved = "(저장된 정보로 계속합니다)" if any(item.saved_info for item in spec.providers) else ""            # 저장해 둔 조회 결과가 없는 제공자(AI 보조)에게는 '저장된 정보로 계속' 도 거짓이다
+        lines.append("  전환은 하지 않습니다 — 인증·잘못된 요청·정책 차단·한도 응답은 숨기지 않고 안내만 하고, 사용량·시계·인증 상태를 확인할 수 없으면 새 호출을 하지 않습니다" + saved + ".")
     else:
         lines.append("  전환은 한도(429·기간 한도)·일시 오류(500·502·503·504)·시간 초과일 때만, 허용된 다음 키(같은 용도·제공자의 사용·예비 항목)로, 한 요청에 한 바퀴를 넘지 않게 합니다. 인증·잘못된 요청·정책 차단은 숨기지 않고 안내만 합니다.")
     if view is not None and view.ledger is not None:
