@@ -26,6 +26,7 @@ OWNER = gitrepo.EXPECTED_OWNER
 SITE = f"{OWNER.lower()}.github.io"
 RELEASES = f"https://github.com/{OWNER}/chanceblog-desktop/releases"
 GOOGLE = "https://www.googleapis.com/blogger/v3/blogs"
+USERS = "https://www.googleapis.com/blogger/v3/users/self/blogs"                                       # INPUTS-2 A-fix: 넷째 읽기 길(내 블로그 목록, 결정 D-1123) — 기준 나무에는 없던 길이라 아래 핀은 그 나무가 아니라 이 길을 더한 나무(INPUTS-2 A)에서 구현이 실제로 만든 요청 바이트로 잰다
 BEARER = "CANARY_" + "ROUTE" + "_" + "PIN" + "0123456789"                                              # 조립한 가짜 토큰 — 비밀이 아니다(토큰 모양: 영문·숫자·밑줄)
 FORM = b"grant_type=refresh_token&client_id=a&refresh_token=b"
 PAYLOAD = '{"kind": "blogger#post", "title": "가짜 제목"}'.encode("utf-8")
@@ -47,6 +48,8 @@ CASES = (
     Case("read.posts.bearer", "blogger_read", "GET", f"{GOOGLE}/9/posts?status=DRAFT&orderBy=UPDATED&maxResults=5&fetchBodies=false&view=ADMIN", {"bearer": BEARER}),
     Case("read.post", "blogger_read", "GET", f"{GOOGLE}/9/posts/8?view=ADMIN", {}),
     Case("read.post.bearer", "blogger_read", "GET", f"{GOOGLE}/9/posts/8?view=ADMIN", {"bearer": BEARER}),
+    Case("read.blogs", "blogger_read", "GET", USERS, {}),
+    Case("read.blogs.bearer", "blogger_read", "GET", USERS, {"bearer": BEARER}),
     Case("draft.post", "blogger_draft", "POST", f"{GOOGLE}/9/posts?isDraft=true", {"body": PAYLOAD}),
     Case("draft.post.bearer", "blogger_draft", "POST", f"{GOOGLE}/9/posts?isDraft=true", {"body": PAYLOAD, "bearer": BEARER}),
 )
@@ -67,6 +70,8 @@ PINNED = {
     "read.posts.bearer": "eaaf34edc601ecf238ad209ae3f65f4bb6e0a74c7e16546cea0e28a70ae807a3",
     "read.post": "d10524952cc4ab75626a394bab5634e9e45678f3bf3cdc9e1b3e4fab3760fdcb",
     "read.post.bearer": "e8bdb514f36087f5ab556bcf194e9dc6bb4aa5ce11000dfb80409fa076e765cc",
+    "read.blogs": "db37843e8848b507d01e199215a8f80659ae7af2d9f43e5648809bf4f8332ddb",              # INPUTS-2 A-fix: 이 길을 더한 나무에서 잰 값(읽기 전용 GET·질의 없음·본문 없음·토큰 없음)
+    "read.blogs.bearer": "384ed6e23882d4c1118f6238b333ed210403ae78af9808da16da06993cddc258",       # 같은 요청에 `Authorization` 한 줄만 더 붙은 값
     "draft.post": "60630c0d59d4e8a65a9aef9c3a3d429f069db0a7d01df68281a34d9384941f19",
     "draft.post.bearer": "9c7bbbe223ed16c427896c356f1fdb59536548bc2954fc4343018ccc7005a0af",
 }
@@ -132,6 +137,26 @@ class ExistingRoutesUnchangedTest(unittest.TestCase):
                     sent, _calls = sent_bytes(case, self)
                     self.assertEqual(sent.count(BEARER.encode("ascii")), 1)
                     self.assertIn(b"\r\nAuthorization: Bearer " + BEARER.encode("ascii") + b"\r\n", sent)
+
+    def test_the_blog_list_road_is_a_bodyless_get_and_the_token_goes_in_one_header_only(self):
+        """INPUTS-2 A-fix — 넷째 읽기 길(`GET /blogger/v3/users/self/blogs`, 결정 D-1123)의 핀이 해시만이 아니라 모양도 드러낸다: 읽기 전용 `GET` 하나·질의 없음·본문 없음(`Content-Length`·`Content-Type` 도 없다)·
+        토큰은 `Authorization` 한 줄뿐(토큰을 붙이지 않은 경우에는 그 줄도 없다). 표 쪽도 같다 — 이 길은 `GET`·질의 없음·본문 한도 0 이다."""
+        road = "/blogger/v3/users/self/blogs"
+        mine = [route for route in endpoints.ENDPOINTS["blogger_read"].routes if route.matches(road)]
+        self.assertEqual(len(mine), 1)
+        self.assertEqual((mine[0].method, mine[0].query, mine[0].max_body, mine[0].bearer), ("GET", (), 0, True))
+        cases = {case.id: case for case in CASES}
+        for case_id, token in (("read.blogs", False), ("read.blogs.bearer", True)):
+            with self.subTest(case=case_id):
+                sent, calls = sent_bytes(cases[case_id], self)
+                self.assertEqual(calls, [], "진짜 바깥 호출이 일어났다")
+                head, separator, body = sent.partition(b"\r\n\r\n")
+                self.assertEqual((separator, body), (b"\r\n\r\n", b""), "본문이 없다")
+                lines = head.decode("ascii").split("\r\n")
+                self.assertEqual(lines[0], "GET " + road + " HTTP/1.1", "읽기 전용 GET 하나 — 질의도 없다")
+                names = [line.split(":", 1)[0].lower() for line in lines[1:]]
+                self.assertEqual(names.count("authorization"), 1 if token else 0)
+                self.assertTrue({"content-length", "content-type", "transfer-encoding", "x-goog-api-key"}.isdisjoint(names), names)
 
 
 if __name__ == "__main__":

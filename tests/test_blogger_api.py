@@ -13,6 +13,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
+import blogger_blogs_support as bgs  # noqa: E402
 import blogger_support as bs  # noqa: E402
 
 from chanceblog_desktop import capabilities  # noqa: E402
@@ -352,15 +353,16 @@ class ReadTest(World):
 # ---- 여섯 모양뿐 ------------------------------------------------------------------------------------------------------------------------
 class SixShapesTest(World):
     def test_the_production_table_matches_the_independent_list_of_six_shapes(self):
-        """BT-12 — 접속 틀의 표(생산)와 시험 도구가 독립으로 적은 여섯 모양이 같다."""
+        """BT-12 — 접속 틀의 표(생산)와 시험 도구가 독립으로 적은 여섯 모양이 같다. INPUTS-2 A(운영자 확인 073 ①, 결정 D-1123)가 일곱째 — `GET /blogger/v3/users/self/blogs` — 를 더했다:
+        여섯은 `bs.SHAPES`(BLOGGER 갈래가 못박은 표 그대로), 일곱째는 `bgs.LIST_SHAPE`(그 시험 도구가 독립으로 적은 것)이고 `bgs.SHAPES` 가 둘을 합친 표다."""
         production = []
         for use in ("blogger_oauth", "blogger_read", "blogger_draft"):
             endpoint = endpoints.ENDPOINTS[use]
             for route in endpoint.routes:
                 production.append((endpoint.host, route.method, route.path_text(), tuple((key, value if isinstance(value, str) else value.pattern) for key, value in route.query), route.content_type or None, route.bearer))
-        independent = [(host, method, path.pattern, tuple(query.items()), content_type, bearer) for host, method, path, query, content_type, bearer in bs.SHAPES]
+        independent = [(host, method, path.pattern, tuple(query.items()), content_type, bearer) for host, method, path, query, content_type, bearer in bgs.SHAPES]      # 의도적 갱신(INPUTS-2 A, 결정 D-1123): 일곱째 모양까지 독립으로 적은 표(`bgs.SHAPES`)와 견준다
         self.assertEqual(sorted(production, key=repr), sorted(independent, key=repr))
-        self.assertEqual(len(production), 6)
+        self.assertEqual((len(bs.SHAPES), len(production)), (6, 7), "BLOGGER 갈래의 여섯은 그대로이고 생산 표에는 읽기 길 하나가 더 있다")
 
     def test_a_full_session_touches_only_the_six_shapes(self):
         post = self.google.add_post(self.blog, "제목")
@@ -376,11 +378,12 @@ class SixShapesTest(World):
         self.assertClean()
 
     def test_publish_revert_delete_update_and_patch_have_no_road(self):
-        """초안 전용 — 게시·되돌리기·수정·삭제 길과 방법은 표에 없다. 클라이언트가 접속하기 전에 거절하고 가짜 서버에는 아무것도 닿지 않는다."""
+        """초안 전용 — 게시·되돌리기·수정·삭제 길과 방법은 표에 없다. 클라이언트가 접속하기 전에 거절하고 가짜 서버에는 아무것도 닿지 않는다.
+        `GET …/users/self/blogs`(내 블로그 목록)는 INPUTS-2 A 가 읽기 길로 더했다(결정 D-1123) — 질의가 붙은 변형과 쓰기 방법은 여전히 길이 없다."""
         base = f"https://www.googleapis.com/blogger/v3/blogs/{self.blog}/posts"
         attempts = (("POST", f"{base}/1/publish", None), ("POST", f"{base}/1/revert", None), ("DELETE", f"{base}/1", None), ("PUT", f"{base}/1", b"{}"), ("PATCH", f"{base}/1", b"{}"),
                     ("POST", f"{base}/1?publishDate=2026-01-01", b"{}"), ("POST", f"{base}?isDraft=false", b"{}"), ("POST", f"{base}", b"{}"), ("GET", f"{base}/1/comments", None),
-                    ("GET", "https://www.googleapis.com/blogger/v3/users/self/blogs", None), ("POST", f"{base}/1/publish?isDraft=true", b"{}"))
+                    ("GET", "https://www.googleapis.com/blogger/v3/users/self/blogs?maxResults=5", None), ("POST", "https://www.googleapis.com/blogger/v3/users/self/blogs", b"{}"), ("POST", f"{base}/1/publish?isDraft=true", b"{}"))      # 의도적 갱신(INPUTS-2 A, 결정 D-1123): `…/users/self/blogs` 의 GET 은 이제 길이라 질의가 붙은 변형과 POST 변형으로 바꿨다
         for method, url, body in attempts:
             use = "blogger_draft" if method != "GET" else "blogger_read"
             with self.subTest(method=method, url=url[-40:]), self.assertRaises(NetError):

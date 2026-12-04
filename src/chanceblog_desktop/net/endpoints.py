@@ -129,12 +129,14 @@ ENDPOINTS = {
                        Route("POST", "/revoke", "/revoke", content_type="application/x-www-form-urlencoded", max_body=4 * KIB)),
     ),
     # Blogger API 읽기 — 블로그 확인(A)·같은 제목 초안 찾기(C)·초안인지 확인(D)
+    # 넷째 길 `GET /blogger/v3/users/self/blogs` = '내 블로그 가져오기'(INPUTS-2 A, 운영자 확인 073 ①, 결정 D-1123) — 로그인한 계정의 블로그 이름·번호를 읽기만 한다(질의·본문 없음, 새 호스트·새 권한 범위 없음)
     "blogger_read": Endpoint(
         use="blogger_read", host="www.googleapis.com", accept="application/json", max_response=2 * MIB, label="Blogger 읽기",
         routes=_routes(Route("GET", re.compile(rf"/blogger/v3/blogs/{NUMBER}"), "/blogger/v3/blogs/<번호>", bearer=True),
                        Route("GET", re.compile(_BLOGGER_POST), "/blogger/v3/blogs/<번호>/posts", bearer=True,
                              query=(("status", "DRAFT"), ("orderBy", "UPDATED"), ("maxResults", "5"), ("fetchBodies", "false"), ("view", "ADMIN"))),
-                       Route("GET", re.compile(rf"{_BLOGGER_POST}/{NUMBER}"), "/blogger/v3/blogs/<번호>/posts/<번호>", bearer=True, query=(("view", "ADMIN"),))),
+                       Route("GET", re.compile(rf"{_BLOGGER_POST}/{NUMBER}"), "/blogger/v3/blogs/<번호>/posts/<번호>", bearer=True, query=(("view", "ADMIN"),)),
+                       Route("GET", "/blogger/v3/users/self/blogs", "/blogger/v3/users/self/blogs", bearer=True)),
     ),
     # Blogger 초안 저장 — 쓰기 한 가지(`isDraft=true` 고정 질의, JSON 본문 1 MiB 이하)
     "blogger_draft": Endpoint(
