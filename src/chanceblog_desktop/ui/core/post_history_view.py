@@ -113,6 +113,11 @@ class HistoryController:
     def entry(self, key):
         return next((item for item in (self.data.rows if self.data is not None else ()) if item.key == key), None)
 
+    def open_target(self, key):
+        """`글 열기` 를 눌렀을 때 글 검토에서 열 글 → (글 번호, 플랫폼). 줄이 없으면 None. 아무 상태도 바꾸지 않는다(FLOW U-16)."""
+        found = self.entry(key)
+        return None if found is None else (found.project_id, found.platform)
+
     def copy_payload(self, key):
         """`주소 복사` 를 눌렀을 때 클립보드에 쓸 주소 → (주소, 이유 열쇠). 키·토큰 모양이 든 주소는 내지 않는다. 아무 상태도 바꾸지 않는다."""
         found = self.entry(key)
@@ -166,7 +171,8 @@ class HistoryController:
         copy = None
         if url:
             copy = {"text": T["hist_copy_url"], "a11y": T["hist_copy_url_a11y"].format(title=title), "enabled": not rules.copy_blocked(entry.published_url), "focus_key": f"hist:copy:{entry.key}"}
-        return {"key": entry.key, "title": title, "meta": meta, "url": T["hist_row_url"].format(url=url) if url else "", "copy": copy, "a11y": T["hist_row_a11y"].format(title=title, meta=meta)}
+        opener = {"text": T["flow_hist_open"], "a11y": T["flow_hist_open_a11y"].format(name=title), "enabled": True, "focus_key": f"hist:open:{entry.key}"}       # 글 검토에서 이 글의 상세로(FLOW U-16) — 줄마다 하나
+        return {"key": entry.key, "title": title, "meta": meta, "url": T["hist_row_url"].format(url=url) if url else "", "copy": copy, "open": opener, "a11y": T["hist_row_a11y"].format(title=title, meta=meta)}
 
     def _list_view(self):
         rows = sort_rows(self.data.rows if self.data is not None else (), self.order)

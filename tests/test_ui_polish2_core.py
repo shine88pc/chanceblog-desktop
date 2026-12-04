@@ -142,13 +142,15 @@ class TooltipSourceRulesTest(unittest.TestCase):
         self.assertEqual(self.source("blog_parts.py").count('chip.setToolTip(UI.plain_tooltip(option["tip"]))'), 2, "Seed 서랍의 고르는 칩 둘(한 가지 고르기·여러 개 고르기)")
         screens = self.source("screens.py")
         self.assertIn('badge.setToolTip(UI.plain_tooltip(d["blog_tip"]))', screens, "홈 서랍의 블로그 배지")
-        self.assertIn('button.setToolTip(UI.plain_tooltip(draft["tip"]))', screens, "홈 서랍의 초안 단추")
+        # 의도적 갱신(FLOW U-10, D-1088): 이 자리는 `button.setToolTip(UI.plain_tooltip(draft["tip"]))` 를 글자 그대로 못박았다. 홈 서랍의 가짜 초안 단추 셋을 도는 반복이 단추 하나(`UI.with_tooltip(button, make["tip"])`)로 바뀌어 그 줄이 없어졌다.
+        # 같은 보호(이름을 담는 곳의 툴팁은 `plain_tooltip` 을 거친다)를 새 줄로 옮긴 것이고 약하게 만든 것이 아니다 — 위 단언이 `with_tooltip` 본문의 `widget.setToolTip(plain_tooltip(text))` 를 확인하고, 아래 시험이 날것 `button.setToolTip(make["tip"])` 을 막는다.
+        self.assertIn('UI.with_tooltip(button, make["tip"])', screens, "홈 서랍의 만들기 단추")
         self.assertIn("self.setToolTip(UI.plain_tooltip(self._full))", self.source("candidate_parts.py"), "후보 카드의 줄인 글")
 
     def test_no_raw_name_goes_straight_into_a_tooltip_in_those_files(self):
         raw = {"components.py": ("self.setToolTip(text)", "self.setToolTip(full)", "widget.setToolTip(text)"),
                "blog_parts.py": ('chip.setToolTip(option["tip"])',),
-               "screens.py": ('badge.setToolTip(d["blog_tip"])', 'button.setToolTip(draft["tip"])'),
+               "screens.py": ('badge.setToolTip(d["blog_tip"])', 'button.setToolTip(draft["tip"])', 'button.setToolTip(make["tip"])'),               # 셋째 줄은 새 만들기 단추(FLOW U-10)에 같은 '날것 금지' 를 건다
                "candidate_parts.py": ("self.setToolTip(self._full)",)}
         for name, snippets in raw.items():
             source = self.source(name)

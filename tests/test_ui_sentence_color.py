@@ -512,7 +512,10 @@ class DrawerRecordDocTest(unittest.TestCase):
     """AP13 은 코드로 하지 않고 UI_DESIGN_SPEC 13절에 근거와 설계만 남겼다. 그 기록이 말하는 사실을 코드에 묶어 둔다: 13절 맨 위의 비개발자용 두 문장 요약, 그리고 '잠복 결함' — 코드에 아직 있다
     (`close_drawer_silently` 가 `_drawer_return` 을 비우지 않는다). **홈 서랍에서는** 사용자가 그 길에 닿지 못한다(서랍 막이가 창 전체를 덮고 Tab 이 서랍 안에 갇히며 앱의 단축키는 Esc 와 Ctrl+S 뿐이고 서랍 안 단추는 `go()` 를 부르지 않는다).
     **후보 서랍에서는 이미 닿는다**(창 논리 폭 1366 미만에서 서랍 아래 고정 줄의 `이 주제로 만들기` 가 서랍이 열린 채 `go("drafts")` 를 부른다) — 그래도 거의 터지지 않는 것은 서랍을 여는 네 길이 돌아갈 자리를 새로 쓰기 때문이다
-    (4차 지시 — 검증자 2 3차의 권고 1). 누가 이 길을 열거나 막거나 결함을 고치면 이 시험이 빨개져 13절을 함께 고치게 한다."""
+    (4차 지시 — 검증자 2 3차의 권고 1). 누가 이 길을 열거나 막거나 결함을 고치면 이 시험이 빨개져 13절을 함께 고치게 한다.
+    의도적 갱신(FLOW U-10, D-1088): AP13 은 이제 코드로 했다 — 홈 서랍의 가짜 단추 셋을 없애고 `이 주제로 초안 만들기`(`home_make_draft`) 하나를 진짜 길로 이었다. 그래서 13절의 사실이 바뀌었다: ① 쉬운 요약은 '고쳤다' 고 말한다
+    ② 홈 서랍의 단추는 이제 `go()` 로 가는 길(`cand_make_draft`)에 닿는다 — 단, 그 길이 부르기 전에 돌아갈 자리를 먼저 비운다(소스로 순서를 본다) ③ 홈 서랍 안 단추가 부르는 셸 함수는 `close_drawer`·`home_make_draft` 둘이다.
+    '`close_drawer_silently` 는 아직 돌아갈 자리를 비우지 않는다'·'후보 서랍은 이미 닿는다'·'서랍을 여는 네 길이 돌아갈 자리를 새로 쓴다' 는 사실은 그대로이고 아래 시험이 같은 눈금으로 본다."""
 
     def section(self):
         text = (ROOT / "docs" / "UI_DESIGN_SPEC.md").read_text(encoding="utf-8")
@@ -523,7 +526,8 @@ class DrawerRecordDocTest(unittest.TestCase):
         self.assertTrue(summary.startswith("**쉬운 요약**:"), summary[:30])
         self.assertEqual(summary.count("습니다."), 2, "두 문장이다")
         self.assertNotIn("`", summary, "쉬운 요약에는 코드 이름이 없다")
-        self.assertIn("고치지 않았", summary)
+        self.assertIn("고쳤", summary, "의도적 갱신(FLOW U-10, D-1088): 옛 요약은 '이번에는 고치지 않았다' 였다 — 이제 고쳤다고 말한다")
+        self.assertNotIn("고치지 않았", summary, "고쳤는데 '고치지 않았다' 는 옛 문장이 남으면 안 된다")
 
     def test_the_drawer_defect_is_recorded_as_latent_and_the_code_facts_behind_that_still_hold(self):
         section = self.section()
@@ -551,7 +555,14 @@ class DrawerRecordDocTest(unittest.TestCase):
         screens = ast.parse((QT_DIR / "screens.py").read_text(encoding="utf-8"))
         home_drawer = next(node for node in ast.walk(screens) if isinstance(node, ast.FunctionDef) and node.name == "drawer_content")
         used = {node.attr for node in ast.walk(home_drawer) if isinstance(node, ast.Attribute) and ast.unparse(node.value) == "shell"}
-        self.assertEqual(used, {"close_drawer", "draft", "notify_soon"}, "홈 서랍 안 단추가 부르는 셸 함수가 바뀌었다 — `go()` 로 가게 됐다면 13절의 '홈 서랍에서는 닿지 못한다' 를 고친다")
+        self.assertEqual(used, {"close_drawer", "home_make_draft"}, "의도적 갱신(FLOW U-10, D-1088): 옛 값은 {close_drawer, draft, notify_soon}(눌러도 안내뿐이던 가짜 단추 셋의 셸 함수 둘)이었다 — 가짜 단추를 없애고 진짜 길 하나(`home_make_draft`)로 바뀌었다. 홈 서랍 안 단추가 부르는 셸 함수가 또 바뀌었다 — `go()` 로 가게 됐는지 보고 13절을 고친다")
+        # 홈 서랍의 단추는 이제 서랍이 열린 채 `go("drafts")` 에 닿는다(`cand_make_draft` 를 거쳐) — 13절 (b) 의 잠복 결함이 이 길에서 일어나지 않게 부르기 전에 돌아갈 자리를 비우는 순서를 소스로 본다.
+        flow = ast.parse((QT_DIR / "flow_actions.py").read_text(encoding="utf-8"))
+        make = next(node for node in ast.walk(flow) if isinstance(node, ast.FunctionDef) and node.name == "home_make_draft")
+        clears = [node.lineno for node in ast.walk(make) if isinstance(node, ast.Assign) and ast.unparse(node.value) == "None" and any(ast.unparse(target) == "self._drawer_return" for target in node.targets)]
+        goes = [node.lineno for node in ast.walk(make) if isinstance(node, ast.Call) and ast.unparse(node.func) == "self.cand_make_draft"]
+        self.assertTrue(clears and goes and max(clears) < min(goes), "`home_make_draft` 가 `cand_make_draft`(→ `go(\"drafts\")`) 를 부르기 **전에** 돌아갈 자리(`_drawer_return`)를 비우지 않는다 — 13절 (b) 의 잠복 결함이 홈 서랍 길에서 드러난다")
+        self.assertFalse([node for node in ast.walk(make) if isinstance(node, ast.Call) and ast.unparse(node.func) in ("self.go", "self.nav", "self.navigate")], "`home_make_draft` 가 `go` 를 직접 부른다 — 화면 이동은 이미 있는 `cand_make_draft` 길로만 간다")
 
     def test_the_candidate_drawer_already_reaches_go_with_the_drawer_open_and_the_next_open_overwrites_the_return_target(self):
         """13절 (b) 의 둘째 사실 — 후보 서랍(창 논리 폭 1366 미만)에서는 서랍 아래 고정 줄의 `이 주제로 만들기` 가 서랍이 열린 채 `go("drafts")` 를 부른다(4차 지시 — 검증자 2 3차의 권고 1: 옛 문장은 '서랍이 열려 있는 동안 사용자는
@@ -559,7 +570,7 @@ class DrawerRecordDocTest(unittest.TestCase):
         `close_drawer` 하나(`_sync_overlays` 는 열기 길이 방금 쓴 값을 그대로 둘 뿐)이며 거기서도 초점이 비었을 때만 `setFocus` 를 부르기 때문이다. 덮이지 않은 채 읽히는 길은 돌아온 후보 화면에서 Esc 로 닫을 때 하나(조용히 닫으면 고른 후보가 남는다).
         누가 이 길을 막거나 열면(고정 줄을 서랍에서 빼거나 새 길이 옛 값을 읽으면) 이 시험이 빨개져 13절을 함께 고치게 한다."""
         section = self.section()
-        for word in ("**홈 서랍에서는 사용자가 그 길에 닿지 못한다**", "**후보 서랍에서는 이미 닿는다**", "1366", "서랍 아래 고정 줄의 `이 주제로 만들기`", '`go("drafts")`', "`open_drawer`·`seed_open`·`seed_open_new`·`cand_open`", "새로 쓰기 때문", "`close_drawer` 하나", "`_sync_overlays`", "돌아와 Esc 로 닫을 때"):
+        for word in ("**홈 서랍에서도 이제 닿는다**", "`home_make_draft`", "**후보 서랍에서는 이미 닿는다**", "1366", "서랍 아래 고정 줄의 `이 주제로 만들기`", '`go("drafts")`', "`open_drawer`·`seed_open`·`seed_open_new`·`cand_open`", "새로 쓰기 때문", "`close_drawer` 하나", "`_sync_overlays`", "돌아와 Esc 로 닫을 때"):
             self.assertIn(word, section, word)
         self.assertNotIn("지금 사용자는 그 길에 닿지 못한다", section, "후보 서랍에서는 이미 닿는다 — 모든 서랍이 닿지 못한다고 적지 않는다")
         shell = (QT_DIR / "shell.py").read_text(encoding="utf-8")

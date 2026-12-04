@@ -18,6 +18,7 @@ from test_ui_qt_drafts import Base as DraftsBase  # noqa: E402,I001
 from test_ui_qt_seeds import HAVE, Base as SeedsBase  # noqa: E402,I001
 
 from chanceblog_desktop.ui.core import channel_names as cn  # noqa: E402
+from chanceblog_desktop.ui.core.text import T  # noqa: E402
 
 if HAVE:
     import ui_offscreen
@@ -159,7 +160,9 @@ class ScreenTooltipsTest(SeedsBase):
         return window
 
     def test_the_old_home_drawer_tooltips_show_the_alias_as_typed(self):
-        """옛 서랍 툴팁(`blog_tip` 배지·`{이름} 초안` 단추)도 같은 도우미를 거친다 — 서랍은 이름을 열두 자로 줄여 전체 이름이 툴팁에 있다."""
+        """옛 서랍 툴팁(`blog_tip` 배지·`{이름} 초안` 단추)도 같은 도우미를 거친다 — 서랍은 이름을 열두 자로 줄여 전체 이름이 툴팁에 있다.
+        의도적 갱신(FLOW U-10, D-1088): `{이름} 초안` 단추는 없어졌다 — 서랍의 단추는 닫기와 별명이 없는 `이 주제로 초안 만들기` 하나다. 별명이 툴팁에 실리는 곳은 `blog_tip` 배지 하나이므로 그 배지가 서식 모양 별명도 쓴 그대로 보이는 것은 그대로 못박고,
+        만들기 단추는 툴팁·접근 이름에 별명이 실리지 않고 단추의 안내가 그대로 읽히는 것을 본다."""
         window = self.home_window()
         cn.use(cn.labels(listed(RICH30, ENTITY30)))
         window.render()
@@ -170,9 +173,8 @@ class ScreenTooltipsTest(SeedsBase):
         badge = next(widget for widget in body.findChildren(QWidget) if widget.property("badge") == "info")
         self.assertEqual(rendered(badge.toolTip()), RICH30)
         self.assertEqual(badge.accessibleName(), RICH30, "접근 이름은 별명 그대로")
-        draft = next(button for button in body.findChildren(QAbstractButton) if button.text().endswith(" 초안"))
-        self.assertEqual(rendered(draft.toolTip()), f"{RICH30} 초안")
-        self.assertEqual(draft.accessibleName(), f"{RICH30} 초안")
+        make = next(button for button in body.findChildren(QAbstractButton) if button.property("focus_key") == "drawer-make")
+        self.assertEqual((rendered(make.toolTip()), make.accessibleName()), (window.state.drawer_view()["make"]["tip"], T["flow_drawer_make_a11y"]), "만들기 단추의 툴팁·접근 이름에는 별명이 없다")
         window.close_drawer()
 
     def test_the_old_seed_drawer_chip_tooltips_show_the_alias_as_typed(self):
