@@ -264,6 +264,45 @@ class SlotTest(BlogsCase):
         self.assertEqual(self.google.requests, [])
 
 
+# ---- 목록 크기·한도 장부의 이름 ------------------------------------------------------------------------------------------------------------
+class ListSizeTest(BlogsCase):
+    def test_the_fifty_blog_limit_and_the_more_mark_pass_through_the_service_unchanged(self):
+        """(A-fix2, 시험 Q 검증자 Q61·Q75s) 서비스가 '더 있음' 표시를 거짓으로 고정해도 앞의 시험은 몰랐다(50개 이하 목록만 읽었다) — 51개 이상을 답하게 해 표시와 개수가 그대로 나오는지 센다."""
+        self.login()
+        for count, shown, more in ((2, 2, False), (50, 50, False), (51, 50, True), (80, 50, True)):
+            with self.subTest(count=count):
+                self.advance(minutes=2)                                      # 1분 창(앱이 스스로 두는 한도)을 비운다
+                self.google.push(bgs.MINE, bs.Reply(200, bgs.blog_list(*[bgs.blog_item(str(3000 + number), f"블로그 {number}") for number in range(count)])))
+                found = self.listed()
+                self.assertEqual((len(found.blogs), found.more), (shown, more))
+                as_dict = found.to_dict()
+                self.assertEqual((len(as_dict["blogs"]), as_dict["more"]), (shown, more))
+                self.assertEqual([item["blog_id"] for item in as_dict["blogs"]], [str(3000 + number) for number in range(shown)], "서버가 준 차례 그대로 앞에서부터")
+        self.assertClean()
+
+
+class LedgerKindTest(BlogsCase):
+    def test_the_read_is_booked_under_its_own_call_kind_and_the_one_retry_under_the_again_kind(self):
+        """(A-fix2, 시험 Q 검증자 Q60) 한도 장부에 적히는 호출 종류 이름이 바뀌어도 앞의 시험은 몰랐다 — 장부에 건네는 이름을 지켜본다(다른 호출과 섞이지 않는 이 읽기만의 이름)."""
+        from chanceblog_desktop.service import quota
+        self.login()
+        booked = []
+        real = quota.QuotaGuard.acquire_entry
+
+        def spy(guard, entry, *args, **kwargs):
+            booked.append(kwargs.get("kind"))
+            return real(guard, entry, *args, **kwargs)
+
+        with mock.patch.object(quota.QuotaGuard, "acquire_entry", spy):
+            self.assertEqual(self.listed().to_dict(), EXPECTED)
+            self.assertEqual(booked, ["blogger_blogs"], "접근 토큰이 살아 있으면 장부에는 이 읽기 하나가 이 이름으로 적힌다")
+            booked.clear()
+            self.google.access_tokens.clear()                                # 서버가 토큰을 무효로 만들었다 — 401 뒤 한 번 다시
+            self.advance(minutes=2)
+            self.assertEqual(self.listed().to_dict(), EXPECTED)
+        self.assertEqual([kind for kind in booked if kind.startswith("blogger_blogs")], ["blogger_blogs", "blogger_blogs_again"], "다시 보낸 읽기는 '_again' 이름으로 따로 적힌다")
+
+
 # ---- 오류 ----------------------------------------------------------------------------------------------------------------------------------
 class ErrorTest(BlogsCase):
     def test_each_failure_becomes_its_catalog_code_with_one_read(self):
@@ -348,6 +387,26 @@ class BeforeLoginTest(BlogsCase):
                 svc.list_blogs(self.ctx, "blogger_en", keystore=keystore)
             self.assertEqual(caught.exception.code, "BLOGGER_NOT_CONNECTED")
         self.assertEqual((self.google.requests, len(self.env.dials)), ([], dials))
+
+
+class DocsFactTest(unittest.TestCase):
+    """결정 D-1125 이 말하는 한도 숫자(항목마다 하루 N번·1분 M번)가 소스의 상수와 같다(A-fix2, 안전 S 검증자의 문서 사실 변이) — 상수만 바꾸고 문서를 두거나 문서만 바꾸는 일을 막는다."""
+
+    def test_the_limits_named_in_the_decision_row_are_the_limits_in_the_connection_table(self):
+        import re
+        from chanceblog_desktop.service import connections
+        rows = [line for line in (ROOT / "docs" / "DECISIONS.md").read_text(encoding="utf-8").splitlines() if line.startswith("| D-1125 |")]
+        self.assertEqual(len(rows), 1)
+        found = re.findall(r"하루 (\d+)번·1분 (\d+)번", rows[0])
+        self.assertEqual(found, [(str(connections.BLOGGER_DAY_LIMIT), str(connections.BLOGGER_MINUTE_LIMIT))], "결정 행의 한도 숫자는 하나뿐이고 소스의 상수와 같다")
+
+    def test_the_limits_the_design_doc_gives_are_the_limits_in_the_connection_table(self):
+        """설계 문서(`docs/UI_INPUTS.md`)의 한도 숫자도 같다(A-fix2, 시험 Q 검증자의 문서 숫자 변이 Q81)."""
+        import re
+        from chanceblog_desktop.service import connections
+        design = (ROOT / "docs" / "UI_INPUTS.md").read_text(encoding="utf-8")
+        found = re.findall(r"한도 관리\(항목마다 하루 (\d+)번·분당 (\d+)번\)", design)
+        self.assertEqual(found, [(str(connections.BLOGGER_DAY_LIMIT), str(connections.BLOGGER_MINUTE_LIMIT))], "설계 문서의 한도 숫자는 하나뿐이고 소스의 상수와 같다")
 
 
 class SourceTest(unittest.TestCase):

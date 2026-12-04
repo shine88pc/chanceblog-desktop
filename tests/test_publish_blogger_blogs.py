@@ -10,6 +10,7 @@
 """
 import ast
 import dataclasses
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -228,6 +229,14 @@ class ResponseTest(World):
                 self.assertEqual((len(found.blogs), found.more), (shown, more))
                 self.assertEqual([blog.blog_id for blog in found.blogs], [str(1000 + number) for number in range(shown)], "서버가 준 차례 그대로 앞에서부터")
 
+    def test_the_number_may_have_twenty_five_digits_and_the_name_five_hundred_characters(self):
+        """경계의 받는 쪽(A-fix2, 시험 Q 검증자 Q42b) — 거절하는 쪽(26자리·501자)만 있으면 한도를 한 칸 줄여도 시험이 모른다."""
+        for number in ("1", "9" * 24, "9" * 25, "1234567890123456789012345"):
+            with self.subTest(number=number):
+                self.assertEqual(self.one(bgs.blog_item(number, "x")).blogs, (blogs.MyBlog(number, "x"),))
+        found = self.one(bgs.blog_item("1", "가" * 500)).blogs[0].name
+        self.assertEqual((len(found), found[-1]), (80, "…"), "500자 이름은 받는다(화면에는 80자까지)")
+
     def test_the_kind_is_checked_when_it_is_there(self):
         for kind in ("blogger#blog", "blogger#postList", "blogger#blogListX", "", 5, ["blogger#blogList"], {"a": 1}):
             with self.subTest(kind=kind):
@@ -245,6 +254,57 @@ class ResponseTest(World):
         big = b'{"kind": "blogger#blogList", "items": [' + items + b"]}"
         self.assertGreater(len(big), 2 * 1024 * 1024)
         self.refused(bgs.raw_reply(big))
+
+
+CANARY = "CANARY_BODY_TEXT_12345"                                              # 서버가 보낸 글을 흉내 낸 표지 — 어떤 오류 글에도 없어야 한다
+
+
+class ShapeRefusalTest(World):
+    """모양이 틀린 답을 거절하는 오류(A-fix2, 안전 S 검증자 S51·S52·S20) — 오류의 세부·`repr`·로그 한 줄·화면 문구 어디에도 서버가 보낸 글도 인증 토큰도 없고, 세부는 '용도:짧은 낱말' 하나뿐이다.
+    (HTTP 실패 길에는 있던 이 검사가 모양 거절 길에는 없어, 거절 오류의 세부에 서버 글이나 토큰을 실어도 시험이 모두 초록이었다.)
+    `items` 가 목록이 아닌데 값이 거짓처럼 보이는 답(0·false·빈 글·빈 객체)도 빈 목록으로 받지 않고 거절한다."""
+
+    SHAPES = {
+        "최상위가 목록": [CANARY], "최상위가 글": CANARY, "items 가 글": {"items": CANARY}, "items 가 객체": {"items": {"id": "1", "name": CANARY}}, "items 가 숫자": {"items": 5}, "items 가 거짓": {"items": False},
+        "kind 가 다른 글": {"kind": CANARY, "items": []}, "항목이 글": {"items": [CANARY]}, "항목이 목록": {"items": [[CANARY]]}, "번호가 글자": {"items": [{"id": CANARY, "name": "x"}]},
+        "번호가 정수": {"items": [{"id": 5, "name": CANARY}]}, "이름이 정수": {"items": [{"id": "1", "name": 5, "x": CANARY}]}, "이름이 태그뿐": {"items": [{"id": "1", "name": "<b></b>", "x": CANARY}]},
+        "같은 번호": {"items": [{"id": "1", "name": CANARY}, {"id": "1", "name": "y"}]},
+    }
+    RAW = {
+        "JSON 이 아닌 글": CANARY.encode("utf-8"), "끊긴 JSON": b'{"items": [' + CANARY.encode("utf-8"), "같은 키 둘": b'{"items": [], "items": ["' + CANARY.encode("utf-8") + b'"]}',
+        "NaN": b'{"items": [NaN], "x": "' + CANARY.encode("utf-8") + b'"}', "깨진 글자": b'{"items": "' + CANARY.encode("utf-8") + bytes([0xFF]) + b'"}',
+    }
+
+    def check(self, label, reply, pattern):
+        before = len(self.google.requests)
+        error = self.refused(reply)
+        self.assertEqual(len(self.google.requests) - before, 1, f"{label}: 요청은 한 건이다")
+        self.assertRegex(str(error.detail), pattern, f"{label}: 세부는 용도와 짧은 낱말뿐이다")
+        shown = " ".join([text_of(error), str(error), error.log_line()])
+        for needle in (CANARY, self.token.reveal()):
+            self.assertNotIn(needle, shown, f"{label}: 오류 글에 서버가 보낸 글이나 토큰이 있다")
+
+    def test_each_shape_refusal_carries_no_server_text_and_no_token_and_a_one_word_detail(self):
+        for label, body in self.SHAPES.items():
+            with self.subTest(label):
+                self.check(label, bgs.raw_reply(json.dumps(body).encode("utf-8")), "^blogger_read:[a-z]{1,12}$")
+        self.assertClean()
+
+    def test_a_body_that_does_not_even_parse_is_refused_with_a_fixed_word_and_never_quoted(self):
+        for label, raw in self.RAW.items():
+            with self.subTest(label):
+                self.check(label, bgs.raw_reply(raw), "^blogger_read:json:[a-z0-9_]{1,16}$")
+        self.assertClean()
+
+    def test_items_that_are_not_a_list_are_refused_even_when_the_value_looks_empty(self):
+        for label, value in (("0", 0), ("0.0", 0.0), ("false", False), ("빈 글", ""), ("빈 객체", {})):
+            with self.subTest(label):
+                self.refused(bs.Reply(200, {"kind": bgs.KIND, "items": value}))
+        for body in ({"kind": bgs.KIND}, {"kind": bgs.KIND, "items": None}, {"kind": bgs.KIND, "items": []}):
+            with self.subTest(body=body):
+                self.fresh()
+                self.google.push(bgs.MINE, bs.Reply(200, body))
+                self.assertEqual(blogs.list_my_blogs(self.client, self.token), blogs.BlogList((), False), "대조 — 없음·null·빈 목록만 빈 목록으로 받는다")
 
 
 # ---- 오류 ----------------------------------------------------------------------------------------------------------------------------------
@@ -309,6 +369,36 @@ class GateTest(World):
 
 
 # ---- 소스 ----------------------------------------------------------------------------------------------------------------------------------
+class DocsFactTest(unittest.TestCase):
+    """문서의 사실이 소스와 같다(A-fix2, 안전 S 검증자 S43) — 보안 문서의 접속 표에 넷째 읽기 길이 정확히 한 줄 적혀 있고, 그 줄은 새 호스트·새 권한이 없다고 말한다."""
+
+    def test_the_security_table_names_the_fourth_read_road_once_and_says_no_new_host_or_scope(self):
+        text = (ROOT / "docs" / "SECURITY.md").read_text(encoding="utf-8")
+        rows = [line for line in text.splitlines() if line.startswith("|") and blogs.PATH in line]
+        self.assertEqual(len(rows), 1, "접속 표에 이 길은 정확히 한 줄이다")
+        cells = [cell.strip() for cell in rows[0].strip().strip("|").split("|")]
+        self.assertEqual(len(cells), 5, "표의 칸 다섯(용도·호스트·길·질의·출처)")
+        self.assertIn("`" + blogs.USE + "`", cells[0])
+        self.assertIn("새 호스트 없음", cells[1])
+        self.assertIn("GET", cells[2])
+        self.assertIn("`auth/blogger`", cells[2])
+        self.assertIn("질의가 붙으면 거절", cells[3])
+        self.assertIn("D-1123", cells[4])
+        self.assertEqual(endpoints.ENDPOINTS[blogs.USE].host, "www.googleapis.com", "문서가 말하는 '새 호스트 없음' — 호스트는 기존 읽기 길과 같다")
+
+    def test_the_numbers_the_docs_give_for_the_list_are_the_numbers_in_the_source(self):
+        """결정 행 D-1124 의 제목과 설계 문서 4절이 말하는 숫자(이름 N자·블로그 N개·번호 N자리)가 소스의 상수와 같다(A-fix2, 시험 Q 검증자의 문서 숫자 변이 Q82·Q86)."""
+        import re
+        rows = [line for line in (ROOT / "docs" / "DECISIONS.md").read_text(encoding="utf-8").splitlines() if line.startswith("| D-1124 |")]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(re.findall(r"이름 (\d+)자·블로그 (\d+)개 상한", rows[0]), [(str(blogs.MAX_SHOWN_NAME), str(blogs.MAX_BLOGS))], "결정 행 제목의 숫자는 하나뿐이고 소스의 상수와 같다")
+        design = (ROOT / "docs" / "UI_INPUTS.md").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"걷어 내 (\d+)자까지만 보이며, 블로그는 (\d+)개까지만 보이고", design), [(str(blogs.MAX_SHOWN_NAME), str(blogs.MAX_BLOGS))], "설계 문서의 숫자는 하나뿐이고 소스의 상수와 같다")
+        digits = re.fullmatch(r"\[0-9\]\{1,(\d+)\}", blogs.api.NUMBER.pattern)
+        self.assertIsNotNone(digits, "번호 규칙의 모양이 바뀌었다 — 이 시험도 고친다")
+        self.assertEqual(re.findall(r"번호가 숫자 (\d+)자 이하 글이 아님", design), [digits.group(1)], "설계 문서의 번호 자릿수는 소스의 규칙과 같다")
+
+
 class SourceTest(unittest.TestCase):
     TREE = ast.parse((SRC / "publish" / "blogger_blogs.py").read_text(encoding="utf-8"))
 

@@ -111,6 +111,21 @@ class OriginTest(unittest.TestCase):
             with self.subTest(origin=repr(origin)[:80]):
                 self.assertEqual(sa.address_from_origin(origin), "")
 
+    def test_the_origin_length_limit_is_exactly_three_hundred_characters(self):
+        """한도(300자)의 경계(A-fix2, 시험 Q 검증자 Q35) — 사용자 정보를 길게 붙인 올바른 모양으로 잰다: 한도 그대로는 받고 한 글자라도 넘으면 안 받는다.
+        (위 '받지 않는 모양' 의 301자 글은 모양이 틀려서 한도와 상관없이 거절되므로 한도 경계를 못 보았다.)"""
+        tail = "@github.com/example-owner/example-repo.git"
+
+        def padded(length):
+            return "https://" + "u" * (length - len("https://") - len(tail)) + tail
+
+        self.assertEqual(sa.MAX_ORIGIN, 300)
+        for length, want in ((299, self.WANT), (300, self.WANT), (301, ""), (302, ""), (350, ""), (351, "")):
+            with self.subTest(length=length):
+                origin = padded(length)
+                self.assertEqual(len(origin), length)
+                self.assertEqual(sa.address_from_origin(origin), want)
+
     def test_a_masked_user_part_that_hides_the_whole_origin_is_not_guessed(self):
         self.assertEqual(sa.address_from_origin("(가려짐)"), "")
         self.assertEqual(sa.address_from_origin("https://github.com/***/***"), "")
