@@ -539,14 +539,20 @@ class ToastAndActionTest(QtBase):
 
     def test_unbuilt_features_only_show_a_notice(self):
         """의도적 갱신(UI-C1d, D-201): 옛 시험은 추천 행의 '초안 만들기' 단추와 빠른 작업을 눌러 안내만 뜨는 것을 봤다 — 둘 다 홈에서 없어졌다(동작하지 않는 단추를 없앴다). 아직 만들지 않은 기능의 안내는
-        기존 상세 서랍의 초안 단추가 그대로 한다 — 눌러도 안내만 뜨고 화면은 그대로다."""
+        기존 상세 서랍의 초안 단추가 그대로 한다 — 눌러도 안내만 뜨고 화면은 그대로다.
+        의도적 갱신(FLOW U-10, D-1088): 서랍의 초안·보류·더보기 단추(눌러도 '다음 단계에서 열려요' 뿐이던 가짜 단추)는 없앴고 서랍에는 진짜 길로 가는 `이 주제로 초안 만들기` 하나만 있다. 이 시험의 규칙 — 서랍의 단추는
+        막다른 길이 아니다 — 은 그대로 못박되 모습이 바뀌었다: 길이 없는 줄(예시 줄은 주제 후보 목록에 없다)을 누르면 거짓 약속('다음 단계') 대신 까닭을 한 줄로 알리고 화면·서랍은 그대로다.
+        길이 있는 줄(후보와 같은 번호)이 초안 화면까지 가는 것은 `test_ui_qt_flow.py` 가 따라간다."""
         window = self.make()
         window.open_drawer(first_row_id(window))
         self.settle()
         before = (window.state.page, window.state.drawer_id, window.state.list_state)
-        button = next(b for b in window.drawer.findChildren(QAbstractButton) if str(b.property("focus_key")).startswith("drawer-draft:"))
-        QTest.mouseClick(button, Qt.LeftButton)
-        self.assertIn("다음 단계", window.toast.text())
+        keys = [str(b.property("focus_key")) for b in window.drawer.findChildren(QAbstractButton) if str(b.property("focus_key")).startswith("drawer-")]
+        self.assertEqual(sorted(keys), ["drawer-close", "drawer-make"], "서랍의 단추는 닫기와 `이 주제로 초안 만들기` 뿐이다(가짜 단추 없음)")
+        button = next(b for b in window.drawer.findChildren(QAbstractButton) if b.property("focus_key") == "drawer-make")
+        QTest.mouseClick(button, Qt.LeftButton)                                               # 후보를 아직 읽기 전이라 먼저 읽고(읽기만) 이어 간다 — 이 예시 줄은 후보 목록에 없어 안내로 끝난다
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: window.toast.text() == text.T["flow_drawer_gone"], 10), window.toast.text())
+        self.assertNotIn("다음 단계", window.toast.text())
         self.assertEqual(before, (window.state.page, window.state.drawer_id, window.state.list_state))
 
     def test_the_removed_home_parts_are_not_on_the_screen_in_any_state(self):

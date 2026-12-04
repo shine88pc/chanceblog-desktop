@@ -794,13 +794,19 @@ class ServicesAndStateTest(unittest.TestCase):
             self.assertEqual(shown["PC·모바일 검색 비중"], expected, mobile)
 
     def test_unbuilt_features_only_say_so(self):
-        """의도적 갱신(UI-C1d, D-201): 옛 시험은 빠른 작업(`quick`)의 안내도 확인했다 — 빠른 작업은 홈에서 없어졌다. 상세 서랍의 초안 단추가 하는 안내는 그대로다(옛 후보 번호와 추천 줄 번호 둘 다)."""
+        """의도적 갱신(UI-C1d, D-201): 옛 시험은 빠른 작업(`quick`)의 안내도 확인했다 — 빠른 작업은 홈에서 없어졌다. 상세 서랍의 초안 단추가 하는 안내는 그대로다(옛 후보 번호와 추천 줄 번호 둘 다).
+        의도적 갱신(FLOW U-10, D-1088): 서랍의 초안 단추는 이제 '다음 단계에서 열려요' 안내뿐인 가짜 단추가 아니라 진짜 길(`make` — 주제 후보 화면의 `이 주제로 만들기` 와 같은 길)이다. 그래서 이 시험의 규칙 — '아직 없는 기능은
+        안내만 하고 화면을 바꾸지 않는다' — 은 반대쪽에서 못박는다: 안내만 하던 길(`draft_requested`·`soon`)이 없어졌고, 서랍 어디에도 '다음 단계' 안내가 남아 있지 않으며(눌러도 아무 일 없는 단추 0개), 서랍을 열어 읽어도 화면은 그대로다."""
         state = load()
-        self.assertIn("다음 단계", state.draft_requested("s1", "A"))
-        self.assertIn("다음 단계", state.draft_requested("rA1", "A"))                        # 추천 줄의 서랍도 같은 안내
-        self.assertEqual(state.draft_requested("zzz", "A"), "")
-        self.assertEqual(state.page, "home")                                               # 안내만 하고 화면은 그대로
-        self.assertFalse(hasattr(state, "quick"))
+        for gone in ("draft_requested", "soon", "quick"):
+            self.assertFalse(hasattr(state, gone), gone)
+        for key in ("s1", "rA1"):                                                          # 옛 후보 번호와 추천 줄 번호 둘 다
+            self.assertTrue(state.open_drawer(key), key)
+            shown = state.drawer_view()
+            self.assertEqual((shown["make"]["text"], shown["make"]["enabled"]), (text.T["flow_drawer_make"], True), key)
+            self.assertNotIn("다음 단계", repr(shown), key)
+            self.assertEqual(state.page, "home", key)                                      # 서랍을 열어 읽어도 화면은 그대로
+        self.assertFalse(state.open_drawer("zzz"))                                         # 모르는 번호는 열리지 않는다(안내도 없다)
 
     def test_a_key_shaped_text_in_a_candidate_is_masked_everywhere_it_is_shown(self):
         fake = "AI" + "za" + "D" * 35                                                    # 구글 키 모양의 가짜 값(조각을 이어 만들어 저장소에는 키 문자열이 없다)

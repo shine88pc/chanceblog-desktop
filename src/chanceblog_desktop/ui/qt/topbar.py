@@ -4,10 +4,11 @@
 - 갱신: 분이 바뀔 때 그 글자 하나만 다시 그린다. 타이머는 다음 분 경계까지 남은 시간(+ 30ms)만큼 한 번 기다리고 깨어나서 다시 건다 — 초 단위로 돌지 않는다.
 - 좁은 폭: **소개 문구를 먼저 숨기고**, 그래도 모자라면 날짜를 줄인다(`clock.plan_topbar`). 폭은 글자 폭을 실제로 재서 판단한다(125% 배율·글꼴에 강하다). 화면 읽기용 이름에는 늘 전체 날짜가 들어간다.
 - 이 바는 화면을 바꿔도 다시 만들지 않는다(틀의 일부) — 시계 글자도 그대로 이어진다.
+- 잎·이름·소개(로고 자리)를 마우스로 누르면 홈으로 간다(FLOW U-16 — 막다른 로고를 없앴다). 이 바는 화면 이동을 직접 부르지 않고 셸이 준 함수(`on_home`)만 부른다. 키보드 길은 사이드바의 `홈`(Tab 정거장을 늘리지 않는다).
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QTimer
+from PySide6.QtCore import QEvent, QRect, Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout
 
 from ..core import tokens as K
@@ -18,9 +19,11 @@ from . import theme
 
 
 class TopBar(QFrame):
-    def __init__(self, clock):
+    def __init__(self, clock, on_home=None):
         super().__init__()
         self._clock = clock
+        self._on_home = on_home                                                       # 로고 자리를 눌렀을 때 부를 함수(셸의 `home_from_logo`) — 없으면 눌러도 아무 일도 없다(옛 모습)
+        self._press_inside = False
         self.setObjectName("topbar")
         self.setFixedHeight(K.FRAME["app_bar"])
         self.setAccessibleName(T["topbar_a11y"])
@@ -37,6 +40,10 @@ class TopBar(QFrame):
             row.addWidget(widget)
         row.addStretch(1)
         row.addWidget(self.date_label)
+        if on_home is not None:                                                       # 눌러서 가는 곳임을 마우스에 알린다(손 모양·말풍선)
+            for widget in (self.icon, self.name, self.tagline):
+                widget.setCursor(Qt.PointingHandCursor)
+                widget.setToolTip(UI.plain_tooltip(T["flow_logo_tip"]))
         self._levels = ("", "", "")
         self._plan = None
         self._timer = QTimer(self)                                                    # 분이 바뀔 때만 깨어난다
@@ -91,6 +98,27 @@ class TopBar(QFrame):
         if self.date_label.plain_text() != text:
             self.date_label.set_text(text)
         self.date_label.setToolTip(UI.plain_tooltip(self._levels[0] if plan.level else ""))    # 줄여 보일 때는 전체 날짜를 말풍선으로
+
+    # ---- 로고 자리 → 홈(FLOW U-16) ----
+    def brand_rect(self):
+        """로고 자리(잎·이름·보이는 소개)가 차지하는 칸 — 마우스로 눌러 홈으로 가는 곳. 시험이 이 칸의 안팎을 누른다."""
+        rect = QRect()
+        for widget in (self.icon, self.name, self.tagline):
+            if widget.isVisibleTo(self):
+                rect = rect.united(widget.geometry())
+        return rect
+
+    def mousePressEvent(self, event):
+        self._press_inside = bool(self._on_home is not None and event.button() == Qt.LeftButton and self.brand_rect().contains(event.position().toPoint()))
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        """누른 곳과 뗀 곳이 모두 로고 자리일 때만 홈으로 간다(끌어서 벗어나면 취소 — 일반 단추와 같다)."""
+        inside = self._press_inside and event.button() == Qt.LeftButton and self.brand_rect().contains(event.position().toPoint())
+        self._press_inside = False
+        super().mouseReleaseEvent(event)
+        if inside:
+            self._on_home()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

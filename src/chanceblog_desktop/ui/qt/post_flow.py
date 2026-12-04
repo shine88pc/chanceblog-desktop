@@ -49,6 +49,7 @@ class PostFlowMixin:
 
     def _posts_opened(self):
         """글 검토 화면을 열 때마다 목록(과 열어 둔 글)을 읽는다(읽기만 — 파일도 폴더도 만들지 않는다). 쓰는 중이면 읽지 않는다."""
+        self._flow_open_wanted = None                                                 # 지난 `글 열기` 가 기다리던 글은 화면을 새로 열면 놓는다(발행 기록의 `글 열기` 는 이 함수가 끝난 **뒤에** 다시 쥔다 — FLOW U-16)
         if self.state.posts.edit_mode and not self.state.posts.pending_edit():
             self.state.posts.edit_reset()                                             # 다른 화면에 갔다 왔다 — 고치던 칸은 이미 없다(떠날 때 고친 곳이 있으면 확인창이 먼저였다)
         self.state.posts.start_load(**self.posts_bridge.callbacks())
@@ -309,6 +310,7 @@ class PostFlowMixin:
         for key, chip in getattr(review, "chips", {}).items():
             chip.setChecked(key == self.state.posts.platform)
         apply_status(self._post_edit_card(), self.state.posts.edit_view())
+        self.flow_bar_refresh()                                                   # 위 진행 안내 고정 줄의 채널·단계도 고른 플랫폼을 따른다(화면을 다시 그리지 않고 줄만 바꾼다)
 
     def post_edit_open(self, where="body_start"):
         """`글 고치기`·`이 글 고치기` — 고칠 글의 원고(제목·본문)를 작업 스레드에서 글 그대로 읽고, 다 읽으면 미리보기 자리에 편집 카드가 들어온다(`where`: 처음 포커스 — 분량이 모자라 열었으면 본문 끝)."""
@@ -738,6 +740,7 @@ class PostFlowMixin:
         if not self.state.posts.apply_loaded(data):                                   # 읽는 동안 쓰기가 끝났다 — 쓰기 전 목록이라 버리고 다시 읽는다
             self.state.posts.start_load(**self.posts_bridge.callbacks())
         self._render_posts()
+        self._flow_after_posts_loaded()                                               # 발행 기록의 `글 열기` 가 목록이 읽히기를 기다렸다면 이어서 연다(FLOW U-16)
 
     def _show_posts_failed(self, failure):
         self.state.posts.apply_load_failed(failure, self.clock.now())

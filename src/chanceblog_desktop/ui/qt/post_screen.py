@@ -94,9 +94,13 @@ def _list_mode(shell, vm, outer, ui):
 
 def _detail_mode(shell, vm, outer, ui):
     detail = vm["detail"]
-    ui.back_button = UI.Button("ghost", detail["back"]["text"], accessible=detail["back"]["a11y"], focus_key="post:back")
-    ui.back_button.clicked.connect(lambda _=False: shell.post_close())
-    outer.addWidget(ui.back_button, 0, Qt.AlignLeft)
+    bar = getattr(shell, "flow_bar", None) if vm.get("flow") is not None else None
+    if bar is not None:
+        ui.back_button = bar.back_button                                                         # `목록으로` 는 위 진행 안내 고정 줄에 있다(스크롤해도 보인다 — FLOW) — 시험·포커스 복원이 같은 단추를 찾는다
+    else:                                                                                        # 고정 줄 없이 그리는 길(화면 함수만 따로 부르는 시험) — 예전처럼 본문 맨 위
+        ui.back_button = UI.Button("ghost", detail["back"]["text"], accessible=detail["back"]["a11y"], focus_key="post:back")
+        ui.back_button.clicked.connect(lambda _=False: shell.post_close())
+        outer.addWidget(ui.back_button, 0, Qt.AlignLeft)
     if detail["state"] == "loading":
         outer.addWidget(_loading_card(detail["loading"]))
         return
@@ -136,6 +140,7 @@ def _detail_mode(shell, vm, outer, ui):
 
 def posts_screen(shell, vm):
     """글 검토 — 목록 또는 상세. 주요 단추는 목록에서는 `글 가져오기`(빈 화면에서는 상태 카드의 같은 단추가 주요이고 머리의 것은 보조), 상세에서는 다음에 할 일 하나(검토 시작·승인하기)다."""
+    shell.sync_flow_bar(vm.get("flow"))                                                          # 글 상세 위 진행 안내 고정 줄(FLOW) — 본문 위젯보다 **먼저** 만든다(Tab 순서: 목록으로 → 다음 할 일 단추 → 본문). 글 목록이면 줄을 치우고 자리를 숨긴다
     page = QWidget()
     outer = QVBoxLayout(page)
     margin = K.LAYOUT["page_margin"]
