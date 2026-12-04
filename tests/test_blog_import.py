@@ -179,6 +179,35 @@ class GateTest(unittest.TestCase):
             self.assertEqual(world.importer.start(EN, world.blogger), ("restoring", None))
             self.assertEqual(world.calls(), [])
 
+    def test_the_gate_itself_closes_the_box_when_a_switch_is_closed_even_after_the_state_was_read(self):
+        """연결 상태를 이미 읽어 둔 뒤에도 스위치가 닫혀 있으면 상자는 없다 — 규칙은 `gate` 한 곳이라 그곳에서 스스로 스위치를 본다."""
+        with opened():
+            world = ready()
+            self.assertEqual(world.view(EN)["mode"], blog_import.READY)
+        for label, state in (("everything closed", CLOSED), ("input switch only", open_state.OpenState(blogger_input=True))):
+            with self.subTest(label), opened(state):
+                self.assertEqual(world.importer.gate(EN, world.blogger), (blog_import.HIDDEN, ""))
+                self.assertEqual(world.view(EN), {"visible": False})
+                self.assertEqual(world.importer.start(EN, world.blogger), ("off", None))
+        with opened():
+            self.assertEqual(world.view(EN)["mode"], blog_import.READY, "스위치가 다시 열리면 상자도 돌아온다")
+        self.assertEqual(world.calls(), [])
+
+    def test_while_the_connection_state_is_loading_or_failed_the_box_is_hidden_even_with_old_data(self):
+        """연결 상태를 다시 읽는 중이거나 읽기가 실패했으면(예전에 읽은 값이 남아 있어도) 로그인했는지 모르므로 단추도 이유도 없다."""
+        with opened():
+            world = ready()
+            self.assertEqual(world.view(EN)["mode"], blog_import.READY)
+            for state in ("loading", "error"):
+                with self.subTest(state=state):
+                    world.blogger.state = state
+                    self.assertEqual(world.importer.gate(EN, world.blogger), (blog_import.HIDDEN, ""))
+                    self.assertEqual(world.view(EN), {"visible": False})
+                    self.assertEqual(world.importer.start(EN, world.blogger), ("login", None))
+            world.blogger.state = "normal"
+            self.assertEqual(world.view(EN)["mode"], blog_import.READY, "다시 읽어 정상이 되면 상자가 돌아온다")
+            self.assertEqual(world.calls(), [])
+
 
 class ReadTest(unittest.TestCase):
     """단추 한 번 = 작업 스레드의 읽기 한 번."""
@@ -221,6 +250,25 @@ class ReadTest(unittest.TestCase):
             self.assertEqual(len(world.view(EN)["chips"]), 2)
             self.assertEqual((world.view(KO)["chips"], world.view(KO)["button"]["text"]), ([], T["bgi_button"]))
 
+    def test_a_result_that_is_not_the_list_of_the_slot_being_read_is_dropped(self):
+        """읽는 도중이던 슬롯의 목록이 아닌 결과(다른 슬롯의 것·목록이 아닌 것)는 받지 않는다 — 다른 계정의 목록이 이 슬롯에 붙지 않는다."""
+        with opened():
+            world = ready()
+            other = blogger.BlogList(KO, (blogger.BlogChoice("1234567890", "예시 블로그"),), False)
+            for label, wrong in (("another slot", other), ("nothing", None), ("not a list", object())):
+                with self.subTest(label):
+                    status, job = world.importer.start(EN, world.blogger)
+                    self.assertEqual(status, "started")
+                    job.join(10)
+                    self.assertFalse(world.importer.apply_done(wrong))
+                    self.assertIsNone(world.importer.working)
+                    self.assertEqual(world.importer.results, {})
+                    view = world.view(EN)
+                    self.assertEqual((view["chips"], view["line"]), ([], None))
+            status, ended = world.press(EN)
+            self.assertEqual((status, ended), ("started", "ok"))
+            self.assertEqual(len(world.view(EN)["chips"]), 2, "맞는 결과는 그대로 받는다")
+
     def test_a_connection_write_makes_the_old_list_disappear(self):
         with opened():
             world = ready()
@@ -247,6 +295,25 @@ class ReadTest(unittest.TestCase):
             self.assertEqual(world.view(EN)["chips"], [])
             world.press(EN)
             self.assertEqual(world.view(EN)["line"]["tone"], "info", "다시 누르면 실패 문장이 사라진다")
+
+    def test_an_old_failure_sentence_does_not_come_back_after_a_cancelled_read_or_a_stale_list(self):
+        """다시 읽기를 시작하면 지난 실패 문장은 거둔다 — 읽다가 취소돼도, 읽기에 성공한 목록이 연결 쓰기로 낡아도 되살아나지 않는다."""
+        with opened():
+            world = ready()
+            world.provider.fail_next["list_blogs"] = blogger.BloggerFailure(T["bgi_fail_server"], "BLOGGER_SERVER_ERROR", kind="retry")
+            world.press(EN)
+            self.assertEqual(world.view(EN)["line"], {"tone": "error", "text": T["bgi_fail_server"]})
+            status, job = world.importer.start(EN, world.blogger)                         # 다시 눌렀는데 도중에 취소됐다
+            self.assertEqual(status, "started")
+            job.join(10)
+            world.importer.apply_cancelled()
+            view = world.view(EN)
+            self.assertEqual((view["line"], view["chips"], view["button"]["enabled"]), (None, [], True), "지난 실패 문장이 남아 있지 않다")
+            world.press(EN)                                                                # 이번에는 성공
+            self.assertEqual(world.view(EN)["line"]["tone"], "info")
+            world.blogger.epoch += 1                                                       # 연결 쓰기로 목록이 낡았다
+            view = world.view(EN)
+            self.assertEqual((view["line"], view["chips"]), (None, []), "낡은 목록 자리에 지난 실패 문장이 나오지 않는다")
 
     def test_a_failure_is_one_easy_sentence_and_the_provider_text_never_reaches_the_screen(self):
         with opened():
@@ -470,6 +537,17 @@ class ChoiceTest(unittest.TestCase):
                     self.assertFalse(world.importer.pick(EN, index, world.blogs, world.blogger))
             self.assertFalse(world.importer.pick(KO, 0, world.blogs, world.blogger), "그 슬롯의 목록이 없다")
             self.assertEqual(self.field(world, "blog_ref")["value"], "")
+
+    def test_choosing_drops_a_failure_sentence_left_over_in_the_slot(self):
+        """방어 줄 — 공개 흐름으로는 목록과 실패 문장이 한 슬롯에 함께 있을 수 없다(읽기를 시작할 때 둘 다 거둔다). 그래서 내부 상태를 직접 심어 '고르면 남은 실패 문장도 거둔다' 를 못박는다."""
+        with opened():
+            world = self.new_form()
+            world.importer.failures[EN] = T["bgi_fail_other"]
+            self.assertTrue(world.importer.pick(EN, 0, world.blogs, world.blogger))
+            self.assertNotIn(EN, world.importer.failures)
+            world.blogger.epoch += 1                                                       # 목록이 낡아도 남았던 실패 문장이 되살아나지 않는다
+            view = world.view(EN)
+            self.assertEqual((view["line"], view["chips"]), (None, []))
 
 
 class FormViewTest(unittest.TestCase):
