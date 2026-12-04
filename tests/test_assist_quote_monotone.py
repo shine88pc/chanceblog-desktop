@@ -15,12 +15,14 @@
   5) 읽기마다 자기 fold 로 글자 수를 센다(옛 짝은 옛 fold — 새 표지를 지우면 9자로 줄어 놓치는 길이 없다, 새 짝은 새 fold — 옛 fold 로 세면 거짓 양성이 늘어난다).
   6) 두 읽기가 같은 곳을 다르게 읽어 걸림 자리가 겹치면 하나로 합친다(안쪽이 바깥에 들면 바깥·걸치면 합친 자리, 같은 읽기끼리의 겹침은 그대로). 되살린 것이 없으면 새 읽기의 걸림 그대로이고, 합친 결과는 입력 순서와 상관없이 같다.
   7) 새 닫는 표지(`»` `›` `〞`)는 안쪽의 닫히지 않은 열기를 건너뛰어 가장 가까운 짝에 닫는다(스택을 아래로 훑는다). 건강 단정 판정은 60자 넘는 긴 문장에서도 돈다.
+  8) **선형 시간** — 시간이 아니라 실행한 줄 수로 센다(입력을 두 배씩 키울 때 두 배에 2.5배·여덟 배에 9배 안). 시간 비율은 부하에 흔들려 선형인 코드도 빨개졌다. 줄 수를 세는 도구 자체도 시험한다.
+  9) **문서가 말하는 합치기의 한계** — 덮음 등식(12차 = 10차 ∪ 11차)은 이어 볼 줄이 없는 글에서만 맞고, 같은 읽기끼리 겹친 걸림도 다른 읽기의 걸림이 그 사슬에 닿으면 합친 자리 하나에 들며, 옛 읽기의 어긋난 짝이 두 인용에 걸치면 둘과 그 사이 글을 덮는다.
 """
 import itertools
+import os
 import random
 import re
 import sys
-import time
 import types
 import unittest
 from pathlib import Path
@@ -452,20 +454,33 @@ class FindingsMonotoneTest(unittest.TestCase):
 
 
 class GateMonotoneTest(unittest.TestCase):
-    """`read_answer` 줄 수준 — 실제 관문 전체(AI-4 관문 + 셋을 더한 합치기)에서도 옛 읽기가 막던 줄은 막힌다."""
-    N = 600
+    """`read_answer` 줄 수준 — 실제 관문 전체(AI-4 관문 + 셋을 더한 합치기)에서도 옛 읽기가 막던 줄은 막힌다.
+    관문 한 번이 줄 하나에 몇 ms 라서(독립 검증 Q: 600줄에 단독 3.5초) 무작위 줄 1,200개 가운데 참조 읽기(옛 읽기·11차 읽기)가 인용을 덮는 줄은 모두 관문에 넣고 덮는 것이 없는 줄은 통제로 스물다섯 줄만 넣는다 —
+    덮는 것이 없는 줄이 1,200개 가운데 1,059개라 예전에는 시간의 89% 를 거기에 썼다(앞 600줄의 덮는 줄 65개는 그대로 들어 있고 덮는 줄은 141개로 늘었다). 단언은 줄이지 않았다 — 덮는 것이 없는 줄이 걸림을 받지 않는 것은 한 단계 아래 시험(줄 2,000개)이 본다."""
+    POOL = 1200
+    PLAIN = 25
 
-    def test_a_line_the_old_reading_blocked_is_still_blocked_and_points_at_least_where_the_old_reading_pointed(self):
-        request = make_request()
-        lost, wrong = [], []
-        for line in lines(self.N, seed=SEED + 2):
+    def sample(self):
+        covering, plain = [], []
+        for line in lines(self.POOL, seed=SEED + 2):
             line = line.strip()
             if not line:
                 continue
             norm = normalized(line)
+            old, new = old_cover(norm), wip11_cover(norm)
+            if old or new:
+                covering.append((line, old, new))
+            elif len(plain) < self.PLAIN:
+                plain.append((line, old, new))
+        return covering + plain
+
+    def test_a_line_the_old_reading_blocked_is_still_blocked_and_points_at_least_where_the_old_reading_pointed(self):
+        request = make_request()
+        sample = self.sample()
+        lost, wrong = [], []
+        for line, old, new in sample:
             proposal, base = read_line(line, request)
             covered = span_cover((finding.start - base, finding.end - base) for finding in proposal.verdict.findings if finding.code == CODE)
-            old, new = old_cover(norm), wip11_cover(norm)
             if old:
                 if not (proposal.verdict.verdict == rules.VERDICT_BLOCK and not proposal.selectable and CODE in block_codes(proposal) and old <= covered):
                     lost.append(line)
@@ -473,6 +488,10 @@ class GateMonotoneTest(unittest.TestCase):
                 wrong.append(line)
         self.assertEqual(lost[:3], [], f"옛 읽기가 막던 줄이 풀린 줄 {len(lost)}")
         self.assertEqual(wrong[:3], [], f"관문의 인용 걸림이 옛 읽기 ∪ 새 읽기 와 다른 줄 {len(wrong)}")
+        self.assertGreater(sum(1 for _line, old, _new in sample if old), 60)                       # 옛 읽기가 막는 줄이 충분히 들어 있다
+        self.assertGreater(sum(1 for _line, old, new in sample if old and old != new), 25)         # 두 읽기가 다르게 읽는 줄(새 표지가 옛 짝을 가리는 줄)도
+        self.assertGreater(sum(1 for _line, old, new in sample if new and not old), 30)            # 새 읽기만 읽는 줄도(새 거짓 양성을 가려내는 쪽)
+        self.assertEqual(sum(1 for _line, old, new in sample if not old and not new), self.PLAIN)
 
 
 # ---- 단조(여러 줄 답 — 줄마다 본 것 · 이어 본 것 · 합치기) ---------------------------------------------------------------------------------------------
@@ -699,6 +718,63 @@ class UniteFindingsTest(unittest.TestCase):
                     self.assertEqual(got, [(item.start, item.end) for item in mine], (mine, legacy))      # 없으면 새 읽기 걸림 그대로(순서도)
 
 
+# ---- 문서가 말하는 합치기의 한계(D-1118 (나)·⑭ — 독립 검증 S12-1·S12-2·S12-3·Q12-1) ----------------------------------------------------------------------
+class UnionLimitsTest(unittest.TestCase):
+    """문서가 '이 등식·이 합치기는 이 입력에서만 맞는다' 고 적은 곳이 소스의 동작 그대로다 — 문서를 고치면 이 시험이 같이 가고, 소스가 달라지면 이 시험이 문서를 고치게 한다(문장은 `test_assist_doc_facts` 가 못박는다).
+    (가) 이어 본 글: 옛 읽기도 이어 본 글에 돌므로 10차도 11차도 통과하던 줄 바꿈으로 쪼갠 글이 12차에 막힌다 — 덮음 등식(12차 = 10차 ∪ 11차)은 이어 볼 줄이 없는 글에서만 맞는다.
+    (나) 같은 읽기끼리 겹친 걸림도 다른 읽기의 걸림이 그 겹침 사슬에 닿으면 합친 자리 하나에 든다(덮는 자리는 그대로이고 개수만 준다).
+    (다) 옛 읽기의 어긋난 짝이 두 인용에 걸치면 합친 자리 하나가 두 인용과 그 사이 글을 덮는다(판정·코드는 그대로이고 덮음만 는다)."""
+    ONE_LINE = '문단: 전문가는 "가나다라마바사 아자»" 라고 말합니다.'
+    TWO_LINES = '문단: 전문가는 "가나다라마바사\n 아자»" 라고 말합니다.'
+    CONTROL = '문단: 전문가는 "가나다라마바사 아자" 라고 말합니다.'                      # 닫는 » 를 뺀 대조 — 9자라 어느 읽기도 막지 않는다
+    SPLIT_AFTER_OPENER = '문단: 앞말 "앞말 «침구는계절마다바꿔덮는편이좋다\n뒷말 이어서 끝나는" 말'
+    CHAIN = '"„침구는계절마다바꿔덮는편이좋다”“""'
+    TWO_QUOTES = '„침구는계절마다바꿔덮는편이좋다“ „다른 문장은 이것입니다 길게“'
+
+    @staticmethod
+    def three(text):
+        """(10차 걸림, 11차의 길 걸림, 12차 걸림) — 앞의 둘은 참조 읽기, 12차는 실제 합친 길이다."""
+        tenth = view_spans(rules.TextView(text), "", old_quoted_texts, old_fold)
+        eleventh = reading_run(text, "", wip11_quoted_texts, wip11_fold, True)
+        return tenth, sorted(eleventh), prod_spans(text)
+
+    def test_a_text_split_over_lines_that_the_tenth_and_the_eleventh_both_passed_is_blocked_because_the_old_reading_also_reads_the_joined_text(self):
+        tenth, eleventh, twelfth = self.three(self.ONE_LINE)
+        self.assertEqual((bool(tenth), bool(eleventh), bool(twelfth)), (True, False, True))                       # 한 줄: 10차 막힘 · 11차 통과 · 12차 막힘
+        self.assertEqual(span_cover(twelfth), span_cover(tenth) | span_cover(eleventh))                           # 이어 볼 줄이 없으면 12차의 덮음 = 10차 ∪ 11차
+        tenth, eleventh, twelfth = self.three(self.TWO_LINES)
+        self.assertEqual((bool(tenth), bool(eleventh), bool(twelfth)), (False, False, True))                      # 같은 글을 둘로 쪼개면 10차 통과 · 11차 통과 · 12차 막힘
+        self.assertNotEqual(span_cover(twelfth), span_cover(tenth) | span_cover(eleventh))                        # 이어 볼 줄이 있으면 그 등식은 깨진다
+        old_joined = reading_run(self.TWO_LINES, "", old_quoted_texts, old_fold, True)
+        self.assertEqual(span_cover(twelfth), span_cover(eleventh) | span_cover(old_joined))                      # 여러 줄에서는 12차의 덮음 = 11차의 덮음 ∪ (옛 읽기를 11차와 같은 길로 돌린 덮음)
+        self.assertEqual(self.three(self.CONTROL), ([], [], []))                                                   # 닫는 » 를 빼면 9자라 셋 다 통과
+        self.assertEqual(self.three(self.SPLIT_AFTER_OPENER), ([], [], [(7, 39)]))                                # 검증자 S 의 이음 줄 예
+        answer = "\n".join(["[[보완 1]]", "소제목: " + HEADINGS[0], self.TWO_LINES, "[[끝 1]]"])
+        proposal = RP.read_answer(answer, make_request()).proposals[0]
+        self.assertEqual((proposal.verdict.verdict, proposal.selectable), (rules.VERDICT_BLOCK, False))           # 실제 관문 끝에서도 막힌다
+
+    def test_a_same_reading_overlap_chain_that_the_other_reading_touches_falls_into_one_united_span_and_only_the_count_drops(self):
+        tenth, eleventh, twelfth = self.three(self.CHAIN)
+        self.assertEqual((tenth, eleventh, twelfth), ([(0, 18)], [(0, 19), (1, 18)], [(0, 19)]))
+        self.assertEqual(span_cover(twelfth), span_cover(eleventh))                                                # 덮는 자리는 그대로
+        view = rules.TextView(self.CHAIN)
+        got = RP._unite_findings([quote_finding(1, 18), quote_finding(0, 19)], [quote_finding(0, 18)], view)
+        self.assertEqual([(item.start, item.end) for item in got], [(0, 19)])                                      # 새 읽기의 겹친 둘이 합친 자리 하나에 든다
+        got = RP._unite_findings([quote_finding(1, 18), quote_finding(0, 19)], [quote_finding(19, 21)], view)
+        self.assertEqual(sorted((item.start, item.end) for item in got), [(0, 19), (1, 18), (19, 21)])             # 다른 읽기의 걸림이 사슬에 닿지 않으면 같은 읽기의 겹친 둘은 그대로 둘이다
+
+    def test_an_old_reading_span_that_straddles_two_quotes_unites_both_quotes_and_the_text_between_but_not_the_verdict(self):
+        tenth, eleventh, twelfth = self.three(self.TWO_QUOTES)
+        self.assertEqual((tenth, eleventh, twelfth), ([(16, 35)], [(0, 17), (18, 35)], [(0, 35)]))
+        self.assertEqual(span_cover(twelfth), span_cover(eleventh) | {17})                                          # 합친 자리가 두 인용과 그 사이 글(공백 한 칸)까지 덮는다 — 덮음이 는다
+        self.assertEqual(span_cover(twelfth) - span_cover(eleventh), {17})                                          # 느는 글자는 그 사이 한 칸뿐이다(11차의 덮음에는 그 칸이 없다)
+        view = rules.TextView(self.TWO_QUOTES)
+        got = RP._unite_findings([quote_finding(0, 17), quote_finding(18, 35)], [quote_finding(16, 35)], view)
+        self.assertEqual([(item.start, item.end) for item in got], [(0, 35)])
+        found = RP._extra_findings(self.TWO_QUOTES, request_of(""))
+        self.assertEqual({(item.code, item.level) for item in found}, {(CODE, rules.VERDICT_BLOCK)})              # 판정과 이유 코드는 11차와 같다(막힘·근거 없는 인용)
+
+
 # ---- 읽기마다 자기 fold ---------------------------------------------------------------------------------------------------------------------
 class MaterialsWiringTest(unittest.TestCase):
     """옛 읽기가 옛 재료 글로 견주는 길이 `read_answer` 끝에서 끝까지(그리고 줄 바꿈으로 쪼갠 인용을 이어 보는 길에도) 이어져 있다."""
@@ -719,6 +795,22 @@ class MaterialsWiringTest(unittest.TestCase):
         self.assertEqual(quote_spans(proposal), ['"침구는 계절마다\n바꿔 덮는 편이 좋다"'])
         proposal = RP.read_answer(text, make_request(facts=Q_SPACED)).proposals[0]
         self.assertEqual(quote_spans(proposal), [])
+
+    def test_the_name_check_compares_with_the_new_materials_text_so_a_name_with_new_marks_in_the_materials_is_found(self):
+        """이름 확인(`_name_findings`)은 새 읽기의 재료 글(`_grounds` — 새 표지를 지운 글)로 견준다. 옛 재료 글(`_legacy_grounds` — 새 표지가 글자로 남는다)로 견주면 재료에 새 표지가 낀 이름이 '재료에 없음' 으로 읽혀
+        확인 권장이 거짓으로 붙는다(독립 검증 Q 변이 WQ42 — 인용 점검의 두 읽기와 달리 이름 점검은 읽기를 가리지 않고 새 재료 글 하나로만 견준다)."""
+        text = "문단: 김철수 박사는 이렇게 말합니다."
+
+        def names(request):
+            return [item.code for item in RP._extra_findings(text, request) if item.code == R.CODE_UNGROUNDED_NAME]
+
+        for materials in ("담당은 김철수 박사", "담당은 김«철»수 박사", "담당은 «김철수 박사»", "담당은 김‹철›수 박사", "담당은 „김철수 박사“", '담당은 "김철수" 박사'):
+            self.assertEqual(names(request_of(materials)), [], materials)                  # 재료에 있는 이름은 표지가 어디에 끼어 있어도 확인 권장이 안 붙는다
+        self.assertEqual(names(request_of("담당은 이영희 선생")), [R.CODE_UNGROUNDED_NAME])      # 통제 — 재료에 이름이 없으면 확인 권장이 하나 붙는다
+        proposal, _base = read_line("김철수 박사는 이렇게 말합니다.", make_request(facts="담당은 김«철»수 박사"))
+        self.assertNotIn(R.CODE_UNGROUNDED_NAME, {finding.code for finding in proposal.verdict.findings})        # 관문 끝에서 끝까지도 같다
+        proposal, _base = read_line("김철수 박사는 이렇게 말합니다.", make_request(facts="담당은 이영희 선생"))
+        self.assertIn(R.CODE_UNGROUNDED_NAME, {finding.code for finding in proposal.verdict.findings})
 
 
 # ---- 고정 반례 -------------------------------------------------------------------------------------------------------------------------------
@@ -942,32 +1034,95 @@ class DeterminismAndCapTest(unittest.TestCase):
 
 
 # ---- 선형 시간 ------------------------------------------------------------------------------------------------------------------------------
-class LinearTest(unittest.TestCase):
-    """두 읽기를 읽고 겹친 걸림을 합치는 일이 한 줄의 길이에 제곱으로 느려지지 않는다 — 절대 시간이 아니라 입력을 네 배로 했을 때의 비율만 본다(선형이면 4배 안팎, 제곱이면 16배, 경계는 9배).
-    걸림이 수백 건으로 늘 때 줄 바꿈으로 쪼갠 글의 겹침 규칙(`_extra_findings` 의 11차 합치기)은 걸림 수에 곱으로 걸리는 11차의 모양 그대로라 여기서 재지 않는다 — 12차가 더한 일(읽기 둘·합치기)만 잰다."""
+PACKAGE_DIR = os.path.dirname(os.path.dirname(RP.__file__))             # `src/chanceblog_desktop` — 불러들인 그대로의 글자로 앞부분을 견준다(경로 글자를 고쳐 쓰면 `co_filename` 과 어긋난다)
 
-    def best(self, call, text):
-        times = []
-        for _ in range(3):
-            start = time.perf_counter()
-            call(text)
-            times.append(time.perf_counter() - start)
-        return min(times)
+
+def executed_steps(call, text, only=PACKAGE_DIR):
+    """`call(text)` 를 부르는 동안 파이썬이 실행한 줄 수(`only` 로 시작하는 파일의 줄 사건)에 부른 파이썬 함수 수를 더한 값.
+    시간이 아니라 센 수라 PC 가 바빠도 같은 소스·같은 입력이면 늘 같다(해시 씨앗·부하와 상관없다) — `sys.settrace` 를 쓰고, 이미 걸려 있던 추적 함수는 끝나면 돌려놓는다."""
+    total = 0
+
+    def on_line(frame, event, arg):
+        nonlocal total
+        if event == "line":
+            total += 1
+        return on_line
+
+    def on_call(frame, event, arg):
+        nonlocal total
+        if event != "call":
+            return None
+        total += 1
+        return on_line if frame.f_code.co_filename.startswith(only) else None
+
+    previous = sys.gettrace()
+    sys.settrace(on_call)
+    try:
+        call(text)
+    finally:
+        sys.settrace(previous)
+    return total
+
+
+class LinearTest(unittest.TestCase):
+    """두 읽기를 읽고 겹친 걸림을 합치는 일이 한 줄의 길이에 제곱으로 느려지지 않는다 — 시간이 아니라 **실행한 줄 수**를 센다(PC 가 바빠도 흔들리지 않는다 — 시간 비율 시험은 변이 검사에서 선형인 코드도 부하에 빨개졌다).
+    입력을 두 배씩 세 번 키울 때(50·100·200·400 블록) 줄 수가 한 번에 2.5배 안, 처음과 마지막이 9배 안이어야 한다 — 선형이면 두 배에 2배·여덟 배에 8배, 제곱이면 두 배에 4배·여덟 배에 64배라 확연히 넘는다.
+    걸림이 수백 건으로 늘 때 줄 바꿈으로 쪼갠 글의 겹침 규칙(`_extra_findings` 의 11차 합치기)은 걸림 수에 곱으로 걸리는 11차의 모양 그대로라 여기서 재지 않는다 — 12차가 더한 일(읽기 둘·합치기)만 잰다.
+    한계: 줄 수는 파이썬이 한 줄씩 도는 일만 센다 — C 로 도는 훑기(리스트 `in`·`index` 같은 것)의 제곱은 못 본다. 그것은 시간으로만 보이는데 시간은 부하에 흔들려 이 모듈은 시간을 단언하지 않는다."""
+    BLOCKS = (50, 100, 200, 400)
+    DOUBLING_LIMIT, WHOLE_LIMIT, FLOOR_STEPS = 2.5, 9, 1000
+    SHAPES = {
+        "revived": lambda n: ('"앞말 «가나다라마바사아자차카" 뒷말 ') * n,                       # 새 여는 표지가 곧은 인용을 가린다 — 옛 읽기가 하나씩 되살린다
+        "nested": lambda n: ('앞말 "앞말 „가나다라마바사아자차카" 뒷말 ') * n,                    # 새 걸림이 옛 걸림 안에 든다 — 합칠 겹침이 블록마다 있다
+        "bridging": lambda n: ('앞말 "앞말 «가나다라마바사아자차카" 뒷말» ') * n,                  # 걸치는 겹침
+        "stray": lambda n: "«‹„〝" * (n * 6) + ' "가나다라마바사아자차카" ',
+    }
+
+    def counts(self, call, make):
+        call(make(5))                                                                       # 처음 부를 때의 준비(정규식 쌓기 같은 것)를 센 수에 넣지 않는다
+        return [executed_steps(call, make(blocks)) for blocks in self.BLOCKS]
+
+    def assert_linear(self, label, counts):
+        self.assertGreater(counts[0], self.FLOOR_STEPS, (label, counts))                    # 센 것이 있다 — 파일 글자가 어긋나 하나도 못 세면 비율이 알 수 없는 값이 되는데 그 길로 통과하지 못하게 한다
+        for small, large in zip(counts, counts[1:]):
+            self.assertLess(large / small, self.DOUBLING_LIMIT, (label, counts))            # 두 배에 2.5배 안
+        self.assertLess(counts[-1] / counts[0], self.WHOLE_LIMIT, (label, counts))          # 여덟 배에 9배 안
 
     def test_reading_twice_and_uniting_the_spans_stay_linear_in_the_line_length(self):
         def quote_path(text):
             RP._quote_findings(rules.TextView(text), "")
 
-        shapes = {
-            "revived": lambda n: ('"앞말 «가나다라마바사아자차카" 뒷말 ') * n,                       # 새 여는 표지가 곧은 인용을 가린다 — 옛 읽기가 하나씩 되살린다
-            "nested": lambda n: ('앞말 "앞말 „가나다라마바사아자차카" 뒷말 ') * n,                    # 새 걸림이 옛 걸림 안에 든다 — 합칠 겹침이 블록마다 있다
-            "bridging": lambda n: ('앞말 "앞말 «가나다라마바사아자차카" 뒷말» ') * n,                  # 걸치는 겹침
-            "stray": lambda n: "«‹„〝" * (n * 6) + ' "가나다라마바사아자차카" ',
-        }
-        for name, make in shapes.items():
-            quote_path(make(10))                                                            # 처음 부를 때의 준비 시간을 재지 않는다
-            small, large = self.best(quote_path, make(400)), self.best(quote_path, make(1600))
-            self.assertLess(large / small, 9, (name, small, large))
+        def extra_path(text):
+            RP._extra_findings(text, request_of(""))
+
+        for name, make in self.SHAPES.items():
+            self.assert_linear(("줄마다 본 걸림 — 읽기 둘과 합치기", name), self.counts(quote_path, make))
+        self.assert_linear(("관문 셋 전체(`_extra_findings`) — 줄 하나", "nested"), self.counts(extra_path, self.SHAPES["nested"]))
+
+    def test_the_step_counter_tells_a_quadratic_loop_from_a_linear_one_counts_only_its_own_files_and_puts_the_old_tracer_back(self):
+        def linear(text):
+            for _char in text:
+                pass
+
+        def quadratic(text):
+            for _outer in text:
+                for _inner in text:
+                    pass
+
+        here = linear.__code__.co_filename
+        small, large = "x" * 100, "x" * 200
+        self.assertLess(executed_steps(linear, large, here) / executed_steps(linear, small, here), 2.1)
+        self.assertGreater(executed_steps(quadratic, large, here) / executed_steps(quadratic, small, here), 3.5)
+        self.assertEqual(executed_steps(quadratic, small, PACKAGE_DIR), 1)                  # 센 파일 밖의 줄은 세지 않는다 — 부른 함수 하나뿐
+        self.assertEqual(executed_steps(linear, small, here), executed_steps(linear, small, here))      # 같은 입력은 늘 같은 수다
+        marker = lambda frame, event, arg: None
+        before = sys.gettrace()
+        sys.settrace(marker)
+        try:
+            executed_steps(linear, small, here)
+            self.assertIs(sys.gettrace(), marker)                                           # 이미 걸려 있던 추적 함수(커버리지 도구 같은 것)를 돌려놓는다
+        finally:
+            sys.settrace(before)
 
 
 if __name__ == "__main__":

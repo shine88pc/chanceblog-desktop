@@ -12,10 +12,13 @@
   5) 이 갈래가 기대는 이웃 결정 문장(D-1101·D-1116)이 그대로이고, 답 쪽 관문의 알려진 한계(경로 모양)가 문서가 말하는 그대로다.
   6) 12차(S 권고 가) 문서 문장 다섯 곳(근거 확인의 등급·발행 전 검사 이중 방어 없음·'요청서 쪽은 둘 다 막는다'·이름표 개수·근거 확인은 막지 않는다)과 12차에 더한 알려진 한계(거꾸로 쓴 짝·낫표 구멍·탭·U+2800 번호·U+2028 바로 뒤 라벨·걸림 100건 한도)가 소스의 동작 그대로다.
   7) 12차 구조 문장(D-1118 ⑭ — 따옴표 점검을 읽기 둘로 따로 지어 각자 끝까지 돌리고 마지막에 합친다)이 말하는 함수 역할(`quoted_texts`·`_quote_findings`·`_joined_findings`·`_extra_findings`·`_unite_findings`)이 소스의 서명·호출과 같다.
+  8) 13차 — 12차 문장 가운데 못박히지 않았던 곳(소스 파일 수·동작이 바뀐 곳의 수·AI_REQUEST 의 두 읽기 문장)과, 검증이 '이 입력에서만 맞다' 고 밝힌 곳(덮음 등식·같은 읽기끼리의 겹침·두 인용 잇기·이어 본 글의 새 막힘)의 범위 문장,
+     시간 문단이 좁은 띠 대신 약 ±30% 를 쓰고 '시간 값은 시험으로 못박지 않는다' 고 적은 것(못박는 것은 띠 표기와 단서 문구·옛 좁은 띠가 돌아오지 않는 것이고, 배율의 숫자 자체 — 검증 S 의 E06 — 는 부하에 흔들리는 값이라 일부러 못박지 않는다). 문서가 든 예는 소스의 읽기 둘로 직접 돌려 문서가 말한 대로 나오는지 본다.
 """
 import inspect
 import re
 import sys
+import types
 import unittest
 from functools import lru_cache
 from pathlib import Path
@@ -220,6 +223,15 @@ def reading_of_paragraph(sentence):
     return verdict, selectable, codes
 
 
+def three_layers(text):
+    """(10차 걸림, 11차의 길 걸림, 12차 걸림) — 읽기 둘은 소스의 `_OLD_READING`·`_NEW_READING` 이다: 10차는 줄마다 본 옛 읽기, 11차는 새 읽기가 줄마다 본 것과 이어 본 것, 12차는 실제 합친 길(`_extra_findings`)."""
+    view = rules.TextView(text)
+    tenth = RP._quote_findings(view, "", RP._OLD_READING)
+    eleventh = RP._quote_findings(view, "", RP._NEW_READING) + RP._joined_findings(view, "", rules.KIND_BODY, RP._NEW_READING, False)
+    twelfth = [item for item in RP._extra_findings(text, types.SimpleNamespace(materials_text="")) if item.code == R.CODE_UNGROUNDED_QUOTE]
+    return tenth, eleventh, twelfth
+
+
 class SentenceNailsTest(unittest.TestCase):
     """12차(독립 검증 S 권고 가) — 문서가 코드에 대해 하는 말 다섯 곳을 문장 통째로(또는 말 속의 등급·단계 이름·개수를 뽑아 코드와 견주어) 못박는다.
     S 가 문서를 틀리게 고쳐 본 다섯 곳(D02 근거 확인의 등급·D03 '발행 전 검사가 같은 문장을 다시 잡는다' 는 거짓 문장·D05 '요청서 쪽은 둘 다 막는다'·D06 이름표 개수·D07 근거 확인을 '막는다' 고 적기)을 기존 시험은 하나도 못 잡았다."""
@@ -314,6 +326,47 @@ class SentenceNailsTest(unittest.TestCase):
         self.assertEqual(RP._quote_findings(view, "", RP._NEW_READING), [])                                                 # 읽기를 정하면 그 읽기 하나
         self.assertEqual(len(RP._quote_findings(view, "")), 1)                                                              # 읽기를 주지 않으면 옛 읽기가 되살린 걸림이 더해진다
 
+    def test_item_fourteen_names_the_one_source_file_and_the_one_changed_behavior_and_the_request_doc_names_the_two_readings(self):          # 13차 — 검증 S12-5·Q12-4 (DM10·DM13·DA05·E07)
+        text = row("D-1118")
+        self.assertIn("소스는 `assist/reply.py` 한 파일뿐이다(`assist/request.py`·AI-4 관문 파일·`topics/`·`check/`·`service/`·`ui/`·스위치·`.github`·`vendor/` 는 한 줄도 바꾸지 않았다)", text)
+        self.assertIn("동작이 바뀐 곳은 하나다 — 인용 점검의 읽기를 옛 읽기와 새 읽기로 나눠 각자 끝까지(줄마다 본 것·이어 본 것·합치기) 돌리고 마지막에 걸림을 합친다((나))", text)
+        for name in ("_OLD_READING", "_NEW_READING", "_legacy_fold", "_legacy_grounds", "_unite_findings", "_unite_spans"):                    # 12차가 더한 읽기 둘·합치기의 이름은 한 파일에만 있다
+            owners = [file for file in ASSIST_FILES if re.search(rf"\b{name}\b", (SRC / "assist" / file).read_text(encoding="utf-8"))]
+            self.assertEqual(owners, ["reply.py"], f"{name} 이 reply.py 밖에도 있다 — '소스는 reply.py 한 파일뿐이다' 를 고친다")
+        sentence = "인용 점검은 옛 표지만 아는 읽기와 새 표지까지 아는 읽기를 각자 끝까지(줄마다 본 것·이어 본 것) 돌려 마지막에 걸림을 합치므로 새 표지가 옛 읽기의 걸림을 가리지 못한다 — 옛 읽기도 이어 본 글에 돌아 10차에도 11차에도 통과하던 줄 바꿈으로 쪼갠 글이 막힐 수 있고 막는 쪽으로만 틀린다(D-1118 ⑭)."
+        self.assertIn(sentence, request_doc_line("- **다시 검사**"), "docs/AI_REQUEST.md 8절 '다시 검사' 줄의 두 읽기 문장이 바뀌었다 — 문서와 이 시험을 함께 고친다")
+        self.assertNotEqual(RP._OLD_READING, RP._NEW_READING)                                                                                # 읽기 둘이 정말 다르다
+
+    def test_item_fourteen_says_where_the_cover_equation_the_same_reading_overlaps_and_the_united_span_do_not_hold(self):                  # 13차 — 검증 S12-1·S12-2·S12-3·Q12-1
+        text = row("D-1118")
+        for sentence in (
+            "12차의 덮음 = 10차의 덮음 ∪ 11차의 덮음 — 이 등식은 이어 볼 줄이 없는 글, 곧 한 줄이거나 줄 바꿈마다 라벨이 이어지는 글에서만 성립하고",
+            "여러 줄 답의 덮음은 12차의 덮음 = 11차의 덮음 ∪ (옛 읽기를 11차와 같은 길 — 줄마다 본 것과 이어 본 것 — 로 돌린 덮음)이고",
+            "이어 본 글에서 옛 읽기가 더 잡는 막힘 가운데에는 10차도 11차도 통과시키던 글이 있다",
+            "12차가 새로 더한 막힘이고, 막는 쪽으로만 틀린다",
+            "두 읽기의 걸림 자리가 겹치면 대개 같은 인용을 두 가지로 읽은 것이라",
+            "그 겹침 사슬에 다른 읽기의 걸림이 하나라도 겹치면 같은 읽기끼리의 걸림도 합친 자리 하나에 든다(덮는 자리는 줄지 않고 걸림의 개수가 줄 수 있다",
+            "옛 읽기의 어긋난 짝이 서로 다른 두 인용에 걸치면 합친 자리 하나가 두 인용과 그 사이 글을 모두 덮는다 — 판정과 이유 코드는 같고 덮는 글자만 늘 뿐이다",
+            "걸림 자리로 글자를 칠하는 화면이 있다면 칸이 줄고 사이 글자까지 칠할 수 있다는 것은 추정이다",
+        ):
+            self.assertIn(sentence, text, f"D-1118 (나)·⑭ 의 범위 문장이 바뀌었거나 사라졌다: {sentence[:44]}")
+        for old_claim in ("(되살린 옛 막힘)", "설명하는 되살린 옛 막힘이고", "두 읽기의 걸림 자리가 겹치면 같은 인용을 두 가지로 읽은 것이라"):
+            self.assertNotIn(old_claim, text, f"범위를 밝히지 않은 옛 문장이 되돌아왔다: {old_claim}")
+        self.assertIn("검증자 S 의 무작위 표본(실제 AI 답의 비율이 아니다)", text)                                                                # 숫자는 지어낸 표본이라는 단서가 붙어 있다
+
+    def test_the_timing_paragraph_gives_ratios_within_thirty_percent_and_says_no_test_pins_the_time_values(self):                       # 13차 — 검증 S12-7·Q12-6·S12-5 의 E06
+        text = row("D-1118")
+        start = text.index("(사) **잰 값 — 11차**")
+        timing = text[start:text.index("⑬ **11차", start)]
+        for narrow in ("0.98배에서 1.02배 안이고", "인용 훑기만 따로 재면", "시간이 1.9배에서 2.1배다", "모두 0.8초 안이며", "새 표지만 있는 글은 1.0배("):
+            self.assertNotIn(narrow, timing, f"(사) 에 좁은 띠의 배율 '{narrow}' 이 되돌아왔다 — 검증자 재측정은 약 ±30% 안에서만 재현됐다")
+        for needed in ("말하는 것은 11차 소스와의 배율(약 ±30%", "(구현자가 11차에 잰 값은", "12차에는 다시 재지 않았다", "`TextView` 만들기를 빼고 훑기만 재면", "시간 값과 배율은 부하에 흔들려 시험으로 못박지 않는다"):
+            self.assertIn(needed, timing, f"(사) 에 '{needed}' 가 없다")
+        monotone = read("tests/test_assist_quote_monotone.py")
+        self.assertIn("class LinearTest", monotone)                                                                                          # 문장이 가리키는 선형 시간 시험이 있고
+        self.assertIn("def executed_steps", monotone)                                                                                        # 시간이 아니라 실행한 줄 수를 센다
+        self.assertNotIn("perf_counter", monotone)
+
 
 class QuoteAndLineKnownLimitsTest(unittest.TestCase):
     """12차 — D-1118 (라)·(바)·AI_REQUEST 10절이 알려진 한계로 적은 따옴표·번호·줄 이어 보기의 빈틈이 지금 소스의 동작 그대로다(통과하는 모양을 실제로 넣어 본다). 관문이 달라지면 이 시험이 문장을 고치게 한다."""
@@ -378,6 +431,25 @@ class QuoteAndLineKnownLimitsTest(unittest.TestCase):
         self.assertIn("한 답의 걸림은 최대 100건이라 건강 근거 확인이 100건에 이르면 그 뒤의 확인 권장(이름 확인 등)은 한도에 밀려 보이지 않을 수 있다", row("D-1118"))
         self.assertIn("한 답의 걸림은 최대 100건이라 건강 근거 확인이 100건에 이르면 뒤쪽 확인 권장(이름 확인 등)이 밀려 보이지 않을 수 있다", read("docs/AI_REQUEST.md"))
         self.assertEqual(rules.MAX_FINDINGS, 100)
+
+    def test_the_examples_item_fourteen_gives_for_the_joined_text_the_same_reading_chain_and_the_two_quote_union_behave_as_the_row_says(self):        # 13차
+        text = row("D-1118")
+        one_line, first, second = '전문가는 "가나다라마바사 아자»" 라고 말합니다.', '전문가는 "가나다라마바사', ' 아자»" 라고 말합니다.'
+        chain, two_quotes = '"„침구는계절마다바꿔덮는편이좋다”“""', "„침구는계절마다바꿔덮는편이좋다“ „다른 문장은 이것입니다 길게“"
+        for example in (one_line, first, second, chain, two_quotes):
+            self.assertIn(f"`{example}`", text, f"D-1118 에 예 `{example}` 가 없다 — 문서와 이 시험을 함께 고친다")
+        tenth, eleventh, twelfth = three_layers("문단: " + one_line)
+        self.assertEqual((bool(tenth), bool(eleventh), bool(twelfth)), (True, False, True))                                    # 한 줄은 10차 막힘 · 11차 통과 · 12차 막힘
+        tenth, eleventh, twelfth = three_layers("문단: " + first + "\n" + second)
+        self.assertEqual((bool(tenth), bool(eleventh), bool(twelfth)), (False, False, True))                                   # 둘로 쪼개면 10차 통과 · 11차 통과 · 12차 막힘
+        tenth, eleventh, twelfth = three_layers("문단: " + first + "\n" + second.replace("»", ""))
+        self.assertEqual((bool(tenth), bool(eleventh), bool(twelfth)), (False, False, False))                                  # 닫는 » 를 빼면 9자라 셋 다 통과(대조)
+        tenth, eleventh, twelfth = three_layers(chain)
+        self.assertEqual((len(eleventh), len(twelfth)), (2, 1))                                                                # 같은 읽기끼리 겹친 둘이 다른 읽기의 걸림이 닿으면 하나로 든다
+        tenth, eleventh, twelfth = three_layers(two_quotes)
+        self.assertEqual((len(eleventh), len(twelfth)), (2, 1))                                                                # 옛 읽기의 어긋난 짝이 두 인용에 걸치면 둘과 그 사이 글을 덮는 하나가 된다
+        self.assertEqual([(item.start, item.end) for item in twelfth], [(0, len(two_quotes))])
+        self.assertEqual({item.level for item in twelfth + eleventh}, {rules.VERDICT_BLOCK})                                   # 판정은 막힘 그대로
 
 
 if __name__ == "__main__":
