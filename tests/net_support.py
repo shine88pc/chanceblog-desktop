@@ -203,8 +203,9 @@ USE_SWITCHES = {
     "blogger_oauth": ("NET_BLOGGER_OAUTH",),
     "blogger_read": ("NET_BLOGGER_OAUTH",),
     "blogger_draft": ("EXTERNAL_WRITE", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT"),
+    "ai_assist": ("NET_AI_ASSIST",),                                # AI-2a — 바깥 상태를 바꾸지 않는 접속이라 `EXTERNAL_WRITE` 는 요구하지 않는다
 }
-ALL_NET_SWITCHES = ("EXTERNAL_WRITE", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT")
+ALL_NET_SWITCHES = ("EXTERNAL_WRITE", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "NET_AI_ASSIST")
 
 
 def verify_context_is_real(test):

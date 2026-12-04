@@ -96,6 +96,41 @@ def old_key_limits(cap=3):
     return mock.patch.dict(cn.PURPOSES, {key: dataclasses.replace(spec, providers=tuple(dataclasses.replace(item, max_entries=cap, second_key_needs_terms=True) for item in spec.providers)) for key, spec in cn.PURPOSES.items()})
 
 
+OLD_GEMINI_NOTE = "한도는 모델·계정마다 달라 확인하지 못했습니다 — 한도 오류 응답으로만 감지합니다"
+
+
+def old_gemini_purpose():
+    """의도적 갱신(AI-2a, 결정 D-1111·D-1112): 실제 표의 Gemini 는 이제 NAVER API HUB 식 장부·실패 닫힘·키 1개·전환 없음·재시도 0 이다. 그런데 '장부 없는 일반 제공자'(돌려쓰기 허용·창 없음·키 3개·둘째 키 약관 확인)의 동작을
+    시험하던 여러 시험은 AI 보조를 그릇으로 써 왔다(실제 표에서 키를 셋까지 두는 제공자가 Gemini 하나뿐이었다). 그 시험들이 보는 입력이 옛날과 똑같도록 **바뀌기 전의 Gemini 모양**을 시험용 용도로 되살린다 —
+    `registry=` 로 넘기거나 `old_gemini()` 로 시험 동안만 실제 표에 끼운다. 실제 표의 새 값은 `tests/test_service_key_limits.py`·`tests/test_service_gemini_ledger.py` 가 직접 적은 숫자로 못박는다."""
+    import dataclasses
+    from chanceblog_desktop.service import connections as cn
+    old = cn.Provider("gemini", "Gemini", cn.ROTATION_LIMITED, (("default", ()),), "default", OLD_GEMINI_NOTE, max_entries=3)
+    return dataclasses.replace(cn.PURPOSES["ai_assist"], providers=(old,))
+
+
+def old_gemini():
+    """`old_gemini_purpose()` 를 시험 동안만 실제 표에 끼우는 패처(`mock.patch.dict` — 시험 뒤 실제 표가 돌아온다). 쓰는 법: `patcher = ss.old_gemini(); patcher.start(); self.addCleanup(patcher.stop)`."""
+    from unittest import mock
+    from chanceblog_desktop.service import connections as cn
+    return mock.patch.dict(cn.PURPOSES, {"ai_assist": old_gemini_purpose()})
+
+
+def use_old_gemini(testcase, screens=False):
+    """시험 동안만 AI 보조를 옛 모양(키 3개·전환 허용·장부 없음)으로 되돌린다 — `setUp` 에서 `ss.use_old_gemini(self)`. `screens=True` 면 화면 쪽 거울 표(`ui/core/services.py` 의 `_CONN_TABLE`·`_PROVIDER_TABLE`)도
+    함께 되돌린다(가짜 키 공급자·예시 화면이 쓰는 표 — 거울 표가 실제 표와 같다는 시험은 되돌리지 않은 채 따로 돈다)."""
+    from unittest import mock
+    patchers = [old_gemini()]
+    if screens:
+        from chanceblog_desktop.ui.core import services as screen
+        table = tuple((*row[:5], "limited", *row[6:]) if row[0] == "ai_assist" else row for row in screen._CONN_TABLE)
+        patchers.append(mock.patch.object(screen, "_CONN_TABLE", table))
+        patchers.append(mock.patch.dict(screen._PROVIDER_TABLE, {"ai_assist": (("gemini", "Gemini", 3, True),)}))
+    for patcher in patchers:
+        patcher.start()
+        testcase.addCleanup(patcher.stop)
+
+
 class Clock:
     """가짜 시계 — 고정된 시각을 돌려주고 advance 로만 흐른다."""
 

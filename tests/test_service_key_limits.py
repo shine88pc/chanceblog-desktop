@@ -1,7 +1,7 @@
 """키 항목 수 상한(운영자 정책 표)·별칭 바꾸기·쓰기 공유 위반 재시도 시험(P4f, 변경 등급 T2) — 실제 임시 폴더와 가짜 보관소로 돈다(네트워크·진짜 자격 증명 관리자 없음).
 
 지키는 것:
-  1) **상한 표는 시험이 값을 직접 적어 못박는다**(레지스트리 상수를 돌려 쓰지 않는다): 제공자마다 더할 때의 상한(NAVER API HUB 1·Unsplash 1·Pexels 1·Pixabay 1·검색광고 1·Gemini 3·Blogger 2)과 읽을 때의 천장(용도마다 3, API HUB 만 1),
+  1) **상한 표는 시험이 값을 직접 적어 못박는다**(레지스트리 상수를 돌려 쓰지 않는다): 제공자마다 더할 때의 상한(NAVER API HUB 1·Unsplash 1·Pexels 1·Pixabay 1·검색광고 1·Gemini 1·Blogger 2 — Gemini 는 AI-2a 가 3에서 1로 좁혔다, 결정 D-1112)과 읽을 때의 천장(용도마다 3, API HUB 만 1),
      실제 표의 모든 제공자가 양수를 직접 적었다는 것(새 제공자가 조용히 옛 기본 3개를 물려받지 못한다), 둘째 키 약관 확인은 Blogger 만 빠진다.
   2) 더할 때: 상한을 넘기면 기존 오류 코드 `KEY_ENTRY_LIMIT` 로 거절하고(보관소·파일은 그대로) 새 오류 코드는 없다. 둘째 키 약관 확인은 같은 서비스(제공자)의 둘째 키에만이고 키를 하나만 두는 제공자는 약관을 묻기 전에 한도로 거절한다.
   3) **옛 파일·옛 항목을 지우거나 막지 않는다**(읽기는 그대로, 더하기만 거절): 상한을 넘는 옛 항목이 든 파일은 읽히고 목록·상태·순서·이름·지우기가 모두 되며, 천장을 넘는 파일은 지금처럼 깨진 파일이다.
@@ -30,7 +30,7 @@ from chanceblog_desktop.service import connections as c  # noqa: E402
 from chanceblog_desktop.service import context  # noqa: E402
 
 # 운영자 정책 표(2026-11-06) — 값을 이 시험이 직접 적는다. 바꾸려면 새 결정과 함께 여기도 고친다.
-ADD_CAPS = {("naver_apihub", ""): 1, ("naver_searchad", ""): 1, ("image_provider", "unsplash"): 1, ("image_provider", "pexels"): 1, ("image_provider", "pixabay"): 1, ("ai_assist", "gemini"): 3, ("blogger", ""): 2}
+ADD_CAPS = {("naver_apihub", ""): 1, ("naver_searchad", ""): 1, ("image_provider", "unsplash"): 1, ("image_provider", "pexels"): 1, ("image_provider", "pixabay"): 1, ("ai_assist", "gemini"): 1, ("blogger", ""): 2}      # 의도적 갱신(AI-2a): Gemini 3 → 1 (결정 D-1112)
 READ_CEILINGS = {"naver_apihub": 1, "naver_searchad": 3, "image_provider": 3, "ai_assist": 3, "blogger": 3, "github_repo": 3, "naver_openapi": 3}
 ID1, ID2, ID3, ID4 = "abcdef01" * 4, "abcdef02" * 4, "abcdef03" * 4, "abcdef04" * 4
 
@@ -186,6 +186,7 @@ class AddTest(Base):
         self.assertEqual((error.slots, error.detail), ({"용도": c.PURPOSES["naver_apihub"].label, "개수": "1"}, c.ENTRY_LIMIT_DETAIL))
 
     def test_an_ai_provider_takes_three_keys_with_the_terms_from_the_second_and_refuses_the_fourth(self):
+        ss.use_old_gemini(self)                                                    # 의도적 갱신(AI-2a): 실제 Gemini 는 키 하나라 '셋까지 두는 제공자' 규칙은 바뀌기 전 모양으로 본다(실제 표의 1개는 아래 새 시험이 못박는다)
         spec = c.PURPOSES["ai_assist"]
         first = self.add("ai_assist", "가", "a", provider="gemini")
         error = ss.code_of(c.add_entry, self.ctx, "ai_assist", name="나", fields=fake_fields("ai_assist", "b"))
@@ -197,6 +198,21 @@ class AddTest(Base):
         error = self.refused("ai_assist", name="라", fields=fake_fields("ai_assist", "d"), terms_ack=True)
         self.assertEqual((error.slots, error.detail), ({"용도": spec.label, "개수": "3"}, ""))
         self.assertIn("「3」개까지만", error.rendered().message)
+
+    def test_gemini_takes_one_key_and_the_second_is_refused_even_with_the_terms_and_nothing_changes(self):
+        """AI-2a(결정 D-1112): AI 보조(Gemini)는 키를 하나만 둔다 — 둘째는 약관 확인이 있어도 한도(`KEY_ENTRY_LIMIT`)로 거절하고 보관소·파일은 그대로며, 설명 글은 하나만 두는 다른 서비스와 같다."""
+        self.add("ai_assist", provider="gemini")
+        spec = c.PURPOSES["ai_assist"]
+        for kwargs in ({}, {"terms_ack": True}, {"terms_ack": True, "state": "standby"}, {"terms_ack": True, "project": "다른 프로젝트"}):
+            with self.subTest(kwargs=kwargs):
+                error = self.refused("ai_assist", name="둘째", fields=fake_fields("ai_assist", "b"), provider="gemini", **kwargs)
+                self.assertEqual((error.slots, error.detail), ({"용도": spec.label, "개수": "1"}, c.PROVIDER_LIMIT_DETAIL))
+                self.assertIn("「1」개까지만", error.rendered().message)
+        self.assertEqual(len(c.load(self.ctx).of_purpose("ai_assist")), 1)
+        entry = c.load(self.ctx).of_purpose("ai_assist")[0]
+        c.remove_entry(self.ctx, entry.entry_id, confirmed=True, keystore=self.store)               # 지우면 다시 하나를 둘 수 있다 — 키를 바꾸는 길은 지우고 다시 넣기뿐이다
+        self.add("ai_assist", "새 키", "c", provider="gemini")
+        self.assertEqual([item.name for item in c.load(self.ctx).of_purpose("ai_assist")], ["새 키"])
 
     def test_blogger_takes_one_connection_per_channel_so_two_without_a_terms_question_and_no_third(self):
         first = self.add("blogger", "한글", "a")
@@ -224,6 +240,7 @@ class AddTest(Base):
 
     def test_the_ceiling_of_a_purpose_still_refuses_when_every_provider_has_room(self):
         """용도의 읽을 때 천장(3)에 닿았으면 제공자 상한이 남아 있어도 거절한다(천장이 더 낮을 때의 안전장치)."""
+        ss.use_old_gemini(self)                                                    # 의도적 갱신(AI-2a): 제공자 상한이 남아 있는(3) 제공자가 필요해 바뀌기 전 Gemini 모양으로 본다
         registry = dict(c.PURPOSES)
         spec = registry["ai_assist"]
         registry["ai_assist"] = type(spec)(**{**spec.__dict__, "max_entries": 2})
@@ -269,6 +286,28 @@ class OldFileTest(Base):
         self.assertEqual(self.store.list_refs(), [])
         self.add("image_provider", provider="unsplash")                      # 다 지우면 다시 더할 수 있다
 
+    def test_three_old_gemini_entries_are_read_listed_changed_and_removed_and_only_adding_is_refused(self):
+        """AI-2a(결정 D-1112, D-250 ②): Gemini 의 더하기 상한이 3에서 1로 줄어도 옛 파일에 든 항목 셋은 읽히고 목록·상태·순서·이름·지우기가 모두 되며, 거절되는 것은 더하기뿐이다."""
+        entries = [raw_entry("ai_assist", entry_id, provider="gemini", name=name, order=index) for index, (entry_id, name) in enumerate(((ID1, "옛 기본"), (ID2, "옛 예비"), (ID3, "옛 셋째")), start=1)]
+        for entry, seed in zip(entries, "abc", strict=True):
+            self.store.put("ai_assist:" + entry["entry_id"], fake_fields("ai_assist", seed))
+        raw = write_file(self.ctx, entries)
+        self.assertEqual([item.name for item in c.load(self.ctx).of_purpose("ai_assist")], ["옛 기본", "옛 예비", "옛 셋째"])
+        self.assertEqual(len(c.list_entries(self.ctx, keystore=self.store)), 3)
+        self.assertEqual(self.file_bytes(), raw, "읽기는 파일을 바꾸지 않는다")
+        c.set_state(self.ctx, ID2, "standby")
+        c.reorder(self.ctx, "ai_assist", [ID3, ID1, ID2])
+        renamed, before = c.rename_entry(self.ctx, ID1, "새 이름", keystore=self.store)
+        self.assertEqual((renamed.name, before), ("새 이름", "옛 기본"))
+        self.assertEqual([item.name for item in c.load(self.ctx).of_purpose("ai_assist")], ["옛 셋째", "새 이름", "옛 예비"])
+        self.refused("ai_assist", name="넷째", fields=fake_fields("ai_assist", "d"), provider="gemini", terms_ack=True)
+        c.remove_entry(self.ctx, ID3, confirmed=True, keystore=self.store)
+        c.remove_entry(self.ctx, ID1, confirmed=True, keystore=self.store)
+        self.refused("ai_assist", name="다시", fields=fake_fields("ai_assist", "e"), provider="gemini", terms_ack=True)       # 하나가 남아 있는 동안은 더하기를 거절 — 지우기는 막지 않는다
+        c.remove_entry(self.ctx, ID2, confirmed=True, keystore=self.store)
+        self.assertEqual(self.store.list_refs(), [])
+        self.add("ai_assist", provider="gemini")                             # 다 지우면 하나를 다시 더할 수 있다
+
     def test_old_blogger_entries_up_to_the_old_ceiling_are_read_and_a_fourth_entry_is_still_a_broken_file(self):
         entries = [raw_entry("blogger", entry_id, name=name, order=index) for index, (entry_id, name) in enumerate(((ID1, "가"), (ID2, "나"), (ID3, "다")), start=1)]
         for entry in entries:
@@ -301,6 +340,7 @@ class OldFileTest(Base):
 class RenameTest(Base):
     def setUp(self):
         super().setUp()
+        ss.use_old_gemini(self)                                                    # 의도적 갱신(AI-2a): 별칭 바꾸기는 키가 둘인 상태가 필요하다 — 실제 Gemini 는 하나만 두므로 바뀌기 전 모양으로 본다
         self.first = self.add("ai_assist", "가", "a", new_id=lambda: ID1).entry
         self.second = self.add("ai_assist", "나", "b", terms_ack=True, new_id=lambda: ID2).entry
 
