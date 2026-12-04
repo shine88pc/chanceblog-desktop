@@ -231,6 +231,19 @@ class BloggerPathTest(PathCase):
             self.assertEqual(seen.view["flow"]["family"], st.PAGES)
             self.assertIsNone(seen.card)
 
+    def test_closing_the_post_lets_go_of_the_blogger_slot_the_bar_followed(self):
+        """Blogger 카드를 만져 줄이 그 칸을 따라가던 글을 닫았다 다시 열면 줄은 고른 칩(Pages)의 것으로 돌아와 있다 — 따라가기는 글과 함께 놓인다(`AppState._drop_resume` 의 `flow.reset`)."""
+        with s.world(*s.WORLDS["open"]):
+            w = s.Walker()
+            pid = w.add_post()
+            w.open(pid)
+            w.bg_slot(s.BLOG_EN)
+            self.assertEqual(w.see().view["flow"]["family"], st.BLOGGER, "카드를 만졌으니 줄은 Blogger 칸을 따라간다")
+            self.assertEqual(w.state.posts.close_post(), pid)
+            w.open(pid)
+            seen = w.see()
+            self.assertEqual((seen.view["flow"]["family"], seen.view["flow"]["step"]), (st.PAGES, "review_start"), "다시 열면 줄은 칩의 것이다")
+
 
 class EveryStateEveryWorldTest(unittest.TestCase):
     _CELLS = {}
@@ -358,6 +371,41 @@ class NoticePlumbingTest(unittest.TestCase):
                         self.assertEqual(seen.view["notice"], {"level": "error", "text": raised[1]})
                         self.assertEqual(s.contradictions(seen, w.world()), [])
 
+    def test_a_new_write_of_the_pages_or_the_blogger_controller_clears_the_old_notices_in_all_three_places_too(self):
+        """진행 안내 문서의 '알림의 정직' 첫 줄('쓰기가 시작되면 세 곳의 지난 알림을 거둔다')은 글 검토의 쓰기만의 일이 아니다 — Pages 의 연결이 아닌 쓰기와 Blogger 의 쓰기도 같다(걸이는 `AppState` 한 줄이 컨트롤러 셋에 이어 준다)."""
+        def start_pages(w):
+            return s.begin(w.state.pages.start_merge_check, w.state.posts.detail)
+
+        def start_blogger(w):
+            w.bg_slot(s.BLOG_EN)
+            return s.begin(w.state.blogger.start_review, "")
+
+        with s.world(*s.WORLDS["open"]):
+            for name, status, start in (("pages", st.MERGE_PENDING, start_pages), ("blogger", st.NOT_STARTED, start_blogger)):
+                with self.subTest(write=name):
+                    w = s.Walker()
+                    pid = w.add_post()
+                    w.put(s.PAGES_KEY, status, pid)
+                    w.open(pid)
+                    state = w.state
+                    state.posts.notice = ("ok", "지난 글 검토 알림")
+                    state.pages.notice = ("ok", "지난 Pages 알림", pid)
+                    state.blogger.post_notice = ("ok", "지난 Blogger 알림")
+                    code, job, _results = start(w)
+                    self.assertEqual(code, "started")
+                    job.join(s.WAIT_LIMIT)
+                    self.assertEqual((state.posts.notice, state.pages.notice, state.blogger.post_notice), (None, None, None))
+
+    def test_pressing_a_platform_chip_clears_the_old_top_notice(self):
+        """다른 플랫폼의 일을 말하던 윗 알림은 칩을 누르면 거둔다(`chosen` 걸이)."""
+        with s.world(*s.WORLDS["open"]):
+            w = s.Walker()
+            pid = w.add_post()
+            w.open(pid)
+            w.state.posts.notice = ("ok", "지난 글 검토 알림")
+            self.assertTrue(w.state.posts.select_platform(s.NAVER_A))
+            self.assertIsNone(w.state.posts.notice)
+
     def test_a_stale_sentence_is_dropped_instead_of_shown_when_the_state_moved_on(self):
         with s.world(*s.WORLDS["open"]):
             w = s.Walker()
@@ -369,6 +417,47 @@ class NoticePlumbingTest(unittest.TestCase):
             w.state.posts.notice = ("ok", T["post_done_approved_open"])                # 낡은 문장이 어떤 길로든 다시 올라와도
             self.assertNotIn(T["post_done_approved_open"], [text for _place, text in s.shown_texts(w.see())], "올린 뒤에는 '아직 올라가지 않았어요' 를 내지 않는다")
 
+    def test_a_sentence_that_is_no_longer_true_is_dropped_from_the_pages_area_too_while_a_true_one_stays(self):
+        """윗 알림만이 아니다 — 아래 Pages 구역은 컨트롤러의 알림을 그대로 받으므로 걸이가 빠지면 지난 알림이 구역에 남는다(점검 U-09). 같은 글에 거짓 문장과 참인 문장을 차례로 놓는다."""
+        cases = (
+            (st.MERGE_PENDING, "pg_done_abandoned", "pg_merge_not_yet"),               # 병합을 기다리는 글 — '병합하지 않기로 해서 마쳤어요' 는 지나간 말
+            (st.PUSHED, "pg_merge_not_yet", "pg_deploy_waiting"),                       # 올린 글 — '아직 병합되지 않았어요' 는 지나간 말
+            (st.APPROVED, "pg_deploy_done", None),                                      # 승인만 한 글 — 공개됐다는 말은 거짓(참인 알림 짝은 없다)
+        )
+        with s.world(*s.WORLDS["open"]):
+            for status, stale, true_key in cases:
+                with self.subTest(status=status, stale=stale):
+                    w = s.Walker()
+                    pid = w.add_post()
+                    w.put(s.PAGES_KEY, status, pid)
+                    w.open(pid)
+                    w.state.pages.notice = ("ok", T[stale], pid)
+                    seen = w.see()
+                    self.assertIsNotNone(seen.area, "이 상태에는 Pages 구역이 있다")
+                    self.assertIsNone(seen.area["notice"], "지나간 문장이 구역에 남았다")
+                    self.assertEqual(s.contradictions(seen, w.world()), [])
+                    if true_key is not None:
+                        w.state.pages.notice = ("ok", T[true_key], pid)
+                        self.assertEqual(w.see().area["notice"], {"level": "ok", "text": T[true_key]}, "참인 문장은 그대로 보인다")
+
+    def test_a_sentence_that_is_no_longer_true_is_dropped_from_the_blogger_card_too_while_a_true_one_stays(self):
+        """Blogger 카드의 알림도 같다 — 윗 알림만 거르는 옛 모양이면 지난 알림이 카드에 남는다. 검토 중인 칸에 '저장했어요' 를 놓으면 가려지고 '검토를 마쳤어요' 는 남는다."""
+        with s.world(*s.WORLDS["open"]):
+            w = s.Walker()
+            pid = w.add_post()
+            w.put(s.BLOG_EN, st.REVIEW_REQUIRED, pid)
+            w.open(pid)
+            w.bg_slot(s.BLOG_EN)
+            blogger = w.state.blogger
+            blogger.post_notice = ("ok", T["bg_saved_done"])                            # '초안으로 저장했어요' — 저장한 칸에서만 참이다
+            seen = w.see()
+            self.assertIsNotNone(seen.card)
+            self.assertEqual(seen.card["state"], "normal")
+            self.assertIsNone(seen.card["notice"], "지나간 문장이 카드에 남았다")
+            self.assertEqual(s.contradictions(seen, w.world()), [])
+            blogger.post_notice = ("ok", T["bg_review_done"])                           # 검토 중인 칸에서는 참이다
+            self.assertEqual(w.see().card["notice"], {"level": "ok", "text": T["bg_review_done"]}, "참인 문장은 그대로 보인다")
+
     def test_a_blocked_review_never_says_approval_is_possible(self):
         """검토를 마친 알림은 막힘이 있는 결과에서 다른 문장이다(승인할 수 있다고 하지 않는다) — 통과한 결과의 문장은 그대로."""
         with s.world(*s.WORLDS["open"]):
@@ -379,6 +468,44 @@ class NoticePlumbingTest(unittest.TestCase):
                 self.assertEqual(w.see().view["notice"]["text"], expected)
             self.assertNotIn("승인할 수 있어요", T["flow_notice_review_blocked"])
             self.assertEqual(fr.claim_key(T["flow_notice_review_blocked"]), "flow_notice_review_blocked")
+
+
+class WorkingLinesTest(unittest.TestCase):
+    """정리하는 두 쓰기(병합하지 않기로 함·옛 기록 되돌리기)가 도는 동안 Pages 구역의 진행 줄은 자기 일을 말한다 — 옛 화면은 둘 다 '병합했는지 읽는 중이에요…' 라고 했다(FLOW 문구 정정, 결정 D-1084 ③).
+    공급자 일을 신호로 붙잡아(`held`) 도는 중의 화면을 결정적으로 본다."""
+
+    def working_while(self, status, provider_method, dialog, starter):
+        with s.world(*s.WORLDS["open"]):
+            w = s.Walker()
+            pid = w.add_post()
+            w.put(s.PAGES_KEY, status, pid)
+            w.open(pid)
+            pages, detail = w.state.pages, w.state.posts.detail
+            if dialog:
+                self.assertIsNotNone(getattr(pages, dialog)(detail), "확인창이 먼저 열려야 쓰기가 시작된다")
+            with s.held(w.pages_provider, provider_method) as (entered, release):
+                code, job, _results = s.begin(getattr(pages, starter), detail)
+                self.assertEqual(code, "started")
+                self.assertTrue(entered.wait(s.WAIT_LIMIT))
+                working = w.see().area["working"]
+                release()
+                job.join(s.WAIT_LIMIT)
+            return working
+
+    def test_the_abandon_cleanup_says_it_is_cleaning_up_and_not_that_it_is_reading_the_merge(self):
+        working = self.working_while(st.MERGE_PENDING, "abandon", "abandon_dialog", "start_abandon")
+        self.assertEqual(working, T["flow_working_abandon"])
+        self.assertNotEqual(working, T["pg_merge_working"])
+
+    def test_the_old_record_rollback_says_it_is_rolling_back_the_record(self):
+        working = self.working_while(st.COMMITTED, "cancel_legacy", "legacy_dialog", "start_legacy")
+        self.assertEqual(working, T["flow_working_legacy"])
+        self.assertNotEqual(working, T["pg_merge_working"])
+
+    def test_the_merge_check_keeps_its_own_line(self):
+        """대조 — 병합을 읽는 일의 진행 줄은 그대로 '병합했는지 읽는 중' 이다(정리하는 일만 자기 글을 쓴다)."""
+        working = self.working_while(st.MERGE_PENDING, "merge_check", None, "start_merge_check")
+        self.assertEqual(working, T["pg_merge_working"])
 
 
 class BarBehaviourTest(unittest.TestCase):

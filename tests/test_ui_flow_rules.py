@@ -540,6 +540,34 @@ class FlowTextRulesTest(unittest.TestCase):
             for key, value in flow_text.FLOW_T.items():
                 self.assertNotIn(word, value, key)
 
+class WordingFixesTest(unittest.TestCase):
+    """문구 정정(점검 U-11, 결정 D-1084)을 못박는다 — 화면에 없는 '다시 만들기' 를 가리키던 Pages 안내가 실제 단추의 글자를 말한다. 이 시험이 없으면 옛 문장으로 되돌려도 어느 시험도 빨개지지 않았다(변이 M15)."""
+    CORRECTED = ("pg_aban_body", "pg_done_abandoned", "pg_legacy_note", "pg_legacy_body", "pg_done_legacy", "pg_fail_diverged", "pg_fail_push_refused", "pg_fail_content_changed")
+    REMAKE = "다시 만들"
+    QUOTE_OPEN, QUOTE_CLOSE = "‘", "’"                                          # ‘ ’ — 안내가 단추 이름을 감싸는 따옴표
+
+    def test_the_eight_corrected_pages_sentences_name_the_real_review_again_button_between_quotes(self):
+        label = T["post_review_again"]                                                   # 글 검토 카드의 실제 단추 글자
+        for key in self.CORRECTED:
+            with self.subTest(key=key):
+                self.assertIn(self.QUOTE_OPEN + label + self.QUOTE_CLOSE, T[key], "실제 단추 이름을 따옴표로 감싸 말한다")
+                self.assertNotIn(self.REMAKE, T[key], "화면에 없는 '다시 만들기' 를 가리키지 않는다")
+
+    def test_no_review_pages_blogger_or_flow_sentence_tells_the_user_to_make_the_post_again(self):
+        """글 검토·Pages·Blogger·진행 안내의 모든 글 — 다시 만드는 단추는 초안·사진 쪽에만 있고(그쪽 열쇠는 이 검사 밖) 글 검토에는 없다."""
+        checked = [key for key in T if key.startswith(("pg_", "bg_", "post_", "flow_"))]
+        self.assertGreater(len(checked), 300, "검사 범위가 너무 좁아졌다")
+        self.assertEqual([key for key in checked if self.REMAKE in str(T[key])], [])
+
+    def test_every_quoted_button_name_in_the_corrected_sentences_is_a_real_label_or_a_status_word(self):
+        real = {T["post_review_again"], T["pg_btn_legacy"]}
+        status_words = {"실패"}                                                             # 단추가 아니라 상태 이름(서비스 상태 글자)
+        for key in self.CORRECTED:
+            with self.subTest(key=key):
+                for name in re.findall(self.QUOTE_OPEN + "([^" + self.QUOTE_CLOSE + "]+)" + self.QUOTE_CLOSE, T[key]):
+                    self.assertIn(name, real | status_words, f"따옴표로 감싼 '{name}' 이 실제 단추 글자도 상태 이름도 아니다")
+
+
 
 if __name__ == "__main__":
     unittest.main()
