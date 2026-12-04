@@ -489,18 +489,14 @@ def drawer_content(shell, d):
         row.addWidget(UI.label(field["value"], "muted" if field["missing"] else "body_lg", wrap=True), 5)
         inner.addLayout(row)
     layout.addWidget(grid)
-    for index, draft in enumerate(d["drafts"]):
-        button = UI.Button("primary" if index == 0 else "secondary", draft["label"], size="lg" if index == 0 else None, focus_key="drawer-draft:" + draft["key"])
-        button.clicked.connect(lambda _=False, key=draft["key"]: shell.draft(d["id"], key))
-        if draft.get("tip"):                                                                     # 줄인 이름이면 전체 이름이 툴팁·접근 이름이다
-            button.setToolTip(UI.plain_tooltip(draft["tip"]))
-            button.setAccessibleName(draft["tip"])
-        layout.addWidget(button)
-    extra = QHBoxLayout()
-    for text in (d["hold"], d["more"]):
-        button = UI.Button("secondary", text, focus_key="drawer-" + text)
-        button.clicked.connect(lambda _=False, name=text: shell.notify_soon(name))
-        extra.addWidget(button)
-    layout.addLayout(extra)
+    make = d["make"]                                                                             # 단추 하나 — 눌러도 아무 일 없던 가짜 단추 셋을 없앴다(FLOW U-10, D-1088)
+    button = UI.Button("primary", make["text"], size="lg", accessible=make["a11y"], focus_key=make["focus_key"])
+    button.setEnabled(bool(make["enabled"]))
+    if make["why"]:                                                                              # 못 켜는 까닭은 색만으로 알리지 않는다
+        button.setAccessibleDescription(make["why"])
+    if make["tip"]:
+        UI.with_tooltip(button, make["tip"])
+    button.clicked.connect(lambda _=False: shell.home_make_draft(d["id"]))
+    layout.addWidget(button)
     layout.addStretch(1)
     return body, close
