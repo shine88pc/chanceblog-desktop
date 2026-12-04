@@ -346,6 +346,8 @@ class NoPartOfThePostTest(unittest.TestCase):
     OLD_CARRIERS = tuple(before + "글" + " " + "일부" + after for before in ("", "이 ", "내 ", "블로그", "소개", "후기", "인사", "홍보", "요약", "칼럼", "긴 ", "새 ")
                          for after in ("", "을 보낸다", "만 보낸다", "는 AI 에 보낸다"))                       # 옛 시험이 잡던 꼴 — 새 틀도 모두 잡아야 한다(회귀)
     OLD_ONLY = ("한" + OLD_PHRASE, "머리" + OLD_PHRASE, OLD_PHRASE + "러")                  # 옛 시험이 잘못 잡던 말 — 글자 이름 '한글'·머리말 '머리글'·고의를 뜻하는 '일부러' 는 지나간다(12c 의 FINE 과 같은 뜻)
+    LIMIT_PASS = ("작성한글 일부", "정한글 일부", "첫머리글 부분", "소제목머리글 일부")                              # 알려진 한계(D-1112 ⑦ ㉠) — 앞에 말이 붙은 '…한글'·'…머리글' 꼴은 지나간다(E′ 도 같았다)
+    LIMIT_CAUGHT = ("댓글 일부", "손글 일부")                                  # 알려진 한계(D-1112 ⑦ ㉠) — 앞에 한글이 붙은 '댓글'·'손글' 같은 말은 12g 부터 걸린다(E′ 는 지나갔다)
     KNOWN_FILES = ("docs/AI_REQUEST.md", "docs/ARCHITECTURE.md", "docs/SECURITY.md", "README.md",                      # 알려진 열여덟 파일(E′ 의 열일곱 + 12f 가 더한 요청서 문서) — 목록은 줄일 수 없다(안전·시험 검증 Q6-3 의 A12: README.md 를 빼도 몰랐다)
                    "packaging/pkgcommon.py", "tests/test_net_ai_assist_endpoint.py", "tests/test_service_gemini_ledger.py", "tests/test_ui_opencard.py",
                    "src/chanceblog_desktop/capabilities.py", "src/chanceblog_desktop/net/client.py", "src/chanceblog_desktop/net/endpoints.py", "src/chanceblog_desktop/service/connections.py",
@@ -364,6 +366,8 @@ class NoPartOfThePostTest(unittest.TestCase):
         self.assertEqual([fine for fine in self.FINE if self.found(fine)], [], "찾는 틀이 승인된 문구나 다른 말을 잘못 잡는다")
         self.assertEqual([old for old in self.OLD_CARRIERS if not self.found(old)], [], "옛 시험(부분 문자열 '글 일부')이 잡던 말을 새 틀이 놓친다 — 앞에 한글이 붙은 합성어도 글이다")
         self.assertEqual([old for old in self.OLD_ONLY if self.found(old)], [], "옛 시험이 잘못 잡던 말('한글'·'머리글'·'일부러')은 지나가야 한다")
+        self.assertEqual([said for said in self.LIMIT_PASS if self.found(said)], [], "알려진 한계(D-1112 ⑦ ㉠ 의 짝) — '…한글'·'…머리글' 꼴은 지나간다고 적었다: 왼쪽 경계를 바꿨으면 그 문장도 함께 고친다")
+        self.assertEqual([said for said in self.LIMIT_CAUGHT if not self.found(said)], [], "알려진 한계(D-1112 ⑦ ㉠ 의 짝) — '댓글'·'손글' 같은 말은 걸린다고 적었다: 왼쪽 경계를 바꿨으면 그 문장도 함께 고친다")
         for sentence in self.ALLOWED:
             with self.subTest(allowed=sentence):
                 self.assertTrue(self.BAD.search(sentence), "허용 구절은 걸릴 말을 담고 있어야 한다")
@@ -462,7 +466,7 @@ class DocFactsTest(unittest.TestCase):
 
     def test_the_decision_rows_say_what_has_to_be_closed_before_the_switch_is_turned_on(self):
         rows = self.rows()
-        for phrase in ("켜기 번호 전 필수", "같은 효력의 확인 시험으로 닫는다", "아무것도 막지 않는다", "켜기 번호 전에 닫을 일", "첫 실사용 시험", "실제 발급된 키의 모양(`:` 가 드는지)", "알려진 한계(독립 검증 S 의 참고 S6-3·S6-4", "닫힌 정규식 틀이라 같은 뜻의 다른 말", "글자 못이라 같은 뜻의 다른 글은 못 잡는다", "시험 검증 Q 의 참고 Q6-2·Q6-4·Q6-5·Q6-7", "앞에 한글이 붙은 합성어('블로그글' 꼴)는 12g 가 되찾았고", "찾는 목록 열여덟 파일은 줄이면 시험이 알린다", "같은 모듈의 다른 시간 재는 두 자리", "표 칸 경계에 공백이 없는 줄은 가르지 못한다", "한정어를 요구하는 행 목록(`QUALITY_GATE_ROWS`)은 닫힌 목록"):
+        for phrase in ("켜기 번호 전 필수", "같은 효력의 확인 시험으로 닫는다", "아무것도 막지 않는다", "켜기 번호 전에 닫을 일", "첫 실사용 시험", "실제 발급된 키의 모양(`:` 가 드는지)", "알려진 한계(독립 검증 S 의 참고 S6-3·S6-4", "닫힌 정규식 틀이라 같은 뜻의 다른 말", "글자 못이라 같은 뜻의 다른 글은 못 잡는다", "시험 검증 Q 의 참고 Q6-2·Q6-4·Q6-5·Q6-7", "앞에 한글이 붙은 합성어('블로그글' 꼴)는 12g 가 되찾았고", "찾는 목록 열여덟 파일은 줄이면 시험이 알린다", "같은 모듈의 다른 시간 재는 두 자리", "표 칸 경계에 공백이 없는 줄은 가르지 못한다", "한정어를 요구하는 행 목록(`QUALITY_GATE_ROWS`)은 닫힌 목록", "그 앞에 말이 붙은 '…한글'·'…머리글' 꼴이고, '댓글'·'손글' 같은 말은 오히려 걸린다", "12g 의 '부르는 코드·화면은 없다' 경보", "셋만 찾으므로 낱말이 드러나지 않는 호출은 못 본다", "허용 파일 여덟 곳 안에 더한 함수(주입된 client 로 부르는 꼴)", "계산해 만들거나 나눠 쓴 이름", "목록 밖 이름(서드파티 `requests`", "`tests/test_net_allowlist.py` 가", "`tests/test_net_switches.py` 가", "허용 목록에 이유를 적어 더한 파일은 사람이 고른 것으로 치고", "경보가 초록이어도 세 문장이 참이라는 보증은 아니므로", "병합 전에 문서 세 문장(`NO_CALLER_CLAIMS`)을 소스와 사람이 맞춰 읽는다", "허용 파일 안에서 스위치를 돌려 정하는 꼴(`m.__dict__.update({…})`", "`exec('NET_AI_ASSIST = True')`", "이름이 변수인 `setattr(m, name, True)`", "밑줄 없이 붙여 쓴 클래스 이름(`AiAssistClient`)", "서드파티 `requests`·`httpx`, 표준 `asyncio`·`ftplib`·`smtplib`·`importlib.import_module`", "`from … import net` 으로 `net` 꾸러미를 가져와 `net.client` 를 쓰는 꼴", "경보를 넓혀 한계 표본이 울리게 되면 이 문장도 함께 고친다", "CPU 를 태우는 가짜 관문은 0.02초 이상으로 재져야 한다", "`timed` 안 주석에 옛 시계 이름(`perf_counter`)을 적기만 해도 글자 못이 틀리게 빨개지며"):
             self.assertTrue(phrase in rows["D-1112"], phrase)
         self.assertTrue("운영 경로 시험으로 닫는다" in rows["D-1111"] and "가짜 서버로 시험" in rows["D-1111"], "안전 차단·빈 결과·키 모양 응답 거절의 시험 이음새")
         self.assertTrue("켜기 번호 직전에 다시 대조한다" in rows["D-1110"] and "2026-12-03" in rows["D-1110"], "모델 이름표는 읽은 날 기준이다")
