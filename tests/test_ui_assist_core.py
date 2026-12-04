@@ -577,6 +577,37 @@ class FailureTest(unittest.TestCase):
         self.assertEqual(bench.editor(), original)
         self.assertEqual(bench.board.rounds_made(), 0)
 
+    def test_the_direct_edit_button_closes_the_failure_so_the_run_button_comes_back_but_result_and_copy_steps_stay(self):
+        bench = Bench()
+        original = bench.editor()
+        bench.fake.script["prepare"] = lambda spec: {"refusal": message_vm("precheck_blocked", "edit")}
+        bench.board.run()
+        bench.settle()
+        self.assertEqual(bench.board.step(), "failed")
+        self.assertEqual(bench.board.act("edit"), {"status": "focus", "focus": "editor"})
+        self.assertEqual(bench.board.step(), "ready", "직접 고치기 = AI 를 쓰지 않고 손으로 — 실패 문장은 닫힌다(지시서 K 표)")
+        self.assertEqual(bench.editor(), original)
+        bench.fake.script.pop("prepare")
+        self.assertEqual(bench.board.run()["status"], "started", "닫힌 뒤에는 `보완하기` 를 다시 누를 수 있다")
+        bench.settle()
+        self.assertEqual(bench.board.step(), "copy")
+        self.assertEqual(bench.board.act("edit")["focus"], "editor")
+        self.assertEqual(bench.board.step(), "copy", "복사 단계의 `직접 고치기` 는 단계를 그대로 둔다")
+        bench = Bench()
+        bench.to_result()
+        self.assertEqual(bench.board.act("edit")["focus"], "editor")
+        self.assertEqual(bench.board.step(), "result", "결과 단계의 `직접 고치기` 는 결과를 그대로 둔다")
+
+    def test_the_place_button_closes_the_failure_too_and_the_ask_range_is_still_selected(self):
+        bench = Bench()
+        message = message_vm("precheck_blocked", "place", "edit")
+        message["where"] = {"kind": "user_ask", "start": 2, "end": 5}
+        bench.fake.script["prepare"] = lambda spec: {"refusal": message}
+        bench.board.run()
+        bench.settle()
+        self.assertEqual(bench.board.act("place"), {"status": "focus", "focus": "ask", "select": (2, 5)})
+        self.assertEqual(bench.board.step(), "ready", "프롬프트를 고친 뒤 `보완하기` 를 다시 누를 수 있어야 한다")
+
     def test_the_place_button_shows_only_for_an_ask_problem_and_selects_that_range(self):
         bench = Bench()
         message = message_vm("precheck_blocked", "place", "edit")

@@ -203,6 +203,51 @@ class NoOutsideCallsTest(unittest.TestCase):
         self.assertEqual(found, [], "따옴표 짝은 AI-1b 의 읽기가 정한다 — 이 파일들은 글자표 밖 글자를 공백으로 바꿀 뿐 짝을 따지지 않는다")
 
 
+class TimerTest(unittest.TestCase):
+    """직접 길 진행 표시의 1초 단발 틱 — 화면 틀(Qt) 쪽에 하나뿐이고(지시서 §4-2 `QTimer ≤ 1`), 순수 층·어댑터·계산에는 시계가 없다."""
+    WORDS = ("QTimer", "QBasicTimer", "startTimer", "singleShot", "setInterval")
+
+    @staticmethod
+    def qt_sources():
+        return sorted((SRC / "ui" / "qt").glob("assist*.py"))
+
+    @staticmethod
+    def calls_named(path, name):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        found = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                func = node.func
+                if (isinstance(func, ast.Name) and func.id == name) or (isinstance(func, ast.Attribute) and func.attr == name):
+                    found.append(node)
+        return found
+
+    def test_the_counter_sees_constructions_and_calls_and_skips_look_alikes(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / "assist_sample.py"
+            sample.write_text('"""QTimer(self) 는 설명글이다."""\nfrom PySide6.QtCore import QTimer\n\n\ndef f(self):\n    one = QTimer(self)\n    two = QTimer()\n    QTimer.singleShot(0, f)\n    one.setSingleShot(True)\n    return two\n', encoding="utf-8")
+            self.assertEqual(len(self.calls_named(sample, "QTimer")), 2)
+            self.assertEqual(len(self.calls_named(sample, "singleShot")), 1)
+            self.assertEqual(len(self.calls_named(sample, "setSingleShot")), 1)
+            self.assertEqual(len(self.calls_named(sample, "NotThere")), 0)
+
+    def test_the_pure_and_adapter_sources_have_no_timer_at_all(self):
+        pure = [path for path in scanned_sources() if path not in self.qt_sources()]
+        self.assertEqual(hits(pure, self.WORDS), [], "순수 층·어댑터·계산·설정 값 서비스에는 시계가 없다 — 초 세기는 화면 틀이 보드의 `tick()` 을 부른다")
+
+    def test_the_qt_sources_construct_exactly_one_timer_and_it_is_a_single_shot_tick(self):
+        sources = self.qt_sources()
+        self.assertTrue({"assist_actions.py", "assist_parts.py"} <= {path.name for path in sources}, [path.name for path in sources])
+        built = [(label(path), node.lineno) for path in sources for node in self.calls_named(path, "QTimer")]
+        self.assertEqual(len(built), 1, f"이 갈래의 타이머는 진행 표시의 틱 하나뿐이다: {built}")
+        for name in ("singleShot", "QBasicTimer", "startTimer"):
+            self.assertEqual([(label(path), node.lineno) for path in sources for node in self.calls_named(path, name)], [], f"{name} 은 쓰지 않는다")
+        single = [node for path in sources for node in self.calls_named(path, "setSingleShot")]
+        self.assertEqual(len(single), 1)
+        self.assertTrue(isinstance(single[0].args[0], ast.Constant) and single[0].args[0].value is True, "틱은 단발이다 — 도는 호출이 끝나면 저절로 멈추고 반복하지 않는다")
+
+
 class SourceTablesTest(unittest.TestCase):
     def check(self, table, fields, name):
         self.assertEqual(set(table), {field.name for field in dataclasses.fields(fields)}, f"{name} 의 열쇠가 {fields.__name__} 의 칸과 다르다")

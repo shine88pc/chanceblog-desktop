@@ -909,10 +909,12 @@ class AssistBoard:
                 self.phase, self.message = STEP_COPY, None
             return self.copy_request()
         if key == "edit":
+            self._close_failed()                                                              # 직접 고치기 = AI 를 쓰지 않고 손으로 고치겠다 — 실패 문장은 할 일을 마쳤다(`failed` → `ready`, 글 불변 — 지시서 K 표). 결과·복사 단계에서는 단계를 그대로 둔다
             return {"status": "focus", "focus": "editor"}
         if key == "place":
             where = (self.message or self.copy_message or {}).get("where") if self.phase in (STEP_FAILED, STEP_COPY) else None
             if isinstance(where, dict) and where.get("kind") == "user_ask":
+                self._close_failed()                                                          # 고칠 곳이 프롬프트 칸이다 — 고친 뒤 `보완하기` 를 다시 누를 수 있게 실패 단계는 닫는다(그 칸의 걸림 문장은 칸 아래에 따로 있다)
                 return {"status": "focus", "focus": "ask", "select": (where.get("start", 0), where.get("end", 0))}
             return {"status": "unavailable"}
         if key in ("prompt", "shorten"):

@@ -7,12 +7,14 @@
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication
 
 from ..core.app_state import report_unexpected
 from ..core.text import T
 from .assist_parts import AssistCard
+
+TICK_MS = 1000                                                                            # 직접 길 진행 표시의 틱 간격 — 한 번에 한 초(`board.tick()`)
 
 
 class AssistBridge(QObject):
@@ -42,6 +44,11 @@ class AssistActionsMixin:
         self.state.assist.callbacks = bridge.callbacks()
         self._assist_saving = False                                                      # 저장 확인창에서 `저장` 을 골라 이어서 저장하는 동안만 참(그때는 다시 묻지 않는다)
         self._assist_paste = ""                                                          # 붙여 넣기 칸의 글 — 화면이 다시 그려져도(창 크기) 칸에 치던 답이 남게(메모리뿐, 어디에도 쓰지 않는다)
+        timer = QTimer(self)                                                             # 직접 길 진행 표시의 1초 단발 틱 — 이 갈래의 타이머는 이 하나뿐이고 AI 에게 부탁하는 동안에만 걸려 있다(`_assist_follow_clock`)
+        timer.setSingleShot(True)
+        timer.setInterval(TICK_MS)
+        timer.timeout.connect(self._assist_tick)
+        self._assist_timer = timer
 
     # ---- 화면이 읽는 것 ----
     def assist_vm(self):
@@ -216,12 +223,29 @@ class AssistActionsMixin:
     def _live_assist(self):
         page = self._drafts_screen()
         if page is None:
+            self._assist_timer.stop()                                                    # 초안 화면이 없으면 보여 줄 곳이 없다(보드는 화면을 떠날 때 도는 일을 끊는다)
             return
         from . import draft_screen as ds
         view = self.state.assist.view()
         if view.get("step") not in ("copy", "failed"):
             self._assist_paste = ""
         ds.refresh_assist(page, view)
+        self._assist_follow_clock(view)
+
+    def _assist_follow_clock(self, view):
+        """틱이 필요한 때 — AI 에게 부탁하는 중(직접 길의 `ask`)일 때만 걸어 두고 그 밖에는 끈다. 이미 걸려 있으면 건드리지 않는다(초 세기가 흔들리지 않게)."""
+        working = view.get("working") or {}
+        wanted = view.get("step") == "working" and working.get("what") == "ask"
+        timer = self._assist_timer
+        if wanted and not timer.isActive():
+            timer.start()
+        elif not wanted and timer.isActive():
+            timer.stop()
+
+    def _assist_tick(self):
+        """1초 틱 — 보드가 초를 하나 올렸으면 그 자리의 문장만 다시 그린다(요청서·AI 는 아무것도 시작하지 않는다). 단발이라 다시 그리는 길(`_live_assist`)이 필요하면 다시 건다."""
+        if self.state.assist.tick():
+            self._live_assist()
 
     def _assist_focus(self, effect):
         target = effect.get("focus")

@@ -444,7 +444,8 @@ class AssistCard:
         had = self._focus_key()
         if self.paste is not None and view.get("step") not in ("copy", "failed") and self.paste.value():
             self.paste.set_value("")                                     # 붙여 넣기 칸의 글은 이 한 번의 보완이 끝나면(또는 버려지면) 비운다 — 다음 보완에 옛 답이 남지 않게
-        self.root.setVisible(bool(view["visible"]))
+        if self.root.parentWidget() is not None or not view["visible"]:
+            self.root.setVisible(bool(view["visible"]))                  # 숨김은 부모가 없어도 안전하고, 놓인 뒤의 바꿈은 늘 여기로 온다 — 아직 어느 화면에도 놓이기 전(만드는 중)에 setVisible(True) 를 하면 부모 없는 틀이 최상위 창으로 떠서 깜빡이고 앱 창이 활성을 잃는다(놓이면 Qt 가 함께 보여 준다)
         if not view["visible"]:
             return self._stops_changed()
         self._apply_checks(view["card"])
@@ -761,7 +762,7 @@ class AssistCard:
                 chosen = on and item["choice"] == index
                 if bool(row.property("selected")) != chosen:
                     row.setProperty("selected", chosen)
-                    mark.setText("●" if chosen else "○")
+                    mark.set_text("●" if chosen else "○")                       # `set_text` — `plain_text()` 도 함께 바뀌어야 읽는 쪽(시험·접근성 점검)이 옛 글을 보지 않는다
                     row.setAccessibleDescription(T["drf_pick_selected"] if chosen else "")
                     UI.repolish(row)
 
@@ -831,7 +832,7 @@ class AssistCard:
     def _first_pick_key(self):
         """결과 단계가 처음 열릴 때 포커스를 줄 곳 — 첫 번째 고를 수 있는 상자(바로 `이대로 사용` 에 닿아 Enter 한 번에 적용되지 않게)."""
         for widget in self._pick_stops:
-            if widget.isEnabled() and widget.isVisibleTo(self.root):
+            if widget.isEnabled() and self._pending_visible(widget):
                 return widget.property("focus_key") or ""
         return ""
 
@@ -854,9 +855,29 @@ class AssistCard:
         widget = QApplication.focusWidget()
         return widget is not None and self.root.isAncestorOf(widget)
 
+    def _pending_visible(self, widget):
+        """보이고 있거나 곧 보일 칸인가 — 방금 만들어 레이아웃에 넣은 칸은 Qt 가 보이기를 한 박자 늦춰 `isVisibleTo` 가 아직 거짓이다. 일부러 숨긴 적이 없으면(그 칸과 이 카드 안의 윗칸들 모두) 곧 보일 칸으로 본다."""
+        node = widget
+        while node is not None and node is not self.root:
+            if node.isHidden() and node.testAttribute(Qt.WA_WState_ExplicitShowHide):
+                return False
+            node = node.parentWidget()
+        return True
+
+    def _show_chain(self, widget):
+        """포커스를 주기 전에 — 아직 보이기를 기다리는 칸과 그 윗칸들을 바깥에서부터 지금 보인다(Qt 가 한 박자 뒤에 할 일을 앞당길 뿐이다)."""
+        chain = []
+        node = widget
+        while node is not None and node is not self.root:
+            if node.isHidden():
+                chain.append(node)
+            node = node.parentWidget()
+        for node in reversed(chain):
+            node.show()
+
     def _find(self, key):
         for widget in self.root.findChildren(QWidget):
-            if widget.property("focus_key") == key and widget.isVisibleTo(self.root) and widget.isEnabled() and widget.focusPolicy() != Qt.NoFocus:
+            if widget.property("focus_key") == key and self._pending_visible(widget) and widget.isEnabled() and widget.focusPolicy() != Qt.NoFocus:
                 return widget
         return None
 
@@ -878,7 +899,7 @@ class AssistCard:
             if target is None and here:
                 return
         if target is not None:
-            target.show()                                                # 방금 만든 칸은 아직 보이지 않을 수 있다(Qt 가 보이기를 한 박자 늦춘다)
+            self._show_chain(target)                                     # 방금 만든 칸은 아직 보이지 않을 수 있다(Qt 가 보이기를 한 박자 늦춘다) — 그 칸과 윗칸들을 지금 보이고 포커스를 준다
             target.setFocus(Qt.OtherFocusReason)
 
     def focus_ask(self, select=None, end=False):

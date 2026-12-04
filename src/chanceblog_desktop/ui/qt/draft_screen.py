@@ -507,7 +507,8 @@ def _normal_page(shell, vm):
     left.addWidget(ui.body_card, 1)
     assist_view = shell.assist_vm()
     ui.assist = AssistCard(shell, assist_view, shell.assist_paste_text(), shell.assist_labels())      # 본문 카드 바로 아래(AI-1c) — 값은 보드가 준다, 눌림은 셸의 `assist_*` 로 간다
-    ui.body_card.setVisible(not AssistCard.folds_body(assist_view))                                  # 결과 단계에서 화면이 다시 그려져도 본문 카드는 접힌 채다
+    if AssistCard.folds_body(assist_view):
+        ui.body_card.setVisible(False)                                                               # 결과 단계에서 화면이 다시 그려져도 본문 카드는 접힌 채다 — 아직 부모가 없으니 숨김만 한다(setVisible(True) 는 부모 없는 카드를 최상위 창으로 띄운다)
     left.addWidget(ui.assist.root)
     right = _right(shell, normal["side"], ui)
     if ui.side:

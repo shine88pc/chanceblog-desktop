@@ -9,11 +9,20 @@
   4) 글을 치는 동안 화면 전체를 다시 그리지 않는다(프롬프트 칸의 글·커서가 그대로) — 점검표는 '낡음' 한 줄만 켜고 다시 재지 않는다. 붙여 넣기 칸의 글은 창이 다시 그려져도 남는다.
   5) 모든 단추·칸은 접근 이름이 있고 Tab 은 이름 있는 곳만 지난다. AI 가 준 글은 `Label` 로만 그려져 서식·링크로 읽히지 않는다.
 
+ 5b) 카드를 만들고 단계를 걷는 동안 새 최상위 창이 뜨지 않고 앱 창이 활성인 채다(`CardShapeTest` — 부모 없는 틀에 `setVisible(True)` 를 하면 창이 깜빡이고 활성을 잃는다. WIP 5·6 에서 나온 사고의 지킴).
+
 이 걸음(WIP 6 — 결과 화면)이 지키는 것(`ResultTest`·`ApplyTest`·`ExtraAndUndoTest`·`SaveAndLeaveTest`):
   6) 결과 단계: 본문 카드가 접히고(`원래 글 펼치기` 로 다시 펼친다) 좌우 비교·제안 줄(`반영` 상자·제목 후보 라디오 줄·관문 결과 낱말)·요약·`이대로 사용`·`추가 보완`·`되돌리기` 가 보인다. 상자를 누르면 카드만 다시 그리고(화면·편집기는 그대로) 합친 글을 다시 잰다(바뀐 한 번에 한 번).
   7) `이대로 사용` 은 편집기에 합친 글을 한 번 쓰고(신호 없이) 글자 수·고친 정도 줄이 따라가며 `AI 반영함` 칩과 `되돌리기` 가 남는다. 글이 바뀌었으면(낡음) 아무것도 쓰지 않고, 합친 글 점검이 막으면 메시지만 보이고 글은 그대로다.
   8) `추가 보완` 은 프롬프트 글을 남기고 요청서를 스스로 만들지 않으며 다음 요청서는 확정한 글에서 만든다. 마지막 라운드 뒤에는 꺼지고 이유가 보인다. 결과 단계의 `되돌리기` 는 결과를 버린다(글 그대로).
   9) 적용 뒤 `되돌리기` — 손으로 더 고치지 않았으면 바로 처음 글로, 더 고쳤으면 먼저 묻고(`계속 쓰기` 가 처음 포커스, 닫으면 아무것도 안 바뀐다). 저장(단추·Ctrl+S) 앞에서는 되돌릴 수 없다고 먼저 묻고, 나가기·닫기 확인창은 그 문장으로 끝난다.
+
+이 걸음(WIP 7 — 켠 세계의 직접 길)이 지키는 것(`DirectRoadTest`·`DirectLadderTest` — 가짜 공급자의 `available` 이 참):
+ 10) `보완하기` 한 번이 요청서 한 번·AI 한 번이고 복사 단계도 붙여 넣기도 없이 결과 단계로 간다. 호출은 작업 스레드에서만 하고 클립보드는 건드리지 않으며 글은 `이대로 사용` 전까지 그대로다.
+ 11) 진행 표시(`AI 에게 부탁하는 중이에요… N초`)는 1초 단발 타이머 하나가 한 번에 한 초씩 올린다 — AI 에게 부탁하는 동안에만 걸려 있고 답·취소·체크 해제·화면 떠남에서 꺼진다. 틱은 아무것도 부르지 않는다.
+ 12) `취소` 는 도는 호출에 취소 신호를 보내고 `ready` 로 돌아가 한 줄로 알린다. 취소 신호를 못 읽는 공급자여도, 체크를 해제해도 늦게 온 답은 글도 화면도 바꾸지 않는다.
+ 13) `_assist_before_call` 은 호출 직전에 한 번만 불리고 거짓이면 호출 0 으로 처음 상태에 돌아온다.
+ 14) 열두 모드(`FAKE_MODES`): 읽을 수 있는 셋은 결과 단계(잘린·막힌 제안은 고를 수 없다), 나머지 아홉은 `assist/messages.py` 문장 그대로와 다음 행동 단추(순서까지)가 보이고 글·클립보드는 그대로이며 `직접 고치기` 는 실패 문장을 닫는다.
 """
 import html
 import importlib.util
@@ -26,12 +35,16 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
+from chanceblog_desktop.assist import messages  # noqa: E402
+from chanceblog_desktop.assist.provider import FAKE_MODES  # noqa: E402
+from chanceblog_desktop.ui import assist_adapter as aa  # noqa: E402
 from chanceblog_desktop.ui.core import assist_merge as am  # noqa: E402
 from chanceblog_desktop.ui.core import assist_view as av  # noqa: E402
 from chanceblog_desktop.ui.core import services  # noqa: E402
-from chanceblog_desktop.ui.core.assist_fake import SENTENCES, FakeAssistProvider, make_item, make_piece, reading_of  # noqa: E402
+from chanceblog_desktop.ui.core.assist_fake import SENTENCES, FakeAssistProvider, default_reading, make_item, make_piece, reading_of  # noqa: E402
 from chanceblog_desktop.ui.core.clock import FixedClock  # noqa: E402
 from chanceblog_desktop.ui.core.text import T  # noqa: E402
+from test_ui_assist_e2e import LADDER  # noqa: E402  — 열두 모드의 끝 단계·문장 코드·다음 행동 표(창 없는 시험이 정본)
 
 HAVE = importlib.util.find_spec("PySide6") is not None
 if HAVE:
@@ -40,13 +53,25 @@ if HAVE:
     ui_offscreen.prepare_environment()
     import test_ui_qt_drafts as qd  # noqa: E402,I001
     import test_ui_qt_drafts_save as qs  # noqa: E402,I001
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QEvent, QObject, Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QLabel, QPlainTextEdit, QTextEdit, QWidget
     from chanceblog_desktop.ui.qt import components as UI
     from chanceblog_desktop.ui.qt import shell as shell_module
     from chanceblog_desktop.ui.qt.blog_parts import NoticeBar
     Base = qd.Base
+
+    class WindowWatch(QObject):
+        """앱 전체의 `Show` 사건 중 **최상위 창**(`isWindow()`)이 보인 것만 이름으로 적는다 — 아무것도 바꾸거나 막지 않는다."""
+
+        def __init__(self):
+            super().__init__()
+            self.shown = []
+
+        def eventFilter(self, obj, event):
+            if event.type() == QEvent.Show and obj.isWidgetType() and obj.isWindow():
+                self.shown.append(type(obj).__name__)
+            return False
 else:
     Base = unittest.TestCase
 
@@ -183,6 +208,30 @@ class CardShapeTest(AssistBase):
         self.assertEqual(card.check_hint.plain_text(), T["assist_check_hint"])
         self.assertTrue(self.shown(card.checks_title, window))
         self.assertEqual(card.checks_title.plain_text(), T["assist_card_title"])
+
+    def test_building_the_card_and_walking_to_the_result_and_the_apply_never_show_a_stray_top_level_window_nor_take_the_activation(self):
+        """부모가 없는 틀(아직 레이아웃에 놓이기 전의 카드 틀·본문 카드)에 `setVisible(True)` 를 하면 그 틀이 최상위 창으로 떠서 깜빡이고 앱 창이 활성을 잃는다(운영 PC 에서는 보이는 창이다).
+        그 뒤 키 시험·확인창 포커스가 모두 어긋난다 — 사건 하나(`Show`)를 직접 센다(활성 여부는 PC 가 바빠도 흔들릴 수 있어 거들 뿐이다)."""
+        window = self.make()
+        watch = WindowWatch()
+        self.app.installEventFilter(watch)
+        self.addCleanup(lambda: self.app.removeEventFilter(watch))
+        self.assertTrue(window.isActiveWindow(), "시작할 때 앱 창은 활성이다")
+        self.open_candidate(window, "분야를 알 수 없는")
+        self.make_button(window).click()
+        self.assertTrue(self.wait_draft(window))
+        self.settle(4)
+        self.assertEqual(watch.shown, [], "초안 화면(카드 포함)을 만드는 동안 새 최상위 창이 뜨지 않는다")
+        self.assertTrue(self.card(window).root.isVisibleTo(window), "카드는 놓인 뒤 함께 보인다(만드는 중에 보이기를 건너뛰어도 사라지지 않는다)")
+        self.assertTrue(window.isActiveWindow(), "앱 창이 활성인 채다 — 다시 활성으로 만들 필요가 없다")
+        card = self.to_result(window, *three_parts())
+        self.assertEqual(watch.shown, [], "체크 → 보완하기 → 답 읽기 → 결과까지 걷는 동안에도")
+        self.assertTrue(card.result_box.isVisibleTo(window))
+        card.use_button.click()
+        self.wait_applied(window)
+        self.assertEqual(watch.shown, [], "`이대로 사용` 으로 적용한 뒤에도")
+        self.assertEqual([top for top in QApplication.topLevelWidgets() if top.isVisible()], [window], "보이는 최상위 창은 앱 창 하나뿐이다")
+        self.assertTrue(window.isActiveWindow())
 
     def test_while_the_check_is_off_the_prompt_box_the_paste_box_and_the_buttons_of_the_steps_do_not_exist_or_are_hidden(self):
         window = self.drafted()
@@ -966,6 +1015,343 @@ class SaveAndLeaveTest(AssistBase):
         self.assertTrue(window.dialog.is_open)
         self.assertFalse(self.ends_with_sentence(window), "AI 를 반영한 적이 없으면 문장은 없다")
         self.assertEqual(sorted(self.dialog_keys(window)), ["dialog-discard", "dialog-save", "dialog-stay"])
+
+
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class DirectBase(AssistBase):
+    """켠 세계 — 가짜 공급자의 `available` 이 참이라 `보완하기` 한 번이 요청서를 만들고 AI 를 한 번 부른다(복사 단계가 없다). `hold()` 는 `ask` 호출을 붙들어 두고(진행 표시·취소를 보려고) `gate` 로 푼다."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake = FakeAssistProvider(available=True)
+        self.gate = threading.Event()
+        self.addCleanup(self.gate.set)
+
+    def turn_on(self, window):
+        """이미 켜져 있으면 다시 누르지 않는다(체크는 누를 때마다 뒤집힌다) — 꺼져 있으면 사용자처럼 눌러 켠다."""
+        if window.state.assist.prefs["on"]:
+            return self.card(window)
+        return super().turn_on(window)
+
+    def hold(self, honor_cancel=True):
+        """`ask` 가 불린 채 열려 있게 한다. `honor_cancel` 이 거짓이면 취소 신호를 읽지 못하는 공급자처럼 문이 열릴 때까지 기다린다(늦게 온 답을 버리는 시험용)."""
+        if honor_cancel:
+            self.fake.holds["ask"] = self.gate
+        else:
+            gate = self.gate
+            self.fake.script["ask"] = lambda spec: (gate.wait(10), {"reading": default_reading(spec["request"])})[1]
+
+    def start_call(self, window):
+        """체크 → `보완하기` 한 번 → AI 에게 부탁하는 중(`ask` 가 불려 열려 있는 동안)까지."""
+        card = self.turn_on(window)
+        card.run.click()
+        board = window.state.assist
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: self.calls("ask") == ["ask"] and (board.work or {}).get("what") == "ask", 10), "AI 에게 부탁하는 중이 되지 않았다")
+        self.settle(4)
+        return self.card(window)
+
+    def to_direct_result(self, window):
+        """체크 → `보완하기` 한 번 → 결과 단계(요약이 끝날 때까지) — 직접 길은 붙여 넣기도 `답 읽기` 도 없다."""
+        card = self.turn_on(window)
+        card.run.click()
+        self.wait_phase(window, "result")
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: self.summary_state(window) != "working", 10), "합친 글 요약이 끝나지 않았다")
+        self.settle(4)
+        return self.card(window)
+
+    def editor_text(self, window):
+        return self.ui(window).editor.toPlainText()
+
+    def wait_idle(self, window):
+        board = window.state.assist
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: not board.runner.running(av.RUN_KEY), 5), "도는 호출이 끝나지 않았다")
+        self.settle(6)
+
+
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class DirectRoadTest(DirectBase):
+    def test_one_click_goes_from_the_button_to_the_result_with_one_request_one_call_and_no_copy_step(self):
+        window = self.drafted()
+        text = self.editor_text(window)
+        card = self.to_direct_result(window)
+        self.assertEqual(self.calls("prepare", "ask", "read", "recheck"), ["prepare", "ask"], "한 번 눌렀다 — 요청서 한 번·AI 한 번이고 복사도 읽기도 없다")
+        self.assertIsNot(self.fake.last("ask").thread, threading.current_thread(), "AI 는 작업 스레드에서만 부른다")
+        self.assertFalse(self.shown(card.copy_box, window), "직접 길에는 복사 단계가 없다")
+        self.assertTrue(self.shown(card.result_box, window))
+        self.assertTrue(card.use_button.isEnabled())
+        self.assertEqual(self.copied, [], "클립보드는 건드리지 않는다")
+        self.assertEqual(self.editor_text(window), text, "결과는 `이대로 사용` 을 누르기 전까지 글에 들어가지 않는다")
+        self.assertFalse(window._assist_timer.isActive(), "결과가 뜨면 진행 틱은 꺼진다")
+
+    def test_the_whole_direct_road_runs_from_the_card_use_writes_the_text_and_undo_restores_it(self):
+        window = self.drafted()
+        text = self.editor_text(window)
+        card = self.turn_on(window)
+        card.ask.setPlainText("표를 더해 주세요")
+        self.settle(4)
+        card.run.click()
+        self.wait_phase(window, "result")
+        self.assertEqual(self.fake.last("prepare").spec["ask"], "표를 더해 주세요", "프롬프트는 요청서를 만들 때 한 번 실린다")
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: self.summary_state(window) != "working", 10))
+        self.settle(4)
+        self.card(window).use_button.click()
+        self.wait_applied(window)
+        self.assertIn(ADDED, self.editor_text(window))
+        self.assertEqual(self.calls("ask"), ["ask"], "적용은 AI 를 다시 부르지 않는다")
+        self.card(window).undo_button.click()
+        self.settle(6)
+        self.assertEqual((self.editor_text(window), self.calls("ask")), (text, ["ask"]))
+
+    def test_the_calling_line_counts_one_second_per_tick_and_the_one_single_shot_timer_is_on_only_during_the_call(self):
+        window = self.drafted()
+        timer = window._assist_timer
+        self.assertTrue(timer.isSingleShot())
+        self.assertEqual(timer.interval(), 1000, "1초 단발 틱")
+        self.assertFalse(timer.isActive(), "부르는 중이 아니면 꺼져 있다")
+        timer.setInterval(600000)                                                    # 시험 동안 진짜 틱이 끼어들지 않게 — 틱은 아래에서 한 번씩 직접 울린다
+        self.hold()
+        card = self.start_call(window)
+        self.assertTrue(self.shown(card.working_box, window))
+        self.assertEqual(card.working_text.plain_text(), T["assist_calling"].format(seconds=0))
+        self.assertEqual(card.working_cancel.text(), T["assist_cancel"])
+        self.assertTrue(timer.isActive(), "AI 에게 부탁하는 동안에만 켜진다")
+        for seconds in (1, 2, 3):
+            timer.timeout.emit()
+            self.settle(2)
+            self.assertEqual(self.card(window).working_text.plain_text(), T["assist_calling"].format(seconds=seconds))
+        self.assertEqual(self.calls("prepare", "ask"), ["prepare", "ask"], "틱은 아무것도 부르지 않는다")
+        self.gate.set()
+        self.wait_phase(window, "result")
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: self.summary_state(window) != "working", 10))
+        self.settle(4)
+        self.assertFalse(timer.isActive(), "답이 오면 꺼진다")
+        before = window.state.assist.view()
+        timer.timeout.emit()                                                         # 지나간 틱 하나 — 아무 일도 없다
+        self.settle(2)
+        self.assertEqual(window.state.assist.view(), before)
+
+    def test_a_real_tick_of_the_timer_adds_one_second_to_the_calling_line(self):
+        window = self.drafted()
+        window._assist_timer.setInterval(20)
+        self.hold()
+        card = self.start_call(window)
+        board = window.state.assist
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: (board.work or {}).get("seconds", 0) >= 2, 10), "진짜 타이머가 한 번에 한 초씩 올린다")
+        self.settle(4)
+        prefix = T["assist_calling"].split("{seconds}")[0]
+        self.assertTrue(self.card(window).working_text.plain_text().startswith(prefix))
+        self.assertNotEqual(self.card(window).working_text.plain_text(), T["assist_calling"].format(seconds=0))
+        self.assertEqual(self.calls("prepare", "ask"), ["prepare", "ask"], "틱은 아무것도 부르지 않는다")
+        self.gate.set()
+        self.wait_phase(window, "result")
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: not window._assist_timer.isActive(), 3), "답이 오면 꺼진다")
+
+    def test_the_timer_is_off_in_every_other_step_and_a_stray_tick_changes_nothing(self):
+        window = self.drafted()
+        timer = window._assist_timer
+        board = window.state.assist
+        card = self.turn_on(window)
+        before = board.view()
+        self.assertFalse(timer.isActive())
+        timer.timeout.emit()
+        self.settle(2)
+        self.assertEqual(board.view(), before, "준비 단계의 틱은 아무것도 바꾸지 않는다")
+        card = self.to_direct_result(window)
+        self.assertFalse(timer.isActive())
+        before = board.view()
+        timer.timeout.emit()
+        self.settle(2)
+        self.assertEqual(board.view(), before, "결과 단계의 틱도 아무것도 바꾸지 않는다")
+        self.assertEqual(self.calls("prepare", "ask"), ["prepare", "ask"])
+
+    def test_cancel_in_the_call_goes_back_to_ready_with_the_cancel_sentence_and_the_text_unchanged(self):
+        window = self.drafted()
+        text = self.editor_text(window)
+        self.hold()
+        card = self.start_call(window)
+        card.working_cancel.click()
+        self.wait_phase(window, "ready")
+        card = self.card(window)
+        self.assertEqual(self.notice_texts(window), [SENTENCES["cancelled"]["text"]], "취소하면 한 줄로 알린다")
+        self.assertTrue(self.shown(card.run_box, window))
+        self.assertFalse(self.shown(card.working_box, window))
+        self.assertFalse(window._assist_timer.isActive())
+        self.wait_idle(window)                                                       # 문을 열지 않았다 — 취소 신호가 도는 호출에 닿아 스스로 끝난다
+        board = window.state.assist
+        self.assertEqual((self.calls("ask"), board.phase, self.editor_text(window), board.rounds_made()), (["ask"], "ready", text, 0))
+
+    def test_after_the_cancel_the_focus_stays_in_the_card_on_a_visible_enabled_spot_and_never_on_the_vanished_cancel_button(self):
+        """`취소` 단추가 사라지면 포커스는 카드 안의 보이고 켜진 곳으로 간다 — 늘 `보완하기` 가 먼저고, 취소한 호출이 아직 끝나지 않아 `보완하기` 가 잠깐 꺼져 있으면(같은 일감 이름으로 둘째 호출을 막는다) 프롬프트 칸이다.
+        호출이 끝난 뒤 `보완하기` 가 켜져도 포커스를 다시 빼앗지 않는다(그 사이 프롬프트를 치고 있을 수 있다)."""
+        window = self.drafted()
+        self.activate(window)
+        self.assertTrue(window.isActiveWindow())
+        self.hold()
+        card = self.start_call(window)
+        card.working_cancel.setFocus(Qt.OtherFocusReason)
+        self.assertIs(QApplication.focusWidget(), card.working_cancel)
+        card.working_cancel.click()
+        focus = QApplication.focusWidget()
+        self.assertIsNotNone(focus, "포커스를 잃지 않는다")
+        self.assertIn(focus.property("focus_key"), ("assist-run", "assist-ask"))
+        self.assertTrue(focus.isVisible() and focus.isEnabled(), "보이고 켜진 칸이다")
+        self.assertFalse(self.shown(card.working_cancel, window), "`취소` 단추는 사라졌다")
+        self.wait_phase(window, "ready")
+        self.wait_idle(window)
+        self.assertTrue(self.card(window).run.isEnabled(), "취소한 호출이 끝나면 `보완하기` 가 다시 켜진다")
+        self.assertIs(QApplication.focusWidget(), focus, "그 뒤에 포커스를 빼앗지 않는다")
+
+    def test_a_late_answer_after_cancel_changes_nothing_even_when_the_provider_ignores_the_cancel_signal(self):
+        window = self.drafted()
+        text = self.editor_text(window)
+        self.hold(honor_cancel=False)
+        card = self.start_call(window)
+        card.working_cancel.click()
+        self.wait_phase(window, "ready")
+        self.gate.set()                                                              # 늦게 온 답
+        self.wait_idle(window)
+        board = window.state.assist
+        self.assertEqual((board.phase, board.rounds_made(), self.editor_text(window), self.calls("ask")), ("ready", 0, text, ["ask"]))
+        self.assertFalse(self.shown(self.card(window).result_box, window))
+
+    def test_unchecking_in_the_call_drops_the_late_answer_and_checking_again_starts_over_without_asking(self):
+        window = self.drafted()
+        text = self.editor_text(window)
+        self.hold(honor_cancel=False)
+        card = self.start_call(window)
+        card.check.click()
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: not window.state.assist.prefs["on"], 5))
+        self.settle(4)
+        self.assertEqual(window.state.assist.step(), "off")
+        self.assertFalse(window._assist_timer.isActive(), "해제하면 진행 틱도 꺼진다")
+        self.gate.set()                                                              # 늦게 온 답
+        self.wait_idle(window)
+        self.assertEqual((window.state.assist.step(), self.editor_text(window)), ("off", text))
+        self.card(window).check.click()
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: window.state.assist.prefs["on"], 5))
+        self.settle(4)
+        self.assertEqual((window.state.assist.phase, self.calls("ask")), ("ready", ["ask"]), "다시 켜면 처음부터이고 AI 는 부르지 않는다")
+
+    def test_the_before_call_hook_runs_once_per_click_just_before_the_call(self):
+        window = self.drafted()
+        board = window.state.assist
+        order = []
+        board._assist_before_call = lambda: order.append(self.calls("ask")) or True
+        self.to_direct_result(window)
+        self.assertEqual(order, [[]], "호출 직전에 정확히 한 번 — 그때까지 `ask` 는 불리지 않았다")
+        self.assertEqual(self.calls("ask"), ["ask"])
+
+    def test_when_the_before_call_hook_says_no_the_call_is_not_made_and_the_card_is_back_at_ready(self):
+        window = self.drafted()
+        text = self.editor_text(window)
+        order = []
+        window.state.assist._assist_before_call = lambda: order.append(1) or False
+        card = self.turn_on(window)
+        card.run.click()
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: bool(order), 10))
+        self.wait_phase(window, "ready")
+        self.assertEqual(self.calls("prepare", "ask"), ["prepare"], "요청서는 만들었지만 AI 는 부르지 않았다")
+        self.assertEqual(order, [1])
+        card = self.card(window)
+        self.assertTrue(self.shown(card.run_box, window))
+        self.assertTrue(card.run.isEnabled())
+        self.assertFalse(self.shown(card.working_box, window))
+        self.assertFalse(self.shown(card.copy_box, window))
+        self.assertEqual(self.editor_text(window), text)
+        self.assertFalse(window._assist_timer.isActive())
+
+
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class DirectLadderTest(DirectBase):
+    @staticmethod
+    def readable(mode):
+        """결과 단계로 가는 세 모드(`ok`·`truncated`·`blocked`)의 읽기 결과 — 끝 표시가 없는 제안·막힌 제안은 고를 수 없다."""
+        first = make_piece(1, am.PIECE_LENGTH, "", ("첫째 제안 문단입니다.",)), make_item(1, "분량 채우기", preview=("첫째 제안 문단입니다.",))
+        second = make_piece(2, am.PIECE_LENGTH, "", ("둘째 제안 문단입니다.",)), make_item(2, "문단 더하기", preview=("둘째 제안 문단입니다.",))
+        if mode == "truncated":
+            second = second[0], make_item(2, "문단 더하기", selectable=False, blocked_text="끝 표시가 없어 참고용으로만 볼 수 있어요", preview=("둘째 제안 문단입니다.",))
+            return reading_of(first, second, notes=("보완 2 은 끝 표시가 없어 참고용으로만 보여 드려요(글에 넣을 수 없어요).",))
+        if mode == "blocked":
+            first = first[0], make_item(1, "분량 채우기", verdict="block", selectable=False, blocked_text="이 제안은 글에 넣을 수 없어요", reasons=("이 제안은 글에 넣을 수 없어요",))
+        return reading_of(first, second)
+
+    def test_the_twelve_modes_each_show_their_sentence_and_next_actions_on_the_screen_and_the_text_stays(self):
+        self.assertEqual(tuple(LADDER), FAKE_MODES, "표가 공급자의 열두 모드와 같은 순서·같은 이름이다")
+        window = self.drafted()
+        text = self.editor_text(window)
+        board = window.state.assist
+        self.turn_on(window)
+        asked = 0
+        for mode, (step, code, keys) in LADDER.items():
+            with self.subTest(mode=mode):
+                if step == "failed":
+                    vm = aa.message_vm(messages.message(code))
+                    self.fake.script["ask"] = lambda spec, vm=vm: {"message": vm}
+                else:
+                    reading = self.readable(mode)
+                    self.fake.script["ask"] = lambda spec, reading=reading: {"reading": reading}
+                self.card(window).run.click()
+                self.wait_phase(window, step)
+                asked += 1
+                self.assertEqual(self.calls("ask"), ["ask"] * asked, "단추 한 번 = 호출 한 번")
+                self.assertEqual((self.editor_text(window), self.copied), (text, []), "글은 한 글자도 안 바뀌고 클립보드도 그대로다")
+                card = self.card(window)
+                if step == "failed":
+                    self.assertTrue(self.shown(card.failed_box, window))
+                    self.assertEqual(card.failed_text.plain_text(), messages.message(code).text, "문장은 `assist/messages.py` 의 것 그대로")
+                    self.assertEqual([button.property("focus_key") for button in card.fail_buttons], ["assist-fail-act:" + key for key in keys])
+                    self.assertEqual([button.text() for button in card.fail_buttons], [board.labels[key] for key in keys])
+                    self.assertTrue(all(self.shown(button, window) and button.isEnabled() for button in card.fail_buttons))
+                    card.fail_buttons[-1].click()                                    # `직접 고치기` — 실패 문장은 닫히고 처음 상태로
+                    self.wait_phase(window, "ready")
+                    self.assertTrue(self.shown(self.card(window).run_box, window), "닫힌 뒤에는 `보완하기` 를 다시 누를 수 있다")
+                    self.assertFalse(self.shown(self.card(window).failed_box, window))
+                else:
+                    self.assertTrue(ui_offscreen.wait_until(self.app, lambda: self.summary_state(window) != "working", 10))
+                    self.settle(4)
+                    card = self.card(window)
+                    boxes = [card._pick_boxes[item["number"]] for item in board.view()["result"]["items"]]
+                    states = [(box.isEnabled(), box.isChecked()) for box in boxes]
+                    expected = {"ok": [(True, True), (True, True)], "truncated": [(True, True), (False, False)], "blocked": [(False, False), (True, True)]}[mode]
+                    self.assertEqual(states, expected)
+                    card.result_undo.click()                                         # 결과 버리기 — 처음 상태로
+                    self.wait_phase(window, "ready")
+        self.assertEqual((self.editor_text(window), self.copied), (text, []))
+
+    def test_after_a_failure_the_copy_button_opens_the_copy_step_and_asks_nothing_more(self):
+        window = self.drafted()
+        board = window.state.assist
+        card = self.turn_on(window)
+        vm = aa.message_vm(messages.message(LADDER["quota"][1]))
+        self.fake.script["ask"] = lambda spec: {"message": vm}
+        card.run.click()
+        self.wait_phase(window, "failed")
+        card = self.card(window)
+        self.assertEqual(card.fail_buttons[0].property("focus_key"), "assist-fail-act:copy")
+        card.fail_buttons[0].click()
+        self.wait_phase(window, "copy")
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: len(self.copied) == 1, 5), "`복사` 단추의 일 — 보내기 직전 점검 뒤 클립보드에 한 번")
+        self.assertEqual(self.calls("ask"), ["ask"], "복사 길은 AI 를 다시 부르지 않는다")
+        self.assertTrue(self.shown(self.card(window).copy_box, window))
+        self.card(window).copy_cancel.click()
+        self.wait_phase(window, "ready")
+        self.assertEqual((self.calls("ask"), len(self.copied)), (["ask"], 1))
+
+    def test_the_direct_edit_button_puts_the_focus_in_the_editor_and_closes_the_failure(self):
+        window = self.drafted()
+        self.activate(window)
+        self.assertTrue(window.isActiveWindow())
+        card = self.turn_on(window)
+        vm = aa.message_vm(messages.message(LADDER["quota"][1]))
+        self.fake.script["ask"] = lambda spec: {"message": vm}
+        card.run.click()
+        self.wait_phase(window, "failed")
+        card = self.card(window)
+        card.fail_buttons[-1].setFocus(Qt.OtherFocusReason)
+        card.fail_buttons[-1].click()
+        self.wait_phase(window, "ready")
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: QApplication.focusWidget() is self.ui(window).editor, 3), "`직접 고치기` 는 편집기로 포커스를 옮긴다")
+        self.assertFalse(self.shown(self.card(window).failed_box, window))
 
 
 if __name__ == "__main__":
