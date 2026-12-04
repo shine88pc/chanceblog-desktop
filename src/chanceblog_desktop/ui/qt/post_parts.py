@@ -38,6 +38,11 @@ class PostRow(UI.Pressable):
             layout.addWidget(UI.label(row["meta"], "caption", wrap=True))
         for line in row["status_lines"]:
             layout.addWidget(UI.label(line, "small", wrap=True))
+        self.next_label = None
+        if row.get("next_line"):                                                  # 상태 줄 옆의 '다음 할 일: …' 한 구절(FLOW — 표 `flow_rules.ROWS` 에서)
+            self.next_label = UI.label(row["next_line"], "small", wrap=True)
+            self.next_label.setProperty("post_part", "next")
+            layout.addWidget(self.next_label)
         if row["open"] is None:
             self.setFocusPolicy(Qt.NoFocus)                                       # 읽을 수 없는 글은 열지 않는다 — 눌림도 포커스도 없다
             self.setCursor(Qt.ArrowCursor)

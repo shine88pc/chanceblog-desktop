@@ -23,6 +23,7 @@ class HistoryUi:
         self.reload_button = self.order_button = self.list_card = self.log_card = self.log_toggle = self.log_retry = self.more_button = self.empty_card = None
         self.rows = {}
         self.copy_buttons = {}
+        self.open_buttons = {}                                       # 줄마다 `글 열기`(FLOW U-16)
 
 
 def _diagnostics(text):
@@ -44,12 +45,21 @@ def _loading_card(vm_loading):
 
 
 def history_row(shell, row, ui):
-    """발행 기록 한 줄 — 제목·`플랫폼 · 상태 · 때`·기록한 주소와 `주소 복사`(클립보드뿐). 눌러서 가는 곳은 없다(읽기 전용)."""
+    """발행 기록 한 줄 — 제목·`글 열기`·`플랫폼 · 상태 · 때`·기록한 주소와 `주소 복사`(클립보드뿐). 이 화면은 읽기 전용이다 — `글 열기` 는 글 검토에서 그 글의 상세를 여는 길일 뿐 쓰는 단추가 아니다(FLOW U-16)."""
     frame, inner = UI.Card((K.SPACE["3"], K.SPACE["2"], K.SPACE["3"], K.SPACE["2"]), kind="plain")
     inner.setSpacing(K.SPACE["1"])
     frame.setAccessibleName(row["a11y"])
     frame.setProperty("history_key", row["key"])
-    inner.addWidget(UI.label(row["title"], "h3", wrap=True))
+    head = QHBoxLayout()
+    head.setSpacing(K.SPACE["2"])
+    head.addWidget(UI.label(row["title"], "h3", wrap=True), 1)
+    opener = row["open"]
+    open_button = UI.Button("secondary", opener["text"], accessible=opener["a11y"], size="sm", focus_key=opener["focus_key"])
+    open_button.setEnabled(bool(opener["enabled"]))
+    open_button.clicked.connect(lambda _=False, key=row["key"]: shell.history_open_post(key))
+    head.addWidget(open_button, 0, Qt.AlignTop)
+    inner.addLayout(head)
+    ui.open_buttons[row["key"]] = open_button
     inner.addWidget(UI.label(row["meta"], "caption", wrap=True))
     if row["url"]:
         line = QHBoxLayout()

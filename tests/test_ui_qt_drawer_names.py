@@ -1,12 +1,12 @@
 """긴 별명이 세 서랍(홈 주제 상세·새 Seed·Seed 상세)을 넘치게 하지 않는지 — BLOGSEL-2 독립 검증 Q2-1(필수)의 PySide6 시험(창을 화면에 띄우지 않고 offscreen). **PySide6 가 없으면 통째로 건너뛴다**(CI 에는 PySide6 가 없다).
 
-왜: 서랍은 폭이 늘 420 인데 별명이 길면(한글 열 자부터 홈 서랍, 스물다섯 자부터 Seed 서랍) 내용의 최소 폭이 서랍 안쪽 폭보다 넓어져 오른쪽 열·`{이름} 초안` 단추·닫기(X)가 잘렸다.
+왜: 서랍은 폭이 늘 420 인데 별명이 길면(한글 열 자부터 홈 서랍, 스물다섯 자부터 Seed 서랍) 내용의 최소 폭이 서랍 안쪽 폭보다 넓어져 오른쪽 열·`{이름} 초안` 단추·닫기(X)가 잘렸다(그때 홈 서랍에는 그 단추가 있었다 — FLOW U-10, D-1088 이 홈 서랍의 단추를 닫기와 별명이 없는 `이 주제로 초안 만들기` 하나로 바꿨다).
 **자동 잘림 점검(`find_clipping`·`find_squeezed`)은 서랍 안의 이런 가로 넘침을 못 본다** — 서랍의 안쪽 스크롤 영역이 가로 줄을 감추고 위젯만 더 넓어지기 때문이다. 이 시험이 그 틈을 메운다:
-서랍 안쪽 내용의 폭(최소 폭 포함)이 보이는 폭 안이고, 보이는 모든 부품(닫기·초안 단추·칩·배지)의 오른쪽 끝도 보이는 폭 안이다.
+서랍 안쪽 내용의 폭(최소 폭 포함)이 보이는 폭 안이고, 보이는 모든 부품(닫기·만들기 단추·칩·배지)의 오른쪽 끝도 보이는 폭 안이다.
 
 지키는 것:
-  1) 별명이 한도(30자) 가득이어도(같은 이름 둘로 가른 이름 포함) 세 서랍의 내용이 서랍보다 넓지 않고 닫기·초안 단추·칩이 모두 보인다 — 두 창 크기(1366×768·900×560)에서.
-  2) 줄인 이름은 전체 이름이 툴팁·접근 이름이다(홈 서랍의 배지·`{이름} 초안` 단추·Seed 서랍의 칩) — 이름을 안 줄이면 툴팁이 따로 없다.
+  1) 별명이 한도(30자) 가득이어도(같은 이름 둘로 가른 이름 포함) 세 서랍의 내용이 서랍보다 넓지 않고 닫기·만들기 단추·칩이 모두 보인다 — 두 창 크기(1366×768·900×560)에서.
+  2) 줄인 이름은 전체 이름이 툴팁·접근 이름이다(홈 서랍의 배지·Seed 서랍의 칩) — 이름을 안 줄이면 툴팁이 따로 없다. 홈 서랍의 `이 주제로 초안 만들기` 단추는 별명을 싣지 않는다(글·접근 이름이 늘 같다).
 """
 import sys
 import unittest
@@ -20,6 +20,7 @@ from test_ui_qt_candidates import Base as CandidatesBase  # noqa: E402,I001
 from test_ui_qt_seeds import HAVE, Base  # noqa: E402,I001
 
 from chanceblog_desktop.ui.core import channel_names as cn  # noqa: E402
+from chanceblog_desktop.ui.core.text import T  # noqa: E402
 
 if HAVE:
     import ui_offscreen
@@ -28,6 +29,11 @@ if HAVE:
 LONG30 = ("가나다라마바사아자차카타파하" * 3)[:30]                                              # 한도(30자) 가득한 별명
 LONG30_B = ("나다라마바사아자차카타파하가" * 3)[:30]
 SIZES = ((1366, 768), (900, 560))
+
+
+def make_button(body):
+    """홈 서랍의 `이 주제로 초안 만들기` 단추 — 포커스 열쇠 `drawer-make`(FLOW U-10, D-1088). 서랍의 단추는 닫기와 이것 하나다."""
+    return next(button for button in body.findChildren(QAbstractButton) if button.property("focus_key") == "drawer-make")
 
 
 def assert_content_fits(case, holder, label):
@@ -64,6 +70,9 @@ class LongAliasDrawersTest(Base):
         return window
 
     def test_the_home_topic_drawer_stays_inside_the_drawer_for_a_thirty_character_alias_and_the_cut_names_carry_the_full_name(self):
+        """의도적 갱신(FLOW U-10, D-1088): 옛 시험은 서랍의 `{이름} 초안` 단추를 찾아 줄인 단추 글의 전체 이름이 툴팁·접근 이름인지 봤다 — 그 단추는 없어졌고 서랍의 단추는 닫기와 별명이 없는 `이 주제로 초안 만들기` 하나다.
+        시험의 뜻(서른 자 별명에서도 서랍 안에 들고, 줄인 이름은 전체 이름이 툴팁·접근 이름이다)은 그대로다 — 서랍 안에 드는지는 `assert_fits` 가, 줄인 이름의 툴팁·접근 이름은 이름을 싣는 배지가,
+        만들기 단추는 이름이 길어져도 글·접근 이름·툴팁이 늘 같다는 것을 더해 본다."""
         for size in SIZES:
             window = self.home_window(size)
             self.long_names()
@@ -72,21 +81,26 @@ class LongAliasDrawersTest(Base):
             window.open_drawer("rA1")
             self.assert_fits(window, f"홈 서랍 {size}")
             body = window.drawer.scroll.widget()
-            draft = next(button for button in body.findChildren(QAbstractButton) if button.text().endswith(" 초안"))
-            self.assertEqual((draft.toolTip(), draft.accessibleName()), (f"{LONG30} 초안", f"{LONG30} 초안"), "줄인 단추 글의 전체 이름이 툴팁·접근 이름이다")
-            self.assertLessEqual(len(draft.text()), cn.DRAWER_LIMIT + len(" 초안"))
+            make = make_button(body)
+            shown = window.state.drawer_view()["make"]
+            self.assertEqual((make.text(), make.accessibleName(), make.toolTip(), make.isEnabled()), (T["flow_drawer_make"], T["flow_drawer_make_a11y"], shown["tip"], shown["enabled"]), "만들기 단추에는 별명이 없다 — 이름이 길어도 글·접근 이름·툴팁이 같다")
+            self.assertTrue(make.shortcut().isEmpty())
             badge = next(widget for widget in body.findChildren(QWidget) if widget.property("badge") == "info")
-            self.assertEqual((badge.text(), badge.toolTip(), badge.accessibleName()), (cn.short_label("naver_a"), LONG30, LONG30))
+            self.assertEqual((badge.text(), badge.toolTip(), badge.accessibleName()), (cn.short_label("naver_a"), LONG30, LONG30), "줄인 배지 글의 전체 이름이 툴팁·접근 이름이다")
             window.close_drawer()
 
     def test_the_home_topic_drawer_has_no_tooltip_for_a_name_that_was_not_cut(self):
+        """의도적 갱신(FLOW U-10, D-1088): 옛 시험은 배지와 `{이름} 초안` 단추의 글·툴팁을 함께 봤다 — 그 단추는 없어졌으므로 이름을 싣는 곳은 배지 하나다. 줄이지 않은 이름에는 툴팁이 따로 없고(배지의 접근 이름은 이름 그대로),
+        만들기 단추의 툴팁은 별명이 아니라 단추의 안내 한 줄이다."""
         window = self.home_window(SIZES[0])
         window.open_drawer("rA1")
         self.assert_fits(window, "홈 서랍(기본 이름)")
         body = window.drawer.scroll.widget()
         badge = next(widget for widget in body.findChildren(QWidget) if widget.property("badge") == "info")
-        draft = next(button for button in body.findChildren(QAbstractButton) if button.text().endswith(" 초안"))
-        self.assertEqual((badge.text(), badge.toolTip(), draft.text(), draft.toolTip()), ("네이버 블로그 1", "", "네이버 블로그 1 초안", ""))
+        make = make_button(body)
+        self.assertEqual((badge.text(), badge.toolTip(), badge.accessibleName()), ("네이버 블로그 1", "", "네이버 블로그 1"))
+        self.assertEqual((make.text(), make.toolTip()), (T["flow_drawer_make"], window.state.drawer_view()["make"]["tip"]), "만들기 단추의 툴팁은 별명이 아니라 안내 한 줄이다")
+        self.assertNotIn("네이버 블로그 1", make.toolTip())
 
     def test_the_new_seed_drawer_stays_inside_the_drawer_for_thirty_character_aliases_and_the_chips_carry_the_full_name(self):
         for size in SIZES:
@@ -152,6 +166,7 @@ class SpecialCharactersTest(Base):
         self.assertEqual((badge.textFormat(), badge.text(), badge.accessibleName()), (Qt.PlainText, "<b>x</b> &lt;", "<b>x</b> &lt;"))
 
     def test_the_seed_drawer_chips_and_the_home_drawer_show_such_names_as_typed(self):
+        """의도적 갱신(FLOW U-10, D-1088): 홈 서랍 쪽은 옛 `{이름} 초안` 단추(글 `A&B 블로그 초안`·Alt 단축키 없음) 대신 이름을 싣는 배지(`A&B 블로그`)와, 이름이 없어 `&` 를 읽을 일이 없는 만들기 단추를 본다. Seed 서랍 칩 쪽은 그대로다."""
         window = self.make()
         self.names()
         window.render()
@@ -175,11 +190,11 @@ class SpecialCharactersTest(Base):
         window.open_drawer("rA1")
         self.settle(8)
         body = window.drawer.scroll.widget()
-        draft = next(button for button in body.findChildren(QAbstractButton) if button.text().endswith(" 초안"))
-        self.assertTrue(draft.shortcut().isEmpty())
-        self.assertEqual((draft.text().replace("&&", "&"), draft.accessibleName()), ("A&B 블로그 초안", "A&B 블로그 초안"))
+        make = make_button(body)
+        self.assertTrue(make.shortcut().isEmpty())
+        self.assertEqual((make.text(), make.accessibleName()), (T["flow_drawer_make"], T["flow_drawer_make_a11y"]), "만들기 단추에는 별명이 없어 `&` 를 읽을 일이 없다")
         badge = next(widget for widget in body.findChildren(QWidget) if widget.property("badge") == "info")
-        self.assertEqual(badge.text(), "A&B 블로그")
+        self.assertEqual((badge.text(), badge.accessibleName()), ("A&B 블로그", "A&B 블로그"), "배지는 별명을 입력한 그대로 보인다")
 
 
 @unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
