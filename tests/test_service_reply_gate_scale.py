@@ -14,7 +14,10 @@
      (실측: 같은 모양에서 벽시계 2.75초·CPU 0.06초 — 40배 넘게. 3.12 에서 `#newline` 한 칸이 벽시계 8.77초로 한도를 넘어 빨갰는데 같은 모양을 다시 재니 CPU 시간은 0.06~0.08초였다 — 100배가 넘는다.
      144개 모양 가운데 CPU 시간이 가장 큰 것(`U+0F73`)도 0.6초 안팎이었다). `check_ai_reply` 는 잠자기도 입출력도 없는 순수 계산이라 CPU 시간이 곧 일의 양이다.
      한계: CPU 시간은 잠자기·입출력 기다림을 못 잰다 — 이 함수에는 그런 것이 없어 지금은 문제가 아니고, 생기면 이 시간 칸으로는 그 멈춤을 못 잡는다. 윈도의 CPU 시간 눈금은 약 16밀리초라 짧은 호출은 0.0 으로 읽히기도 하지만 한도 비교에는 문제가 없다.
+     동작 시험(WIP13): 잠자는 가짜 관문은 0.1초 미만(상한 — 벽시계로 돌아가면 빨강), CPU 를 태우는 가짜 관문은 0.02초 이상(하한 — 타이머가 늘 0 이면 빨강)으로 재져야 한다.
+     글자 못은 `timed` 안 주석에 옛 시계 이름을 적기만 해도 틀리게 빨개진다 — 그 안 주석에는 적지 않는다.
 """
+import inspect
 import sys
 import time
 import unittest
@@ -62,6 +65,27 @@ def timed(reply, **kw):
 
 class PathologicalInputsTest(unittest.TestCase):
     def test_every_shape_at_the_body_limit_finishes_fast_with_a_verdict(self):
+        source = inspect.getsource(timed)                                       # 머리 설명 7) — 시간 칸은 CPU 시간이다. 벽시계(perf_counter)로 되돌리면 느린 PC 에서 일이 늘지 않았는데도 거짓으로 빨개진다
+        self.assertIn("process_time", source, "timed() 가 CPU 시간(time.process_time)으로 재지 않는다 — 머리 설명 7)")
+        self.assertNotIn("perf_counter", source, "timed() 가 벽시계(perf_counter)로 돌아갔다 — 머리 설명 7)")
+        original = reply_gate.check_ai_reply                                      # 글자 못에 더해 동작으로도 본다(S6-4) — 잠자기만 하는 가짜 관문을 재면 CPU 시간 칸은 0 에 가깝고 벽시계·`time.monotonic()` 이면 0.2초 가까이 나온다
+        reply_gate.check_ai_reply = lambda reply, **kw: time.sleep(0.2)
+        try:
+            slept, _ = timed("x")
+        finally:
+            reply_gate.check_ai_reply = original
+        self.assertLess(slept, 0.1, "timed() 가 CPU 시간이 아니라 벽시계로 잰다(잠자기 0.2초가 재졌다) — 머리 설명 7)")
+
+        def burn(reply, **kw):                                                # 하한(WIP13 Q7-4) — CPU 를 태우는 가짜 관문은 CPU 시간으로 0.05초 이상 재져야 한다. 태우는 길이를 CPU 시간으로 정해 굶는 PC 에서도 같다
+            until = time.process_time() + 0.05
+            while time.process_time() < until:
+                pass
+        reply_gate.check_ai_reply = burn
+        try:
+            burned, _ = timed("x")
+        finally:
+            reply_gate.check_ai_reply = original
+        self.assertGreaterEqual(burned, 0.02, "timed() 가 CPU 를 태운 가짜 관문의 시간을 못 잰다(CPU 를 0.05초 태웠는데 0.02초 미만) — 시간 칸이 늘 0 이면 아래 시간 한도가 비어 모든 모양이 초록이 된다(Q7-4)")
         for name, reply in shapes(BODY).items():
             with self.subTest(shape=name):
                 self.assertLessEqual(len(reply), BODY)
