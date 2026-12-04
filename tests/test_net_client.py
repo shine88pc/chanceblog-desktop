@@ -122,7 +122,7 @@ class HostTableTest(unittest.TestCase):
         "update_check": ("github.com", ("GET", "GET"), ()),
         "pages_site": (SITE, ("GET",), None),
         "blogger_oauth": ("oauth2.googleapis.com", ("POST", "POST"), ()),
-        "blogger_read": ("www.googleapis.com", ("GET", "GET", "GET"), None),
+        "blogger_read": ("www.googleapis.com", ("GET", "GET", "GET", "GET"), None),      # 의도적 갱신(INPUTS-2 A, 결정 D-1123): 읽기 길 셋 → 넷(내 블로그 목록 GET 하나가 늘었다)
         "blogger_draft": ("www.googleapis.com", ("POST",), (("isDraft", "true"),)),
         "ai_assist": (AI_HOST, ("POST",), ()),                                           # AI-2a 의도적 갱신: 새 용도 한 줄(호스트 한 곳·POST 한 길·질의 없음)
     }
@@ -147,10 +147,12 @@ class HostTableTest(unittest.TestCase):
         self.assertLessEqual(len({endpoints.ENDPOINTS["update_check"].host} | set(endpoints.ENDPOINTS["update_check"].redirect_hosts)), 2, "업데이트 확인의 호스트는 최대 둘이다(설계서 3.6)")
 
     def test_the_blogger_routes_are_the_six_documented_shapes(self):
+        # 시험 이름의 '여섯' 은 BLOGGER 갈래의 수다 — 읽기 길 하나(`GET /blogger/v3/users/self/blogs`, 내 블로그 가져오기)는 INPUTS-2 A 가 더했다(운영자 확인 073 ①, 결정 D-1123): 이제 일곱 모양이다
         read = endpoints.ENDPOINTS["blogger_read"].routes
-        self.assertEqual([route.shown for route in read], ["/blogger/v3/blogs/<번호>", "/blogger/v3/blogs/<번호>/posts", "/blogger/v3/blogs/<번호>/posts/<번호>"])
+        self.assertEqual([route.shown for route in read], ["/blogger/v3/blogs/<번호>", "/blogger/v3/blogs/<번호>/posts", "/blogger/v3/blogs/<번호>/posts/<번호>", "/blogger/v3/users/self/blogs"])
         self.assertEqual(read[1].query, (("status", "DRAFT"), ("orderBy", "UPDATED"), ("maxResults", "5"), ("fetchBodies", "false"), ("view", "ADMIN")))
         self.assertEqual(read[2].query, (("view", "ADMIN"),))
+        self.assertEqual((read[3].path, read[3].query), ("/blogger/v3/users/self/blogs", ()), "넷째 길은 고정 길이고 질의가 없다")
         self.assertTrue(all(route.bearer and not route.max_body for route in read))
         site = endpoints.ENDPOINTS["pages_site"].routes[0]
         self.assertEqual([key for key, _value in site.query], ["cb"])
@@ -197,7 +199,8 @@ class HostTableTest(unittest.TestCase):
         "blogger_oauth": [("POST", "/token", "/token", (), False, FORM, 4096, False), ("POST", "/revoke", "/revoke", (), False, FORM, 4096, False)],
         "blogger_read": [("GET", f"/blogger/v3/blogs/{NUMBER}", "/blogger/v3/blogs/<번호>", (), True, "", 0, False),
                          ("GET", POSTS, "/blogger/v3/blogs/<번호>/posts", (("status", "DRAFT"), ("orderBy", "UPDATED"), ("maxResults", "5"), ("fetchBodies", "false"), ("view", "ADMIN")), True, "", 0, False),
-                         ("GET", f"{POSTS}/{NUMBER}", "/blogger/v3/blogs/<번호>/posts/<번호>", (("view", "ADMIN"),), True, "", 0, False)],
+                         ("GET", f"{POSTS}/{NUMBER}", "/blogger/v3/blogs/<번호>/posts/<번호>", (("view", "ADMIN"),), True, "", 0, False),
+                         ("GET", "/blogger/v3/users/self/blogs", "/blogger/v3/users/self/blogs", (), True, "", 0, False)],      # 의도적 갱신(INPUTS-2 A, 결정 D-1123): 넷째 읽기 길 — 질의·본문 없음, Bearer 있음
         "blogger_draft": [("POST", POSTS, "/blogger/v3/blogs/<번호>/posts", (("isDraft", "true"),), True, "application/json; charset=UTF-8", 1024 * 1024, False)],
         # AI-2a 의도적 갱신: 새 용도의 길 하나 — 모델 이름 표(무료 단계 안정 모델 다섯, 읽은 날 2026-12-03)의 `generateContent` 뿐·토큰(키) 허용·본문 64 KiB·내려받기 아님
         "ai_assist": [("POST", "/v1beta/models/(?:gemini\\-3\\.8\\-flash|gemini\\-3\\.6\\-flash|gemini\\-3\\.5\\-flash\\-lite|gemini\\-3\\.1\\-flash\\-lite|gemini\\-2\\.5\\-flash\\-lite):generateContent",
