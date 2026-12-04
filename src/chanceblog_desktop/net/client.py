@@ -32,7 +32,7 @@ from urllib.parse import parse_qsl, urljoin, urlsplit
 
 from .. import capabilities
 from . import parse as parsing
-from .endpoints import CONNECT_TIMEOUT, ENDPOINTS, IO_TIMEOUT, MAX_BEARER_CHARS, MAX_HEADER_BYTES, MAX_URL_CHARS, USER_AGENT_NAME, user_agent
+from .endpoints import CONNECT_TIMEOUT, ENDPOINTS, IO_TIMEOUT, KEY_HEADER_NAMES, MAX_BEARER_CHARS, MAX_HEADER_BYTES, MAX_URL_CHARS, USER_AGENT_NAME, user_agent
 from .errors import (REASON_ENCODING, REASON_HASH, REASON_HEADERS, REASON_LENGTH, REASON_REDIRECT, REASON_SHAPE, REASON_TOO_LARGE, NetError, code_for_status, counts_as_failure, from_exception, invalid,
                      program_error, status_error)
 from .usage import SESSION
@@ -242,7 +242,7 @@ class _Plan:
     method: str
     target: str                       # 요청 줄에 쓰는 길 + 질의
     body: object                      # bytes 또는 None
-    bearer: str
+    bearer: str = field(repr=False)   # 토큰·키 — `repr`(오류 문장·진단)에 새지 않게 뺀다(AI-2a)
     accept_encoding: str
     limit: int                        # 읽을 본문 상한(0 이면 상태만)
     accept: str                       # 표의 고정 Accept
@@ -323,7 +323,7 @@ def _plan(endpoint, method, url, body, bearer, accept_encoding, limit, *, downlo
             raise program_error(use, "body")
         body = bytes(body)
     if bearer:
-        if not route.bearer or not isinstance(bearer, str) or len(bearer) > MAX_BEARER_CHARS or _BEARER.fullmatch(bearer) is None:
+        if not route.bearer or not isinstance(bearer, str) or len(bearer) > MAX_BEARER_CHARS or _BEARER.fullmatch(bearer) is None or (route.key_header and route.key_header not in KEY_HEADER_NAMES):
             raise program_error(use, "bearer")
     else:
         bearer = ""
@@ -535,7 +535,7 @@ class NetClient:
         if plan.body is not None:
             headers += [("Content-Type", plan.route.content_type), ("Content-Length", str(len(plan.body)))]
         if plan.bearer:
-            headers.append(("Authorization", "Bearer " + plan.bearer))
+            headers.append((plan.route.key_header, plan.bearer) if plan.route.key_header else ("Authorization", "Bearer " + plan.bearer))      # 키 머리글이 있는 길(AI 보조)만 키를 그 머리글로 — 나머지는 한 바이트도 그대로
         if plan.cache_control:
             headers.append(("Cache-Control", plan.cache_control))
         return headers

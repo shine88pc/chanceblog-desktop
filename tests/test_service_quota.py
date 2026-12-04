@@ -406,7 +406,7 @@ class SwitchRulesTest(GuardCase):
         self.assertEqual(self.denied().code, "blocked")
 
     def test_a_fallback_provider_is_only_used_when_the_registry_names_it(self):
-        base = cn.PURPOSES["ai_assist"]
+        base = ss.old_gemini_purpose()                                           # 의도적 갱신(AI-2a): 실제 Gemini 는 장부·실패 닫힘이라 인증 확인 전에는 호출을 내주지 않는다 — 이 시험은 '일반 제공자' 규칙이라 바뀌기 전 모양으로 본다
         for fallbacks in ((), ("other",)):
             with self.subTest(fallbacks=fallbacks):
                 self.setUp()

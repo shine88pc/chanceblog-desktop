@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 import key_leak_support as leak  # noqa: E402
+import service_support as ss  # noqa: E402
 
 from chanceblog_desktop.service import connections as cn  # noqa: E402
 from chanceblog_desktop.ui.core import app_state, jobs, key_rules, keys, keys_view, services, settings_view  # noqa: E402
@@ -264,7 +265,7 @@ class TablesTest(unittest.TestCase):
                          "글자로 보이는 키 칸은 비밀이 아닌 아이디 넷뿐이다 — 늘리려면 키 등록 창의 '비밀 모양 거르기'(INPUTS-1 fix1 F4)부터 확인해요")
 
     def test_the_terms_pending_purposes_are_the_service_ones_that_never_call_before_the_terms_are_known(self):
-        pending = {key for key, spec in cn.PURPOSES.items() if any(item.fail_closed for item in spec.providers)}
+        pending = {key for key, spec in cn.PURPOSES.items() if any(item.fail_closed for item in spec.providers) and key != "ai_assist"}      # 의도적 갱신(AI-2a, D-1111): AI 보조(Gemini)도 Fail-Closed 지만(켜기 번호 전 필수: AI 보조를 이 표에 넣거나 같은 효력의 확인 시험으로 닫는다 — D-1112 ③) 그것은 '사용량·인증을 확인할 수 없으면 멈춘다' 일 뿐 '약관 확인 전 호출 금지' 가 아니다 — 약관 확인 전 용도 표에 넣으면 연결 시험 단추가 막힌다
         self.assertEqual(set(services.TERMS_PENDING), pending)
         self.assertEqual(services.TERMS_PENDING, ("naver_apihub",))
 
@@ -337,6 +338,7 @@ class CardTest(unittest.TestCase):
         self.assertEqual((full["enabled"], full["reason"]), (False, "이미지 공급자에 둘 수 있는 키 자리가 모두 찼어요. 바꾸려면 기존 키를 먼저 지워 주세요."))
 
     def test_a_row_shows_name_state_badge_with_text_priority_provider_last_success_and_last_error(self):
+        ss.use_old_gemini(self, screens=True)                                                       # 의도적 갱신(AI-2a, D-1112): 키가 여럿·예비가 있는 용도의 그릇이던 AI 보조를 이 시험 동안만 옛 모양으로 되돌린다(새 모양은 아래 `test_the_ai_…` 시험들이 따로 못박는다)
         env = Env()
         env.run(lambda **cb: env.controller.start_add("ai_assist", "gemini", "첫째", box_for("ai_assist"), False, **cb))
         env.run(lambda **cb: env.controller.start_add("ai_assist", "gemini", "둘째", box_for("ai_assist", OTHER), True, **cb))
@@ -368,6 +370,7 @@ class CardTest(unittest.TestCase):
         self.assertIn("보관소에서 이 키를 찾지 못했어요. 지우고 다시 등록해 주세요.", missing["lines"])
 
     def test_the_actions_of_a_row_follow_the_rules_of_its_service(self):
+        ss.use_old_gemini(self, screens=True)                                                       # 의도적 갱신(AI-2a, D-1112): 위와 같은 까닭 — 둘 이상 둘 수 있는 용도의 그릇
         env = Env()
         def keys_of(purpose, index=0):
             return [action["key"] for action in self.cards(env)[purpose]["rows"][index]["actions"]]
@@ -381,6 +384,7 @@ class CardTest(unittest.TestCase):
         self.assertEqual(keys_of("ai_assist", 0), ["test", "state:standby", "state:off", "up", "down", "rename", "delete"])
 
     def test_up_is_off_for_the_first_row_and_down_for_the_last_with_a_reason(self):
+        ss.use_old_gemini(self, screens=True)                                                       # 의도적 갱신(AI-2a, D-1112): 위와 같은 까닭 — 순서 단추는 항목이 둘 이상인 용도에만 있다
         env = Env()
         env.run(lambda **cb: env.controller.start_add("ai_assist", "gemini", "가", box_for("ai_assist"), False, **cb))
         env.run(lambda **cb: env.controller.start_add("ai_assist", "gemini", "나", box_for("ai_assist", OTHER), True, **cb))
@@ -389,6 +393,18 @@ class CardTest(unittest.TestCase):
         last = {action["key"]: action for action in rows[1]["actions"]}
         self.assertEqual((first["up"]["enabled"], first["up"]["reason"], first["down"]["enabled"]), (False, "이미 맨 위예요.", True))
         self.assertEqual((last["down"]["enabled"], last["down"]["reason"], last["up"]["enabled"]), (False, "이미 맨 아래예요.", True))
+
+    def test_the_ai_card_takes_one_key_and_has_no_standby_or_order_buttons_and_says_why_it_is_full(self):
+        """AI-2a(D-1112): AI 보조(Gemini)는 키 1개·전환 없음 — 한 줄에 시험·꺼짐·이름·지우기뿐이고, 자리가 차면 등록 단추가 까닭과 함께 꺼진다(옛 파일의 여러 줄을 읽고 지우는 것은 서비스 시험이 못박는다)."""
+        env = Env()
+        self.assertTrue(self.cards(env)["ai_assist"]["register"]["enabled"])
+        env.run(lambda **cb: env.controller.start_add("ai_assist", "gemini", "가", box_for("ai_assist"), False, **cb))
+        card = self.cards(env)["ai_assist"]
+        self.assertEqual([(row["name"], [action["key"] for action in row["actions"]]) for row in card["rows"]], [("가", ["test", "state:off", "rename", "delete"])])
+        self.assertEqual((card["register"]["enabled"], card["register"]["reason"]), (False, "AI 보조(선택)는 키를 1개까지만 둘 수 있어요. 바꾸려면 기존 키를 먼저 지워 주세요."))
+        shown = {card["key"]: card for group in env.state.settings_view()["groups"] for card in group["cards"]}["ai_assist"]
+        self.assertEqual(shown["policy"], T["policy_single"])
+        self.assertEqual(shown["choices"]["items"], ["사용", "꺼짐"])
 
     def test_every_action_has_a_name_that_says_what_and_for_which_key(self):
         env = Env()
@@ -495,12 +511,24 @@ class FlowTest(unittest.TestCase):
                 self.assertEqual((len(box), env.provider.writes), (0, []))
 
     def test_the_second_key_of_the_same_service_needs_the_terms_before_anything_starts(self):
+        ss.use_old_gemini(self, screens=True)                                                       # 의도적 갱신(AI-2a, D-1112): 둘째 키가 들어가는 용도의 그릇(실제 새 모양은 둘째 키를 자리가 찼다고 거절한다 — `test_the_ai_…`)
         env = Env(scenario="not_connected")
         env.run(lambda **cb: env.controller.start_add("ai_assist", "gemini", "가", box_for("ai_assist"), False, **cb))
         box = box_for("ai_assist", OTHER)
         self.assertEqual(env.controller.start_add("ai_assist", "gemini", "나", box, False), ("invalid", {"terms": "required"}))
         self.assertEqual((len(box), env.provider.writes), (0, ["add"]))
         self.assertEqual(env.run(lambda **cb: env.controller.start_add("ai_assist", "gemini", "나", box_for("ai_assist", OTHER), True, **cb))[1][0], "ok")
+
+    def test_the_ai_service_refuses_a_second_key_even_with_the_terms_and_nothing_starts(self):
+        """AI-2a(D-1112): AI 보조(Gemini)의 둘째 키는 약관 칸을 눌러도 '자리가 찼어요' 로 시작하기 전에 거절된다 — 통은 비워지고 제공자는 처음 한 번만 불렸다."""
+        env = Env(scenario="not_connected")
+        env.run(lambda **cb: env.controller.start_add("ai_assist", "gemini", "가", box_for("ai_assist"), False, **cb))
+        for terms, expected in ((False, {"provider": "full", "terms": "required"}), (True, {"provider": "full"})):
+            with self.subTest(terms=terms):
+                box = box_for("ai_assist", OTHER)
+                self.assertEqual(env.controller.start_add("ai_assist", "gemini", "나", box, terms), ("invalid", expected))
+                self.assertEqual((len(box), env.provider.writes), (0, ["add"]))
+        self.assertEqual([row.name for row in env.info("ai_assist").entries], ["가"])
 
     def test_a_different_provider_of_the_same_purpose_and_blogger_channels_ask_no_terms(self):
         env = Env(scenario="not_connected")
@@ -533,6 +561,7 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(len(env.info("image_provider").entries), 1)                            # 다시 읽은 값에 새 항목이 있다
 
     def test_remove_rename_state_move_and_test_each_work_and_leave_the_others_alone(self):
+        ss.use_old_gemini(self, screens=True)                                                       # 의도적 갱신(AI-2a, D-1112): 항목이 둘인 용도의 그릇
         env = Env()
         env.run(lambda **cb: env.controller.start_add("ai_assist", "gemini", "가", box_for("ai_assist"), False, **cb))
         env.run(lambda **cb: env.controller.start_add("ai_assist", "gemini", "나", box_for("ai_assist", OTHER), True, **cb))
@@ -772,6 +801,7 @@ class DraftTest(unittest.TestCase):
         self.assertEqual((draft.step, draft.alias), ("input", "내 별칭"))
 
     def test_the_same_alias_in_the_service_is_a_problem_before_anything_is_sent(self):
+        ss.use_old_gemini(self, screens=True)                                                       # 의도적 갱신(AI-2a, D-1112): 키가 하나 있어도 등록 창이 다시 열리는 용도의 그릇(새 모양은 자리가 차면 열리지 않는다 — `test_the_ai_…`)
         env, draft = self.draft("normal", "ai_assist")
         env.run(lambda **cb: env.controller.start_add("ai_assist", "gemini", "기본", box_for("ai_assist"), False, **cb))
         draft = env.controller.open_register("ai_assist")
@@ -790,6 +820,7 @@ class DraftTest(unittest.TestCase):
         self.assertTrue(vm["confirm"]["note"])
 
     def test_the_terms_box_is_needed_for_the_second_key_of_a_service_and_only_then(self):
+        ss.use_old_gemini(self, screens=True)                                                       # 의도적 갱신(AI-2a, D-1112): 둘째 키가 들어가는 용도의 그릇
         env, draft = self.draft("not_connected", "ai_assist")
         self.assertFalse(draft.needs_terms())
         env.run(lambda **cb: env.controller.start_add("ai_assist", "gemini", "가", box_for("ai_assist"), False, **cb))
@@ -802,6 +833,13 @@ class DraftTest(unittest.TestCase):
         draft.set_terms(True)
         self.assertTrue(draft.can_save())
         self.assertEqual(draft.vm()["confirm"]["terms"]["show"], True)
+
+    def test_the_ai_register_dialog_opens_without_a_terms_box_and_not_again_while_its_one_slot_is_taken(self):
+        """AI-2a(D-1112): 처음 등록은 약관 칸 없이 열리고, 키가 하나 들어가면 등록 창은 더 열리지 않는다(자리가 없다)."""
+        env, draft = self.draft("not_connected", "ai_assist")
+        self.assertEqual((draft.provider, draft.needs_terms(), draft.vm()["providers"]), ("gemini", False, []))
+        env.run(lambda **cb: env.controller.start_add("ai_assist", "gemini", "가", box_for("ai_assist"), False, **cb))
+        self.assertIsNone(env.controller.open_register("ai_assist"))
 
     def test_a_draft_knows_its_service_and_starts_as_not_handed_to_a_save(self):
         env, draft = self.draft()
@@ -963,13 +1001,11 @@ class SettingsViewTest(unittest.TestCase):
                 policies[card["key"]] = (card["policy"], old_card["policy"])
         self.assertEqual(policies["blogger"], (T["policy_never"], T["policy_never"]), "Blogger 는 전환이 없다(영문·한글이 다른 블로그 — D-775): 쓰는 카드도 읽기 카드도 같은 문장")
         self.assertEqual(policies["naver_searchad"], (T["policy_single"], "예비: 한도·일시 오류일 때만 다음 키로 넘어가요(용도당 최대 3개)"))
-        for same in ("naver_apihub", "image_provider", "ai_assist", "github_repo"):
-            self.assertEqual(policies[same][0], policies[same][1], same)                       # 이 넷은 둘이 같다(천장과 상한의 합이 같거나 안내가 없다)
+        self.assertEqual(policies["ai_assist"], (T["policy_single"], T["policy_never"]))      # 의도적 갱신(AI-2a, D-1112): AI 보조(Gemini)는 이제 키 1개·전환 없음 — 쓰는 카드는 '키는 1개만', 읽기 카드는 옛 파일의 천장(3)을 따르되 '넘어가지 않아요' (검색광고와 같은 짝)
+        for same in ("naver_apihub", "image_provider", "github_repo"):
+            self.assertEqual(policies[same][0], policies[same][1], same)                       # 이 셋은 둘이 같다(천장과 상한의 합이 같거나 안내가 없다)
         for key, (shown, _old) in policies.items():
-            if key == "ai_assist":
-                self.assertIn("최대 3개", shown)                                                  # 한 제공자(Gemini)가 3개까지다
-            else:
-                self.assertNotIn("최대 3개", shown, key)                                          # 'NAVER API HUB 를 뺀 모든 서비스에 3개' 라는 공통 규칙은 쓰지 않는다(운영자 정책)
+            self.assertNotIn("최대 3개", shown, key)                                              # 'NAVER API HUB 를 뺀 모든 서비스에 3개' 라는 공통 규칙은 쓰지 않는다(운영자 정책) — 의도적 갱신(AI-2a): 3개까지 두던 제공자는 이제 없다
 
     def test_the_last_result_is_shown_as_a_notice_with_its_level(self):
         env = Env(scenario="not_connected")

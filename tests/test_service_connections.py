@@ -228,9 +228,11 @@ class RegistryTest(Base):
         old = c.PURPOSES["naver_openapi"].providers[0]                            # 옛 용도의 정의는 그대로 남아 있다(옛 파일을 읽고 보여 주려고)
         self.assertEqual((old.key, old.rotation, old.windows()), ("", "limited", (c.Window("day", "day", 25000),)))
         self.assertEqual(ss.generic_registry()["naver_openapi"].providers[0].windows(), (c.Window("day", "day", 25000),))      # 시험용으로 되살린 옛 첫 용도도 같은 하루 창이다
-        for purpose in ("naver_searchad", "ai_assist"):
+        for purpose in ("naver_searchad",):                                         # 의도적 갱신(AI-2a, D-1111): AI 보조는 이제 창이 있다 — 아래에서 직접 적은 값으로 못박는다
             with self.subTest(purpose=purpose):
                 self.assertEqual(c.PURPOSES[purpose].providers[0].windows(), ())
+        gemini = c.PURPOSES["ai_assist"].providers[0]
+        self.assertEqual((gemini.key, gemini.rotation, gemini.windows()), ("gemini", "never", (c.Window("minute", "sliding", 2, 1), c.Window("day", "sliding", 20, 1440))))        # 시작값 1분 2회·최근 24시간(1,440분) 20회 — 운영자가 읽은 공식 한도의 절반 이하로 줄일 때만 바꾼다
         blogger = c.PURPOSES["blogger"].providers[0]                              # Blogger(D-775) — 항목마다 하루 30회·1분 6회를 앱이 스스로 두고, 영문·한글은 다른 블로그라서 항목끼리 넘어가지 않는다
         self.assertEqual((blogger.key, blogger.rotation, blogger.windows()), ("", "never", (c.Window("day", "day", 30), c.Window("minute", "sliding", 6, 1))))
 
