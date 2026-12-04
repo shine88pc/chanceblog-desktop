@@ -6,12 +6,13 @@
   2) 스위치가 꺼져 있으면 관문이 먼저 막아 접속·토큰 사용이 0건이다(첫 문장이 관문, 읽기는 로그인 스위치 하나면 열린다).
   3) 응답은 외부 데이터다 — 모양이 하나라도 틀리면 **목록 전체를 거절**한다(번호는 숫자 25자 이하·이름은 태그·제어 문자를 지운 비어 있지 않은 글·같은 번호가 둘이 아니다·`kind` 가 있으면 `blogger#blogList`).
   4) 화면에 보이는 이름은 80자·블로그는 50개까지(더 있으면 `more`)이고 앱이 쓰지 않는 필드는 읽지도 받아 두지도 않는다.
-  5) 오류는 카탈로그의 코드로 갈리고 서버의 오류 문장·토큰은 어디에도 없다.
+  5) 오류는 카탈로그의 코드로 갈리고 서버의 오류 문장·토큰은 어디에도 없다 — 오류의 연쇄(`__cause__`·`__context__`·메모·속성, `from None` 으로 가린 것까지)에도 토큰·서버 글이 없고 앞선 오류가 달리지 않는다(A-fix3).
 """
 import ast
 import dataclasses
 import json
 import sys
+import traceback
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -71,6 +72,22 @@ class World(unittest.TestCase):
         self.assertEqual(caught.exception.code, "NET_RESPONSE_INVALID")
         return caught.exception
 
+    def secrets(self):
+        """오류 연쇄 어디에도 없어야 하는 값 — 접근 토큰·클라이언트 값·갱신용 값(모두 조립한 `CANARY_` 글)."""
+        return ([self.token.reveal()] if self.token is not None else []) + [bs.CLIENT_ID, bs.CLIENT_SECRET, bs.REFRESH]
+
+    def assert_alone(self, error, label):
+        """오류 연쇄(A-fix3, 안전 S 검증자 R-6·변이 T13) — 앞선 오류를 하나도 달고 있지 않고(`__cause__` 없음·트레이스백에 찍히는 연쇄는 이 오류 하나) 연쇄 어디에도 비밀·서버 글(`CANARY` 로 시작하는 조립한 글)이 없다.
+        가려진 오류(`from None`)는 깨진 본문을 읽다 난 해석 오류뿐이어야 하고 그 안에도 비밀은 없다."""
+        self.assertIsNone(error.__cause__, f"{label}: __cause__ 가 달려 있다")
+        printed = "".join(traceback.format_exception(type(error), error, error.__traceback__))        # 파이썬이 이 오류를 찍을 때 나가는 글 그대로(연쇄 포함 — 로그·화면에 그대로 나갈 수 있는 글)
+        for needle in (*self.secrets(), "CANARY"):
+            self.assertNotIn(needle.lower(), printed.lower(), f"{label}: 파이썬이 찍는 트레이스백(연쇄 포함)에 비밀이나 서버 글이 있다")
+        self.assertEqual(bgs.visible_chain(error), [error], f"{label}: 트레이스백에 앞선 오류가 함께 찍힌다")
+        hidden = {type(item).__name__ for item in bgs.reachable_chain(error)} - {type(error).__name__}
+        self.assertLessEqual(hidden, bgs.HIDDEN_BODY_OK, f"{label}: 연쇄에 해석 오류 말고 다른 오류가 숨어 있다")
+        self.assertEqual(bgs.chain_problems(error, self.secrets(), ("CANARY",)), [], f"{label}: 연쇄 어딘가에 비밀이나 서버 글이 있다")
+
 
 def text_of(error):
     shown = error.rendered()
@@ -109,6 +126,7 @@ class RequestTest(World):
                          ("GET", "/blogger/v3/users/self/blogs", "/blogger/v3/users/self/blogs", (), True, "", 0, False))
         self.assertEqual((endpoint.host, len(endpoint.routes)), ("www.googleapis.com", 4), "새 호스트가 없다 — 같은 호스트의 길이 하나 늘었다")
         # 닫힌 목록으로 표 전체를 못박지 않는다(INPUTS-2 A-fix) — 합친 나무에서는 다른 갈래가 먼저 더한 용도(`ai_assist` 등)와 호스트가 있어도 참이어야 한다. 기존 다섯 용도의 호스트와 Blogger 용도의 이름만 이름으로 센다.
+        # 표 전체(용도·호스트·방법·이동 설정)를 닫힌 목록으로 못박는 곳은 `tests/test_net_client.py` 의 `HostTableTest` 다 — 용도를 더하는 갈래가 그 표를 줄마다 이유를 적어 고친다(여기는 합친 나무에서도 참인 것만 센다).
         before = {"update_check": "github.com", "pages_site": endpoints.ENDPOINTS["pages_site"].host, "blogger_oauth": "oauth2.googleapis.com", "blogger_read": "www.googleapis.com", "blogger_draft": "www.googleapis.com"}
         self.assertEqual({name: endpoints.ENDPOINTS[name].host for name in before}, before, "기존 다섯 용도의 호스트는 그대로다 — 새 호스트가 없다")
         self.assertEqual(sorted(name for name in endpoints.ENDPOINTS if name.startswith("blogger_")), ["blogger_draft", "blogger_oauth", "blogger_read"], "Blogger 용도는 셋뿐이다 — 새 용도가 없다")
@@ -270,6 +288,7 @@ class ShapeRefusalTest(World):
         "번호가 정수": {"items": [{"id": 5, "name": CANARY}]}, "이름이 정수": {"items": [{"id": "1", "name": 5, "x": CANARY}]}, "이름이 태그뿐": {"items": [{"id": "1", "name": "<b></b>", "x": CANARY}]},
         "같은 번호": {"items": [{"id": "1", "name": CANARY}, {"id": "1", "name": "y"}]},
     }
+    SHAPE_DETAIL = "^blogger_read:(object|kind|items|item|duplicate)$"             # 모양 거절의 세부 — 소스(`publish/blogger_blogs.py`)가 내는 낱말 다섯뿐(닫힌 집합 — 낱말 자리에 서버 글이 소문자로 실려도 걸린다)
     RAW = {
         "JSON 이 아닌 글": CANARY.encode("utf-8"), "끊긴 JSON": b'{"items": [' + CANARY.encode("utf-8"), "같은 키 둘": b'{"items": [], "items": ["' + CANARY.encode("utf-8") + b'"]}',
         "NaN": b'{"items": [NaN], "x": "' + CANARY.encode("utf-8") + b'"}', "깨진 글자": b'{"items": "' + CANARY.encode("utf-8") + bytes([0xFF]) + b'"}',
@@ -279,15 +298,16 @@ class ShapeRefusalTest(World):
         before = len(self.google.requests)
         error = self.refused(reply)
         self.assertEqual(len(self.google.requests) - before, 1, f"{label}: 요청은 한 건이다")
-        self.assertRegex(str(error.detail), pattern, f"{label}: 세부는 용도와 짧은 낱말뿐이다")
+        self.assertRegex(str(error.detail), pattern, f"{label}: 세부는 용도와 닫힌 낱말뿐이다")
         shown = " ".join([text_of(error), str(error), error.log_line()])
-        for needle in (CANARY, self.token.reveal()):
-            self.assertNotIn(needle, shown, f"{label}: 오류 글에 서버가 보낸 글이나 토큰이 있다")
+        for needle in (CANARY, CANARY[:6], self.token.reveal()):                  # 서버 글의 앞 여섯 글자만, 대소문자를 바꿔 실어도 찾는다(시험 Q 최종 Q122 — 변이 D14)
+            self.assertNotIn(needle.lower(), shown.lower(), f"{label}: 오류 글에 서버가 보낸 글(앞 여섯 글자·대소문자만 바뀐 것 포함)이나 토큰이 있다")
+        self.assert_alone(error, label)                                            # 글만이 아니라 연쇄(`__cause__`·`__context__`·`__notes__`·속성)도 본다(A-fix3, R-6)
 
     def test_each_shape_refusal_carries_no_server_text_and_no_token_and_a_one_word_detail(self):
         for label, body in self.SHAPES.items():
             with self.subTest(label):
-                self.check(label, bgs.raw_reply(json.dumps(body).encode("utf-8")), "^blogger_read:[a-z]{1,12}$")
+                self.check(label, bgs.raw_reply(json.dumps(body).encode("utf-8")), self.SHAPE_DETAIL)
         self.assertClean()
 
     def test_a_body_that_does_not_even_parse_is_refused_with_a_fixed_word_and_never_quoted(self):
@@ -337,6 +357,151 @@ class ErrorTest(World):
         with self.assertRaises(NetError) as caught:
             blogs.list_my_blogs(self.client, self.token)
         self.assertTrue(caught.exception.code.startswith("NET") or caught.exception.code.startswith("NETWORK"), caught.exception.code)
+
+
+class ErrorChainTest(World):
+    """오류 연쇄(A-fix3, 안전 S 검증자 R-6·변이 T13) — 앞의 시험들은 오류의 세부·`repr`·로그 한 줄·화면 문구만 봐서, 모양 거절 오류의 `__cause__` 에 인증 토큰을 실어도 모두 초록이었다.
+    여기서는 이 요청이 낼 수 있는 모든 실패의 오류에서 연쇄(`__cause__`·`__context__` — `from None` 으로 가린 것까지)·`__notes__`·오류 속성을 따라가며 토큰·클라이언트 값·갱신용 값·서버 글(`CANARY` 로 시작하는 조립한 글)이 없고 앞선 오류를 달고 있지 않음을 본다.
+    모양 거절은 `ShapeRefusalTest.check` 가 모든 경우(`SHAPES`·`RAW`)에 같은 도구로 보고, 여기서는 HTTP 실패 상태·이동 안내·끊김·너무 큰 답을 본다. 훑는 도구 자신은 `ChainWalkerTest` 가 점검한다(도구가 눈이 멀었다면 이 시험들은 아무 뜻이 없다)."""
+
+    def test_every_http_failure_stands_alone_with_nothing_secret_in_its_chain(self):
+        modes = ("status:401", "status:403:forbidden", "status:403:rateLimitExceeded", "status:403:dailyLimitExceeded", "status:403:accessNotConfigured", "status:404:notFound", "status:400:badRequest", "status:429", "status:500", "status:503")
+        for mode in modes:
+            self.fresh()
+            self.google.mode[bgs.MINE] = mode
+            with self.subTest(mode=mode), self.assertRaises(NetError) as caught:
+                blogs.list_my_blogs(self.client, self.token)
+            self.assert_alone(caught.exception, mode)
+        self.assertClean()
+
+    def test_a_redirect_a_dropped_connection_and_an_oversized_answer_stand_alone_too(self):
+        items = b",".join(b'{"id": "%d", "name": "x"}' % number for number in range(90000))
+        big = b'{"kind": "blogger#blogList", "items": [' + items + b"]}"
+        for label, reply in (("이동 안내", bs.Reply(302, headers=(("Location", "https://evil.example.test/steal"),))), ("끊김", bs.DISCONNECT), ("너무 큰 답", bgs.raw_reply(big))):
+            self.fresh()
+            self.google.push(bgs.MINE, reply)
+            with self.subTest(label), self.assertRaises(NetError) as caught:
+                blogs.list_my_blogs(self.client, self.token)
+            self.assert_alone(caught.exception, label)
+        self.assertClean()
+
+
+class GateChainTest(World):
+    switches = ()
+
+    def test_the_gate_refusal_stands_alone_with_nothing_in_its_chain(self):
+        with self.assertRaises(AppError) as caught:
+            blogs.list_my_blogs(self.client, None)
+        self.assertEqual(caught.exception.code, "NETWORK_DISABLED")
+        self.assert_alone(caught.exception, "관문")
+
+
+class ChainWalkerTest(unittest.TestCase):
+    """연쇄를 훑는 도구(`blogger_blogs_support.chain_problems`) 자신의 점검(A-fix3) — 비밀을 연쇄의 여러 자리에 일부러 실어 놓고 도구가 하나하나 찾아내는지, 깨끗한 연쇄와 허용한 가려진 해석 오류는 통과시키는지 본다.
+    도구가 눈이 멀었다면 '연쇄에 아무것도 없다' 는 시험들은 아무 뜻이 없다 — R-6 은 앞의 시험들이 연쇄를 아예 안 본 것이었다."""
+
+    TOKEN = "ya29." + "CANARY_" + "WALKER_" + "x" * 12
+    BODY = "CANARY_BODY_" + "WALKER_text"
+
+    @staticmethod
+    def raised(build):
+        try:
+            build()
+        except Exception as error:                                                  # noqa: BLE001 - 어떤 예외든 받아 연쇄를 살핀다
+            return error
+        raise AssertionError("예외가 나지 않았다")
+
+    def found(self, error):
+        return bgs.chain_problems(error, [self.TOKEN], [self.BODY])
+
+    def test_a_value_is_found_in_every_place_of_a_chain(self):
+        token = self.TOKEN
+
+        def explicit():
+            raise ValueError("모양") from RuntimeError(token)
+
+        def implicit():
+            try:
+                raise RuntimeError(token)
+            except RuntimeError:
+                raise ValueError("모양")                                           # noqa: B904 - 묵시 연쇄(`__context__`)를 일부러 만든다
+
+        def hidden():
+            try:
+                raise RuntimeError(token)
+            except RuntimeError:
+                raise ValueError("모양") from None
+
+        def deep():
+            try:
+                raise RuntimeError("가운데") from OSError(token)
+            except RuntimeError:
+                raise ValueError("모양")                                           # noqa: B904
+
+        noted = ValueError("모양")
+        noted.__notes__ = [token]
+        attributed = ValueError("모양")
+        attributed.doc = token
+        errors = {
+            "원인(__cause__)": self.raised(explicit), "묵시 연쇄(__context__)": self.raised(implicit), "가려진 연쇄(from None)": self.raised(hidden), "원인의 원인": self.raised(deep),
+            "args 둘째 칸": ValueError("모양", token), "args 의 바이트": ValueError("모양", token.encode("utf-8")), "오류 속성": attributed, "__notes__": noted,
+            "앱 오류의 세부": NetError("NET_RESPONSE_INVALID", {"이유": "x"}, detail=token), "앱 오류의 칸": NetError("NET_RESPONSE_INVALID", {"이유": token}, detail="x"),
+        }
+        for label, error in errors.items():
+            with self.subTest(label):
+                self.assertNotEqual(self.found(error), [], f"{label}: 도구가 연쇄에 실린 비밀을 못 찾는다")
+
+    def test_server_text_is_found_unless_it_sits_in_a_hidden_decode_error(self):
+        body = self.BODY
+
+        def hidden_as(make):
+            def build():
+                try:
+                    raise make()
+                except Exception:                                                   # noqa: BLE001
+                    raise ValueError("모양") from None
+            return self.raised(build)
+
+        self.assertNotEqual(self.found(ValueError(body)), [], "보이는 오류의 서버 글")
+        self.assertNotEqual(self.found(hidden_as(lambda: RuntimeError(body))), [], "가려진 오류라도 해석 오류가 아니면 서버 글은 안 된다")
+        self.assertNotEqual(self.found(json.JSONDecodeError("틀림", body, 0)), [], "해석 오류도 보이는 연쇄에서는 서버 글이 안 된다")
+        self.assertEqual(self.found(hidden_as(lambda: json.JSONDecodeError("틀림", body, 0))), [], "가려진 해석 오류(본문 전체를 담는다 — 알려진 한계)는 서버 글을 허용한다")
+        self.assertNotEqual(bgs.chain_problems(hidden_as(lambda: json.JSONDecodeError("틀림", self.TOKEN, 0)), [self.TOKEN], [self.BODY]), [], "가려진 해석 오류에도 비밀은 안 된다")
+
+    def test_a_clean_chain_passes_and_the_walk_ends_on_a_cycle(self):
+        clean = ValueError("모양")
+        clean.__cause__ = RuntimeError("안전한 원인")
+        self.assertEqual(self.found(clean), [])
+        first, second = ValueError("a"), ValueError("b")
+        first.__cause__, second.__cause__ = second, first
+        self.assertEqual((len(bgs.visible_chain(first)), len(bgs.reachable_chain(first)), self.found(first)), (2, 2, []))
+
+    def test_the_visible_chain_is_what_python_prints(self):
+        def with_cause():
+            try:
+                raise OSError("a")
+            except OSError:
+                raise ValueError("b") from KeyError("c")
+
+        def with_context():
+            try:
+                raise OSError("a")
+            except OSError:
+                raise ValueError("b")                                              # noqa: B904
+
+        def suppressed():
+            try:
+                raise OSError("a")
+            except OSError:
+                raise ValueError("b") from None
+
+        def names(items):
+            return [type(item).__name__ for item in items]
+
+        cause, context, hidden = self.raised(with_cause), self.raised(with_context), self.raised(suppressed)
+        self.assertEqual((names(bgs.visible_chain(cause)), sorted(names(bgs.reachable_chain(cause)))), (["ValueError", "KeyError"], ["KeyError", "OSError", "ValueError"]), "원인이 있으면 묵시 연쇄는 찍히지 않는다")
+        self.assertEqual(names(bgs.visible_chain(context)), ["ValueError", "OSError"])
+        self.assertEqual((names(bgs.visible_chain(hidden)), names(bgs.reachable_chain(hidden))), (["ValueError"], ["ValueError", "OSError"]), "`from None` 은 찍히지 않지만 닿을 수는 있다")
 
 
 # ---- 관문 ----------------------------------------------------------------------------------------------------------------------------------

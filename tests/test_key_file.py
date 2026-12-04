@@ -8,6 +8,7 @@
   3) 모양은 `installed` 하나만 — `web` 만 있으면 데스크톱 앱용이 아니라는 안내, 그 밖의 모양은 모양이 아니라는 안내, 시크릿이 없으면 따로 안내한다. 두 값만 취하고 나머지 키는 어디로도 안 간다.
   4) 값은 키 칸과 같은 검사(서비스의 Blogger 두 칸과 같은 한도·글자·눈에 안 보이는 글자·아이디 칸의 비밀 키 모양)를 지나야 하고, 하나라도 틀리면 **둘 다** 채우지 않는다(채우기 함수가 불리지 않는다).
   5) 값은 돌려주지 않는다 — 결과·모듈·로그·표준 출력·예외 글 어디에도 시크릿이 없고, 채우기 함수가 예외를 내도 되던지지 않는다. 파일은 지우지도 고치지도 않는다(바이트·수정 시각 그대로).
+     소스는 예외를 스스로 만들지도 잇지도 이름으로 쥐지도 않고 호출하는 쪽의 처리 중인 예외를 건드리지 않는다 — 예외 연쇄에 값이 실릴 길이 없다(A-fix3).
   6) 문구는 쉬운 말이고 단추 이름이 진짜 단추 글과 같으며, 어느 문장에도 값·경로가 없다.
 """
 import ast
@@ -64,6 +65,7 @@ CSEC = "KF2-Vh5Rk" + "_Ud8Mq" + "-Sx3Zc" + "_Pw6Tn" + "Yb4Lg"                 # 
 UID = "kfprobe-" + "Zm4Qd7Vx2Rt" + "-Ny8Wb" + "-Lq3Pf"                             # 이 훑기만 쓰는 클라이언트 ID(같은 이유 — 다른 시험이 쓰는 숫자 상수·`.apps.example` 같은 흔한 꼬리와 닮은 조각을 두지 않는다)
 WIDE = sorted(set(kls.needles(CSEC, size=8)) | set(kls.needles(UID, size=8)))   # 앱 전체·표준 모듈을 훑을 때의 조각(여덟 글자 창 — 다른 글에 우연히 있을 수 없다)
 APP_PREFIX = "chanceblog_desktop"
+GROWN = "읽는 사이 커진 파일"                                                                  # 훑기 표본 하나의 이름 — 이 표본만 읽기 함수를 바꿔치기해 부른다(`RetentionAfterEachCallTest.around`)
 STASH = ("builtins", "sys", "os", "stat", "gc", "re", "json", "io", "logging", "warnings", "tempfile", "threading", "dataclasses", "contextlib", "atexit", "types")      # 값을 몰래 붙여 둘 만한 표준 모듈들
 
 
@@ -108,15 +110,17 @@ warm_up()
 BASELINE = frozenset(sys.modules)
 
 
-def retained(result=None):
-    """호출 바로 뒤 값(시크릿·ID 조각)이 남은 자리의 목록(비어 있어야 한다) — 돌려준 결과, 앱 모듈들·표준 모듈들(`sys.modules` 포함)·이 시험을 불러온 뒤 새로 생긴 모듈의 이름 공간·함수 속성·클래스 속성·클로저, 살아 있는 예외."""
-    hits = [f"결과: {hit}" for hit in kls.graph_hits(result, WIDE)] if result is not None else []
+def retained(result=None, extra=()):
+    """호출 바로 뒤 값(시크릿·ID 조각)이 남은 자리의 목록(비어 있어야 한다) — 돌려준 결과, 앱 모듈들·표준 모듈들(`sys.modules` 포함)·이 시험을 불러온 뒤 새로 생긴 모듈의 이름 공간·함수 속성·클래스 속성·클로저, 살아 있는 예외.
+    `extra` 는 그 호출에서만 더 찾을 조각 — 임시 폴더 이름(고른 경로가 모듈에 남았는지, 시험 Q 최종 Q120 — 변이 D27)."""
+    probes = [*WIDE, *extra]
+    hits = [f"결과: {hit}" for hit in kls.graph_hits(result, probes)] if result is not None else []
     for name in sorted(sys.modules):
         module = sys.modules.get(name)
         if module is None or name == __name__ or not hasattr(module, "__dict__"):
             continue
         if name.startswith(APP_PREFIX) or name in STASH or name not in BASELINE:
-            hits += [f"{name}: {hit}" for hit in kls.graph_hits(holders(module), WIDE)]
+            hits += [f"{name}: {hit}" for hit in kls.graph_hits(holders(module), probes)]
     return hits + live_exception_hits()
 
 
@@ -514,24 +518,37 @@ class RetentionAfterEachCallTest(unittest.TestCase):
         too_big = write(b" " * (kf.MAX_BYTES + 1))
         missing = rig.root / "missing.json"
         return [
+            (GROWN, lambda: good, ok),
             ("채움 성공", lambda: good, ok), ("채움 실패(값이 든 예외)", lambda: good, failing), ("BOM 붙은 성공", lambda: with_bom, ok), ("웹 앱용", lambda: web, ok), ("installed 와 web 이 함께", lambda: crossed, ok),
             ("시크릿 없음", lambda: no_secret, ok), ("시크릿 빈 글", lambda: empty_secret, ok), ("아이디가 짧음(시크릿은 파일에 있다)", lambda: short_id, ok), ("시크릿이 짧음(아이디는 파일에 있다)", lambda: short_secret, ok),
             ("JSON 아님(값이 든 채)", lambda: not_json, ok), ("너무 큼", lambda: too_big, ok), ("파일 아님", lambda: rig.root, ok), ("읽지 못함", lambda: missing, ok), ("고르지 않음(None)", lambda: None, ok),
             ("고르지 않음(빈 글)", lambda: "", ok), ("고르기 도구가 예외(값이 든 글)", broken_pick, ok), ("경로가 아닌 값", lambda: 123, ok),
         ]
 
+    def around(self, label):
+        """그 호출 하나만 감싸는 바꿔치기 — '읽는 사이 커진 파일' 은 작은 진짜 파일을 고르게 하되 읽기 함수가 값이 든 `한도 + 1` 바이트를 돌려주게 한다. `stat` 길(크기가 한도를 넘음)이 아니라
+        읽은 뒤 한도를 넘었음을 알아채는 길(`TOO_BIG` 이면서 값이 든 바이트를 읽은 채)을 타게 하려는 것이다(시험 Q 최종 Q120 — 변이 D28). 호출이 끝나면 바로 되돌리고, 값이 든 바이트도 이 안에서만 쥔다."""
+        if label != GROWN:
+            return contextlib.nullcontext()
+        grown = (UID + " " + CSEC).encode("utf-8").ljust(kf.MAX_BYTES + 1, b" ")
+        return mock.patch.object(kf, "read_head", lambda path, limit: grown)
+
     def test_nothing_is_held_after_any_single_call_in_either_order(self):
         rig = Rig(self)
         picks = self.catalog(rig)
+        path_needles = kls.needles(rig.root.name, size=8)                     # 고른 경로(임시 폴더 이름이 든 글)도 모듈에 남지 않는다 — 머리말의 '이름·경로를 어디에도 적지 않는다'
         out, err = io.StringIO(), io.StringIO()
         kinds = []
         for order in (picks, list(reversed(picks))):
             for label, pick, fill in order:
                 with self.subTest(label), self.assertNoLogs(level="DEBUG"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                     before = side_counts()
-                    result = kf.fill_from_file(pick, fill)
+                    with self.around(label):
+                        result = kf.fill_from_file(pick, fill)
                     kinds.append(result.kind)
-                    self.assertEqual(retained(result), [], f"{label}: 호출 바로 뒤 값이 남아 있다")
+                    if label == GROWN:
+                        self.assertEqual(result.kind, kf.TOO_BIG, "읽은 뒤 한도를 넘었음을 알아채는 길을 탔다")
+                    self.assertEqual(retained(result, extra=path_needles), [], f"{label}: 호출 바로 뒤 값이나 고른 경로가 남아 있다")
                     self.assertEqual(side_counts(), before, f"{label}: 종료 때 부를 함수·스레드·가비지 콜백이 늘었다")
                     self.assertIsNone(sys.exc_info()[0])
                     self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))
@@ -541,6 +558,7 @@ class RetentionAfterEachCallTest(unittest.TestCase):
     def test_the_sweep_really_sees_a_value_held_in_each_kind_of_place(self):
         """훑는 도구 자신의 점검 — 값을 일부러 이 모듈 안 여러 자리에 붙여 놓고(시험 안에서만, 끝나면 되돌린다) 도구가 각각을 찾아내는지 본다. 도구가 눈이 멀었다면 위의 '아무것도 없다' 가 아무 뜻이 없다."""
         pair = (UID, CSEC)
+        self.assertTrue(hasattr(atexit, "_ncallbacks"), "종료 때 부를 함수의 수를 세는 길이 이 파이썬에는 없어 `side_counts` 의 첫 칸이 -1 로 굳는다(눈멀었다)")
         places = {
             "모듈 변수": lambda: mock.patch.object(kf, "_HELD", pair, create=True),
             "모듈 변수 속 목록": lambda: mock.patch.object(kf, "_HELD", [[pair]], create=True),
@@ -557,6 +575,12 @@ class RetentionAfterEachCallTest(unittest.TestCase):
             with self.subTest(label), patcher():
                 self.assertNotEqual(retained(), [], f"{label}: 훑는 도구가 붙여 둔 값을 못 찾는다")
         self.assertEqual(retained(), [], "되돌린 뒤에는 아무것도 없다")
+        rig = Rig(self)
+        folder = kls.needles(rig.root.name, size=8)                           # 고른 경로(임시 폴더 이름이 든 글)를 붙여 두면 `extra` 조각으로 찾아낸다
+        with mock.patch.object(kf, "_HELD_PATH", str(rig.write(google_file())), create=True):
+            self.assertNotEqual(retained(extra=folder), [], "고른 경로가 모듈 변수에 남으면 찾아낸다")
+            self.assertEqual(retained(), [], "경로 조각은 `extra` 로 줄 때만 찾는다(시크릿·ID 조각이 아니다)")
+        self.assertEqual(retained(extra=folder), [], "되돌린 뒤에는 아무것도 없다")
 
     def test_no_exception_that_carries_a_value_stays_alive_anywhere(self):
         """채우는 함수·고르는 함수가 값이 든 예외를 내도 그 예외는 어디에도(전역 변수·함수 속성·살아 있는 객체) 남지 않는다 — `graph_hits` 는 예외의 `args`·호출 흔적을 따라가지 않아 따로 본다(안전 S 검증자 S26)."""
@@ -582,6 +606,57 @@ class RetentionAfterEachCallTest(unittest.TestCase):
         del probe
         gc.collect()
         self.assertEqual(live_exception_hits(), [])
+
+
+class CallerErrorStateTest(unittest.TestCase):
+    """(A-fix3, 안전 S 검증자 R-6 — 오류 연쇄) 호출하는 쪽이 이미 예외를 처리하는 중일 때(`except` 블록 안) 이 부품을 불러도 그 예외와 연쇄(`__cause__`·`__context__`)·메모·호출 흔적은 그대로고, 처리 중인 예외 상태(`sys.exc_info()`)도 그대로다 —
+    이 부품이 낸 예외·글·메모가 호출하는 쪽의 예외에 붙지 않는다. 성공·채움 실패(값이 든 예외)·모든 거절 종류를 한 호출씩 부른다(`RetentionAfterEachCallTest.catalog`). 호출하는 쪽의 예외 글에는 이 시험의 값(`CSEC`·`UID`)을 넣지 않는다 —
+    넣으면 살아 있는 예외를 훑는 다른 시험이 이 시험이 남긴 예외를 '샌 값' 으로 읽을 수 있다."""
+
+    @staticmethod
+    def state(error):
+        """예외 하나의 겉모습 — 글·원인·앞선 오류(번호로)·가림 표시·메모·호출 흔적의 깊이·지금 처리 중인 예외(번호로). 예외 객체를 쥐지 않아 순환이 생기지 않는다."""
+        depth, trace = 0, error.__traceback__
+        while trace is not None:
+            depth, trace = depth + 1, trace.tb_next
+        return (error.args, id(error.__cause__), id(error.__context__), error.__suppress_context__, tuple(getattr(error, "__notes__", ())), depth, id(sys.exc_info()[1]))
+
+    def test_every_kind_of_call_inside_a_handled_error_leaves_that_error_and_its_chain_as_it_was(self):
+        rig = Rig(self)
+        kinds = set()
+        for label, pick, fill in RetentionAfterEachCallTest.catalog(None, rig):          # `catalog` 는 `self` 를 쓰지 않는다 — 파일은 이 시험만의 값이 든 것들이다
+            with self.subTest(label):
+                try:
+                    try:
+                        raise ValueError("first problem of the caller")
+                    except ValueError as first:
+                        raise RuntimeError("second problem of the caller") from first
+                except RuntimeError as caller:
+                    before = self.state(caller)
+                    self.assertEqual(before[-1], id(caller), "호출 앞: 처리 중인 예외는 호출하는 쪽의 것이다")
+                    with RetentionAfterEachCallTest.around(None, label):
+                        kinds.add(kf.fill_from_file(pick, fill).kind)
+                    self.assertEqual(self.state(caller), before, f"{label}: 호출하는 쪽의 예외·연쇄·처리 중인 예외 상태가 바뀌었다")
+        self.assertEqual(kinds, set(kf.KINDS), "모든 종류의 호출을 처리 중인 예외 안에서 불렀다")
+        gc.collect()
+        self.assertEqual(live_exception_hits(), [], "이 시험이 값이 든 예외를 남기지 않았다")
+
+    def test_the_state_reader_sees_every_kind_of_change_to_a_handled_error(self):
+        """읽는 도구 자신의 점검 — 글·원인·앞선 오류·가림 표시·메모·호출 흔적을 바꾸면 겉모습이 달라진다."""
+        def fresh():
+            try:
+                raise ValueError("a")
+            except ValueError as error:
+                return error
+
+        base = self.state(fresh())
+        changes = {"글": lambda error: setattr(error, "args", ("b",)), "원인": lambda error: setattr(error, "__cause__", KeyError("k")), "앞선 오류": lambda error: setattr(error, "__context__", KeyError("k")),
+                   "가림 표시": lambda error: setattr(error, "__suppress_context__", True), "메모": lambda error: setattr(error, "__notes__", ["n"]), "호출 흔적": lambda error: setattr(error, "__traceback__", None)}
+        for label, change in changes.items():
+            with self.subTest(label):
+                error = fresh()
+                change(error)
+                self.assertNotEqual(self.state(error), base)
 
 
 class SourceRulesTest(unittest.TestCase):
@@ -657,6 +732,48 @@ class SourceRulesTest(unittest.TestCase):
         """읽는 도구 자신의 점검 — 함수 안의 상대 가져오기(`...net`)·일반 가져오기·두 단계 상대 가져오기를 모두 이름으로 푼다."""
         tree = ast.parse("def late():\n    from ...net import client as c\n    import socket\n    from . import key_rules\n    from ..qt import app\n")
         self.assertEqual(self.resolve(tree), {("chanceblog_desktop.net", "client"), ("socket", None), ("chanceblog_desktop.ui.core", "key_rules"), ("chanceblog_desktop.ui.qt", "app")})
+
+    ERROR_NAMES = frozenset({"__cause__", "__context__", "__traceback__", "__notes__", "__suppress_context__", "add_note", "with_traceback", "exc_info", "exception", "format_exc", "format_exception", "print_exc", "extract_tb"})
+    PLAIN_NODES = (ast.Return, ast.Assign, ast.Tuple, ast.Name, ast.Constant, ast.Load, ast.Store)
+
+    @classmethod
+    def error_uses(cls, tree):
+        """소스가 예외를 스스로 만들거나(`raise` — `from` 으로 잇는 것 포함) 잡은 예외를 이름으로 쥐거나(`except … as`) 연쇄·흔적·메모를 건드리거나(`__cause__`·`__context__`·`__traceback__`·`add_note`·`exc_info` …)
+        `except` 안에서 '이름·글자·묶음을 돌려주거나 대입하는 것' 말고 다른 일(호출·속성·기록)을 하는 곳의 목록 — 비어 있어야 한다."""
+        found = []
+        for node in ast.walk(tree):
+            line = getattr(node, "lineno", 0)
+            if isinstance(node, ast.Raise):
+                found.append(f"{line}: raise")
+            elif isinstance(node, ast.ExceptHandler):
+                if node.name is not None:
+                    found.append(f"{line}: except … as {node.name}")
+                found += [f"{getattr(inner, 'lineno', line)}: except 안의 {type(inner).__name__}" for statement in node.body for inner in ast.walk(statement) if not isinstance(inner, cls.PLAIN_NODES)]
+            elif isinstance(node, (ast.Name, ast.Attribute)) and (node.id if isinstance(node, ast.Name) else node.attr) in cls.ERROR_NAMES:
+                found.append(f"{line}: {ast.unparse(node)}")
+        return found
+
+    def test_the_pure_files_never_raise_chain_bind_or_touch_an_error_and_every_handler_only_returns_a_plain_kind(self):
+        """(A-fix3, 안전 S 검증자 R-6 — 오류 연쇄) 이 부품들은 자기 예외를 만들지 않고(`raise` 없음) 잡은 예외를 이름으로 쥐지 않고(`except … as` 없음) 연쇄·흔적·메모를 건드리지 않으며, `except` 안에서는 정해진 종류 하나만 돌려주거나 표시 하나만 세운다 —
+        그래서 예외의 `__cause__`·`__context__` 에 값이 실릴 길이 소스에 없다(키 파일의 값은 파일 바이트에서 오고, 그 바이트가 든 해석 오류는 `except` 에서 이름 없이 버려진다)."""
+        for name in ("key_file.py", "key_file_text.py", "site_address.py"):
+            with self.subTest(name):
+                self.assertEqual(self.error_uses(self.tree(name)), [])
+        handlers = [(ast.unparse(node.type).strip("()"), [(type(statement).__name__, sorted({inner.id for inner in ast.walk(statement) if isinstance(inner, ast.Name)})) for statement in node.body])
+                    for node in ast.walk(self.tree("key_file.py")) if isinstance(node, ast.ExceptHandler)]
+        expected = [("Exception", [("Return", ["UNREADABLE"])]), ("OSError, ValueError", [("Return", ["UNREADABLE"])]), ("OSError, ValueError", [("Return", ["UNREADABLE"])]), ("ParseError", [("Return", ["NOT_JSON"])]), ("Exception", [("Assign", ["failed"])])]
+        self.assertEqual(sorted(handlers), sorted(expected), "`except` 는 다섯 곳뿐이고 각각 정해진 종류를 돌려주거나 표시만 세운다 — 새 `except` 가 생기면 이 목록과 위 규칙을 함께 본다")
+
+    def test_the_error_reader_sees_a_raise_a_chain_a_bound_name_a_busy_handler_and_a_note(self):
+        """읽는 도구 자신의 점검 — `raise`·`raise … from`·이름을 붙인 `except`·`except` 안의 호출·연쇄 이름·메모 달기를 모두 찾아낸다(눈이 멀었다면 위의 '없다' 는 뜻이 없다). 정해진 모양의 `except` 는 통과시킨다."""
+        hits = {"raise": "def f():\n    raise ValueError('x')\n", "raise from": "def f(a):\n    raise ValueError('x') from a\n",
+                "bound name": "def f():\n    try:\n        g()\n    except ValueError as error:\n        return 1, None\n", "busy handler": "def f():\n    try:\n        g()\n    except ValueError:\n        keep.append(1)\n",
+                "chain name": "def f(error):\n    error.__cause__ = None\n", "context name": "def f(error):\n    return error.__context__\n", "note": "def f(error):\n    error.add_note('x')\n", "exc_info": "def f():\n    return sys.exc_info()\n"}
+        for label, source in hits.items():
+            with self.subTest(label):
+                self.assertNotEqual(self.error_uses(ast.parse(source)), [])
+        clean = "def f():\n    try:\n        g()\n    except (OSError, ValueError):\n        return UNREADABLE, None\n    except Exception:\n        failed = True\n"
+        self.assertEqual(self.error_uses(ast.parse(clean)), [])
 
 
 class MirrorAndTextTest(unittest.TestCase):

@@ -7,10 +7,11 @@
   3) 슬롯의 항목·클라이언트·토큰만 쓰고 다른 슬롯으로 넘기지 않는다(영문·한글은 다른 블로그다).
   4) 요청은 한도 관리를 지나고, 접근 토큰이 없거나 만료됐으면 갱신 한 번이 앞서며, 서버가 401 이면 토큰을 한 번 갱신해 같은 읽기를 한 번 다시 보낸다(세 번째는 없다).
   5) 읽기가 실패해도 항목의 연결 확인 표시·보관소의 값은 그대로다(연결 확인이 아니다) — 성공해도 마찬가지다.
-  6) 결과·오류 어디에도 토큰·클라이언트 값이 없다.
+  6) 결과·오류 어디에도 토큰·클라이언트 값이 없다 — 오류의 연쇄(`__cause__`·`__context__`·메모·속성)까지 따라가며 본다(A-fix3).
 """
 import ast
 import sys
+import traceback
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -326,6 +327,86 @@ class ErrorTest(BlogsCase):
         self.assertEqual(caught.exception.code, "NET_RESPONSE_INVALID")
         self.assertEqual(self.entry("blogger_en").check_result, "")
         self.assertClean()
+
+
+class ErrorChainTest(BlogsCase):
+    """오류 연쇄(A-fix3, 안전 S 검증자 R-6·변이 T13) — 서비스 흐름이 내는 오류(HTTP 실패·모양 거절·끊김·갱신 거절·다른 슬롯·슬롯 이름 틀림)에서 연쇄(`__cause__`·`__context__` — `from None` 으로 가린 것까지)·`__notes__`·오류 속성을 따라가며
+    토큰·클라이언트 값·갱신용 값·서버 글(`CANARY` 로 시작하는 조립한 글)이 없고 앞선 오류를 달고 있지 않음을 본다. 앞의 시험(`StateTest.test_neither_the_result_nor_any_error_carries_a_token_or_a_client_value`)은 오류의 글만 봐서,
+    오류의 `__cause__` 에 토큰을 실어도 초록이었다. 훑는 도구 자신은 `test_publish_blogger_blogs.ChainWalkerTest` 가 점검한다."""
+
+    def setUp(self):
+        super().setUp()
+        self.seen = set()                                                    # 이 시험 동안 서버가 내준 접근 토큰 전부(무효가 된 것도) — 연쇄 어디에도 없어야 한다
+
+    def check(self, error, label, slot="blogger_en"):
+        self.seen |= set(self.google.access_tokens)
+        values = self.secrets_of(slot)
+        secrets = [values["client_id"], values["client_secret"], values["refresh_token"], *self.seen]
+        self.assertIsNone(error.__cause__, f"{label}: __cause__ 가 달려 있다")
+        printed = "".join(traceback.format_exception(type(error), error, error.__traceback__))        # 파이썬이 이 오류를 찍을 때 나가는 글 그대로(연쇄 포함 — 로그·화면에 그대로 나갈 수 있는 글)
+        for needle in (*secrets, "CANARY"):
+            self.assertNotIn(needle, printed, f"{label}: 파이썬이 찍는 트레이스백(연쇄 포함)에 비밀이나 서버 글이 있다")
+        self.assertEqual(bgs.visible_chain(error), [error], f"{label}: 트레이스백에 앞선 오류가 함께 찍힌다")
+        hidden = {type(item).__name__ for item in bgs.reachable_chain(error)} - {type(error).__name__}
+        self.assertLessEqual(hidden, bgs.HIDDEN_BODY_OK, f"{label}: 연쇄에 해석 오류 말고 다른 오류가 숨어 있다")
+        self.assertEqual(bgs.chain_problems(error, secrets, ("CANARY",)), [], f"{label}: 연쇄 어딘가에 비밀이나 서버 글이 있다")
+
+    def fails(self, label, expect=NetError):
+        self.cool()
+        self.advance(minutes=2)
+        with self.subTest(label), self.assertRaises(expect) as caught:
+            self.listed()
+        self.seen |= set(self.google.access_tokens)
+        return caught.exception
+
+    def test_every_failure_of_the_read_stands_alone_with_nothing_secret_in_its_chain(self):
+        self.login()
+        for mode in ("status:403:forbidden", "status:403:rateLimitExceeded", "status:403:accessNotConfigured", "status:404:notFound", "status:400:badRequest", "status:500", "status:503"):
+            self.google.mode[bgs.MINE] = mode
+            self.check(self.fails(mode), mode)
+        self.google.mode[bgs.MINE] = "ok"
+        self.google.push(bgs.MINE, bs.google_error(401), bs.google_error(401))             # 갱신 한 번 뒤 다시 보내도 401 — 거기서 멈춘다
+        self.check(self.fails("401 두 번"), "401 두 번")
+        replies = (("목록이 아닌 본문", bgs.raw_reply(b'["CANARY_BODY_TEXT"]')), ("깨진 본문", bgs.raw_reply(b'{"items": [CANARY_BODY_TEXT')), ("번호가 글자", bs.Reply(200, bgs.blog_list({"id": "CANARY_BODY_TEXT", "name": "x"}))),
+                   ("같은 번호", bs.Reply(200, bgs.blog_list({"id": "1", "name": "CANARY_BODY_TEXT"}, {"id": "1", "name": "y"}))), ("끊김", bs.DISCONNECT),
+                   ("이동 안내", bs.Reply(302, headers=(("Location", "https://evil.example.test/steal"),))))
+        for label, reply in replies:
+            self.google.push(bgs.MINE, reply)
+            self.check(self.fails(label), label)
+        self.assertClean()
+
+    def test_a_refused_refresh_a_missing_login_and_a_bad_slot_stand_alone_too(self):
+        self.login()
+        flow.forget()
+        self.google.refresh_tokens.clear()                                                  # 서버가 갱신용 값을 거절한다(서버 글이 `CANARY_SERVER_DESCRIPTION` 으로 온다)
+        refused = self.fails("갱신 거절")
+        self.assertEqual(refused.code, "BLOGGER_AUTH_EXPIRED")
+        self.check(refused, "갱신 거절")
+        self.cool()
+        self.advance(minutes=2)
+        with self.assertRaises(AppError) as caught:
+            self.listed("blogger_ko")                                                       # 로그인하지 않은 슬롯 — 영문의 값을 빌려 쓰지 않는다
+        self.assertEqual(caught.exception.code, "BLOGGER_NOT_CONNECTED")
+        self.check(caught.exception, "로그인 전", slot="blogger_en")
+        for bad in ("", "x", "blogger_fr", None, 5):
+            with self.subTest(slot=bad), self.assertRaises(AppError) as caught:
+                self.listed(bad)
+            self.assertEqual(caught.exception.code, "CONTENT_INVALID")
+            self.check(caught.exception, f"슬롯 {bad!r}")
+
+
+class GateChainTest(BlogsCase):
+    switches = ()
+
+    def test_the_gate_refusal_stands_alone_with_nothing_in_its_chain(self):
+        with self.assertRaises(AppError) as caught:
+            self.listed()
+        error = caught.exception
+        self.assertEqual(error.code, "NETWORK_DISABLED")
+        self.assertIsNone(error.__cause__)
+        self.assertEqual(bgs.visible_chain(error), [error])
+        self.assertEqual({type(item).__name__ for item in bgs.reachable_chain(error)}, {"AppError"})
+        self.assertEqual(bgs.chain_problems(error, [fs.CLIENT_ID, fs.CLIENT_SECRET, bs.REFRESH], ("CANARY",)), [])
 
 
 # ---- 관문·로그인 전 ------------------------------------------------------------------------------------------------------------------------

@@ -11,6 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import blogger_support as bs  # noqa: E402
+import key_leak_support as kls  # noqa: E402
 
 LIST_PATH = "/blogger/v3/users/self/blogs"
 # 독립으로 적은 일곱째 모양 — (호스트, 방법, 길, 질의(정확히 없음), 본문 종류(없음), Bearer 있음)
@@ -78,3 +79,48 @@ class BlogsGoogle(bs.FakeGoogle):
         if mode == "empty":
             return {"kind": KIND}                                      # 블로그가 하나도 없는 계정은 `items` 칸이 없다(구글 문서의 모양)
         return blog_list(*(blog_item(blog_id, info["name"], url=info["url"]) for blog_id, info in self.blogs.items()))
+
+
+# ---- 예외 연쇄(A-fix3 — 안전 S 검증자 R-6, 변이 T13) -------------------------------------------------------------------------------------------
+# 오류의 세부·`repr`·로그 한 줄·화면 문구만 보면, 예외에 붙은 앞선 오류(`__cause__`·`__context__`)나 `__notes__`·속성에 토큰·서버 글을 실어도 시험이 모른다 — 연쇄를 따라가며 본다.
+HIDDEN_BODY_OK = frozenset({"ParseError", "JSONDecodeError", "UnicodeDecodeError", "StopIteration"})      # 깨진 본문을 읽다 난 해석 오류 — `raise … from None` 이 가려 트레이스백·로그에는 찍히지 않는다(알려진 한계: 본문 전체를 담고 있다)
+
+
+def visible_chain(error):
+    """파이썬이 트레이스백·로그에 찍는 연쇄 → 오류 목록 — `__cause__` 가 있으면 그것, 없고 숨김 표시(`from None`)가 없으면 `__context__`. 고리가 있어도 한 번씩만."""
+    found, seen = [], set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        found.append(error)
+        error = error.__cause__ if error.__cause__ is not None else (None if error.__suppress_context__ else error.__context__)
+    return found
+
+
+def reachable_chain(error):
+    """오류에서 `__cause__`·`__context__` 로 닿는 모든 오류 — `from None` 으로 가린 것까지(트레이스백에는 안 보이지만 프로그램은 닿을 수 있다). 고리가 있어도 한 번씩만."""
+    found, seen, stack = [], set(), [error]
+    while stack:
+        current = stack.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        found.append(current)
+        stack += [current.__cause__, current.__context__]
+    return found
+
+
+def chain_problems(error, secrets, server=()):
+    """오류 연쇄에서 비밀(`secrets`)·서버 글(`server`)이 나온 곳의 설명 목록(비어 있어야 한다).
+    · 트레이스백·로그에 찍히는 연쇄(`visible_chain`)의 모든 오류 — 비밀도 서버 글도 없어야 한다.
+    · `from None` 으로 가려진 오류 — 비밀은 없어야 하고, 서버 글은 깨진 본문을 읽다 난 해석 오류(`HIDDEN_BODY_OK`)에만 허용한다(그 글은 트레이스백·로그에 찍히지 않는다).
+    글(종류 이름·`str`·`repr`·`args`·`__notes__`·앱 오류의 세부·칸·사용자 문구·로그 줄)뿐 아니라 오류 객체의 속성(`vars` — 예: `JSONDecodeError.doc`)과 `args` 안의 글·바이트도 본다."""
+    visible = {id(item) for item in visible_chain(error)}
+    found = []
+    for item in reachable_chain(error):
+        name, shown = type(item).__name__, id(item) in visible
+        probes = [*secrets, *server] if shown or name not in HIDDEN_BODY_OK else list(secrets)
+        texts = [name, *kls.error_texts(item), *[str(note) for note in getattr(item, "__notes__", ())]]
+        hits = [f"{name} 글: {probe}" for text in texts for probe in kls.text_hits(text, probes)]
+        hits += [f"{name} 속성·args: {hit}" for hit in kls.graph_hits([dict(vars(item)), item.args], probes)]
+        found += [("보이는 연쇄 " if shown else "가려진 연쇄 ") + hit for hit in hits]
+    return found
