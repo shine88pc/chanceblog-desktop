@@ -803,7 +803,7 @@ class SimilarLimitsTest(unittest.TestCase):
 
 class ExpandedLimitTest(unittest.TestCase):
     """풀어서 길어지는 글(WIP10, D-1117 ⑮의 (사)) — 글자 수 한도(`garbage.MAX_SCAN_CHARS`)가 원문 글자 수로만 걸려 있으면 NFKC·소문자로 풀 때 늘어나는 글자(`ﷺ` 한 자가 18자)로 채운 글이 한도를 새고,
-    `check/similarity` 가 글마다 전체를 여덟 번 푸는 탓에 시간이 풀린 길이에 비례해 늘었다. 그래서 **풀어서 센 길이**(`MAX_EXPANDED_CHARS`)가 한도를 넘는 글은 읽지 않는다: 내 글(제목·본문)은 분량(1)·제목(10)만 재고 나머지는 `재지 못함(TOO_LONG)`,
+    `check/similarity` 가 한 번 견줄 때 두 글 합쳐 약 여덟 번 분량을 푸는 탓에 시간이 풀린 길이에 비례해 늘었다. 그래서 **풀어서 센 길이**(`MAX_EXPANDED_CHARS`)가 한도를 넘는 글은 읽지 않는다: 내 글(제목·본문)은 분량(1)·제목(10)만 재고 나머지는 `재지 못함(TOO_LONG)`,
     다른 글은 제목·본문·도입부·태그를 붙인 글 가운데 하나라도 넘으면 그 글만 건너뛴다(알림 `OTHER_POSTS_SKIPPED`). 시간이 아니라 **모양**으로 본다(견주기에 무엇이 넘어가는지·판정이 어떻게 나오는지) — 초 단위 상한은 `PathologicalInputTest` 가 CPU 시간으로 본다.
     풀면 늘어나는 글자는 제목 시험의 `SimilarLimitsTest.EXPANDERS` 를 그대로 쓴다(목록을 따로 두지 않는다 — Q10-2) + 풀면 기호만 남는 글자 셋: 정규화(`similarity.normalize`)는 기호를 빼서 정규화한 길이가 0 이지만 풀기(NFKC)는 길어진 글을 그대로 만들고
     시간이 그 길이에 비례하므로 관문은 기호를 빼지 않고 센다."""
@@ -816,6 +816,14 @@ class ExpandedLimitTest(unittest.TestCase):
     BODY = SimilarLimitsTest.BODY
     BODY_METRICS = (q.STRUCTURE, q.INTRO, q.REPEAT, q.SHAPE, q.AI_LEAK, q.NO_INVENT, q.ADVICE, q.SIMILAR, q.VOICE, q.USER_FACTS, q.PRIVACY)                 # 본문이 한도를 넘으면 재지 못하는 열한 개(분량(1)·제목(10)·시기(12)·AI 표시(15)는 따로)
 
+    SEAMS = (                                                                   # (경계 앞 조각의 끝, 뒤 조각의 첫머리) — 경계에서 갈리면 조각 합이 한 번에 푼 길이에서 어긋나는 모양(D-1117 ⑮의 (사), S11-1)
+        ("\u03b9\u0308", "\u0301"), ("\u03c5\u0308", "\u0300"), ("\u03b9\u0308", "\u0342"),       # 그리스 소문자 + U+0308 과 악센트 사이: 조각 합이 1글자 짧다
+        ("e", "\u0301"), ("\u1100", "\u1161"), ("\uac00", "\u11a8"),                             # 한 글자가 둘로 센다(+1)
+        ("\u1100", "\u1161\u11a8"), ("a", "\u0302\u0301"), ("\u03b1", "\u0313\u0301\u0345"),      # 한 글자가 셋·넷으로 센다(+2)
+        ("\ufb03", "가"), ("ß", "\u0301"),                                                        # 합치는 일이 없는 경계(팽창 글자 곁)
+    )
+    BACKGROUND = ("가", "각", "나", "x", "ß", "\ufb03", "e", "a", "\u03b9", "\u0308", "\u0301", "\u1100", "\u1161", "\u11a8", " ", ".")       # 경계 밖 배경 — 결합 글자·자모·팽창 글자를 섞는다
+
     @staticmethod
     def unfolded(text):
         """NFKC·소문자로 푼 글자 수(공백·기호를 빼지 않는다) — 관문이 세는 길이를 한 번에 푼 값으로. 긴 결합 글자 이음에는 쓰지 않는다(한 덩어리로 풀면 제곱 시간이다)."""
@@ -826,6 +834,39 @@ class ExpandedLimitTest(unittest.TestCase):
         per = self.unfolded(char)
         count = target // per
         return char * count + "가" * (target - count * per)
+
+    @classmethod
+    def pieces(cls, text):
+        """관문이 세는 조각 합 — `NFKC_CHUNK` 자씩 따로 푼 길이의 합(한 번에 푼 길이 `unfolded` 와 견줘 어긋남을 본다)."""
+        step = garbage.NFKC_CHUNK
+        return sum(cls.unfolded(text[start:start + step]) for start in range(0, len(text), step))
+
+    def seam_text(self, rng, boundaries):
+        """경계가 정확히 `boundaries` 개인 글(원문 `NFKC_CHUNK × boundaries + 1` 자에서 `NFKC_CHUNK × (boundaries + 1)` 자) — 배경은 `BACKGROUND` 에서 무작위로 뽑고 경계마다 `SEAMS` 의 한 모양을 앞 조각의 끝과 뒤 조각의 첫머리에 건다."""
+        step = garbage.NFKC_CHUNK
+        chars = [rng.choice(self.BACKGROUND) for _ in range(step * boundaries + rng.randint(1, step))]
+        for number in range(1, boundaries + 1):
+            tail, head = rng.choice(self.SEAMS)
+            at = step * number
+            chars[at - len(tail):at + len(head)] = tail + head
+        return "".join(chars)
+
+    def crafted(self, seam, boundaries, length, fillers):
+        """원문 `length` 자 — 경계 `boundaries` 곳(조각 크기의 배수 자리)마다 `seam`(앞 조각의 끝, 뒤 조각의 첫머리)을 걸고, 경계에서 먼 자리에 `ß`(풀면 두 글자) `fillers` 개를 놓고 나머지는 '가' 로 채운다."""
+        step = garbage.NFKC_CHUNK
+        tail, head = seam
+        chars = ["가"] * length
+        for number in range(1, boundaries + 1):
+            at = step * number
+            chars[at - len(tail):at + len(head)] = tail + head
+        placed = 0
+        for chunk in range(-(-length // step)):
+            for offset in range(20, step - 20):                                  # 경계에서 먼 자리만 쓴다
+                if placed < fillers and step * chunk + offset < length:
+                    chars[step * chunk + offset] = "ß"
+                    placed += 1
+        self.assertEqual(placed, fillers, "채울 자리가 모자라지 않다")
+        return "".join(chars)
 
     def other(self, place, text):
         """`place`('body'·'title'·'intro'·'tags')에 `text` 를 넣은 다른 글 하나 — 나머지 칸은 보통 글이다."""
@@ -961,6 +1002,32 @@ class ExpandedLimitTest(unittest.TestCase):
                 seen, item = self.sheet((self.other(place, composing),))
                 self.assertEqual((seen, item.reason, q.NOTE_OTHERS_SKIPPED in item.notes), ([], q.REASON_NO_OTHER_POSTS, True))
 
+    def test_another_post_that_is_only_a_long_run_of_marks_is_measured_on_the_trimmed_text_so_it_is_compared_though_its_raw_length_is_over_the_limit_while_my_own_post_is_not(self):
+        """D-1117 ⑮의 (사) '원문이 10만 자를 넘는 글도 — 결합 글자 이음을 줄인 뒤의 글이 기준이라 이음 때문에 원문이 길었던 글은 건너뛰지 않는다'(S11-1 곁가지) — 다른 글의 칸이 결합 글자 이음뿐이어서 원문이 한도를 넘어도(U+0F73 을 한도보다 많이)
+        줄인 글은 서른 글자 남짓이라 건너뛰지 않고 견준다. 내 글은 원문이 한도를 넘으면 늘 큰 글이다(`재지 못함(TOO_LONG)`)."""
+        run = "\u0f73" * (self.LIMIT + 5)
+        self.assertGreater(len(run), self.LIMIT)
+        self.assertFalse(q._expanded_over(q._trim_marks(run)), "줄인 글은 한도 안이다")
+        for place in self.PLACES:
+            with self.subTest(other=place):
+                seen, item = self.sheet((self.other(place, run),))
+                self.assertEqual((len(seen), item.measure("compared"), item.measure("skipped"), q.NOTE_OTHERS_SKIPPED in item.notes), (1, 1, 0, False))
+        materials = self.rich(similarity.Comparable("다른 글", S.paragraph(4, 300), date="2026-01-01"))
+        report = q.assess("제목", "가" + run, materials=materials)
+        for metric in self.BODY_METRICS:
+            self.assertEqual(report.result(metric).reason, q.REASON_TOO_LONG, metric)
+
+    def test_a_post_of_mine_over_the_unfolded_limit_keeps_the_original_text_so_its_length_is_counted_on_the_original_and_not_on_the_one_with_the_runs_of_marks_cut_down(self):
+        """D-1117 ⑮의 (사) '원문을 그대로 두고 큰 글로 보아 분량(1)·제목(10)만 잰다'(Q 의 변이 C12: 줄인 글을 그대로 두도록 바꿔도 초록이었다) — 풀어서 한도를 넘는 내 글(본문)은 결합 글자 이음을 줄이기 전의 글을 그대로 두고 분량(1)의 글자 수도 원문으로 센다.
+        `ﷺ` 6,000개(풀면 10.8만 자)에 U+0301 이 1,000개 이어진 글: 이음은 줄지만(`MAX_MARK_RUN` 개) 줄인 글도 풀어서 한도를 넘고 원문과 줄인 글의 글자 수가 달라 어느 글로 세는지 가려진다."""
+        body = "\ufdfa" * 6000 + "\u0301" * 1000
+        trimmed = q._trim_marks(body)
+        self.assertLessEqual(len(body), self.LIMIT, "원문은 한도 안이다")
+        self.assertLess(len(trimmed), len(body), "이음은 줄어든다")
+        self.assertTrue(q._expanded_over(trimmed), "줄인 글도 풀어서 한도를 넘는다")
+        self.assertNotEqual(q._chars(body), q._chars(trimmed), "글자 수가 달라 어느 글로 세는지 가려진다")
+        self.assertEqual(q.assess("제목", body).result(q.LENGTH).measure("chars"), q._chars(body), "분량(1)은 원문의 글자 수로 센다")
+
     def test_when_no_other_post_could_be_compared_only_the_unknown_reason_and_the_notice_are_left_and_with_one_compared_post_the_counts_are_kept(self):
         """D-1117 ⑨ 의 '견준 글 수와 건너뛴 글 수는 결과 칸에 남는다' 는 한 편 이상 견준 때만 참이다(S10-2) — 한 편도 견주지 못하면 `NO_OTHER_POSTS` 와 알림뿐이고 숫자 칸(견줌·건너뜀)이 없다. 건너뛰는 이유가 문단이 너무 많아서든 풀어서 너무 길어서든 같다."""
         too_many = "\n\n".join(["가"] * (q.MAX_PARAGRAPHS_COMPARED + 1))
@@ -974,31 +1041,31 @@ class ExpandedLimitTest(unittest.TestCase):
                 seen, some = self.sheet((skipped_post, normal))
                 self.assertEqual((len(seen), some.measure("compared"), some.measure("skipped"), q.NOTE_OTHERS_SKIPPED in some.notes), (1, 1, 1, True))
 
-    def test_the_sum_of_the_pieces_the_gate_counts_is_never_shorter_than_the_whole_text_unfolded_at_once(self):
-        """조각 합 ≥ 한 번에 푼 길이(WIP10) — 결합 글자·한글 자모가 조각 경계에서 앞 글자와 합쳐지지 못하면 조각 합이 더 길다(안전한 쪽으로만 틀린다). 무작위 글 900개로 확인한다 — 증명이 아니라 측정이고 가장 큰 차이는 보고에 적는다(한 번에 푼 길이의 1% 안으로 막아 둔다).
-        합이 더 작은 글이 하나라도 나오면 관문이 한도를 넘는 글을 지나가게 하므로 빨개진다. 관문이 정확히 '조각 합 또는 원문 길이' 로 판정하는지도 같은 글로 맞댄다."""
-        step, sim = garbage.NFKC_CHUNK, SimilarLimitsTest
-        pools = {"자모와 기호": sim.LEAD + sim.VOWEL + sim.TRAIL + tuple("가각개") + sim.SYMBOLS * 3, "결합 글자와 기호": sim.BASES + sim.COMBINING + sim.SYMBOLS * 3,
-                 "전부": sim.LEAD + sim.VOWEL + sim.TRAIL + tuple("가각개") + sim.BASES + sim.COMBINING + sim.SYMBOLS * 4}
-        rng, longer, worst = random.Random(20261204), 0, 0.0
-        for name, pool in pools.items():
-            for _ in range(300):
-                text = "".join(rng.choice(pool) for _ in range(rng.randint(step + 50, step * 5)))
-                whole = self.unfolded(text)
-                pieces = sum(self.unfolded(text[start:start + step]) for start in range(0, len(text), step))
-                with self.subTest(pool=name, head=ascii(text[:12])):
-                    self.assertGreaterEqual(pieces, whole)
-                    self.assertTrue(q._expanded_over(text, whole - 1), "한 번에 푼 길이보다 한도가 한 글자 모자라면 늘 넘는다고 한다")
-                    bound = max(len(text), pieces)
-                    self.assertFalse(q._expanded_over(text, bound))
-                    self.assertTrue(q._expanded_over(text, bound - 1))
-                longer += pieces > whole
-                worst = max(worst, (pieces - whole) / whole)
+    def test_the_sum_of_the_pieces_the_gate_counts_differs_from_the_whole_text_unfolded_at_once_in_both_directions_by_at_most_one_short_and_two_long_per_boundary(self):
+        """조각 합과 한 번에 푼 길이는 양쪽으로 어긋난다(WIP11 정정, S11-1 — WIP10 은 '조각 합 ≥ 한 번에 푼 길이' 를 못박았으나 사실이 아니었다): 앞 글자와 합쳐질 결합 글자·한글 자모가 조각 경계에 걸리면 조각 합이 길고(경계마다 최대 2글자),
+        풀면 도로 늘어나는 글자로 합쳐지는 이음(그리스 소문자 + U+0308 + 악센트)이 걸리면 짧다(경계마다 최대 1글자). 경계마다 어긋나는 모양 하나(`SEAMS`)를 일부러 걸고 배경은 자모·결합 글자·팽창 글자를 섞은 무작위 글 900개로
+        '한 번에 푼 길이 − 조각 합 ≤ 경계 수'·'조각 합 − 한 번에 푼 길이 ≤ 2 × 경계 수' 를 확인한다 — 증명이 아니라 측정이다(D-1117 ⑮의 (사)). 두 방향이 모두 나와야 하므로 시험은 어느 쪽으로도 비어 있지 않다.
+        관문이 정확히 '원문 길이 또는 조각 합' 으로 판정하는지(한도를 그 큰 쪽으로 두면 지나가고 한 글자 모자라면 넘는다고 한다)도 같은 글로 맞댄다 — 두 길이의 크기 순서와 상관없이 참이다."""
+        step, rng, shorter, longer = garbage.NFKC_CHUNK, random.Random(20261204), 0, 0
+        # 정정(WIP11, S11-1): WIP10 의 `assertGreaterEqual(pieces, whole)` 과 '한도가 한 번에 푼 길이보다 한 글자 모자라면 늘 넘는다' 는 거짓이었다(조각 합이 더 짧은 글이 있다) — 두 방향의 측정한 경계로 바꿨다.
+        for number in range(900):
+            boundaries = rng.randint(1, 5)
+            text = self.seam_text(rng, boundaries)
+            whole, pieces = self.unfolded(text), self.pieces(text)
+            with self.subTest(number=number, boundaries=boundaries):
+                self.assertEqual(-(-len(text) // step) - 1, boundaries, "경계 수는 원문 길이로 정해진다")
+                self.assertLessEqual(whole - pieces, boundaries, "조각 합이 짧으면 경계마다 최대 한 글자다")
+                self.assertLessEqual(pieces - whole, 2 * boundaries, "조각 합이 길면 경계마다 최대 두 글자다")
+                bound = max(len(text), pieces)
+                self.assertFalse(q._expanded_over(text, bound))
+                self.assertTrue(q._expanded_over(text, bound - 1))
+            shorter += pieces < whole
+            longer += pieces > whole
+        self.assertGreater(shorter, 0, "조각 합이 더 짧은 글을 하나도 못 만났다 — 시험이 비어 있다")
         self.assertGreater(longer, 0, "조각 합이 더 긴 글을 하나도 못 만났다 — 시험이 비어 있다")
-        self.assertLess(worst, 0.01)
 
     def test_a_combining_pair_split_by_a_piece_boundary_is_counted_as_two_and_that_is_how_the_gate_over_counts(self):
-        """조각 경계 오차(D-1117 ⑮의 (사)) — 한 번에 풀면 합쳐질 'e' + 결합 악센트가 조각 경계에서 갈리면 두 글자로 센다. 그래서 풀어서 정확히 한도인 글이 경계에서 갈린 쌍 때문에 넘는다고 보일 수 있다 — 안전한 쪽으로만 틀린다.
+        """조각 경계 오차의 긴 쪽(D-1117 ⑮의 (사)) — 한 번에 풀면 합쳐질 'e' + 결합 악센트가 조각 경계에서 갈리면 두 글자로 센다. 그래서 풀어서 정확히 한도인 글이 경계에서 갈린 쌍 때문에 넘는다고 보일 수 있다(조각 합이 더 짧은 반대쪽 모양은 같은 시험의 아래 그리스 글과 고정 입력 시험이 못박는다 — WIP11 정정, S11-1).
         조각 없이 한 번에 풀면 이 글은 한도 안이라 이 시험이 빨개진다."""
         step = garbage.NFKC_CHUNK
         text = "\ufb03" + "가" * (step - 2) + "e" + "\u0301"                                        # 앞 조각은 'e' 까지 step 자, 결합 악센트는 다음 조각의 첫 글자
@@ -1007,6 +1074,116 @@ class ExpandedLimitTest(unittest.TestCase):
         self.assertEqual(whole, 3 + (step - 2) + 1, "한 번에 풀면 ﬃ 는 세 글자이고 e 와 악센트는 한 글자로 합쳐진다")
         self.assertTrue(q._expanded_over(text, whole), "조각 합은 한 글자 더 길어 한도(= 한 번에 푼 길이)를 넘는다고 한다")
         self.assertFalse(q._expanded_over(text, whole + 1))
+        greek = "\ufb03" + "가" * (step - 3) + "\u03b9\u0308" + "\u0301"                       # 같은 모양에 그리스 이음 — 조각 합이 더 짧은 쪽(S11-1): 앞 조각 안에서는 U+03B9 + U+0308 이 한 글자로 합쳐진다
+        self.assertEqual(len(greek), step + 1)
+        whole = self.unfolded(greek)
+        self.assertEqual(whole, 3 + (step - 3) + 3, "한 번에 풀면 ﬃ 는 세 글자이고 U+03B9 + U+0308 + U+0301 은 소문자로 바꿀 때 도로 세 글자가 된다")
+        self.assertEqual(self.pieces(greek), whole - 1)
+        self.assertFalse(q._expanded_over(greek, whole - 1), "조각 합은 한 글자 짧아 한도가 한 번에 푼 길이보다 한 글자 모자라도 통과한다")
+        self.assertTrue(q._expanded_over(greek, whole - 2))
+
+    def test_a_piece_boundary_changes_the_count_by_minus_one_for_a_greek_letter_with_two_marks_and_by_plus_one_or_two_for_a_combining_pair_or_a_hangul_syllable_and_the_gate_follows_the_pieces(self):
+        """조각 경계 하나에서 '조각 합 − 한 번에 푼 길이' 를 고정 입력으로 못박는다(D-1117 ⑮의 (사), S11-1). 그리스 소문자 U+03B9·U+03C5 + U+0308 + 악센트(U+0301·U+0300·U+0342)의 모든 짝과 결합 글자 순서 바꿈(`I` + U+0308 + U+0301 뒤 U+0323·`h` + U+0302 뒤 U+0331)이 −1 이다 —
+        앞 조각의 U+03B9 + U+0308 은 한 글자로 합쳐지고 뒤 조각의 악센트는 한 글자라 조각 합은 둘인데, 한 번에 풀면 한 글자로 합쳐졌다가 소문자로 바꿀 때 도로 세 글자가 된다.
+        `e` 와 U+0301·한글 U+1100 과 U+1161·U+AC00 과 U+11A8 사이는 +1, 한글 U+1100 과 U+1161 U+11A8·`a` 와 U+0302 U+0301·그리스 U+03B1 과 U+0313 U+0301 U+0345 사이는 +2 이고,
+        첫 글자만 앞 조각에 있거나(U+03B9 와 U+0308 U+0301) 이미 합쳐진 끝(U+03B1 U+0313 U+0301 과 U+0345)이면 0 이다. 관문은 조각 합으로 판정하므로 −1 은 한 번에 푼 길이가 한도를 넘는데 통과하고 양수는 한 번에 푼 길이가 한도 이하인데 넘는다고 한다."""
+        step = garbage.NFKC_CHUNK
+        greek = tuple((base + "\u0308", mark, -1) for base in ("\u03b9", "\u03c5") for mark in ("\u0301", "\u0300", "\u0342"))
+        reorder = (("I\u0308\u0301", "\u0323", -1), ("h\u0302", "\u0331", -1))          # 다른 원리(S11-1): 경계 너머의 U+0323·U+0331 이 결합 순위 때문에 앞으로 나와 시작 글자와 먼저 합쳐져, 한 번에 풀면 앞 조각 안의 합침이 일어나지 않는다 — 이것도 −1
+        others = (("e", "\u0301", 1), ("\u1100", "\u1161", 1), ("\uac00", "\u11a8", 1), ("\u1100", "\u1161\u11a8", 2), ("a", "\u0302\u0301", 2), ("\u03b1", "\u0313\u0301\u0345", 2),
+                  ("\u03b9", "\u0308\u0301", 0), ("\u03b1\u0313\u0301", "\u0345", 0))
+        for tail, head, expected in greek + reorder + others:
+            with self.subTest(tail=ascii(tail), head=ascii(head)):
+                text = "\ufb03" + "가" * (step - 1 - len(tail)) + tail + head                  # 앞 조각은 tail 로 끝나고 뒤 조각은 head 로 시작한다(맨 앞 ﬃ 는 풀면 세 글자라 원문이 한 번에 푼 길이보다 짧다)
+                whole, pieces = self.unfolded(text), self.pieces(text)
+                self.assertEqual(len(text), step + len(head))
+                self.assertEqual(pieces - whole, expected)
+                self.assertLessEqual(len(text), min(whole, pieces), "원문이 가장 짧아 관문은 조각 합으로만 판정한다")
+                if expected < 0:
+                    self.assertFalse(q._expanded_over(text, pieces), "한도가 조각 합이면 통과한다")
+                    self.assertGreater(whole, pieces, "그런데 한 번에 푼 길이는 그 한도를 넘는다")
+                else:
+                    self.assertIs(q._expanded_over(text, whole), expected > 0, "한도가 한 번에 푼 길이일 때 조각 합이 더 길면 넘는다고 하고 같으면 통과한다")
+                    self.assertTrue(q._expanded_over(text, whole - 1))
+
+    def test_the_smallest_text_whose_chunk_sum_is_short_is_513_characters_and_the_smallest_text_the_gate_lets_pass_over_the_limit_is_513_characters_with_a_sharp_s(self):
+        """S11-1 의 가장 작은 재현 둘(D-1117 ⑮의 (사) (ⓐ)). (1) 조각 합이 한 번에 푼 길이보다 짧아지는 가장 작은 글: `a` 510개 뒤에 U+03B9 + U+0308 + U+0301(513자) — 경계 512 는 U+0308 뒤라 앞 조각은 `a` 510개와 U+03CA(U+03B9 + U+0308 이 합쳐진 한 글자) 511 글자이고
+        뒤 조각은 U+0301 하나라 조각 합은 512 인데, 한 번에 풀면 U+03B9 + U+0308 + U+0301 이 U+0390 한 글자로 합쳐졌다가 소문자로 바꿀 때 도로 세 글자가 되어 513 이다. 이 글만으로는 관문의 통과 예가 아니다: 한도가 512 이면 원문 길이 513 이 먼저 걸려 막히고 513 이면 한 번에 푼 길이 513 도 한도 이하다
+        (문서는 처음에 이 글을 통과 예처럼 적었고 이 시험이 잡았다). (2) 관문을 통과하는 가장 작은 예: 한도 513 에 `a` 509개·`ß`·U+03B9 + U+0308 + U+0301(원문 513자, `ß` 는 풀면 `ss` 라 한 글자 늘어난다) — 조각 합 513 으로 통과하는데 한 번에 푼 길이는 514 다.
+        한도가 512 이하이면 원문이 한 조각이라 조각 합과 한 번에 푼 길이가 같으므로 513 이 가장 작은 한도다."""
+        step = garbage.NFKC_CHUNK
+        text = "a" * (step - 2) + "\u03b9\u0308\u0301"
+        self.assertEqual(len(text), step + 1)
+        self.assertEqual((self.unfolded(text[:step]), self.unfolded(text[step:])), (step - 1, 1))
+        self.assertEqual((self.pieces(text), self.unfolded(text)), (step, step + 1))
+        self.assertTrue(q._expanded_over(text, step), "한도가 512 이면 원문 길이 513 이 먼저 걸려 막힌다 — 통과 예가 아니다")
+        self.assertFalse(q._expanded_over(text, step + 1), "한도가 513 이면 한 번에 푼 길이 513 도 한도 이하라 통과가 맞다 — 통과 예가 아니다")
+        passing = "a" * (step - 3) + "ß" + "\u03b9\u0308\u0301"
+        self.assertEqual(len(passing), step + 1)
+        self.assertEqual((self.pieces(passing), self.unfolded(passing)), (step + 1, step + 2))
+        self.assertFalse(q._expanded_over(passing, step + 1), "한도 513 에서 조각 합 513 으로 통과한다")
+        self.assertGreater(self.unfolded(passing), step + 1, "그런데 한 번에 푼 길이 514 는 그 한도를 넘는다 — 관문을 통과하는 가장 작은 예")
+        self.assertTrue(q._expanded_over(passing, step), "한도가 512 이면 원문 길이가 먼저 걸린다")
+        for single in (text[:step], passing[:step]):
+            self.assertEqual(self.pieces(single), self.unfolded(single), "512자 이하는 한 조각이라 조각 합과 한 번에 푼 길이가 같다")
+        self.assertEqual(unicodedata.normalize("NFKC", text[:step])[-1], "\u03ca", "앞 조각 안에서는 U+03B9 + U+0308 이 한 글자 U+03CA 로 합쳐진다")
+        self.assertEqual(unicodedata.normalize("NFKC", text)[-1], "\u0390", "한 번에 풀면 세 글자가 U+0390 하나로 합쳐졌다가")
+        self.assertEqual(unicodedata.normalize("NFKC", text).casefold()[-3:], "\u03b9\u0308\u0301", "소문자로 바꿀 때 도로 세 글자가 된다")
+
+    def test_every_decomposed_greek_letter_that_can_come_out_one_short_is_found_by_splitting_every_decomposition_at_every_place_and_each_gives_a_counterexample_at_a_boundary(self):
+        """S11-1 알갱이 전수(D-1117 ⑮의 (사)) — 모든 코드 포인트의 정준(NFD)·호환(NFKD) 분해열을 한 곳씩 쪼개 '조각 합 − 한 번에 푼 길이' 를 구하면(`quality_samples.piece_split_survey`, 1초 안팎) 조각 합이 짧은 글자는 정확히 여덟
+        (U+0390·U+03B0·U+1FD2·U+1FD3·U+1FD7·U+1FE2·U+1FE3·U+1FE7 — 그리스 ι·υ + U+0308 + 악센트로 분해되는 글자)이고 긴 글자는 12,226개(한글 음절 11,172개 포함), 차이는 −1 에서 +2 사이다. 문서(⑮의 (사))는 이 값을 글로 적는다.
+        새 유니코드 판이 글자를 더하면 이 시험이 빨개지고 `quality_samples.PIECE_SPLIT_FACTS` 와 문서를 다시 쓴다(파이썬 3.12.0·유니코드 15.0.0 과 3.10.5·유니코드 13.0.0 에서 같음을 확인했다).
+        여덟 글자 각각의 분해열로 경계 하나를 만든 글(`ﬃ` 로 원문을 짧게 하고 마지막 결합 글자 앞에서 자른다)은 조각 합이 정확히 한 번에 푼 길이 − 1 이다 — 무작위 글에 맡기지 않는 결정적 반례다."""
+        facts, survey, step = S.PIECE_SPLIT_FACTS, S.piece_split_survey(), garbage.NFKC_CHUNK
+        self.assertEqual((survey.strings, survey.short, survey.long_chars, survey.hangul, survey.low, survey.high), (facts.strings, facts.short, facts.long_chars, facts.hangul, facts.low, facts.high))
+        for code_point in facts.short:
+            with self.subTest(code_point=f"U+{code_point:04X}"):
+                decomposed = unicodedata.normalize("NFD", chr(code_point))
+                self.assertEqual((len(decomposed), decomposed[0] in "\u03b9\u03c5", decomposed[1]), (3, True, "\u0308"), "그리스 ι·υ + U+0308 + 악센트로 분해된다")
+                tail, head = decomposed[:2], decomposed[2:]
+                text = "\ufb03" + "가" * (step - 1 - len(tail)) + tail + head
+                pieces = self.pieces(text)
+                self.assertEqual(pieces, self.unfolded(text) - 1, "조각 합이 정확히 한 글자 짧다")
+                self.assertFalse(q._expanded_over(text, pieces), "한도가 조각 합이면 통과한다")
+                self.assertTrue(q._expanded_over(text, pieces - 1))
+
+    def test_a_crafted_text_with_a_greek_pair_at_every_boundary_passes_the_gate_over_the_limit_by_the_number_of_boundaries_and_a_hangul_one_is_rejected_under_the_limit(self):
+        """S11-1 의 재현을 한도 크기로 못박는다(D-1117 ⑮의 (사)). 원문이 한도(10만 자)인 글의 경계 195개(`한도 ÷ 조각` 올림 − 1)마다 그리스 U+03B9 + U+0308 을 앞 조각의 끝에, U+0301 을 뒤 조각의 첫머리에 걸고
+        풀면 두 글자가 되는 `ß` 를 더하면: `ß` 195개는 조각 합이 정확히 한도라 통과하는데 한 번에 푼 길이는 한도를 195자 넘고, 한 개 더하면 넘는다고 한다. `ß` 101개는 조각 합 99,906·한 번에 푼 100,101 이다(시험 Q 의 재현과 같은 숫자 —
+        차이는 195, 한도를 넘은 만큼은 101). 경계가 193개인 글(원문 98,817자에서 99,328자)의 최대 초과분은 193자다(S 가 낸 크기). 반대쪽: 한글 U+1100 을 앞 조각의 끝에, U+1161 U+11A8 을 뒤 조각의 첫머리에 경계마다 걸면
+        조각 합이 경계마다 2글자 길어 `ß` 한 개만으로 한 번에 푼 길이 99,611(한도 이하)인데 넘는다고 하고, 어긋남은 2 × 195 = 390자까지다. 운영 경로(`assess`)도 같다. 시간에는 영향이 없다 — 원문이 한도 이하라 관문은 조각 196개 이하만 푼다."""
+        limit, step = self.LIMIT, garbage.NFKC_CHUNK
+        boundaries = -(-limit // step) - 1
+        greek, hangul = ("\u03b9\u0308", "\u0301"), ("\u1100", "\u1161\u11a8")
+        at_limit = self.crafted(greek, boundaries, limit, boundaries)                        # `ß` 가 경계 수만큼 — 조각 합이 정확히 한도
+        self.assertEqual((len(at_limit), self.unfolded(at_limit), self.pieces(at_limit)), (limit, limit + boundaries, limit))
+        self.assertFalse(q._expanded_over(at_limit), "조각 합이 정확히 한도라 통과한다 — 한 번에 푼 길이가 한도를 경계 수만큼 넘는데도")
+        self.assertEqual(self.unfolded(at_limit) - limit, boundaries)
+        self.assertTrue(q._expanded_over(self.crafted(greek, boundaries, limit, boundaries + 1)), "`ß` 한 개를 더하면 조각 합이 한도를 넘는다")
+        q_like = self.crafted(greek, boundaries, limit, 101)
+        self.assertEqual((self.unfolded(q_like), self.pieces(q_like)), (limit + 101, limit - boundaries + 101))
+        self.assertFalse(q._expanded_over(q_like))
+        for length in (193 * step + 1, 194 * step):                                         # 경계가 193개인 가장 짧은 글과 가장 긴 글
+            with self.subTest(length=length):
+                self.assertEqual(-(-length // step) - 1, 193)
+                s_like = self.crafted(greek, 193, length, limit - length + 193)
+                self.assertEqual((self.unfolded(s_like), self.pieces(s_like)), (limit + 193, limit))
+                self.assertFalse(q._expanded_over(s_like))
+        for fillers, rejected in ((0, False), (1, True), (2 * boundaries, True), (2 * boundaries + 1, True)):
+            with self.subTest(hangul_fillers=fillers):
+                text = self.crafted(hangul, boundaries, limit, fillers)
+                self.assertEqual((self.unfolded(text), self.pieces(text)), (limit - 2 * boundaries + fillers, limit + fillers))
+                self.assertIs(q._expanded_over(text), rejected)
+        self.assertEqual(self.unfolded(self.crafted(hangul, boundaries, limit, 2 * boundaries)), limit, "한 번에 푼 길이가 정확히 한도인데도 넘는다고 한다")
+        materials = self.rich(similarity.Comparable("다른 글", S.paragraph(4, 300), date="2026-01-01"))
+        for name, text, read in (("그리스 이음", at_limit, True), ("한글 이음", self.crafted(hangul, boundaries, limit, 1), False)):               # 운영 경로: 내 글(`assess`)과 다른 글(견주기 앞의 거름)
+            with self.subTest(production_path=name):
+                report = q.assess("제목", text, materials=materials)
+                for metric in self.BODY_METRICS:
+                    self.assertEqual(report.result(metric).reason == q.REASON_TOO_LONG, not read, metric)
+                seen, item = self.sheet((similarity.Comparable("다른 글", text, date="2026-01-01"),))
+                self.assertEqual((len(seen), q.NOTE_OTHERS_SKIPPED in item.notes), (1, False) if read else (0, True))
 
     def test_the_gate_unfolds_in_pieces_and_stops_at_the_first_piece_that_takes_the_sum_over_the_limit_counted_by_the_unfolding_calls_and_not_by_the_clock(self):
         """관문의 일의 양(D-1117 ⑮의 (사) '`NFKC_CHUNK` 자씩 풀어 센 합이 한도를 넘는 순간 멈춘다') — 시간이 아니라 **푸는 횟수와 한 번에 푸는 글의 길이**로 본다(시간 상한은 PC 마다 흔들려서, 조각 없이 한 번에 풀기는 빠른 PC 에서 못 가릴 수 있고 일찍 멈춤을 빼는 것은 시간 상한으로는 가릴 수 없었다 — 구현자 변이 시험에서 둘 다 시간 시험만으로는 살아남거나 PC 에 기댔다).

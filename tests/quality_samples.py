@@ -116,3 +116,40 @@ def documented_limits():
     expanded = re.findall(r"풀어서 ([0-9]+)만 자", row)
     return SimpleNamespace(paragraphs=as_int(paragraphs) if len(paragraphs) == 1 else None, title=as_int(titles) if len(titles) >= 3 else None,
                            expanded=as_int(expanded) * 10_000 if len(expanded) >= 3 and as_int(expanded) is not None else None)
+
+
+# ---- 조각 경계 오차의 알갱이(WIP11, S11-1 — D-1117 ⑮의 (사)) ---------------------------------------------------------------------------------
+# 관문(`quality._expanded_over`)은 글을 `NFKC_CHUNK` 자씩 따로 풀어 더하므로 조각 경계에서 이음이 갈리면 '조각 합' 이 '한 번에 푼 길이' 와 다르다. 모든 코드 포인트의 분해열을 한 곳씩 쪼개 구한 값이 아래이고
+# (파이썬 3.12.0·유니코드 15.0.0 과 3.10.5·유니코드 13.0.0 에서 같다) 문서가 같은 값을 글로 적는다. 새 유니코드 판이 글자를 더하면 `ExpandedLimitTest` 의 전수 시험이 빨개지고 이 값과 문서를 다시 쓴다.
+PIECE_SPLIT_FACTS = SimpleNamespace(strings=25_606,                                                      # 길이 2 이상인 정준(NFD)·호환(NFKD) 분해열(둘을 따로 센다)
+                                    short=(0x0390, 0x03B0, 0x1FD2, 0x1FD3, 0x1FD7, 0x1FE2, 0x1FE3, 0x1FE7),   # 조각 합이 짧아지는 글자 — 분해열이 그리스 ι·υ + U+0308 + 악센트
+                                    long_chars=12_226, hangul=11_172,                                     # 조각 합이 길어지는 글자(한글 음절 포함)
+                                    low=-1, high=2)                                                       # 한 곳에서 '조각 합 − 한 번에 푼 길이' 의 가장 작은 값·큰 값
+
+
+def piece_split_survey():
+    """모든 코드 포인트의 정준(NFD)·호환(NFKD) 분해열을 한 곳씩 쪼개 '조각 합 − 한 번에 푼 길이' 를 구한다(조각 합 = 두 조각을 따로 NFKC·소문자로 푼 길이의 합, 한 번에 푼 길이 = 통째로 푼 길이 — 관문이 조각 경계에서 하는 일).
+    돌려주는 값은 `PIECE_SPLIT_FACTS` 와 같은 모양이다. 1초 안팎이 걸린다."""
+    import unicodedata
+
+    def folded(text):
+        return len(unicodedata.normalize("NFKC", text).casefold())
+
+    strings, short, longer, low, high = 0, set(), set(), 0, 0
+    for code_point in range(0x110000):
+        if 0xD800 <= code_point <= 0xDFFF:
+            continue
+        for form in ("NFD", "NFKD"):
+            decomposed = unicodedata.normalize(form, chr(code_point))
+            if len(decomposed) < 2:
+                continue
+            strings += 1
+            whole = folded(decomposed)
+            for cut in range(1, len(decomposed)):
+                diff = folded(decomposed[:cut]) + folded(decomposed[cut:]) - whole
+                if diff < 0:
+                    short.add(code_point)
+                elif diff > 0:
+                    longer.add(code_point)
+                low, high = min(low, diff), max(high, diff)
+    return SimpleNamespace(strings=strings, short=tuple(sorted(short)), long_chars=len(longer), hangul=sum(1 for item in longer if 0xAC00 <= item <= 0xD7A3), low=low, high=high)
