@@ -14,7 +14,7 @@ from ..core import tokens as K
 from ..core.text import T
 from . import components as UI
 from .bars import ActionBar
-from .blog_parts import FormScroll, NoticeBar  # noqa: F401  — 알림 줄은 블로그 관리와 같은 부품이다
+from .blog_parts import FormScroll, NoticeBar, fold_box  # noqa: F401  — 알림 줄·접는 상자는 블로그 관리와 같은 부품이다
 from .screens import page_head
 from .seed_parts import SeedFieldView, SeedList
 
@@ -276,12 +276,20 @@ def seed_drawer(shell, vm):
         inner.insertWidget(0, UI.label(schedule["title"], "h3"))
         inner.addWidget(UI.label(schedule["note"], "caption", wrap=True))
         layout.addWidget(card)
+    fold, folded = vm.get("fold"), None
     for field in vm["fields"]:
         view = SeedFieldView(field)
         view.edited.connect(shell.seed_edit)
-        view.toggled_choice.connect(lambda _name, value, shell=shell: shell.seed_toggle_channel(value))           # 칩 묶음의 신호는 (칸 이름, 값) 이다(P4c 가 일반화) — Seed 서랍의 칩 칸은 허용 채널 하나뿐이라 값만 넘긴다
+        view.toggled_choice.connect(shell.seed_toggle_choice)                                                      # 칩 묶음의 신호는 (칸 이름, 값) 이다 — 허용 채널·우선/제외 키워드 제안 칩(셸이 칸 이름으로 가른다)
+        view.chose_option.connect(shell.seed_pick_option)                                                          # 대분류·중분류 칩(이미 등록한 분류)
+        view.opened_custom.connect(shell.seed_open_custom)                                                         # '새로 적기'·'직접 추가' — 입력 칸을 연다
         ui.fields[field["name"]] = view
-        layout.addWidget(view)
+        if fold is not None and field["name"] in fold["fields"]:                                                   # 접어 두는 칸(제안 이유) — '더 적기(선택)' 아래에 있다(안 보여도 칸은 만들어져 있다)
+            if folded is None:
+                folded = fold_box(layout, opened=fold["open"], show=fold["show"], hide=fold["hide"], a11y=fold["a11y"], a11y_open=fold["a11y_open"], focus_key="seeds:fold", on_flip=shell.seed_fold, spacing=K.SPACE["4"])
+            folded.addWidget(view)
+        else:
+            layout.addWidget(view)
     if vm["saving"]:
         layout.addWidget(UI.label(vm["saving_text"], "sub"))
     layout.addStretch(1)

@@ -296,7 +296,7 @@ class BloggerConnectionCoreTest(Case):
         self.assertEqual(slots[KO]["state_text"], "연결됨")
         self.assertEqual(slots[KO]["note"], T["bg_connected_note"])
         self.assertEqual(slots[EN]["blog_missing"], T["bg_blog_missing"], "블로그 번호가 없으면 블로그 관리의 실제 칸 이름으로 알린다")
-        self.assertIn("블로그 ID 또는 주소", slots[EN]["blog_missing"])
+        self.assertIn("「블로그 번호」", slots[EN]["blog_missing"])                                        # 의도적 갱신(INPUTS-1, D-1093): Blogger 블로그의 칸 이름표가 '블로그 번호' 가 되어 안내 글도 같은 이름으로 가리킨다
         self.assertTrue(slots[EN]["login"]["enabled"])
         self.assertEqual(slots[EN]["login"]["text"], "다시 로그인")
         self.assertFalse(slots[EN]["check"]["enabled"], "블로그 번호가 없으면 연결 확인이 꺼진다")

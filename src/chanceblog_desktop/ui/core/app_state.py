@@ -498,8 +498,8 @@ class AppState:
         self.conn_state = self._conn_state_for(self.conn_data)
 
     def set_group_open(self, key, opened):
-        """접이식 묶음을 펴거나 접는다(기억만 하고 파일에는 쓰지 않는다 — 읽기 전용). 묶음은 용도 묶음 넷과 '정보'(`sv.INFO_GROUP`) 다섯이고, 모르는 묶음 이름은 False."""
-        if key not in GROUP_ORDER and key != sv.INFO_GROUP:
+        """접이식 묶음을 펴거나 접는다(기억만 하고 파일에는 쓰지 않는다 — 읽기 전용). 묶음은 용도 묶음 넷과 '아직 앱이 쓰지 않는 연결'(`sv.PREP_GROUP`)·'정보'(`sv.INFO_GROUP`) 여섯이고, 모르는 묶음 이름은 False."""
+        if key not in GROUP_ORDER and key not in (sv.INFO_GROUP, sv.PREP_GROUP):
             return False
         keep = set(self.conn_open or ())
         if opened:

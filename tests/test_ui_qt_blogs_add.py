@@ -3,9 +3,9 @@
 
 지키는 것:
   1) 등록한 블로그만 카드로 보이고 맨 끝에 '블로그 추가' 카드(점선·키보드·접근 이름)가 있다. 누르면 종류 고르기(네이버·Blogger·GitHub Pages 카드)가 폼 자리에 열리고 자리가 없는 종류는 눌러도 아무 일이 없으며 이유가 글로 보인다. 등록한 블로그가 없으면 처음부터 열려 있다.
-  2) 종류를 고르면 새 블로그 폼이 열린다: 이름 칸은 비어 있고 별명은 제안해 넣었으며 처음 포커스는 이름 칸이고 행동 줄은 저장·취소뿐이다. 카드에는 '등록 전' 으로 보인다. 취소하면 카드가 사라진다.
+  2) 종류를 고르면 새 블로그 폼이 열린다: 이름 칸에는 종류 번호가 붙은 이름이 미리 들어 있고(별명 칸은 따로 없다 — INPUTS-1 D-1090) 처음 포커스는 비어 있는 아이디·번호·주소 칸이며 행동 줄은 저장·취소뿐이다. 카드에는 '등록 전' 으로 보인다. 취소하면 카드가 사라진다.
   3) 화면의 어떤 글(보이는 글·접근 이름·툴팁)에도 슬롯 이름(`네이버 A`·`Blogger 한글` …)이 없다.
-  4) 낱말 칸은 제안 칩이 먼저이고 직접 추가 칸이 아래 있다 — 칩은 눌러서도 Space 로도 켜고 끄며 한도·겹침으로 못 고르는 칩은 꺼져 있고 이유가 보인다. 보기 칸은 보기 칩과 '직접 입력' 이고 입력 칸은 직접 입력일 때만 보이며, 별명·소개글은 제안 문장과 '쓰기' 단추가 있다.
+  4) 낱말 칸은 제안 칩이 먼저이고 직접 추가 칸이 아래 있다 — 칩은 눌러서도 Space 로도 켜고 끄며 한도·겹침으로 못 고르는 칩은 꺼져 있고 이유가 보인다. 보기 칸은 보기 칩과 '직접 입력' 이고 입력 칸은 직접 입력일 때만 보이며, 소개글은 한 문장이 미리 채워져 있다(별명 제안 줄·'쓰기' 단추는 없다 — INPUTS-1 D-1090·D-1094).
   5) 이미지 칸은 쓰는 칸이 아니라 읽기 전용이고 고르기·지우기 단추로만 바뀐다. 6) 새 부품도 키보드(Tab·Enter·Space)·접근 이름·36px 이상 누르는 칸을 지키고, 여섯 크기에서 글자 잘림·눌림·가로 스크롤이 없으며 아래 고정 행동 줄이 창 안에 있다.
   7) 종류 고르기·칩·보기·제안·취소는 **파일에 닿지 않는다**(임시 폴더 전체 바이트).
 """
@@ -138,7 +138,7 @@ class PickerTest(Base):
         self.settle()
         self.assertFalse(window.state.blogs.picking)
         self.assertEqual(window.state.blogs.selected, "naver_b")
-        self.assertIn("alias", self.ui(window).fields)
+        self.assertIn("display_name", self.ui(window).fields)                                       # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다
         self.assertTrue(self.ui(window).cards["naver_b"].property("selected"))
 
     def test_the_add_card_and_the_kind_cards_work_with_enter_and_space_and_are_tab_stops(self):
@@ -172,7 +172,7 @@ class PickerTest(Base):
         QTest.keyClick(focused, Qt.Key_Return)
         self.settle()
         self.assertEqual(window.state.blogs.selected, "github_pages")
-        self.assertIs(window.focusWidget(), self.ui(window).fields["display_name"].edit, "새 블로그 폼이 열리면 처음 포커스는 이름 칸이다")
+        self.assertIs(window.focusWidget(), self.ui(window).fields["blog_ref"].edit, "새 블로그 폼이 열리면 처음 포커스는 아직 비어 있는 주소 칸이다(의도적 갱신(INPUTS-1, D-1090): 이름은 종류 번호가 미리 들어 있다)")
 
 
 @unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
@@ -187,8 +187,9 @@ class NewBlogFormTest(Base):
     def test_the_new_blog_form_has_a_blank_name_a_suggested_alias_the_focus_on_the_name_and_only_save_and_cancel(self):
         window = self.make(blogs.FakeBlogsProvider("empty"))
         ui = self.open_new(window)
-        self.assertEqual((ui.fields["display_name"].edit.text(), ui.fields["alias"].edit.text(), ui.fields["blog_ref"].edit.text()), ("", "네이버 블로그 1", ""))
-        self.assertIs(window.focusWidget(), ui.fields["display_name"].edit)
+        self.assertNotIn("alias", ui.fields, "의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다")
+        self.assertEqual((ui.fields["display_name"].edit.text(), ui.fields["blog_ref"].edit.text()), ("네이버 블로그 1", ""), "의도적 갱신(INPUTS-1, D-1090): 이름은 종류 번호가 미리 들어 있고 비어 있는 칸은 주소뿐이다")
+        self.assertIs(window.focusWidget(), ui.fields["blog_ref"].edit, "의도적 갱신(INPUTS-1, D-1090): 처음 포커스는 사용자가 적어야 하는 주소 칸이다")
         self.assertEqual([spec["key"] for spec in ui.bar.specs], ["save", "revert"])
         self.assertEqual([button.text() for button in ui.bar.buttons], ["저장", "취소"])
         self.assertTrue(all(button.isEnabled() for button in ui.bar.buttons))
@@ -229,8 +230,13 @@ class NewBlogFormTest(Base):
         self.action(window, "save").click()
         self.settle()
         self.assertEqual(provider.calls, calls, "필수 칸이 비어 있으면 서비스를 부르지 않는다")
-        self.assertEqual((self.field_error(window, "display_name"), self.field_error(window, "blog_ref")), (T["bf_err_required"], T["bf_err_required"]))
-        self.assertIs(window.focusWidget(), self.ui(window).fields["display_name"].edit, "첫 문제 칸으로 포커스가 간다")
+        self.assertEqual((self.field_error(window, "display_name"), self.field_error(window, "blog_ref")), ("", T["bf_err_required"]), "의도적 갱신(INPUTS-1, D-1090): 이름은 종류 번호가 미리 들어 있어 비어 있는 필수 칸은 주소뿐이다")
+        self.assertIs(window.focusWidget(), self.ui(window).fields["blog_ref"].edit, "첫 문제 칸으로 포커스가 간다")
+        self.type_into(window, "display_name", "")
+        self.action(window, "save").click()
+        self.settle()
+        self.assertEqual((self.field_error(window, "display_name"), self.field_error(window, "blog_ref")), (T["bf_err_required"], T["bf_err_required"]), "이름을 지우면 이름도 필수다")
+        self.assertIs(window.focusWidget(), self.ui(window).fields["display_name"].edit)
         self.type_into(window, "display_name", "예시 블로그 가")
         self.type_into(window, "blog_ref", "example-blog-a")
         self.action(window, "save").click()
@@ -239,10 +245,13 @@ class NewBlogFormTest(Base):
         ui = self.ui(window)
         card = ui.cards["naver_a"]
         texts = {label.text() for label in card.findChildren(UI.ElidedLabel)} | {label.text() for label in card.findChildren(QLabel)}
-        for part in ("예시 블로그 가", "등록됨", "네이버 블로그 1"):
+        for part in ("예시 블로그 가", "등록됨"):                                                     # 의도적 갱신(INPUTS-1, D-1090): 별명은 이름과 같은 글이라 카드 제목 줄에 같은 글이 또 있지 않다
             self.assertIn(part, texts, part)
+        self.assertNotIn("네이버 블로그 1", texts, "이름을 적었으니 종류 번호 제안은 카드에 없다")
+        shown = [label.text() for label in card.findChildren(UI.ElidedLabel)] + [label.text() for label in card.findChildren(QLabel) if not isinstance(label, UI.ElidedLabel)]
+        self.assertEqual(shown.count("예시 블로그 가"), 1, "같은 이름이 카드에 한 번만 보인다")
         self.assertEqual([spec["key"] for spec in ui.bar.specs], ["save", "revert", "clone", "delete"], "저장하면 보통 블로그의 폼이 된다")
-        self.assertEqual(provider.slots["naver_a"].alias, "네이버 블로그 1")
+        self.assertEqual(provider.slots["naver_a"].alias, "예시 블로그 가", "의도적 갱신(INPUTS-1, D-1090): 별명은 이름과 같은 값으로 함께 저장된다")
 
     def test_no_text_on_the_screen_names_a_slot_in_any_state(self):
         window = self.make()
@@ -316,7 +325,7 @@ class NewBlogFormTest(Base):
             ui.fields["channel_role"].chips["정보 공유"].click()
             ui.fields["tone"].custom_chip.click()
             self.settle()
-            self.ui(window).fields["alias"].edit.setFocus()
+            self.ui(window).fields["display_name"].edit.setFocus()                                   # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다
             self.action(window, "revert").click()
             self.settle()
             window.go("home")
@@ -331,12 +340,13 @@ class NewBlogFormTest(Base):
 class ChipsTest(Base):
     def test_the_word_fields_show_suggestion_chips_first_and_the_direct_add_box_below_them(self):
         window = self.make()
+        self.open_fold(window)                                                                    # 의도적 갱신(INPUTS-1, D-1091): 우선·제외 키워드는 접힌 '고급' 구역 안이다 — 사용자가 펼친 다음 본다
         fields = self.ui(window).fields
         for name in ("main_topics", "categories", "priority_keywords", "exclude_keywords"):
             view = fields[name]
             self.assertEqual((view.kind, list(view.chips)), ("words", list(bo.WORD_SUGGESTIONS[name])), name)
             self.assertIs(view.controls[0], view.edit, "첫 문제 칸 포커스는 입력 칸이다")
-            self.assertEqual(len(view.controls), 1 + len(view.chips))
+            self.assertEqual(len(view.controls), 2 + len(view.chips), "의도적 갱신(INPUTS-1, D-1094): 낱말 칸에 '직접 추가' 칩이 더해져 조작 부품이 입력 칸 + 제안 칩들 + 직접 추가 칩이 되었다")
             first = next(iter(view.chips.values()))
             self.assertLess(first.mapTo(window, first.rect().topLeft()).y(), view.edit.mapTo(window, view.edit.rect().topLeft()).y(), f"{name}: 제안 칩이 입력 칸보다 위에 있다")
             self.assertEqual(view.edit.placeholderText(), T["bf_placeholder_words"])
@@ -374,6 +384,7 @@ class ChipsTest(Base):
         window.blog_add_open()
         window.blog_add_kind("naver")
         self.settle()
+        self.open_fold(window)                                                                    # 의도적 갱신(INPUTS-1, D-1091): 우선·제외 키워드는 접힌 '고급' 구역 안이다 — 사용자가 펼친 다음 고른다
         fields = self.ui(window).fields
         for word in bo.TOPIC_WORDS[:10]:
             fields["main_topics"].chips[word].click()
@@ -468,18 +479,9 @@ class ChipsTest(Base):
         window.blog_select("naver_b")
         self.settle()
         fields = self.ui(window).fields
-        alias = fields["alias"]
-        self.assertTrue(alias.suggest_row.isVisibleTo(window))
-        self.assertEqual(alias.suggest_text.plain_text(), "네이버 블로그 2")
-        self.assertEqual((alias.suggest_button.text(), alias.suggest_button.accessibleName()), ("쓰기", "별명 제안 쓰기"))
-        self.assertGreaterEqual(alias.suggest_button.height(), tokens.SIZE["hit"])
+        self.assertNotIn("alias", fields, "의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐져 별명 제안 줄·'쓰기' 단추가 없다 — 새 블로그의 이름에는 종류 번호가 미리 들어간다")
+        self.assertIsNone(fields["display_name"].suggest_row)
         calls = list(provider.calls)
-        alias.suggest_button.click()
-        self.settle()
-        self.assertEqual(alias.edit.text(), "네이버 블로그 2")
-        self.assertFalse(alias.suggest_row.isVisibleTo(window), "이미 그 글이면 제안이 사라진다")
-        self.assertEqual(provider.calls, calls, "제안을 쓰는 것은 저장이 아니다")
-        self.assertTrue(self.action(window, "save").isEnabled())
         intro = fields["intro"]
         self.assertTrue(intro.suggest_row.isVisibleTo(window), "예시 값(역할·독자·주제)이 있어 소개글 제안이 보인다")
         before = intro.suggest_text.plain_text()
@@ -533,6 +535,7 @@ class RealServiceAddTest(Base):
             fields["tone"].chips["친근한 말투"].click()
             fields["main_topics"].chips["소형가전"].click()
             fields["main_topics"].chips["PC 주변기기"].click()
+            self.open_fold(window)                                                                # 의도적 갱신(INPUTS-1, D-1091): 우선·제외 키워드는 접힌 '고급' 구역 안이다 — 사용자가 펼친 다음 고른다
             fields["priority_keywords"].chips["숙박"].click()
             fields["exclude_keywords"].chips["지역"].click()
             fields["intro"].suggest_button.click()
@@ -542,7 +545,7 @@ class RealServiceAddTest(Base):
             self.wait_write(window)
             self.assertEqual(window.state.blogs.notice, ("ok", T["blogs_saved"]))
             saved = {profile.key: profile for profile in bp.read_snapshot(ctx).profiles}["naver_a"]
-            self.assertEqual((saved.display_name, saved.blog_ref, saved.alias, saved.channel_role, saved.audience, saved.tone), ("예시 블로그 가", "example-blog-a", "네이버 블로그 1", "정보 공유", "대학생", "친근한 말투"))
+            self.assertEqual((saved.display_name, saved.blog_ref, saved.alias, saved.channel_role, saved.audience, saved.tone), ("예시 블로그 가", "example-blog-a", "예시 블로그 가", "정보 공유", "대학생", "친근한 말투"))      # 의도적 갱신(INPUTS-1, D-1090): 별명은 이름과 같은 값으로 함께 저장된다
             self.assertEqual((saved.main_topics, saved.priority_keywords, saved.exclude_keywords, saved.color_preset), (("소형가전", "PC 주변기기"), ("숙박",), ("지역",), "warm_lifestyle"))
             self.assertEqual(saved.intro, bo.suggest_intro("정보 공유", "대학생", "친근한 말투", ("소형가전", "PC 주변기기")))
             files = sorted(path.relative_to(ctx.workspace.root).as_posix() for path in Path(ctx.workspace.root).rglob("*") if path.is_file() and path.name != "settings.json")
@@ -552,7 +555,7 @@ class RealServiceAddTest(Base):
             self.ui(window).kind_cards["naver"].activated.emit()
             self.settle()
             self.assertEqual(window.state.blogs.selected, "naver_b")
-            self.assertEqual(self.ui(window).fields["alias"].edit.text(), "네이버 블로그 2")
+            self.assertEqual(self.ui(window).fields["display_name"].edit.text(), "네이버 블로그 2")      # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다 — 둘째 새 블로그의 이름도 종류 번호가 미리 들어 있다
             window.blog_add_open()
             self.settle()
             self.assertTrue(self.ui(window).kind_cards["naver"].property("kindfull"), "네이버 자리 둘이 모두 열려 있어(하나는 아직 저장 전) 더 연결할 수 없다")
@@ -573,6 +576,8 @@ class LayoutTest(Base):
                     self.assertEqual(window.scroll.verticalScrollBar().maximum(), 0, f"{size}: 종류 고르기가 열려도 페이지가 창보다 길지 않다 — 넘치는 높이는 안쪽 스크롤이 받는다")
                 window.blog_add_kind("github")
                 self.settle(8)
+                self.open_fold(window)                                                            # 의도적 갱신(INPUTS-1, D-1091): 접힌 '고급' 구역도 펼친 가장 긴 모양에서 잰다
+                self.settle(4)
                 ui = self.ui(window)
                 for name in ("channel_role", "main_topics", "priority_keywords", "intro", "profile_image"):
                     ui.form_scroll.ensureWidgetVisible(ui.fields[name], 0, 12)
@@ -587,6 +592,23 @@ class LayoutTest(Base):
                 add = ui.add_card
                 self.assertGreaterEqual(add.mapTo(window, add.rect().topLeft()).x(), 0)
                 self.assertLessEqual(add.mapTo(window, add.rect().topRight()).x(), window.width())
+
+    def test_the_new_form_never_asks_for_as_much_width_as_the_beside_layout_needs_to_stay_beside(self):
+        """INPUTS-1 추가(D-1090 ⑥): 새 폼 머리의 안내 글이 줄을 바꾸지 않아 길어지면 폼의 최소 폭이 커져 '목록 + 간격 + 폼' 이 옆에 두는 기준 폭(`blogs_beside_min`) 이상이 된다 — 그러면 좁은 창에서도 목록이 폼 위로 올라가지 못하고 옆에 남아 가로 스크롤만 생긴다(GitHub Pages 새 폼에서 2px 로 처음 드러났다). 증상(스크롤)이 아니라 원인(폭)을 바로 못 박는다."""
+        for kind in ("naver", "blogger", "github"):
+            with self.subTest(kind=kind):
+                window = self.make(blogs.FakeBlogsProvider("empty"), size=(1366, 768))        # 빈 상태 — 세 종류 모두 새로 연결할 빈 자리가 있다(예시 화면에는 네이버 자리가 없다)
+                window.blog_add_open()
+                self.settle(8)
+                window.blog_add_kind(kind)
+                self.settle(8)
+                self.open_fold(window)
+                self.settle(4)
+                body = window.screen_widget.findChild(blog_screen.BlogsBody)
+                form = body._layout.itemAt(1).widget()
+                need = tokens.LAYOUT["blogs_list"] + tokens.LAYOUT["gap"] + form.minimumSizeHint().width()
+                self.assertLess(need, tokens.LAYOUT["blogs_beside_min"], f"{kind}: 옆 배치의 최소 폭 {need}px 가 옆에 두는 기준 {tokens.LAYOUT['blogs_beside_min']}px 이상이다 — 좁은 창에서 목록이 위로 올라가지 못한다")
+                self.close_window(window)
 
     def test_all_chips_open_and_direct_input_boxes_open_never_make_a_horizontal_scroll_or_clip_text(self):
         for size in ((1366, 768), (900, 560)):
@@ -648,7 +670,7 @@ class FocusAndGuardTest(Base):
         self.add_blog(window, "github")
         self.press(self.action(window, "revert"))
         self.assertEqual((window.state.blogs.selected, self.focus_key()), ("naver_a", "slot:naver_a"), "취소 뒤 포커스는 돌아간 카드에 있다 — 맨 위 홈 메뉴로 튀지 않는다")
-        self.type_into(window, "alias", "고치는 별명")
+        self.type_into(window, "display_name", "고치는 별명")                                       # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다
         self.assertTrue(window.state.blogs.is_dirty("naver_a"))
         self.press(self.action(window, "revert"))
         self.assertEqual((window.state.blogs.is_dirty("naver_a"), self.focus_key()), (False, "slot:naver_a"), "되돌리기 뒤에도 같다")
@@ -674,7 +696,7 @@ class FocusAndGuardTest(Base):
         window = self.make()
         window.blog_select("blogger_ko")
         self.settle()
-        self.type_into(window, "alias", "고치는 별명")
+        self.type_into(window, "display_name", "고치는 별명")                                       # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다
         self.add_blog(window, "github")
         self.assertEqual(self.action(window, "revert").text(), T["blogs_cancel"])
         self.action(window, "revert").click()                                                      # 더블클릭의 첫 클릭 — 새 블로그가 취소된다
@@ -683,7 +705,7 @@ class FocusAndGuardTest(Base):
         revert = self.action(window, "revert")
         self.assertEqual((revert.text(), revert.isEnabled()), (T["blogs_revert"], True), "같은 자리에 그 카드의 '되돌리기' 가 켜져 있다")
         self.click_event(revert, (QEvent.MouseButtonDblClick, QEvent.MouseButtonRelease))        # 더블클릭의 두 번째 눌림과 뗌
-        self.assertEqual(window.state.blogs.drafts.get("blogger_ko"), {"alias": "고치는 별명"}, "더블클릭의 두 번째 눌림은 되돌리기를 누르지 않는다 — 그 카드의 입력이 그대로다")
+        self.assertEqual(window.state.blogs.drafts.get("blogger_ko"), {"display_name": "고치는 별명"}, "더블클릭의 두 번째 눌림은 되돌리기를 누르지 않는다 — 그 카드의 입력이 그대로다")
         delete = self.action(window, "delete")
         self.click_event(delete, (QEvent.MouseButtonDblClick, QEvent.MouseButtonRelease))
         self.assertFalse(window.dialog.is_open, "삭제도 더블클릭의 두 번째 눌림으로는 확인창이 열리지 않는다")
@@ -698,8 +720,8 @@ class FocusAndGuardTest(Base):
         self.settle()
         window.blog_add_kind("github")
         self.settle(8)
-        name = self.ui(window).fields["display_name"].edit
-        self.assertIs(QApplication.focusWidget(), name, "처음 포커스는 이름 칸이다")
+        name = self.ui(window).fields["blog_ref"].edit
+        self.assertIs(QApplication.focusWidget(), name, "처음 포커스는 주소 칸이다(의도적 갱신(INPUTS-1, D-1090): 이름은 종류 번호가 미리 들어 있다)")
         viewport = window.scroll.viewport()
         top, bottom = name.mapTo(viewport, name.rect().topLeft()).y(), name.mapTo(viewport, name.rect().bottomLeft()).y()
         self.assertGreaterEqual(top, 0, "이름 칸이 보이는 영역 위로 밀려나지 않는다")
@@ -737,7 +759,7 @@ class FocusAndGuardTest(Base):
     def test_with_the_drafts_screen_and_the_blogs_both_unsaved_the_blog_question_follows_the_drafts_one_and_cancel_keeps_the_input(self):
         """검증 T-1 — 초안 확인(두 갈래의 `그래도 닫기`)을 누른 뒤에도 저장하지 않은 블로그 입력이 있으면 블로그 확인창이 이어서 뜬다. `취소` 면 창이 남고 입력이 그대로, `닫기` 면 닫힌다."""
         window = self.make()
-        self.type_into(window, "alias", "저장 전 별명")
+        self.type_into(window, "display_name", "저장 전 별명")                                       # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다
         with mock.patch.object(window.state.drafts, "has_unsaved", return_value=True):
             window.close()
             self.settle()
@@ -752,7 +774,7 @@ class FocusAndGuardTest(Base):
             self.assertIs(QApplication.focusWidget(), second[T["blogs_close_cancel"]], "처음 포커스는 취소")
             second[T["blogs_close_cancel"]].click()
             self.settle()
-            self.assertEqual((window.isVisible(), window.dialog.is_open, self.ui(window).fields["alias"].edit.text()), (True, False, "저장 전 별명"), "취소하면 창이 남고 입력이 그대로다")
+            self.assertEqual((window.isVisible(), window.dialog.is_open, self.ui(window).fields["display_name"].edit.text()), (True, False, "저장 전 별명"), "취소하면 창이 남고 입력이 그대로다")
             window.close()
             self.settle()
             self.dialog_buttons(window)[T["drf_close_ok"]].click()
@@ -763,7 +785,7 @@ class FocusAndGuardTest(Base):
 
     def test_the_three_way_drafts_question_also_chains_to_the_blog_question_when_the_blog_input_is_unsaved(self):
         window = self.make()
-        self.type_into(window, "alias", "저장 전 별명")
+        self.type_into(window, "display_name", "저장 전 별명")                                       # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다
         controller = window.state.drafts
         with mock.patch.object(controller, "has_unsaved", return_value=True), mock.patch.object(type(controller), "can_save", new_callable=mock.PropertyMock, return_value=True):
             window.close()
@@ -784,7 +806,7 @@ class FocusAndGuardTest(Base):
             self.settle()
             self.assertFalse(window.isVisible(), "블로그에 저장 전 입력이 없으면 블로그 확인 없이 닫힌다")
         other = self.make()
-        self.type_into(other, "alias", "저장 전 별명")
+        self.type_into(other, "display_name", "저장 전 별명")                                        # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다
         with mock.patch.object(other, "references_guard_quit", side_effect=[True, False]):          # 보관함 확인이 먼저(참고 글 보관함이 닫으면서 close 를 다시 부른다)
             other.close()
             self.settle()
@@ -806,7 +828,7 @@ class FocusAndGuardTest(Base):
 
     def test_an_edited_registered_blog_asks_too_and_a_saved_one_does_not(self):
         window = self.make()
-        self.type_into(window, "alias", "저장 전 별명")
+        self.type_into(window, "display_name", "저장 전 별명")                                       # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다
         window.close()
         self.settle()
         self.assertTrue(window.dialog.is_open)

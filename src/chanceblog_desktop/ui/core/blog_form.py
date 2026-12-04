@@ -11,7 +11,9 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from urllib.parse import parse_qs, urlsplit
 
 from ...content.profiles import POST_TYPES
 from ...content.profiles import clean_line as _service_clean_line
@@ -29,7 +31,8 @@ KIND_KEY = {"naver_a": "naver", "naver_b": "naver", "blogger_ko": "blogger", "bl
 DISPLAY_ORDER = tuple(key for slots in SLOT_KINDS for key in slots)                          # 목록(카드)·채널 이름 표의 순서 = 종류별 채움 순서: 네이버 a→b·Blogger ko→en·GitHub Pages(저장 슬롯 순서가 아니다 — `Blogger 2` 가 `Blogger 1` 위에 보이지 않게)
 KINDS = tuple(KIND_KEY[slots[0]] for slots in SLOT_KINDS)                                  # 블로그 종류(사용자가 '블로그 추가' 에서 고르는 것) — 화면에 보이는 순서: 네이버·Blogger·GitHub Pages
 KIND_SLOTS = {KIND_KEY[slots[0]]: slots for slots in SLOT_KINDS}                            # 종류 → 그 종류가 속에서 쓰는 슬롯들(채우는 순서 — 네이버 2·Blogger 2·GitHub 1)
-SECTIONS = ("basic", "more", "topic", "look")                                               # 기본 정보 → 자세한 정보 → 주제 설정(P4c) → 모양
+SECTIONS = ("basic", "more", "look", "topic")                                               # 기본 정보 → 자세한 정보 → 모양 → 고급(옛 '주제 설정' — 아직 앱이 쓰지 않는 칸이라 맨 아래 접어 둔다, INPUTS-1)
+FOLDED_SECTIONS = ("topic",)                                                                # 접어 두는 구역 — 처음에는 닫혀 있고, 그 안의 칸에 오류가 보이면 열린다
 KEYWORD_FIELDS = ("priority_keywords", "exclude_keywords")                                  # 서로 같은 낱말이 없어야 하는 두 칸(서비스의 `KEYWORD_FIELDS` 와 같다 — 시험이 견준다)
 TAG_ORDER = tuple(wording.TAG_KO)                                                           # 협찬 가능 분야 여섯(서비스의 이름표가 있는 것) — 고르는 순서
 PRESET_ORDER = ("", *ch.COLOR_PRESETS)                                                      # 색 프리셋 — 빈 글은 '정하지 않음'
@@ -50,7 +53,8 @@ class FieldSpec:
     texts: str = ""                 # multi: 칩 이름을 `T` 에서 찾는 열쇠의 앞머리(예: `bf_tag_`) — 없으면 값이 곧 한글 이름이다(글 유형)
     choices: tuple = ()             # line: 하나만 고르는 보기(대상 독자·문체·채널 역할) — 보기 밖의 글은 '직접 입력' 이고 지우지 않는다
     suggest: tuple = ()             # words: 프로그램이 제안하는 낱말(여러 개 고르는 칩) — 직접 추가는 보조로 남는다
-    assist: str = ""                # line: 제안 문장을 보이는 칸(`alias` 종류+번호 · `intro` 고른 값으로 만든 소개글)
+    assist: str = ""                # line: 제안 문장을 보이는 칸(`intro` 고른 값으로 만든 소개글)
+    shown: bool = True              # 화면에 칸으로 보이나 — 거짓이면 저장 형식에는 있지만 화면 칸이 없다(`alias` 는 '블로그 이름' 한 칸에 합쳐졌다, INPUTS-1)
 
     @property
     def label(self):
@@ -66,7 +70,7 @@ FIELDS = (
     FieldSpec("blog_ref", "ref", "basic", ch.MAX_BLOG_REF, required=True),
     FieldSpec("language", "choice", "basic", required=True),
     FieldSpec("generation_enabled", "flag", "basic", required=True),                              # 필수 넷의 넷째(사용 여부) — 스위치라 늘 값이 있어 '비었다' 는 문제는 없고 '필수' 표시만 붙는다
-    FieldSpec("alias", "line", "more", ch.MAX_ALIAS, assist="alias"),
+    FieldSpec("alias", "line", "more", ch.MAX_ALIAS, shown=False),                                 # 화면 칸이 없다 — '블로그 이름'(display_name) 한 칸에 합쳐졌고 저장할 때 같은 값이 함께 저장된다
     FieldSpec("channel_role", "line", "more", ch.MAX_ROLE, choices=bo.ROLE_CHOICES),
     FieldSpec("main_topics", "words", "more", ch.MAX_TOPIC_WORD, ch.MAX_MAIN_TOPICS, suggest=bo.WORD_SUGGESTIONS["main_topics"]),
     FieldSpec("audience", "line", "more", ch.MAX_AUDIENCE, choices=bo.AUDIENCE_CHOICES),
@@ -74,12 +78,12 @@ FIELDS = (
     FieldSpec("categories", "words", "more", ch.MAX_CATEGORY_WORD, ch.MAX_CATEGORIES, suggest=bo.WORD_SUGGESTIONS["categories"]),
     FieldSpec("intro", "line", "more", ch.MAX_INTRO, assist="intro"),
     FieldSpec("monetization_focus", "multi", "more", count=ch.MAX_FOCUS, options=TAG_ORDER, keep_extra=True, texts="bf_tag_"),
-    FieldSpec("priority_keywords", "words", "topic", ch.MAX_KEYWORD_WORD, ch.MAX_KEYWORDS, suggest=bo.WORD_SUGGESTIONS["priority_keywords"]),
-    FieldSpec("exclude_keywords", "words", "topic", ch.MAX_KEYWORD_WORD, ch.MAX_KEYWORDS, suggest=bo.WORD_SUGGESTIONS["exclude_keywords"]),
-    FieldSpec("preferred_post_types", "multi", "topic", count=len(POST_TYPES), options=POST_TYPES),
     FieldSpec("color_preset", "choice", "look"),
     FieldSpec("profile_image", "path", "look", ch.MAX_IMAGE_PATH),
     FieldSpec("cover_image", "path", "look", ch.MAX_IMAGE_PATH),
+    FieldSpec("priority_keywords", "words", "topic", ch.MAX_KEYWORD_WORD, ch.MAX_KEYWORDS, suggest=bo.WORD_SUGGESTIONS["priority_keywords"]),
+    FieldSpec("exclude_keywords", "words", "topic", ch.MAX_KEYWORD_WORD, ch.MAX_KEYWORDS, suggest=bo.WORD_SUGGESTIONS["exclude_keywords"]),
+    FieldSpec("preferred_post_types", "multi", "topic", count=len(POST_TYPES), options=POST_TYPES),
 )
 SPEC = {spec.name: spec for spec in FIELDS}
 
@@ -158,6 +162,75 @@ def _ref_problem(value):
     return ""
 
 
+# ---- 블로그 ID 또는 주소 — 종류마다 모양이 다르다(INPUTS-1, T34): 네이버는 아이디, Blogger 는 숫자, GitHub Pages 는 https 주소 ------------------------------------------
+NAVER_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")                   # 네이버 아이디 — '네이버 글쓰기 열기'(`service/draft_engine.naver_blog_url`)가 받는 모양과 같다
+BLOGGER_NUMBER = re.compile(r"[0-9]{1,25}")                       # Blogger 블로그 번호 — 서비스(`blogger_flow`·`net/endpoints.NUMBER`)와 같다(숫자만)
+NAVER_HOSTS = ("blog.naver.com", "m.blog.naver.com")
+NAVER_FOLDERS = ("prologue",)                                        # 주소 맨 앞 토막이 아이디가 아니라 네이버의 쪽 묶음 이름인 것(옛 '프롤로그' `/prologue/PrologueList.naver`) — 인자(`blogId`)가 없으면 아이디를 뽑지 않는다
+BLOGGER_HOSTS = ("blogger.com", "www.blogger.com")
+BLOGGER_PAGES = ("posts", "pages", "comments", "stats", "settings", "layout", "theme", "themes", "earnings")      # 관리 화면 주소 `/blog/<쪽>/<번호>` 의 쪽 이름
+NOTE_EXTRACTED = {"naver": "bf_note_extracted_naver", "blogger": "bf_note_extracted_blogger"}
+REF_TEXT = {"naver": {"label": "bf_label_blog_ref_naver", "placeholder": "bf_placeholder_blog_ref_naver", "help": "bf_ref_help_naver", "warn": "bf_warn_ref_naver"},          # 종류 → 블로그 ID 또는 주소 칸의 글 열쇠(이름표·예시·도움말·옛 값 주의)
+            "blogger": {"label": "bf_label_blog_ref_blogger", "placeholder": "bf_placeholder_blog_ref_blogger", "help": "bf_ref_help_blogger", "warn": "bf_warn_ref_blogger"},
+            "github": {"label": "bf_label_blog_ref_github", "placeholder": "bf_placeholder_blog_ref_github", "help": "bf_ref_help_github", "warn": ""}}
+
+
+def _url_parts(value, hosts):
+    """붙여 넣은 글이 그 사이트의 주소처럼 보이면 `urlsplit` 결과(방식을 빼고 `blog.naver.com/…` 로 붙여 넣은 것도 받는다), 아니면 None."""
+    text = value.strip()
+    if not text or any(char.isspace() for char in text):
+        return None
+    if "://" not in text:
+        if text.split("/", 1)[0].lower() not in hosts:
+            return None
+        text = "https://" + text
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return None
+    return parts if parts.scheme.lower() in ("http", "https") and (parts.hostname or "").lower() in hosts else None
+
+
+def extract_ref(kind, text):
+    """붙여 넣은 주소에서 그 종류의 아이디·번호만 뽑는다 → `(새 글, 뽑았나)`. 네이버: 주소의 `blogId` 인자가 아이디 모양이면 그것(옛 `PostView.naver?blogId=…`·`prologue/PrologueList.naver?blogId=…` 꼴), 인자가 없으면 맨 앞 토막이 아이디 모양일 때. Blogger: 관리 화면 주소의 번호(`/blog/posts/번호`·`blogID` 인자)일 때.
+    뽑을 수 없으면 입력한 글을 그대로 돌려준다(틀린 모양은 `ref_kind_problem` 이 알린다)."""
+    value = text if isinstance(text, str) else ""
+    if kind == "naver":
+        parts = _url_parts(value, NAVER_HOSTS)
+        if parts is None:
+            return value, False
+        query = {name.lower(): items for name, items in parse_qs(parts.query).items()}
+        first = next((piece for piece in parts.path.split("/") if piece), "")
+        marked = (query.get("blogid") or [""])[0]                                      # 옛 주소 `…/PostView.naver?blogId=아이디`·`…/prologue/PrologueList.naver?blogId=아이디` 의 인자 — 있고 아이디 모양이면 늘 이것이 먼저다(Q R1)
+        found = marked if NAVER_ID.fullmatch(marked) else ("" if first.lower().endswith(".naver") or first.lower() in NAVER_FOLDERS else first)
+        return (found, True) if NAVER_ID.fullmatch(found) else (value, False)
+    if kind == "blogger":
+        parts = _url_parts(value, BLOGGER_HOSTS)
+        if parts is None:
+            return value, False
+        query = {name.lower(): items for name, items in parse_qs(parts.query).items()}
+        found = (query.get("blogid") or [""])[0]
+        if not found:
+            pieces = [piece for piece in parts.path.split("/") if piece]
+            for index, piece in enumerate(pieces[:-1]):
+                if piece == "blog" and pieces[index + 1] in BLOGGER_PAGES and index + 2 < len(pieces):
+                    found = pieces[index + 2]
+                    break
+        return (found, True) if BLOGGER_NUMBER.fullmatch(found) else (value, False)
+    return value, False
+
+
+def ref_kind_problem(kind, typed):
+    """종류에 맞는 모양인가 — 서비스(`ch._blog_ref`)보다 엄격한 **화면 규칙**이다(사용자가 새로 쓴 값에만 건다: 옛 파일에 이미 있는 값을 거절하지 않는다). 문제 이름(`bad_ref_naver`·`bad_ref_blogger`·`bad_ref_github`) 또는 빈 글."""
+    if not typed:
+        return ""
+    if kind == "naver":
+        return "" if NAVER_ID.fullmatch(typed) else "bad_ref_naver"
+    if kind == "blogger":
+        return "" if BLOGGER_NUMBER.fullmatch(typed) else "bad_ref_blogger"
+    return "" if typed.lower().startswith("https://") else "bad_ref_github"
+
+
 def problem_of(spec, typed, extra_tags=()):
     """칸 하나의 문제 이름(`required`·`too_long`·`too_many`·`item_too_long`·`duplicate`·`markup`·`bad_ref`·`bad_choice`·`bad_path`) — 문제가 없으면 빈 글. 입력값이 아니라 **다듬은 값**을 본다."""
     if spec.kind == "ref":
@@ -226,10 +299,13 @@ def check_all(key, raw_values, extra_tags=()):
 OVERLAP_TEXT = {"priority_keywords": "bf_err_overlap_priority_keywords", "exclude_keywords": "bf_err_overlap_exclude_keywords"}
 
 
-def problem_text(spec, problem, raw=None):
-    """문제 이름 → 칸 옆에 보일 쉬운 문장. `raw` 는 입력한 글(길이를 알려 주려고만 쓰고 문장에 되풀이하지 않는다)."""
+def problem_text(spec, problem, raw=None, kind=None):
+    """문제 이름 → 칸 옆에 보일 쉬운 문장. `raw` 는 입력한 글(길이를 알려 주려고만 쓰고 문장에 되풀이하지 않는다). `kind` 는 블로그 종류(없으면 종류를 가리지 않는 문장) —
+    GitHub 주소가 `bad_ref`(공백·계정 정보·# 뒤의 글)로 걸리면 '블로그 ID' 가 아니라 사이트 주소 기준의 문장을 쓴다(고침 라운드 1 — S 검증 F5)."""
     if not problem:
         return ""
+    if problem == "bad_ref" and kind == "github":
+        return T["bf_err_ref_github_bad"]
     typed = normalize(spec, raw) if raw is not None else None
     if problem == "too_long":
         return T["bf_err_too_long"].format(limit=spec.limit, now=len(typed) if isinstance(typed, str) else 0)
@@ -240,6 +316,7 @@ def problem_text(spec, problem, raw=None):
     if problem == "overlap":
         return T[OVERLAP_TEXT.get(spec.name, "bf_err_invalid")]                                          # 어느 칸이 문제인지 — 그 칸 기준으로 '다른 칸에도 있는 낱말이 있어요'(입력한 낱말은 되풀이하지 않는다)
     key = {"required": "bf_err_required", "duplicate": "bf_err_duplicate", "markup": "bf_err_markup", "bad_ref": "bf_err_ref", "bad_choice": "bf_err_choice", "bad_path": "bf_err_path",
+           "bad_ref_naver": "bf_err_ref_naver", "bad_ref_blogger": "bf_err_ref_blogger", "bad_ref_github": "bf_err_ref_github",
            "key_shape": "bf_err_key_shape", "invalid": "bf_err_invalid"}.get(problem, "bf_err_invalid")
     return T[key]
 
@@ -303,9 +380,17 @@ def free_count(kind, slots, adding=()):
     return sum(1 for key in KIND_SLOTS[kind] if key in slots and not is_listed(key, slots[key], key in adding))
 
 
+def shown_name(raw_values):
+    """'블로그 이름' 칸에 보이는 저장된 값 — 별명이 있으면 별명(앱 어디서나 보이는 이름이다), 없으면 표시 이름. 두 값이 달라도 저장된 값은 건드리지 않는다(이름을 고쳐 저장할 때 둘이 같은 값이 된다)."""
+    return clean_line(raw_values.get("alias")) or clean_line(raw_values.get("display_name"))
+
+
 def form_base(key, stored_raw):
-    """폼의 바탕값 — 저장된 값이다. 단 폼 칸이 모두 기본값인 빈 슬롯은 이름 칸이 빈 글이다(기본 프로필의 이름은 슬롯 이름이라 사용자에게 보이지 않는 말이고, 새 블로그의 이름은 사용자만 안다)."""
-    return {**stored_raw, "display_name": ""} if is_empty_values(key, stored_raw) else stored_raw
+    """폼의 바탕값 — 저장된 값이다. 단 폼 칸이 모두 기본값인 빈 슬롯은 이름 칸이 빈 글이다(기본 프로필의 이름은 슬롯 이름이라 사용자에게 보이지 않는 말이고, 새 블로그의 이름은 사용자만 안다).
+    '블로그 이름' 칸(`display_name`)에는 별명이 있으면 별명이 보인다(`shown_name`) — 별명 칸은 화면에 없다."""
+    if is_empty_values(key, stored_raw):
+        return {**stored_raw, "display_name": ""}
+    return {**stored_raw, "display_name": shown_name(stored_raw)}
 
 
 def user_name(key, name):
@@ -347,11 +432,47 @@ def toggle_word(text, word):
     return ", ".join(words)
 
 
-def line_choice_state(spec, raw, custom_opened=False):
-    """보기가 있는 한 줄 칸의 모습 → `(직접 입력인가, 고른 보기 또는 빈 글)`. 직접 입력 = '직접 입력' 을 눌렀거나 입력한 글이 보기에 없다(손으로 쓴 값은 지우지 않고 입력 칸에 그대로 보인다)."""
+def choice_state(choices, raw, custom_opened=False, open_when_empty=False):
+    """보기가 있는 한 줄 칸의 모습 → `(직접 입력인가, 고른 보기 또는 빈 글)`. 직접 입력 = '직접 입력' 을 눌렀거나 입력한 글이 보기에 없다(손으로 쓴 값은 지우지 않고 입력 칸에 그대로 보인다).
+    `open_when_empty` — 고를 보기가 하나도 없으면 입력 칸을 바로 연다(Seed 관리의 대분류·중분류: 아직 등록한 분류가 없을 때 갈 곳 없는 칩 하나만 보이지 않게)."""
     typed = clean_line(raw)
-    custom = bool(custom_opened) or (bool(typed) and typed not in spec.choices)
+    custom = bool(custom_opened) or (bool(typed) and typed not in choices) or (open_when_empty and not choices)
     return custom, "" if custom else typed
+
+
+def line_choice_state(spec, raw, custom_opened=False):
+    """`choice_state` — 칸 표(`spec.choices`)의 보기로."""
+    return choice_state(spec.choices, raw, custom_opened)
+
+
+def word_chips(suggest, count, raw, other_raw=""):
+    """낱말 칸의 제안 칩들 → `(칩 목록, 칸 아래 한 줄)` — 한도(`count`)가 찼거나 다른 칸(`other_raw`: 우선·제외 키워드의 짝 칸)에서 이미 고른 낱말은 새로 켤 수 없어 칩이 꺼지고 이유가 붙는다(켠 낱말을 끄는 것은 늘 된다).
+    칸 아래 한 줄은 꺼진 칩이 있을 때만 이유를 알린다(검증 Q-12). 블로그 관리와 Seed 관리가 같은 규칙을 쓴다."""
+    words, on, other = split_words(raw), picked_words(raw), picked_words(other_raw)
+    full = len(words) >= count
+    options = []
+    for word in suggest:
+        folded = word.casefold()
+        reason = "" if folded in on else T["bf_chip_other"] if folded in other else T["bf_chip_full"] if full else ""
+        options.append({"value": word, "label": word, "checked": folded in on, "disabled": bool(reason), "reason": reason})
+    notes = [T["bf_note_full"].format(count=count)] if full else []
+    if any(option["reason"] == T["bf_chip_other"] for option in options):
+        notes.append(T["bf_note_other"])
+    return options, " ".join(notes)
+
+
+def next_words(text, word, count, other_raw=""):
+    """낱말 칸의 글에서 제안 낱말 하나를 켜고 끈 새 글 — 새로 켜는데 한도가 찼거나 짝 칸에서 이미 고른 낱말이면 `None`(칩이 꺼져 있는 경우와 같다). 끄는 것은 늘 된다."""
+    if word.casefold() not in picked_words(text):
+        if len(split_words(text)) >= count or word.casefold() in picked_words(other_raw):
+            return None
+    return toggle_word(text, word)
+
+
+def words_custom_state(spec, raw, custom_opened=False):
+    """제안 칩이 있는 낱말 칸에서 '직접 추가' 입력 칸이 보이나 — '직접 추가' 를 눌렀거나, 적혀 있는 낱말 중 제안에 없는 것이 있다(손으로 쓴 값은 지우지 않고 입력 칸에 그대로 보인다)."""
+    known = {word.casefold() for word in spec.suggest}
+    return bool(custom_opened) or any(word.casefold() not in known for word in split_words(raw))
 
 
 def option_label(spec, value):
