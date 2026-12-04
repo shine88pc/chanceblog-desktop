@@ -454,15 +454,15 @@ def _right(shell, side, ui):
 # ---- 아래 고정 행동 줄 --------------------------------------------------------------------------------------------------------------------------
 def _action_bar(shell, vm, ui):
     """공통 부품 `bars.ActionBar`(UI-C0 — 주요 1·보조 ≤3·폭이 모자라면 `더보기 ⋮` 로 접힘)를 쓴다. 단추를 누르면 `triggered(열쇠)` 가 셸의 `drf_action` 으로 간다."""
-    specs = [{"key": item["key"], "text": item["text"], "kind": {"save": "secondary", "title": "secondary", "body": "secondary", "all": "primary", "open": "tertiary"}[item["key"]]} for item in vm["buttons"]]
+    specs = [{"key": item["key"], "text": item["text"], "kind": {"save": "secondary", "title": "secondary", "body": "secondary", "all": "primary", "bridge": "tertiary", "open": "tertiary"}[item["key"]]} for item in vm["buttons"]]
     bar = ActionBar(specs, accessible=vm["a11y"])
     bar.triggered.connect(shell.drf_action)
     ui.actions = {}
     for item, button in zip(vm["buttons"], bar.buttons, strict=True):
         bar.set_enabled(item["key"], item["enabled"], item["tip"])
-        if item["key"] == "save":
-            button.setAccessibleName(item["a11y"])                               # 읽는 이름은 단축키까지(`초안 저장하기(Ctrl+S)`) — 보이는 글자는 `저장`
-        if item["key"] not in ("open", "save"):
+        if item["key"] in ("save", "bridge"):
+            button.setAccessibleName(item["a11y"])                               # 읽는 이름이 보이는 글자와 다른 단추 — `저장`(`초안 저장하기(Ctrl+S)`)·`글 검토로 보내기`(`초안을 글 검토로 보내기`, BRIDGE D-1070)
+        if item["key"] not in ("open", "save", "bridge"):                         # 복사 단추 묶음(복사했어요 표시를 쓰는 것)만 — `글 검토로 보내기`(BRIDGE, D-1070)는 복사가 아니라 이동이다
             button.setProperty("base_text", item["a11y"])
             ui.copy[item["key"]] = button
             if item["copied"]:
@@ -529,7 +529,7 @@ def _stops(ui):
     chain += [ui.blog_chips.get(key) for key in ("naver_a", "naver_b")] + list(ui.type_chips.values()) + list(ui.fields.values()) + [ui.photos_row_button, ui.apply]
     chain += [ui.title, *ui.picks, ui.editor, ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_restore, ui.photos_clear]
     chain += [ui.accordions[key].toggle for key in ("specific", "common")]
-    chain += [ui.actions[key] for key in ("save", "title", "body", "all", "open") if key in ui.actions]
+    chain += [ui.actions[key] for key in ("save", "title", "body", "all", "bridge", "open") if key in ui.actions]
     return [widget for widget in chain if widget is not None]
 
 

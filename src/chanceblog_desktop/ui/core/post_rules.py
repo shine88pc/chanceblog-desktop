@@ -635,6 +635,26 @@ def same_title_note(title, rows):
     return T["post_im_same_title_one"].format(status=status) if len(found) == 1 else T["post_im_same_title_many"].format(n=len(found), status=status)
 
 
+# ---- 초안 → 글 검토 다리(BRIDGE, 결정 D-1070)와 앱 안 연습용 글 — 제목+본문이 같은지 보는 열쇠, `[시험]` 제목 머리 ----
+TRY_PREFIX = "[시험]"                                        # 연습용 글(`연습용 글 만들기`)의 제목 머리 — 올리기 확인창이 이 머리를 보고 경고 한 줄을 더한다
+
+
+def is_try_title(title):
+    """제목이 `[시험]` 으로 시작하는 연습용 글인가(앞 공백은 무시) — 올리기 확인창의 경고 한 줄과 `[시험] 연습용 글 N` 의 N 을 세는 데 쓴다."""
+    return isinstance(title, str) and title.lstrip().startswith(TRY_PREFIX)
+
+
+def body_key(value):
+    """같은 본문인지 견주는 열쇠 — 줄 끝(윈도 줄 끝·옛 맥 줄 끝)을 줄바꿈 하나로 맞추고 앞뒤 빈 줄·공백을 뗀다(편집기가 돌려주는 글과 저장된 글의 사소한 차이는 같은 글로 본다). 글이 아니면 빈 글."""
+    return value.replace(chr(13) + chr(10), chr(10)).replace(chr(13), chr(10)).strip() if isinstance(value, str) else ""
+
+
+def same_content(title_a, body_a, title_b, body_b):
+    """제목(`title_key`)과 본문(`body_key`)이 모두 같은 글인가 — 제목이나 본문이 비어 있으면 같다고 보지 않는다(비어 있는 글끼리 '같은 글' 이 되지 않게)."""
+    first_title, first_body = title_key(title_a), body_key(body_a)
+    return bool(first_title) and bool(first_body) and first_title == title_key(title_b) and first_body == body_key(body_b)
+
+
 def amount_line(measure, platform, lang):
     """분량 줄 → `{"text", "tone", "enough"}`. Pages 는 고른 언어의 최소 글자 수(`measure.minimum`)까지 몇 자 남았는지, 네이버는 글자 수만 말한다(최소 글자 수로 막지 않는다). 숫자는 모두 `measure`(서비스에서 온 값)에서 나온다.
     `enough` 는 기준을 채웠으면 True, 모자라면 False, 기준이 없으면 None."""
@@ -652,7 +672,7 @@ def amount_line(measure, platform, lang):
     return {"text": T[AMOUNT_TEXT[lang][1]].format(chars=f"{chars:,}", limit=f"{limit:,}"), "tone": "green", "enough": True}
 
 
-__all__ = ["AMOUNT_TEXT", "APPROVAL_STATES", "APPROVED_NOW", "BODY_CODES", "COPYABLE", "LENGTH_CODES", "MAX_URL", "NAVER_HOSTS", "OUTBOUND", "amount_line", "edit_state", "fix_key", "gate_sentence_fixed", "needs_text_fix", "platform_name", "row_status_text", "same_title_note",
+__all__ = ["AMOUNT_TEXT", "APPROVAL_STATES", "APPROVED_NOW", "BODY_CODES", "COPYABLE", "LENGTH_CODES", "MAX_URL", "NAVER_HOSTS", "OUTBOUND", "TRY_PREFIX", "amount_line", "body_key", "edit_state", "fix_key", "gate_sentence_fixed", "is_try_title", "needs_text_fix", "platform_name", "row_status_text", "same_content", "same_title_note",
            "status_lines", "status_names", "title_key", "with_fix", "text_blocks", "BLOCK_LIMIT", "HealthReview", "PAGE", "PREVIEW_BLOCKS", "PREVIEW_CHARS", "REVIEWABLE", "address_failure", "approval_state", "build_preview", "code_of", "copy_blocked",
            "gate_sentence", "health_of", "naver_url_problem", "pages_health_extra", "pages_problems", "pages_raw_of", "pages_values_of", "platform_text", "review_blocks", "secret_spots", "shown", "split_tags", "status_text",
            "title_of", "unique_codes", "when_text", "without_invisible", "would_be_masked"]

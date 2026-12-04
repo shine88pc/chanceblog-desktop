@@ -904,7 +904,7 @@ class PostEditNavSourceTest(unittest.TestCase):
         self.assertEqual(source.count("root_guard"), 1)
         self.assertEqual(source.count("leave_guard"), 1)
         self.assertIn("self._show_leave_choices(dialog, ('leave', leave_now))", source, "`root` 표시가 없는 세 갈래 확인창은 글 고치기의 것(`posts_edit`)으로 간다")
-        self.assertIn("leave_now = lambda: self.go(key, force=True)", source, "저장·버린 뒤의 이동은 묻지 않는 한 곳을 쓴다")
+        self.assertIn("leave_now = lambda: self.go(key, force=True, arrive=arrive)", source, "저장·버린 뒤의 이동은 묻지 않는 한 곳을 쓰고 도착 뒤 할 일(`arrive` — BRIDGE, D-1070)도 그대로 싣는다")        # 의도적 갱신(BRIDGE, D-1070): 확인창 콜백이 `arrive` 를 함께 넘긴다 — 묻지 않는 한 곳이라는 뜻은 그대로
 
     def test_the_state_never_moves_away_from_an_unsaved_edit_without_force(self):
         state_tree = self.tree(UI_DIR / "core" / "app_state.py")

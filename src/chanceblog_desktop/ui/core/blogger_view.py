@@ -408,7 +408,10 @@ class BloggerController:
         warning = br.language_mismatch(self.slot, post.hangul)
         if warning:
             lines += ["", T[warning]]
-        return {"title": T["bg_save_title"], "body": "\n".join(lines), "ok": T["bg_save_ok"], "cancel": T["bg_save_cancel"], "warning": T[warning] if warning else "", "slot": SLOT_NAMES[self.slot]}
+        warn = T["post_try_warn_blogger"] if rules.is_try_title(summary.title) else ""                       # 앱 안 연습용 글(`[시험]` 제목 — BRIDGE, D-1070)이면 맨 위에 경고 한 줄만 더한다. 보통 글의 확인창은 그대로다
+        if warn:
+            lines = [warn, ""] + lines
+        return {"title": T["bg_save_title"], "body": "\n".join(lines), "ok": T["bg_save_ok"], "cancel": T["bg_save_cancel"], "warning": T[warning] if warning else "", "try_warn": warn, "slot": SLOT_NAMES[self.slot]}
 
     def discard_save(self):
         self.save_asked = None

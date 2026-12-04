@@ -1772,7 +1772,7 @@ class SourceRulesTest(unittest.TestCase):
         self.assertEqual(ast.unparse(last), "self._sync_nav_checks()", "어느 길로 끝나든 선택 표시는 지금 화면과 같다")
         same_branch = [node for node in go.body if isinstance(node, ast.If) and "nav_kind" in ast.unparse(node.test)]
         self.assertEqual(len(same_branch), 1)
-        self.assertEqual([ast.unparse(statement) for statement in same_branch[0].body], ["self._go_root(key, force=force)", "self._sync_nav_checks()", "return"])
+        self.assertEqual([ast.unparse(statement) for statement in same_branch[0].body], ["if self._go_root(key, force=force) and arrive is not None:\n    arrive()", "self._sync_nav_checks()", "return"])       # BRIDGE, D-1070 — 같은 메뉴 갈래의 첫 줄이 `self._go_root(key, force=force)` 에서 '첫 화면으로 갔으면 도착 함수(`arrive`, 초안→글 검토 다리)를 부른다' 로 바뀌었다. 같은 메뉴를 다시 누르는 길로 도착해도 다리가 글을 채워 주려는 것이고, 둘째·셋째 줄(`_sync_nav_checks()`·`return`)과 순서는 그대로다. `go` 의 인자가 `arrive` 하나 늘어서 생긴 한 줄 차이
 
     def test_escape_asks_the_page_for_one_step_up_only_when_no_dialog_or_drawer_is_open(self):
         escape = self.method(self.tree(QT_DIR / "shell.py"), "AppShell", "escape")

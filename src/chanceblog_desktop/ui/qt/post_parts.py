@@ -319,6 +319,7 @@ class ImportDialog(_Dialog):
         self.confirm_layout.setContentsMargins(0, 0, 0, 0)
         self.confirm_layout.setSpacing(K.SPACE["2"])
         self.confirm_buttons = []
+        self.same_buttons = []                                                        # 같은 글이 이미 있다는 확인 줄의 단추 둘(`그 글 열기`·`그래도 새 글로 가져오기` — BRIDGE, D-1070)
         status = QWidget()
         box = QVBoxLayout(status)
         box.setContentsMargins(0, 0, K.SPACE["2"], 0)
@@ -407,6 +408,23 @@ class ImportDialog(_Dialog):
                 self.confirm_buttons.append(button)
             line.addStretch(1)
             self.confirm_layout.addLayout(line)
+        self.same_buttons = []
+        same = vm["same"]
+        if same is not None:                                                          # 초안 화면에서 보낸 글과 같은 글이 이미 있다 — 안내는 글 고치기의 같은 제목 안내 그대로, 단추만 둘(막지 않는다)
+            note = UI.label(same["note"], "body", wrap=True)
+            note.set_tone("orange")
+            note.setAccessibleName(same["note"])
+            self.confirm_layout.addWidget(note)
+            line = QHBoxLayout()
+            line.setSpacing(K.SPACE["2"])
+            for info, handler, key, kind in ((same["open"], self.shell.post_import_open_same, "post:same-open", "secondary"), (same["again"], self.shell.post_import_again, "post:same-again", "ghost")):
+                button = UI.Button(kind, info["text"], accessible=info["a11y"], focus_key=key)
+                button.setEnabled(bool(info["enabled"]))
+                button.clicked.connect(lambda _=False, call=handler: call())
+                line.addWidget(button)
+                self.same_buttons.append(button)
+            line.addStretch(1)
+            self.confirm_layout.addLayout(line)
 
     def refresh(self):
         """컨트롤러의 뷰모델에 맞게 단추·안내·확인 줄을 바꾼다 — 칸의 글은 건드리지 않는다."""
@@ -420,7 +438,7 @@ class ImportDialog(_Dialog):
         return vm
 
     def _tab_order(self):
-        chain = [self.scroll, *self.kinds.chips.values(), self.title_input, self.body_input, *self.confirm_buttons, self.pick_button, self.cancel_button, self.start_button]
+        chain = [self.scroll, *self.kinds.chips.values(), self.title_input, self.body_input, *self.confirm_buttons, *self.same_buttons, self.pick_button, self.cancel_button, self.start_button]
         for first, second in zip(chain, chain[1:]):
             QWidget.setTabOrder(first, second)
 
@@ -430,6 +448,12 @@ class ImportDialog(_Dialog):
     def focus_confirm(self):
         """닫기 확인 줄이 떴을 때 — 안전한 쪽(`계속 쓰기`)에 포커스를 둔다."""
         target = self.confirm_buttons[-1] if self.confirm_buttons else self.cancel_button
+        QTimer.singleShot(0, lambda widget=target: self._focus_later(widget))
+        target.setFocus(Qt.OtherFocusReason)
+
+    def focus_same(self):
+        """같은 글이 이미 있다는 확인 줄이 떴을 때 — 새 글을 만들지 않는 쪽(`그 글 열기`)에 포커스를 둔다."""
+        target = self.same_buttons[0] if self.same_buttons else self.cancel_button
         QTimer.singleShot(0, lambda widget=target: self._focus_later(widget))
         target.setFocus(Qt.OtherFocusReason)
 
@@ -452,6 +476,7 @@ class ImportDialog(_Dialog):
         except RuntimeError:                                                      # 이미 지워진 부품
             pass
         self.confirm_buttons = []
+        self.same_buttons = []
         self.controller = None
         return True
 

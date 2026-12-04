@@ -216,7 +216,7 @@ class PostEditDocumentFactsTest(unittest.TestCase):
 
     def test_the_contact_section_has_one_row_per_way_out_and_names_real_test_classes(self):
         """10-12 — 나가는 길마다 한 줄이고 줄이 적은 시험 이름은 실제로 있는 시험 클래스다(문서가 지어낸 시험이 없다)."""
-        section = self.doc[self.doc.index("### 10-12."):]
+        section = self.doc[self.doc.index("### 10-12."):].split("\n## ", 1)[0]       # BRIDGE, D-1070 — 문서 끝에 11절(표가 있다)이 생겨 '문서 끝까지' 가 더는 10-12 만이 아니다: 다음 `## ` 절 제목 앞까지만 읽는다(읽는 표·기대 줄은 그대로)
         rows = [[cell.strip() for cell in line.strip().strip("|").split(" | ")] for line in section.splitlines() if line.startswith("| ") and not line.startswith("| 길 ")]
         self.assertEqual([row[0] for row in rows], ["다른 메뉴를 누름", "같은 메뉴를 다시 누름", "Esc", "`이어서 보기`", "저장이 도는 중", "저장이 실패함", "그 밖의 직접 호출"])
         classes = defined_classes()

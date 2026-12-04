@@ -905,8 +905,9 @@ class DraftFlowTest(unittest.TestCase):
         self.assertEqual(sum(1 for item in normal["title_box"]["picks"] if item["selected"]), 1)
         self.assertTrue(420 <= normal["editor"]["min_height"] <= 480)
         self.assertEqual((normal["editor"]["value"], normal["editor"]["edited"], normal["editor"]["edit_text"]), (body.body_text, False, T["drf_edit_none"]))
-        self.assertEqual([(item["key"], item["enabled"]) for item in normal["actions"]["buttons"]], [("title", True), ("body", True), ("all", True), ("open", True)])
-        self.assertEqual([item["kind"] for item in normal["actions"]["buttons"]], ["secondary", "secondary", "primary", "ghost"], "화면의 주요 단추는 하나")
+        # 의도적 갱신(BRIDGE, D-1070): 행동 줄에 `글 검토로 보내기`(열쇠 bridge, ghost) 가 `네이버 글쓰기 열기` 앞에 하나 더해졌다 — 복사 두 단추·전체 복사(주요 하나)는 그대로다(주요 1·보조 3 한도는 보조가 아니라 건드리지 않는다)
+        self.assertEqual([(item["key"], item["enabled"]) for item in normal["actions"]["buttons"]], [("title", True), ("body", True), ("all", True), ("bridge", True), ("open", True)])
+        self.assertEqual([item["kind"] for item in normal["actions"]["buttons"]], ["secondary", "secondary", "primary", "ghost", "ghost"], "화면의 주요 단추는 하나")
         self.assertEqual(normal["side"]["image"]["state"], "before")
         self.assertEqual(normal["side"]["image"]["state_text"], "이미지 검색 전")
         self.assertEqual([item["text"] for item in (normal["side"]["keywords"]["copy"], normal["side"]["tags"]["copy"], normal["side"]["summary"]["copy"])], ["키워드 복사", "태그 복사", "요약 복사"])
@@ -1423,11 +1424,12 @@ class OpenAddressTest(unittest.TestCase):
         controller = made(GENERIC)
         url, why = controller.open_info()
         self.assertEqual((url, why), ("https://blog.naver.com/example-blog-a?Redirect=Write", ""))
-        self.assertEqual(controller.view()["normal"]["actions"]["buttons"][3]["url"], url)
+        open_button = lambda: next(item for item in controller.view()["normal"]["actions"]["buttons"] if item["key"] == "open")      # 의도적 갱신(BRIDGE, D-1070): 위치 번호([3]) 대신 열쇠로 찾는다 — `bridge` 단추가 `open` 앞에 들어와 번호가 하나 밀렸다
+        self.assertEqual(open_button()["url"], url)
         for blog_url in ("", "http://blog.naver.com/a", "https://evil.example/a"):
             with self.subTest(blog_url=blog_url):
                 controller.result = drafts.DraftResult(controller.result.candidate_id, controller.result.body, "naver_a", "정보형", {}, controller.result.blog_names, blog_url, False, False, False, True)
-                button = controller.view()["normal"]["actions"]["buttons"][3]
+                button = open_button()
                 why = T["drf_open_why_unusable" if blog_url else "drf_open_why_profile"]          # D-362: 비어 있으면 '적으면 열 수 있어요', 적어 둔 주소가 네이버 블로그 주소가 아니면 '그 주소는 열지 않아요'
                 self.assertEqual((controller.open_info()[0], button["enabled"], button["tip"]), ("", False, why))
         controller.state = "loading"
