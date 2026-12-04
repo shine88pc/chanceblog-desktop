@@ -397,8 +397,13 @@ class NoNavigationTest(unittest.TestCase):
         """의도적 갱신(UI-C1d, D-201): 옛 시험은 빠른 작업(`quick`)의 모든 열쇠도 눌러 봤다 — 빠른 작업은 홈에서 없어졌다(운영자 2026-11-06 확인 요청 004 의 답 5). 상세 서랍의 초안 단추(옛 후보 번호·추천 줄 번호 둘 다)는 그대로 화면을 부르지 않는다."""
         state, calls = self.spy()
         self.assertFalse(hasattr(state, "quick"))
+        # 의도적 갱신(FLOW U-10, D-1088): 옛 `draft_requested`(눌러도 '다음 단계에서 열려요' 안내뿐이던 가짜 초안 단추의 뷰모델 쪽 길)는 없앴다. 같은 규칙 — 초안을 만들자는 요청이 화면을 부르는 길은 뷰모델에 없다 — 을
+        # 이제 서랍의 진짜 단추(`make`)를 읽는 일로 못박는다: 서랍을 열고 그 값(`drawer_view()["make"]`)을 읽어도 `nav` 는 한 번도 불리지 않는다(화면을 옮기는 것은 Qt 틀의 `home_make_draft` 가 이미 있는 `cand_make_draft` 길로 한다).
+        self.assertFalse(hasattr(state, "draft_requested"))
         for key in ("s1", "rA1", "zzz"):
-            state.draft_requested(key, "A")
+            state.open_drawer(key)
+            if state.drawer_view() is not None:
+                self.assertIn("make", state.drawer_view())
         self.assertEqual(calls, [])
         self.assertEqual(state.page, "home")
 

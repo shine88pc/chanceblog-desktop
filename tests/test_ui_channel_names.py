@@ -371,25 +371,31 @@ class NarrowPlacesTest(unittest.TestCase):
         state = home_state()
         state.open_drawer("rA1")
         plain = state.drawer_view()
-        self.assertEqual((plain["blog_label"], plain["drafts"]), ("네이버 블로그 1", [{"key": "A", "label": "네이버 블로그 1 초안"}]), "기본 이름은 줄이지 않아 칸이 늘지 않는다(옛 `블로그 A 초안` 도 아니다)")
+        self.assertEqual(plain["blog_label"], "네이버 블로그 1", "기본 이름은 줄이지 않아 칸이 늘지 않는다(옛 `블로그 A 초안` 도 아니다)")
+        self.assertNotIn("drafts", plain, "의도적 갱신(FLOW U-10, D-1088): 블로그 이름이 들어가던 `… 초안` 단추(눌러도 안내뿐이던 가짜 단추)는 없앴다 — 이름 줄이기 규칙은 배지 라벨(`blog_label`·`blog_tip`)에 그대로 남는다")
         self.assertNotIn("blog_tip", plain)
         cn.use(cn.labels({"naver_a": (LONG_A, True), "naver_b": (LONG_B, True)}))
         state.open_drawer("rA1")
         cut = state.drawer_view()
         self.assertEqual(cut["blog_label"], cn.short_label("naver_a"))
         self.assertEqual(cut["blog_tip"], LONG_A)
-        self.assertEqual(cut["drafts"], [{"key": "A", "label": f"{cn.short_label('naver_a')} 초안", "tip": f"{LONG_A} 초안"}])
-        self.assertLessEqual(len(cut["drafts"][0]["label"]), cn.DRAWER_LIMIT + len(" 초안"))
+        self.assertNotIn("drafts", cut)                                                                  # 의도적 갱신(FLOW U-10, D-1088): 줄인 이름이 들어가던 초안 단추 글·툴팁은 단추와 함께 없앴다 — 서랍의 단추는 이름이 들어가지 않는 하나(`make`)다
+        self.assertEqual((cut["make"]["text"], cut["make"]["tip"], cut["make"]["a11y"]), (text.T["flow_drawer_make"], text.T["flow_drawer_make_tip"], text.T["flow_drawer_make_a11y"]))
+        self.assertNotIn(LONG_A, repr(cut["make"]))                                                       # 단추 글에는 블로그 이름(줄인 것도 전체도)이 들어가지 않는다
 
     def test_the_two_draft_buttons_of_the_home_drawer_stay_different_even_when_both_names_are_cut_to_the_same_text(self):
         state = app_state.AppState(services.FakeHomeProvider())
         state.apply_home(services.HomeData(topics=(services.Topic(id="t1", title="주제", blogs=("A", "B")),)))
         cn.use(cn.labels({"naver_a": (LONG_A, True), "naver_b": (LONG_B, True)}))
         state.open_drawer("t1")
-        buttons = state.drawer_view()["drafts"]
-        self.assertEqual([item["key"] for item in buttons], ["A", "B"])
-        self.assertNotEqual(buttons[0]["label"], buttons[1]["label"])
-        self.assertEqual([item["tip"] for item in buttons], [f"{LONG_A} 초안", f"{LONG_B} 초안"], "전체 이름은 그대로 전해진다")
+        shown = state.drawer_view()
+        # 의도적 갱신(FLOW U-10, D-1088): 이 시험은 '이름이 같은 글로 줄어도 두 초안 단추가 서로 다르다' 를 못박았다. 블로그마다 있던 초안 단추(눌러도 안내뿐이던 가짜 단추)를 없애고 서랍의 단추를 하나(`make`)로 줄였으므로
+        # 같은 규칙은 이렇게 지킨다 — 단추는 둘이 아니라 하나이고(`drafts` 없음), 그 글에는 블로그 이름이 들어가지 않아 이름이 같은 글로 줄어도 서로 헷갈릴 단추가 없다. 이름 줄이기 규칙 자체(`short_label`)는 위 시험이 그대로 본다.
+        self.assertNotIn("drafts", shown)
+        self.assertEqual(shown["make"]["text"], text.T["flow_drawer_make"])
+        self.assertNotEqual(cn.short_label("naver_a"), cn.short_label("naver_b"), "두 이름은 줄여도 서로 다르게 남는다(둘째에 `#2`) — 그래서 이름이 든 자리(서랍의 배지)도 헷갈리지 않는다")
+        self.assertEqual(cn.full_if_cut("naver_a", cn.short_label("naver_a")), LONG_A)
+        self.assertEqual(shown["blog_label"], cn.short_home_label("A"))                                    # 서랍의 이름 자리는 배지 하나 — 줄인 이름(툴팁은 `blog_tip`)
 
     def test_the_seed_drawer_chips_keep_the_keys_as_values_and_show_the_names_with_the_full_name_as_a_tip_only_when_cut(self):
         """검증 Q2-5: 저장되는 값은 열쇠(`naver_a`)이고 화면 이름이 값으로 새지 않는다 — PySide6 가 없는 CI 에서도 지킨다. 칩 글은 화면 이름(옛 고정 이름이 아니다)."""

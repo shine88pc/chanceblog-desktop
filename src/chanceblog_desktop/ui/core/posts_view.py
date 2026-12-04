@@ -21,6 +21,7 @@ from dataclasses import replace
 
 from ...content import status as st
 from ...content.model import MAX_TITLE
+from . import flow_rules
 from . import post_rules as rules
 from . import post_practice
 from .jobs import JobFailure
@@ -71,6 +72,8 @@ def _stamped(item, epoch):
 
 class PostsController:
     save_gate = None                                         # 복원이 도는 중이면 참을 돌려주는 함수 — `AppState` 가 이어 준다(F030: 복원 중에는 쓰기를 시작하지 않는다)
+    write_started = None                                     # 쓰기를 시작했을 때 부르는 함수 — `AppState` 의 진행 안내가 세 곳(윗 알림·Pages 구역·Blogger 카드)의 지난 알림을 거두게 이어 준다(FLOW, D-1080)
+    chosen = None                                            # 플랫폼 칩을 골랐을 때 부르는 함수 — 진행 안내가 윗 알림·Blogger 따라가기를 거둔다(FLOW)
     detail_closed = None                                     # 열려 있던 글 상세를 닫았을 때 부르는 함수 — `AppState` 가 이어 준다(NAV, 검증 S F1: 일부러 닫으면 목록 위 '이어서 보기' 한 줄을 거둔다)
 
     def __init__(self, provider, runner):
@@ -305,6 +308,8 @@ class PostsController:
         if key not in PLATFORMS:
             return False
         self.platform, self.approve_asked = key, None
+        if self.chosen is not None:
+            self.chosen()
         return True
 
     # ---- 가져오기 대화(칸의 글은 위젯에만 있다) ----
@@ -481,6 +486,8 @@ class PostsController:
             return "busy", None
         self.pending = {"kind": kind, **payload}
         self.notice = None
+        if self.write_started is not None:
+            self.write_started()
         return "started", job
 
     @blocked_while_restoring
@@ -964,21 +971,24 @@ class PostsController:
         self.notice = ("error", T["post_fail_other"])
 
     # ---- 뷰모델 ----
-    def _row_view(self, row):
+    def _row_view(self, row, opened=None):
         meta = T["post_row_meta"].format(revision=row.revision, when=rules.when_text(row.updated_at) or "-")
         title = rules.shown(row.title, rules.TITLE_SHOWN) or T["post_untitled"]
         if row.error:
-            return {"id": row.project_id, "title": T["post_row_unreadable"], "meta": "", "status_lines": [], "unreadable": True, "a11y": T["post_row_unreadable"],
+            return {"id": row.project_id, "title": T["post_row_unreadable"], "meta": "", "status_lines": [], "next_line": "", "unreadable": True, "a11y": T["post_row_unreadable"],
                     "open": None, "focus_key": f"post:row:{row.project_id}"}
         lines = [T["post_platform_line"].format(name=rules.platform_text(key), status=rules.status_text(status)) for key, status in row.statuses if status != st.NOT_STARTED]
         lines = lines or [T["post_row_none"]]
-        return {"id": row.project_id, "title": title, "meta": meta, "status_lines": lines, "unreadable": False, "a11y": T["post_row_open_a11y"].format(title=title, meta=meta + ". " + " · ".join(lines)),
+        next_line = flow_rules.row_phrase(row.statuses, opened)                           # 상태 줄 옆의 '다음 할 일: …' 한 구절(표 `flow_rules.ROWS` 에서 — 칩이 있는 플랫폼의 상태만 세고, 스위치가 닫힌 일은 '꺼짐' 이라고 말한다)
+        return {"id": row.project_id, "title": title, "meta": meta, "status_lines": lines, "next_line": next_line, "unreadable": False,
+                "a11y": T["post_row_open_a11y"].format(title=title, meta=meta + ". " + " · ".join(lines) + (". " + next_line if next_line else "")),
                 "open": {"text": T["post_row_open"], "a11y": T["post_row_open_a11y"].format(title=title, meta=meta)}, "focus_key": f"post:row:{row.project_id}"}
 
     def _list_view(self):
         rows = list(self.data.rows) if self.data is not None else []
         shown_rows = rows[:self.limit]
-        return {"count": T["post_count"].format(n=len(rows)) if rows else "", "rows": [self._row_view(row) for row in shown_rows], "a11y": T["post_list_a11y"],
+        opened = read_open_state()                                                         # 줄마다 읽지 않고 한 번 — 같은 순간의 열림으로 모든 줄을 만든다
+        return {"count": T["post_count"].format(n=len(rows)) if rows else "", "rows": [self._row_view(row, opened) for row in shown_rows], "a11y": T["post_list_a11y"],
                 "more": {"text": T["post_more"], "a11y": T["post_more_a11y"]} if len(rows) > len(shown_rows) else None,
                 "empty": {"title": T["post_empty_title"], "desc": T["post_empty_desc"], "button": T["post_import"]}}
 
@@ -1040,7 +1050,9 @@ class PostsController:
             return {"state": "running", "text": T["post_res_running"], "sections": [], "title": T["post_res_title"], "a11y": T["post_res_a11y"]}
         if not mine:
             lost = state.status == st.REVIEW_REQUIRED
-            return {"state": "lost" if lost else "none", "text": T["post_res_lost"] if lost else T["post_res_none"], "sections": [], "title": T["post_res_title"], "a11y": T["post_res_a11y"]}
+            first = state.status in (st.NOT_STARTED, st.DRAFT_GENERATED)                                # 첫 검토만 단추 글이 '검토 시작' 이다 — 그 뒤로는 '다시 검토'(안내가 실제 단추 글과 같게)
+            later = state.status not in rules.REVIEWABLE                                                # 검토 단추가 없는 상태(올림·병합·공개·복사함·직접 발행함·옛 기록) — 없는 단추를 부르지 않는 문장(FLOW: 화면에 없는 '다시 검토' 를 누르라고 하던 틈)
+            return {"state": "lost" if lost else "none", "text": T["post_res_lost"] if lost else T["post_res_none"] if first else T["flow_res_none_later"] if later else T["flow_res_none_again"], "sections": [], "title": T["post_res_title"], "a11y": T["post_res_a11y"]}
         stale = review.revision != detail.revision
         return {"state": "stale" if stale else "ready", "text": T["post_res_stale"] if stale else T["post_res_for"].format(name=rules.platform_text(self.platform), revision=review.revision),
                 "sections": [] if stale else self._sections(review), "title": T["post_res_title"], "a11y": T["post_res_a11y"]}
@@ -1065,11 +1077,7 @@ class PostsController:
         mine = review is not None and review.project_id == detail.project_id and review.platform == platform and review.revision == detail.revision
         similarity_visible = naver and approve_visible and mine and rules.review_blocks(review) == ("similarity",)          # 막힘이 유사도 하나뿐일 때만 보조 단추가 보인다(D-646)
         similarity_ok, similarity_why = self.similarity_approval()
-        after = T["post_review_after_note"] if (state is not None and status not in rules.REVIEWABLE and status not in (st.NOT_STARTED,)) else ""
-        if naver and status == st.COPY_COMPLETED:
-            after = ""                                       # 복사함 다음 일(발행 주소 기록)은 패키지 카드가 말한다
-        elif naver and status == st.PUBLISHED_MANUAL:
-            after = T["post_review_after_done"]              # 직접 발행함 — 다음 일이 없다('다음 단계에서 열려요' 라고 하지 않는다)
+        after = flow_rules.after_text(flow_rules.family_of(platform), status, read_open_state()) if state is not None else ""     # 상태마다 그 상태에서 참인 문장(표 `flow_rules._AFTER` — 낡은 '다음 단계에서 열려요' 한 문장을 대신한다)
         return {
             "platform": platform, "name": name, "status": status, "status_line": T["post_status_line"].format(status=rules.status_text(status)),
             "profile_missing": T["post_naver_profile_missing"] if profile_missing else "",

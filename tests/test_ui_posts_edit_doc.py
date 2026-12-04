@@ -29,6 +29,13 @@ TEST_FILES = ("test_ui_posts_edit_core.py", "test_ui_posts_edit_adapter.py", "te
 OWN = tuple(range(1060, 1070))
 
 
+def read_doc():
+    """문서에서 글 고치기(10절)까지 — 10절 뒤에 다른 갈래의 큰 절이 붙어도 이 시험은 자기 절만 본다(절의 끝은 다음 `## ` 제목 앞). 10절이 문서의 끝이면 문서 전체와 같다(FLOW: 이 절 뒤에 12절이 붙어 '문서 끝까지' 를 읽던 단언 둘이 남의 표·결정 줄을 세던 것을 바로잡는다 — 단언은 그대로)."""
+    text = DOC.read_text(encoding="utf-8")
+    end = text.find("\n## ", text.index("## 10. 글 고치기") + 1)
+    return text if end < 0 else text[:end + 1]
+
+
 def own_block_problems(log_text):
     """결정 행 D-1060…D-1069 가 큰 결정 표 안에서 **서로 이어진 한 덩어리**(오름차순·한 번씩·사이에 남의 행 없음)인지만 본다 — 행을 번호로 찾고, 덩어리가 표의 어디에 있는지와 앞뒤 이웃 행의 번호는 따지지 않는다(재바탕 N10).
     문제가 있으면 문장 목록을, 없으면 빈 목록을 돌려준다(시험 둘이 같은 판정을 쓴다 — 진짜 표와 합성 표)."""
@@ -98,7 +105,7 @@ class PostEditMatrixTest(unittest.TestCase):
 
 class PostEditDecisionsTest(unittest.TestCase):
     def setUp(self):
-        self.doc = DOC.read_text(encoding="utf-8")
+        self.doc = read_doc()
         self.log = LOG.read_text(encoding="utf-8")
 
     def test_the_decisions_of_this_lane_are_in_the_document_and_in_the_log_exactly_once(self):
@@ -166,7 +173,7 @@ class PostEditDecisionsTest(unittest.TestCase):
 
 class PostEditDocumentFactsTest(unittest.TestCase):
     def setUp(self):
-        self.doc = DOC.read_text(encoding="utf-8")
+        self.doc = read_doc()
         self.section = self.doc[self.doc.index("## 10. 글 고치기"):]
 
     def test_the_six_states_the_screen_blocks_are_what_the_document_names(self):

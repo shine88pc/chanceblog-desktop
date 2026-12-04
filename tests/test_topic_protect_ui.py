@@ -269,8 +269,11 @@ class LoadHomeScenarioTest(unittest.TestCase):
         labels = []
         for item in data.topics:
             state.open_drawer(item.id)
-            labels.append((state.drawer_view()["blog_label"], [button["key"] for button in state.drawer_view()["drafts"]]))
-        self.assertEqual(labels, [("", []), ("", []), ("네이버 블로그 1", ["A"]), ("네이버 블로그 2", ["B"])])                              # 네이버가 아닌 채널의 후보는 블로그 배지·초안 단추가 없다
+            shown = state.drawer_view()
+            self.assertNotIn("drafts", shown, "의도적 갱신(FLOW U-10, D-1088): 블로그마다 있던 초안 단추(눌러도 안내뿐이던 가짜 단추)는 없앴다 — 서랍의 일은 `make` 단추 하나다")
+            self.assertEqual(shown["make"]["text"], text.T["flow_drawer_make"])
+            labels.append(shown["blog_label"])
+        self.assertEqual(labels, ["", "", "네이버 블로그 1", "네이버 블로그 2"])                                                        # 네이버가 아닌 채널의 후보는 블로그 배지가 없다(의도적 갱신(FLOW U-10): 옛 `초안 단추 열쇠` 쪽은 위 `make` 단추 하나로 바뀌었다)
     def test_held_candidates_are_saved_ideas_and_do_not_count_toward_a_blogs_candidates(self):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = support.make_ctx(tmp)
@@ -366,10 +369,12 @@ class ChannelTwoAssumptionTest(unittest.TestCase):
         state = state_with(topic("낯선 키", ("A", "C", "B", "github_pages")), topic("배지 없음", ("C",)))
         state.open_drawer("낯선 키")
         shown = state.drawer_view()
-        self.assertEqual((shown["blog_label"], [item["key"] for item in shown["drafts"]]), ("네이버 블로그 1", ["A", "B"]))
+        self.assertEqual(shown["blog_label"], "네이버 블로그 1")                                                    # 의도적 갱신(FLOW U-10, D-1088): 옛 `초안 단추 열쇠`(A·B) 쪽은 단추가 없어졌다 — 라벨 규칙(A·B 만 블로그로 센다)은 그대로다
+        self.assertNotIn("drafts", shown)
         state.open_drawer("배지 없음")
         none = state.drawer_view()
-        self.assertEqual((none["blog_label"], none["drafts"]), ("", []))
+        self.assertEqual(none["blog_label"], "")
+        self.assertNotIn("drafts", none)
     def test_the_provider_always_reports_blogs_a_and_b_even_when_there_is_no_data_at_all(self):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = support.make_ctx(tmp)
@@ -425,7 +430,13 @@ class CompletedScreensOnlyTest(unittest.TestCase):
         for word in ("빠른 작업", "활용 팁", "새 초안 만들기", "고른 주제로 바로 시작"):
             self.assertNotIn(word, repr(view), word)
             self.assertNotIn(word, " ".join(text.T.values()), word)
-        self.assertEqual((state.draft_requested("하나", "A"), state.page), (text.T["soon_toast"].format(name=text.T["make_small"]), "home"))
+        # 의도적 갱신(FLOW U-10, D-1088): 서랍의 초안 단추가 하던 '다음 단계에서 열려요' 안내(`draft_requested`·`soon_toast`·`make_small`)는 가짜 단추와 함께 없앴다 — 서랍에는 이제 진짜 길로 가는 `make` 단추 하나가 있고
+        # (`AppState.drawer_make` — 눌러도 아무 일 없는 단추는 없다), 이 시험은 '빠른 작업 같은 가짜 길이 홈에 없다' 는 규칙을 계속 못박는다(옛 안내 함수가 다시 생기면 아래가 빨갛다).
+        for gone in ("draft_requested", "soon"):
+            self.assertFalse(hasattr(state, gone), gone)
+        for gone in ("soon_toast", "make_small", "draft_of", "hold", "more"):
+            self.assertNotIn(gone, text.T, gone)
+        self.assertEqual(state.page, "home")
 
     def test_the_next_steps_list_names_the_five_unfinished_screens_and_none_of_them_can_be_opened(self):
         # 의도적 갱신(P4b, D-210): '블로그 관리' 는 완성돼 실제 메뉴로 올라갔다 — 아직 열 수 없는 화면은 넷이다(이름과 규칙 — 열 수 없다 — 은 그대로)
@@ -568,9 +579,13 @@ class HomeOutputUnchangedTest(unittest.TestCase):
     **옛 후보의 상세 서랍(`drawer_s1`)의 지문은 UI-C1a 가 못박은 값 그대로다**(서랍은 한 글자도 안 바뀌었다) — 추천 줄의 서랍(`drawer_rA1`·`drawer_rA5`)이 새 지문이다.
     의도적 갱신(BLOGSEL-2 ①, D-510): 열 개 지문이 **모두** 바뀌었다 — 홈이 채널을 블로그 관리의 별명(별명이 없으면 `네이버 블로그 1·2`)으로 부르기 때문이다(옛 `블로그 A·B`). 바뀐 것은 추천 구역 머리의 `name`·`title`(일곱 홈 모두), 서랍의 `blog_label`·초안 단추 글(서랍 셋 — 두 곳씩),
     추천 줄에 새로 생긴 `badge`(채널 배지 안 글자 — 이름의 끝 숫자, 홈 셋의 아홉 줄)뿐이다. 새 값에서 이름만 옛 이름으로 되돌리고 `badge` 를 빼면 **옛 지문 열 개가 글자까지 그대로** 나온다 — 아래 `BEFORE_BLOGSEL2` 와 `test_the_old_fingerprints_come_back_…` 가 못박는다
-    (서랍 내용·동작은 그대로라는 운영자 결정 5 도 이 시험이 지킨다). 지문 값은 새 뷰모델의 값으로 다시 못박았다(같은 강도)."""
+    (서랍 내용·동작은 그대로라는 운영자 결정 5 도 이 시험이 지킨다). 지문 값은 새 뷰모델의 값으로 다시 못박았다(같은 강도).
+    의도적 갱신(FLOW U-10, D-1088 — 점검 U-10): **서랍 지문 셋만** 바뀌었다(홈 일곱 지문은 한 글자도 안 바뀌었다) — 서랍의 가짜 단추 셋(`… 초안`·`보류`·`더보기` — 눌러도 '다음 단계에서 열려요' 뿐)이 실제 길 하나(`이 주제로 초안 만들기` — 주제 후보 화면의 `이 주제로 만들기` 와 같은 길)로 바뀌었기 때문이다.
+    새 값에서 `make` 를 빼고 옛 `drafts`·`hold`·`more` 를 되돌리면 옛 지문 셋(`BEFORE_FLOW_DRAWERS`)이 글자까지 그대로 나온다 — 아래 `test_the_drawer_is_what_it_was_but_for_…` 가 못박고, 이름 되돌림 시험(`…come_back…`)도 먼저 이 바뀜을 되돌린 뒤 이름을 되돌린다(같은 강도)."""
     BASELINE = {"home_normal": "b0e4043fca89919b", "home_empty": "5fb109c849b86947", "home_partial": "f4299959e5dccb36", "home_offline": "d649eae24c381423", "home_error": "69b6d51753e6f93a", "home_loading": "d8c773e48ccde558", "home_before_connect": "9e9af38998b39334"}
-    DRAWERS = {"drawer_s1": "34ddf8e2b56c7025", "drawer_rA1": "028716e292023766", "drawer_rA5": "8c121ce69b9d14ae"}                    # 의도적 갱신(BLOGSEL-2 ①, D-510): 서랍은 이름 두 곳(`blog_label`·초안 단추 글)만 바뀌었다 — 옛 값은 아래 `BEFORE_BLOGSEL2`
+    DRAWERS = {"drawer_s1": "1e8b36209b5dc0f8", "drawer_rA1": "2d4b92d1024d45ee", "drawer_rA5": "4040c9aa5cac55d1"}                    # 의도적 갱신(FLOW U-10, D-1088): 서랍의 가짜 단추 셋(`drafts`·`hold`·`more`)이 실제 길 하나(`make`)로 바뀌어 지문 셋이 바뀌었다 — 이 셋 밖은 한 글자도 안 바뀐 것을 아래 `BEFORE_FLOW_DRAWERS`·`with_the_old_buttons` 가 못박는다(옛 값은 BLOGSEL-2 ① 가 못박은 `34ddf8e2b56c7025`·`028716e292023766`·`8c121ce69b9d14ae`)
+    BEFORE_FLOW_DRAWERS = {"drawer_s1": "34ddf8e2b56c7025", "drawer_rA1": "028716e292023766", "drawer_rA5": "8c121ce69b9d14ae"}              # FLOW 직전(기준 `7762020` — BLOGSEL-2 ① 가 못박은 값 그대로)의 서랍 지문 셋
+    OLD_DRAWER_BUTTONS = {"drafts": [{"key": "A", "label": "네이버 블로그 1 초안"}], "hold": "보류", "more": "더보기"}                       # FLOW 직전 서랍의 가짜 단추 셋(세 서랍 모두 채널이 `A` 하나뿐 — 눌러도 '다음 단계에서 열려요' 뿐이었다)
     BEFORE_BLOGSEL2 = {"home_normal": "c3e41489dd84b42b", "home_empty": "9b8a476a0ff4a861", "home_partial": "3708e0a1323f6af0", "home_offline": "f06bf1c1b6be80fe", "home_error": "2900e031bc3fc98e", "home_loading": "1bc77e56c2fbf6b5", "home_before_connect": "51647256831381fb",
                        "drawer_s1": "7e6ccf32dcb04a58", "drawer_rA1": "c941cf939e238add", "drawer_rA5": "a67e6f142d9507e7"}               # BLOGSEL-2 ① 직전(UI-C1d 가 못박은 값 — `drawer_s1` 은 UI-C1a 의 값 그대로)의 지문 열 개
     OLD_NAMES = {"네이버 블로그 1": "블로그 A", "네이버 블로그 2": "블로그 B"}                                                                      # 홈이 채널을 별명으로 부르기 전의 이름
@@ -626,10 +641,19 @@ class HomeOutputUnchangedTest(unittest.TestCase):
 
         return undo(json.loads(json.dumps(view, ensure_ascii=False, sort_keys=True, default=str)))
 
+    @classmethod
+    def with_the_old_buttons(cls, view):
+        """의도적 갱신(FLOW U-10, D-1088): 새 서랍 뷰모델에서 새 칸 `make`(실제 길 하나)를 빼고 옛 가짜 단추 셋의 칸(`drafts`·`hold`·`more`)을 옛 값 그대로 되돌린 것 — 이 바꿈 밖의 한 글자도 안 바뀌었음을 옛 지문으로 견주려는 것이다."""
+        old = {key: value for key, value in view.items() if key != "make"}
+        old.update(cls.OLD_DRAWER_BUTTONS)
+        return old
+
     def test_the_old_fingerprints_come_back_once_only_the_channel_names_are_put_back(self):
         """의도적 갱신(BLOGSEL-2 ①, D-510): 홈·서랍의 지문 열 개가 바뀐 것이 **채널 이름 표시 때문뿐** 임을 못박는다 — 새 값에서 이름(`네이버 블로그 1·2` → `블로그 A·B`)만 되돌리고 새 칸 `badge` 를 빼면 옛 지문(UI-C1d 가 못박은 값, 서랍 `drawer_s1` 은 UI-C1a 의 값)이 글자까지 그대로 나온다.
-        이름 밖의 한 글자라도 바뀌면(서랍의 내용·동작 포함) 이 시험이 빨개진다."""
+        이름 밖의 한 글자라도 바뀌면(서랍의 내용·동작 포함) 이 시험이 빨개진다.
+        의도적 갱신(FLOW U-10, D-1088): 서랍은 가짜 단추 셋이 실제 길 하나로 바뀌었으므로, 서랍은 먼저 `with_the_old_buttons` 로 그 바뀜(`make` 를 빼고 옛 `drafts`·`hold`·`more` 를 되돌림)을 되돌린 뒤 이름을 되돌린다 — 요구는 같은 강도다(그 바뀜 밖은 글자까지 그대로)."""
         homes, drawers = self.views()
+        drawers = {name: self.with_the_old_buttons(view) for name, view in drawers.items()}
         got = {name: self.digest(self.as_before_blogsel2(view)) for name, view in {**homes, **drawers}.items()}
         self.assertEqual({key: (self.BEFORE_BLOGSEL2[key], got[key]) for key in self.BEFORE_BLOGSEL2 if got[key] != self.BEFORE_BLOGSEL2[key]}, {}, "이름 밖에서 홈·서랍이 바뀌었다")
         self.assertEqual(set(got), set(self.BEFORE_BLOGSEL2))
@@ -647,9 +671,23 @@ class HomeOutputUnchangedTest(unittest.TestCase):
     def test_the_drawer_of_an_old_candidate_is_what_the_c1a_shell_made_but_for_the_channel_name(self):
         """상세 서랍은 이 묶음에서 한 글자도 안 바뀌었다(서랍 내용·동작은 그대로 — 운영자 결정 5). 옛 후보 하나(`s1`)의 서랍 지문은 UI-C1a 가 못박은 값 그대로다.
         의도적 갱신(BLOGSEL-2 ①, D-510): 서랍의 채널 이름(`blog_label`·초안 단추 글)이 블로그 관리의 별명으로 바뀌어 지문이 `7e6ccf32dcb04a58` 에서 `34ddf8e2b56c7025` 로 바뀌었다(이름 두 곳뿐). 새 값을 못박고, 이름만 옛 이름으로 되돌리면 UI-C1a 의 지문이 글자까지 그대로 나오는 것도 못박는다 —
-        같은 강도이고 '서랍이 이름 말고는 안 바뀐다' 는 것까지 더했다(이 시험의 이름도 '바이트까지 같다' 에서 '이름 말고는 같다' 로 바꿨다)."""
-        self.assertEqual(self.current()["drawer_s1"], "34ddf8e2b56c7025")
-        self.assertEqual(self.digest(self.as_before_blogsel2(self.views()[1]["drawer_s1"])), "7e6ccf32dcb04a58")
+        같은 강도이고 '서랍이 이름 말고는 안 바뀐다' 는 것까지 더했다(이 시험의 이름도 '바이트까지 같다' 에서 '이름 말고는 같다' 로 바꿨다).
+        의도적 갱신(FLOW U-10, D-1088): 서랍의 가짜 단추 셋(`…초안`·`보류`·`더보기` — 눌러도 '다음 단계에서 열려요' 뿐이었다)이 실제 길 하나(`이 주제로 초안 만들기`)로 바뀌어 지문이 `34ddf8e2b56c7025` 에서 `1e8b36209b5dc0f8` 로 바뀌었다. 새 값을 못박고,
+        그 바뀜(`make` 를 빼고 옛 `drafts`·`hold`·`more` 를 되돌림)과 이름만 되돌리면 UI-C1a 의 지문이 글자까지 그대로 나오는 것도 못박는다 — 같은 강도."""
+        self.assertEqual(self.current()["drawer_s1"], "1e8b36209b5dc0f8")
+        self.assertEqual(self.digest(self.as_before_blogsel2(self.with_the_old_buttons(self.views()[1]["drawer_s1"]))), "7e6ccf32dcb04a58")
+
+    def test_the_drawer_is_what_it_was_but_for_the_three_fake_buttons_that_became_one_real_button(self):
+        """의도적 갱신(FLOW U-10, D-1088 — 점검 U-10: 홈 서랍의 `… 초안`·`보류`·`더보기` 는 눌러도 '다음 단계에서 열려요' 뿐인 막다른 단추였다): 서랍 뷰모델이 바뀐 곳은 **정확히** 그 셋(`drafts`·`hold`·`more`)이 새 칸 하나(`make`)로 바뀐 것뿐이다 —
+        새 값에서 `make` 를 빼고 옛 셋을 되돌리면 FLOW 직전(기준 `7762020`)의 지문 셋이 글자까지 그대로 나온다(이름·내용·동작 포함 — 이 시험이 없으면 서랍의 다른 칸이 몰래 바뀌어도 새 지문만 고치면 통과하는 구멍이 생긴다)."""
+        _homes, drawers = self.views()
+        got = {name: self.digest(self.with_the_old_buttons(view)) for name, view in drawers.items()}
+        self.assertEqual({key: (self.BEFORE_FLOW_DRAWERS[key], got[key]) for key in self.BEFORE_FLOW_DRAWERS if got[key] != self.BEFORE_FLOW_DRAWERS[key]}, {}, "가짜 단추 셋이 실제 길로 바뀐 것 밖에서 서랍이 바뀌었다")
+        self.assertEqual(set(got), set(self.BEFORE_FLOW_DRAWERS))
+        for name, view in drawers.items():
+            self.assertIn("make", view, name)                                                                                            # 되돌릴 것이 실제로 새 값에 있다(아무것도 안 되돌려서 같아 보이는 일이 없게)
+            for gone in ("drafts", "hold", "more"):
+                self.assertNotIn(gone, view, f"{name}: 옛 가짜 단추 칸 `{gone}` 이 남았다")
 
     def test_every_home_view_model_has_exactly_the_eleven_keys_and_none_of_the_old_ones(self):
         """UI-C1c 가 `board` 를 더하며 옛 키는 그대로 두었던 것을 UI-C1d 가 정리했다 — 일곱 시나리오 모두 아래 열한 칸뿐이다(옛 칸이 하나라도 있으면 실패)."""

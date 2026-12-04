@@ -1213,7 +1213,13 @@ class PostsReviewCoreTest(unittest.TestCase):
         self.assertTrue(high["lines"][0].startswith("두 네이버 블로그 글이 많이 비슷해요"))
 
     def test_review_is_only_for_states_this_screen_may_change(self):
+        """(FLOW, D-1080 — 의도한 고침) 이 카드가 더 바꾸지 않는 상태의 고정 안내를 낡은 한 문장('다음 단계에서 열려요' — 병합 기다림·올림·공개됨에서는 거짓)에서 **상태별로 참인 문장**으로 바꿨다.
+        단추 셋이 없는 것(이 시험의 본뜻)은 그대로이고, 안내는 열린 월드·닫힌 월드마다 손으로 적은 문장과 견준다. Pages 변종에 다른 가족의 상태를 넣은 칸(복사함·직접 발행함·초안 저장됨)은 사실만 말하는 문장이다."""
+        from unittest import mock
+        from chanceblog_desktop.ui.core.open_state import OpenState
         controller = self.opened()
+        expected = {st.COMMITTED: ("flow_after_committed", "flow_after_off"), st.PUSHED: ("flow_after_pushed", "flow_after_pushed_off"), st.PUBLISHED: ("flow_after_published", "flow_after_published"),
+                    st.COPY_COMPLETED: ("flow_after_other", "flow_after_other"), st.PUBLISHED_MANUAL: ("flow_after_other", "flow_after_other"), st.DRAFT_SAVED: ("flow_after_other", "flow_after_other")}
         for status in (st.COMMITTED, st.PUSHED, st.PUBLISHED, st.COPY_COMPLETED, st.PUBLISHED_MANUAL, st.DRAFT_SAVED):
             with self.subTest(status=status):
                 controller.provider.projects[controller.open_id].variants[posts.PAGES].status = status
@@ -1221,7 +1227,10 @@ class PostsReviewCoreTest(unittest.TestCase):
                 self.assertEqual(controller.start_review(posts.PAGES, dict(RAW))[0], "state")
                 panel = controller.view()["detail"]["review"]["panel"]
                 self.assertEqual((panel["review"]["visible"], panel["approve"]["visible"], panel["revoke"]["visible"]), (False, False, False))
-                self.assertEqual(panel["after"], T["post_review_after_note"])
+                self.assertNotEqual(panel["after"], T["post_review_after_note"], "낡은 한 문장은 어느 상태에서도 더 쓰지 않는다")
+                for opened, key in ((OpenState(pages_push=True, pages_site=True), expected[status][0]), (OpenState(), expected[status][1])):
+                    with mock.patch.object(posts_view, "read_open_state", lambda opened=opened: opened):
+                        self.assertEqual(controller.view()["detail"]["review"]["panel"]["after"], T[key], (status, opened))
 
     def test_the_platform_chips_say_name_and_state_in_words(self):
         controller = self.opened()

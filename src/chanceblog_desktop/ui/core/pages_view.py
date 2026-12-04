@@ -28,8 +28,8 @@ from .text import T
 LOAD_KEY = "pages-load"                                      # 연결 정보를 읽는 작업의 이름(다른 화면의 읽기와 따로 돈다)
 PLAN_KEY = "pages-plan"                                      # 올릴 내용(계획)을 읽는 작업의 이름
 CONNECTION_VIEW_STATES = ("loading", "none", "connected", "invalid", "error")
-WORKING_TEXT = {"connect": "pg_conn_loading", "access": "pg_access_working", "disconnect": "pg_conn_loading", "publish": "pg_pub_working", "merge_check": "pg_merge_working", "abandon": "pg_merge_working",
-                "legacy": "pg_merge_working"}      # 쓰는 일 → 진행 줄 글(공개 확인은 진행 글을 따로 받는다)
+WORKING_TEXT = {"connect": "pg_conn_loading", "access": "pg_access_working", "disconnect": "pg_conn_loading", "publish": "pg_pub_working", "merge_check": "pg_merge_working", "abandon": "flow_working_abandon",
+                "legacy": "flow_working_legacy"}      # 쓰는 일 → 진행 줄 글(공개 확인은 진행 글을 따로 받는다) — 정리하는 일은 '병합했는지 읽는 중' 이 아니라 자기 글을 쓴다(FLOW)
 CONN_KINDS = ("connect", "access", "disconnect")             # 연결 구역의 일(알림이 설정 카드에 보인다) — 나머지는 글 상세 구역의 일이다
 PROBLEM_TEXT = {"repo": "pg_conn_bad_repo", "not_main": "pg_conn_bad_not_main", "settings": "pg_conn_bad_settings", "shape": "pg_conn_bad_shape"}
 
@@ -46,6 +46,8 @@ def _failure_text(failure):
 
 class PagesController:
     save_gate = None                                         # 복원이 도는 중이면 참을 돌려주는 함수 — `AppState` 가 이어 준다(복원 중에는 쓰기를 시작하지 않는다)
+    write_started = None                                     # 글에 대한 쓰기(연결 동작이 아닌 것)를 시작할 때 부르는 함수 — `AppState` 의 진행 안내가 세 곳의 지난 알림을 거두게 이어 준다(FLOW, D-1080)
+    notice_guard = None                                      # 구역 알림을 그리기 전에 부르는 함수 `(알림, Pages 상태) → 알림 또는 None` — 지금 상태에서 참이 아닌 문장을 거른다(FLOW)
     posts_changed = None                                     # 쓰기가 끝날 때 부르는 함수 — `AppState` 가 글 흐름 컨트롤러의 세대 번호를 올리게 이어 준다(쓰기 전에 시작한 글 읽기는 낡은 것이라 버린다)
 
     def __init__(self, provider, runner):
@@ -100,6 +102,10 @@ class PagesController:
 
     def connected(self):
         return self.connection is not None and self.connection.connected
+
+    def reading_now(self):
+        """연결 정보를 읽는 중인가 — 구역의 단추 규칙과 진행 안내 줄이 같은 값을 본다(처음 읽기 전의 '읽는 중' 모습 포함)."""
+        return self.conn_state == "unread" or (self.connection is None and self.reading)
 
     # ---- 읽기 ----
     def start_load(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
@@ -179,6 +185,8 @@ class PagesController:
             self.conn_notice = None
         else:
             self.notice = None
+            if self.write_started is not None:
+                self.write_started()
         self.stopping = False
         return "started", job
 
@@ -503,9 +511,11 @@ class PagesController:
         busy, restoring = self.busy, self.restoring()
         mine = self.pending is not None and self.pending.get("id") == detail.project_id
         deploying = bool(self.cancellable_running and mine)
-        reading = self.conn_state == "unread" or (self.connection is None and self.reading)
+        reading = self.reading_now()
         table = pr.button_rules(status, opened=opened, connected=self.connected(), reading=reading, busy=busy, restoring=restoring, pending_now=pending_now, deploying=deploying, planning=self.planning)
         base["notice"] = self._notice_for(detail)
+        if self.notice_guard is not None:
+            base["notice"] = self.notice_guard(base["notice"], status)              # 지금 상태에서 참이 아닌 문장은 내지 않는다(FLOW, 상태 × 문장 표)
         if mine and self.pending["kind"] in WORKING_TEXT and self.pending["kind"] not in CONN_KINDS:
             base["working"] = T[WORKING_TEXT[self.pending["kind"]]]
         elif self.planning and self.plan_for is not None and self.plan_for[0] == detail.project_id:
