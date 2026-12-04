@@ -89,6 +89,7 @@ class Base(unittest.TestCase):
         cls.app = qapp.make_app()
 
     def setUp(self):
+        ss.use_old_gemini(self, screens=True)                     # 의도적 갱신(AI-2a, D-1111·D-1112): 이 화면 시험은 AI 보조를 '키 셋·전환 허용' 일반 용도로 써 왔다 — 실제 표는 이제 키 하나·전환 없음이라 시험 동안만 바뀌기 전 표(서비스 표와 거울 표 모두)로 돌린다. 새 표의 화면 모양은 화면 갈래가 따로 못박는다(미실행·정적 대조: ai2a/qt_equiv_check.py)
         self.errors = []
         self._hook = sys.excepthook
         sys.excepthook = lambda kind, value, trace: self.errors.append(f"{kind.__name__}: {value}")
