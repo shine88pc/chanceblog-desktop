@@ -279,6 +279,7 @@ class BridgeNavQtTest(Base):
 
     def test_a_running_posts_write_stops_the_move_with_one_line_and_the_draft_stays(self):
         window, fake, fake_posts = self.draft_window(edited=True)
+        self.assertTrue(window.state.posts.apply_loaded(fake_posts.load_posts(lambda *a: None, lambda: False)))      # 글 검토 목록을 이미 읽은 창으로 만든다 — 목록을 읽기 전에는 연습용 글 규칙(`start_practice`)이 거절한다(N9, 독립 검증 S). `go("posts")` 로 읽으면 고친 초안에서 나가는 확인창이 뜬다
         release, started = self.hold_calls(fake_posts, "import_post")
         status, _job = window.state.posts.start_practice(**window.posts_write_bridge.callbacks())
         self.assertEqual(status, "started")
