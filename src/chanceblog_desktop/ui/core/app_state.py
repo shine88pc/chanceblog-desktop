@@ -14,6 +14,8 @@ from . import board_view as bv
 from . import channel_names
 from . import diagnostics as dg
 from . import settings_view as sv
+from .assist_fake import FakeAssistProvider
+from .assist_view import AssistBoard, DraftHost
 from .backup_view import BackupController
 from .blogger_fake import FakeBloggerProvider
 from .blogger_view import BloggerController
@@ -145,7 +147,7 @@ def trend_vm(topic):
 
 
 class AppState:
-    def __init__(self, provider=None, *, runner=None, connections=None, version=None, blogs=None, seeds=None, candidates=None, drafts=None, backups=None, photos=None, ocr=None, posts=None, pages=None, blogger=None):
+    def __init__(self, provider=None, *, runner=None, connections=None, version=None, blogs=None, seeds=None, candidates=None, drafts=None, backups=None, photos=None, ocr=None, posts=None, pages=None, blogger=None, assist=None):
         self.provider = provider or FakeHomeProvider()
         self.runner = runner or JobRunner()
         self.version = version                                       # 앱이 이미 읽어 둔 버전(`VersionInfo`) — 설정 화면의 '정보' 묶음이 보인다. 이 순수 상태는 파일을 읽지 않는다(못 받으면 '개발 버전')
@@ -236,6 +238,12 @@ class AppState:
         self.ocr = OcrBoard(self.drafts.photos, reader) if reader is not None else None
         self.ocr_panel = OcrPanel(self.ocr) if self.ocr is not None else None
 
+        # AI 글쓰기 길(AI-1c) — 초안 화면의 점검표 카드·`AI 자동 보완` 체크·`보완하기` 를 이끄는 보드. 공급자는 **주입값 → 홈 공급자의 짝(`assist_provider()`) → 가짜** 순서로 정한다(진짜 앱은 짝이 있어 가짜가 보이지 않는다 — 시험이 지킨다).
+        # 짝을 만드는 것만으로는 아무것도 읽지 않고(파일·접속·AI 0) 요청서를 만들거나 AI 를 부르는 일은 `보완하기`·`추가 보완` 단추를 눌렀을 때뿐이다
+        paired_assist = getattr(self.provider, "assist_provider", None)
+        self.assist_provider = assist if assist is not None else (paired_assist() if paired_assist else FakeAssistProvider())
+        self.assist = AssistBoard(self.assist_provider, self.runner, hosts={"draft": DraftHost(self.drafts)})
+
     # ---- 메뉴 ----
     def leave_guard(self, key):
         """초안 작성 화면에서 다른 메뉴로 가려 할 때 고친 내용이 사라지면 확인창의 글(없으면 None) — 화면 틀이 `nav` 보다 먼저 부른다.
@@ -296,6 +304,7 @@ class AppState:
             if self.drafts.has_unsaved() and not force:
                 return False
             self.drafts.leave()
+            self.assist.leave()                                      # 보완 세션·점검표는 글과 함께 버린다(도는 일은 끊는다 — AI-1c)
         if self.page == "posts":
             if self.posts.edit_dirty and not force:
                 return False                                         # 고치던 글이 저장되지 않았다 — 묻는 것은 화면 틀(`leave_guard`)의 몫이고, 묻지 않고 부르는 길이 있어도 고친 글은 사라지지 않는다(POSTEDIT, D-1065)

@@ -37,6 +37,7 @@ EXPECTED_KEYS = (
     "assist_use", "assist_use_none", "assist_stale", "assist_applied", "assist_undone", "assist_badge", "assist_undo_hint",
     "assist_undo_confirm_title", "assist_undo_confirm_body", "assist_save_confirm_title",
     "assist_block_markup", "assist_block_secret", "assist_merge_nowhere", "assist_unsupported_kind",
+    "assist_merge_conflict", "assist_cancel", "assist_preparing", "assist_applying", "assist_locked",           # 보드 컨트롤러(WIP 3)가 더한 다섯 — 지시서 초안 목록에 없던 말(충돌·취소·진행 둘·잠김)
 )
 
 # 이름표·단추 글·틀(마침표로 끝나지 않는다) — 나머지는 모두 문장(마침표로 끝난다)
@@ -44,7 +45,7 @@ LABELS = {
     "assist_mode_label", "assist_ask_label", "assist_card_title", "assist_card_open", "assist_card_close", "assist_recheck", "assist_preview_title", "assist_preview_open", "assist_preview_close",
     "assist_preview_included", "assist_preview_excluded", "assist_preview_check", "assist_paste_label", "assist_paste_read", "assist_calling", "assist_left_title", "assist_right_title",
     "assist_original_open", "assist_original_close", "assist_pick", "assist_pick_blocked", "assist_tag_added", "assist_tag_new", "assist_tag_before", "assist_tag_proposal", "assist_folded_line",
-    "assist_use", "assist_badge", "assist_undo_confirm_title", "assist_save_confirm_title",
+    "assist_use", "assist_badge", "assist_undo_confirm_title", "assist_save_confirm_title", "assist_cancel",
 }
 SLOTS = {"assist_ask_count": {"count", "limit"}, "assist_summary_some": {"count"}, "assist_summary_unknown": {"count"}, "assist_preview_included": {"names"}, "assist_preview_excluded": {"names"},
          "assist_calling": {"seconds"}, "assist_tag_proposal": {"number"}, "assist_folded_line": {"count"}}

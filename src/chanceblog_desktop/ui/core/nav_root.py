@@ -107,6 +107,7 @@ def _topics(state):
 
 def _drafts(state):
     state.drafts.leave()                                     # 초안은 메모리에서 지운다(고친 내용이 있으면 부른 쪽이 먼저 물었어야 한다) → 저장한 초안 목록(저장 기능이 없는 판은 빈 안내)
+    state.assist.leave()                                     # 보완 세션·점검표도 글과 함께 버린다(AI-1c)
 
 
 def _posts(state):
