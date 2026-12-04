@@ -107,7 +107,10 @@ class RequestTest(World):
         self.assertEqual((mine[0].method, mine[0].path, mine[0].shown, mine[0].query, mine[0].bearer, mine[0].content_type, mine[0].max_body, mine[0].download),
                          ("GET", "/blogger/v3/users/self/blogs", "/blogger/v3/users/self/blogs", (), True, "", 0, False))
         self.assertEqual((endpoint.host, len(endpoint.routes)), ("www.googleapis.com", 4), "새 호스트가 없다 — 같은 호스트의 길이 하나 늘었다")
-        self.assertEqual(sorted(item.host for item in endpoints.ENDPOINTS.values()), sorted(["github.com", endpoints.ENDPOINTS["pages_site"].host, "oauth2.googleapis.com", "www.googleapis.com", "www.googleapis.com"]))
+        # 닫힌 목록으로 표 전체를 못박지 않는다(INPUTS-2 A-fix) — 합친 나무에서는 다른 갈래가 먼저 더한 용도(`ai_assist` 등)와 호스트가 있어도 참이어야 한다. 기존 다섯 용도의 호스트와 Blogger 용도의 이름만 이름으로 센다.
+        before = {"update_check": "github.com", "pages_site": endpoints.ENDPOINTS["pages_site"].host, "blogger_oauth": "oauth2.googleapis.com", "blogger_read": "www.googleapis.com", "blogger_draft": "www.googleapis.com"}
+        self.assertEqual({name: endpoints.ENDPOINTS[name].host for name in before}, before, "기존 다섯 용도의 호스트는 그대로다 — 새 호스트가 없다")
+        self.assertEqual(sorted(name for name in endpoints.ENDPOINTS if name.startswith("blogger_")), ["blogger_draft", "blogger_oauth", "blogger_read"], "Blogger 용도는 셋뿐이다 — 새 용도가 없다")
         self.assertEqual(endpoints.table_problems(), [])
         for path in ("/blogger/v3/users/self/blogs/", "/blogger/v3/users/self", "/blogger/v3/users/me/blogs", "/blogger/v3/users/self/blogs/1", "/blogger/v3/users/self/blogs?x=1", "/blogger/v3/users/SELF/blogs",
                      "/blogger/v3/users//blogs", "/blogger/v3/users/self/blogs/../blogs"):
