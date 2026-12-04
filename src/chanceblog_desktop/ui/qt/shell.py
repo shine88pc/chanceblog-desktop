@@ -45,6 +45,7 @@ from .pages_actions import PagesActionsMixin
 from .nav_flow import NavFlowMixin
 from .flow_actions import FlowBarMixin
 from .post_flow import PostFlowMixin
+from .blog_import_actions import BlogImportActionsMixin
 from .blogger_actions import BloggerActionsMixin
 from .post_history_flow import HistoryFlowMixin
 from .style_dialog import DIALOG_WIDTH as STYLE_DIALOG_WIDTH
@@ -116,7 +117,7 @@ def _marks_follow_screen(method):
     return wrapper
 
 
-class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlowMixin, NavFlowMixin, FlowBarMixin, QMainWindow):
+class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, HistoryFlowMixin, PostFlowMixin, NavFlowMixin, FlowBarMixin, QMainWindow):
     def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None, folder_picker=None, pages=None, blogger=None):
         super().__init__()
         self.version_info = version_info or read_version()                                # 사이드바 아래에 보일 버전(`v0.0.0` 또는 `개발 버전`)
@@ -254,6 +255,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
         self._init_posts()                                                               # 글 검토 화면(글 흐름 1a, 결정 D-620)의 작업 다리와 대화상자 자리 — 동작은 `post_flow.py` 의 `PostFlowMixin` 이 한다
         self._init_pages()                                                                # 'GitHub 에 글 올리기'(Pages) 화면(UI1C-PAGES B1, 결정 D-920)의 작업 다리 — 동작은 `pages_actions.py` 의 `PagesActionsMixin` 이 한다. 쓰기는 사용자가 단추를 눌렀을 때만이다
         self._init_blogger()                                                             # 설정의 Blogger 연결 구역·글 상세의 'Blogger 초안' 카드(UI1C-BLOGGER, 결정 D-935)의 작업 다리 셋과 브라우저 열기 이음 — 동작은 `blogger_actions.py` 의 `BloggerActionsMixin` 이 한다
+        self._init_blog_import()                                                         # 블로그 관리 Blogger 폼의 '내 블로그 가져오기'(INPUTS-2 B, 결정 D-1129)의 작업 다리 하나 — 동작은 `blog_import_actions.py` 의 `BlogImportActionsMixin` 이 한다. 읽기는 단추를 눌렀을 때만이다
         self._init_history()                                                             # 발행 기록 화면(글 흐름 1b, 결정 D-649)의 작업 다리 둘(목록·작업 로그) — 동작은 `post_history_flow.py` 의 `HistoryFlowMixin` 이 한다. 읽기뿐이다
         self._init_nav()                                                                 # 같은 메뉴를 다시 눌렀을 때의 첫 화면 규칙(NAV, 결정 D-1050) — 동작은 `nav_flow.py` 의 `NavFlowMixin` 이 한다(Seed·블로그 쓰기 다리가 위에서 만들어진 뒤라야 한다)
         self.setMinimumSize(*K.LAYOUT["window_min"])
@@ -619,6 +621,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
                 self._pages_opened()                                                      # 'GitHub 저장소' 카드의 연결 구역이 쓸 연결 정보(파일만 읽는다 — 올리기 스위치가 닫힌 판은 읽지 않는다)
             elif key == "blogs":                                                      # 블로그 관리 화면도 열 때마다 읽는다(읽기만 — 파일도 폴더도 만들지 않는다). 쓰는 중이면 읽지 않는다
                 self.state.blogs.start_load(**self.blogs_bridge.callbacks())
+                self.blogger_state_wanted()                                               # Blogger 폼의 '내 블로그 가져오기' 가 로그인 여부를 알려면 연결 상태가 필요하다 — 스위치가 열려 있고 아직 읽지 않았으면 파일만 읽는다(접속 0)
             elif key == "seed":                                                       # Seed 관리 화면도 열 때마다 읽는다(읽기만). 쓰는 중이면 읽지 않는다
                 self.state.seeds.start_load(**self.seeds_bridge.callbacks())
             elif key == "topics":                                                     # 주제 후보 화면도 열 때마다 읽는다(읽기만 — 열기만으로는 아무것도 만들지 않는다). 만드는 중이면 읽지 않는다
@@ -844,6 +847,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
     def blog_edit(self, name, value):
         if self.state.blogs.edit(name, value):
             self._live_blogs()
+            if name == "blog_ref":                                                    # 고른 블로그 번호를 사용자가 고쳤다 — '고른 블로그' 표시와 '채웠어요' 한 줄을 거둔다(같은 모습이면 상자는 그대로 둔다)
+                self._render_blog_import()
 
     def blog_toggle_choice(self, name, value):
         """여럿 고르는 칩(협찬 가능 분야·선호 글 유형·낱말 제안) 하나를 켜고 끈다 — 고치는 것뿐이라 파일에 닿지 않는다. 못 켜는 경우(한도·겹침)에도 칩 표시를 뷰모델에 다시 맞춘다."""
@@ -2079,6 +2084,10 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
         """등록 취소·Esc·닫기 — 입력 칸을 비우고(정리 훅) 초안을 버린다."""
         self.close_dialog()
         self._keys().close_register()
+
+    def key_file_path(self):
+        """'구글에서 받은 파일로 채우기' 의 파일 고르기 — 고른 파일의 **위치만** 돌려준다(고르지 않으면 빈 글). 읽는 일은 `ui/core/key_file.py` 가 한다. 진짜 윈도 대화상자는 `qt_file_picker` 한 곳뿐이고 시험은 가짜 선택기(`file_picker=`)를 넣는다."""
+        return self._file_picker(self, T["keyfile_dialog_title"], T["keyfile_dialog_filter"])
 
     def key_action(self, purpose, ref, action):
         """행 단추 — 삭제·별칭은 먼저 대화상자, 나머지는 바로 쓰기 작업을 시작한다."""

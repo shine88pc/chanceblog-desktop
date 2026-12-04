@@ -5,6 +5,7 @@
   · **비밀을 받지 않는다** — 클라이언트 ID·시크릿은 기존 키 등록 대화상자가 맡는다. 이 값들에는 로그인 값·끝 글자·길이가 어디에도 없다(블로그 이름·주소는 응답 글이라 `repr` 에 나오지 않는다).
   · 공급자의 모든 메서드는 **작업 스레드**에서만 불린다(끝 두 인자는 `progress, cancelled`). 화면 스레드는 공급자를 부르지 않는다.
   · 읽기(`load_state`·`load_post_state`)는 파일도 폴더도 만들지 않고 접속하지 않는다. 쓰기는 사용자가 단추를 눌렀을 때만 불린다.
+  · `list_blogs`(내 블로그 가져오기, INPUTS-2 B)는 읽기 전용 접속 하나다 — 로그인한 뒤 사용자가 단추를 눌렀을 때만 구글에 한 번 묻고 아무것도 쓰지 않는다(칸에 채우는 일은 화면 층이 사용자가 고른 뒤 한다).
   · 24시간 규칙은 **서비스가 준 슬롯 상태**(`state`)만 믿는다 — 이 파일은 시각을 다루지 않는다(화면 시계는 지역 시각이고 서비스 기록은 UTC 글이다, DQ-41).
 PySide6 도 서비스도 파일도 모른다.
 """
@@ -113,6 +114,12 @@ class SaveRequest:
     confirmed: bool = False                                  # 저장 확인창을 보인 뒤에만 참 — 어댑터는 `is True` 가 아니면 서비스를 부르지 않는다
 
 
+@dataclass(frozen=True)
+class ListBlogsRequest:
+    """'내 블로그 가져오기' 요청 — 슬롯 하나뿐이다. 읽기 전용이라 확인 표식이 없다(칸에 채우는 것도 저장하는 것도 이 요청이 아니다)."""
+    slot: str
+
+
 # ---- 글 상세의 Blogger 모습 --------------------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class ReviewSummary:
@@ -161,6 +168,21 @@ class BlogInfo:
 
 
 @dataclass(frozen=True)
+class BlogChoice:
+    """'내 블로그 가져오기' 가 찾은 블로그 하나 — 번호와 이름. 이름은 구글이 보낸 글이라 `repr` 에 나오지 않고 화면은 가린 뒤 줄여 글자로만 그린다."""
+    blog_id: str
+    name: str = field(default="", repr=False)
+
+
+@dataclass(frozen=True)
+class BlogList:
+    """'내 블로그 가져오기' 의 결과 — 그 슬롯 계정의 블로그들(50개까지)과 더 있는지."""
+    slot: str
+    blogs: tuple = ()                                        # BlogChoice
+    more: bool = False                                       # 50개를 넘는 블로그가 더 있다
+
+
+@dataclass(frozen=True)
 class BloggerOutcome:
     kind: str                                                # `OUTCOMES` 중 하나
     slot: str = ""
@@ -201,6 +223,9 @@ class BloggerProvider:
     def save_draft(self, request, progress, cancelled):
         raise NotImplementedError
 
+    def list_blogs(self, request, progress, cancelled):
+        raise NotImplementedError
 
-__all__ = ["BLOCKING_CODES", "LOGIN_SECONDS", "BlogInfo", "BloggerData", "BloggerFailure", "BloggerOutcome", "BloggerPost", "BloggerProvider", "CheckRequest", "DisconnectRequest", "LoginRequest", "ReviewRequest",
+
+__all__ = ["BLOCKING_CODES", "LOGIN_SECONDS", "BlogChoice", "BlogInfo", "BlogList", "BloggerData", "BloggerFailure", "BloggerOutcome", "BloggerPost", "BloggerProvider", "CheckRequest", "DisconnectRequest", "ListBlogsRequest", "LoginRequest", "ReviewRequest",
            "ReviewSummary", "RevokeRequest", "SLOTS", "SLOT_NAMES", "SaveRequest", "SlotPost", "SlotState", "STATES", "ApproveRequest"]

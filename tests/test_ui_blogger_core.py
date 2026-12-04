@@ -19,7 +19,7 @@ from chanceblog_desktop.content import status as st  # noqa: E402
 from chanceblog_desktop.render import blogger as render_blogger  # noqa: E402
 from chanceblog_desktop.service import blogger_flow as flow  # noqa: E402
 from chanceblog_desktop.service import blogger_review as review_service  # noqa: E402
-from chanceblog_desktop.ui.core import blogger, blogger_fake, blogger_rules as br, blogger_text, blogger_view, jobs, open_state, posts_view, save_gate  # noqa: E402
+from chanceblog_desktop.ui.core import blog_import, blogger, blogger_fake, blogger_rules as br, blogger_text, blogger_view, jobs, open_state, posts_view, save_gate  # noqa: E402
 from chanceblog_desktop.ui.core.text import FORBIDDEN, T  # noqa: E402
 
 CORE = ROOT / "src" / "chanceblog_desktop" / "ui" / "core"
@@ -1033,6 +1033,8 @@ class BloggerThreadRuleCoreTest(Case):
 
     def test_every_provider_method_is_called_from_a_job_thread_never_the_main_thread(self):
         self.connect(EN)
+        importer = blog_import.BlogImportController(self.provider, self.runner)                                   # 내 블로그 가져오기(INPUTS-2 B) — 같은 공급자의 읽기 하나(`list_blogs`)도 작업 스레드에서만 불린다
+        self.assertEqual(run(importer.start, EN, self.ctl)[0], "started")
         project_id = self.approved_post(EN)
         self.ctl.save_dialog()
         self.write(self.ctl.start_save)
