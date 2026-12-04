@@ -263,7 +263,7 @@ POST_T = {
     "post_im_same_again": "그래도 새 글로 가져오기", "post_im_same_again_a11y": "같은 글이 있어도 새 글을 하나 더 가져오기",
     "post_practice": "연습용 글 만들기", "post_practice_a11y": "연습용 글 만들기 — 검토부터 따라 해 볼 글을 하나 만들어요",
     "post_practice_tip": "연습용 글을 하나 만들어요. 제목이 '[시험]' 으로 시작하고 이 PC 에만 저장돼요. 올리기 전에는 어디에도 올라가지 않아요.",
-    "post_practice_hint": "처음이라면 연습용 글로 검토부터 올리기 확인까지 먼저 따라 해 볼 수 있어요.",
+    "post_practice_hint": "처음이라면 연습용 글로 검토부터 승인까지 먼저 따라 해 볼 수 있어요.",
     "post_practice_done": "연습용 글을 만들었어요: {title}",
     "post_try_warn_pages": "시험 글이에요. 올리면 연결한 저장소에 실제로 올라가요.",
     "post_try_warn_blogger": "시험 글이에요. 저장하면 연결한 Blogger 블로그에 초안으로 실제로 저장돼요.",

@@ -3,10 +3,11 @@
 지키는 것:
   1) 규칙: 제목이 `[시험]` 으로 시작하는지·같은 제목+같은 본문인지(줄 끝·앞뒤 빈 줄·제목 공백은 같다고 보되 낱말이 다르면 다르다, 비어 있으면 같다고 보지 않는다).
   2) 연습용 글: 고정 본문이 서비스 관문 함수(`LEN_BODY`·`LANG`·`LEAK`·비밀 모양·`NAMED_SECRET`·`LOCAL_PATH`·글 점검·주장 검사)를 **직접 불러** 모두 지나고, 외부 링크·숫자 주장이 없다. 제목 번호는
-     `[시험]` 글 수·제목의 가장 큰 번호·이 실행에서 만든 마지막 번호 가운데 가장 큰 것 + 1 이다. 한 번 누르면 글 하나이고(연타·결과를 받기 전 틈도 둘째 글이 없다) 만든 글의 상세가 곧바로 열린다.
+     `[시험]` 글 수·제목의 가장 큰 번호·이 실행에서 만든 마지막 번호 가운데 가장 큰 것 + 1 이다. 한 번 누르면 글 하나이고(연타·결과를 받기 전 틈도 둘째 글이 없다) 만든 글의 상세가 곧바로 열린다. 목록을 읽기 전에는 단추뿐 아니라 규칙(`start_practice`)도 거절한다.
   3) 초안 → 글 검토 다리: 초안 행동 줄의 `글 검토로 보내기` 는 복사가 아니라 이동이라 `open` 앞의 3차 단추이고, 가져가는 글은 편집기의 글 그대로(저장 안 한 것 포함)다.
   4) 가져오기 대화가 다리에서 열렸을 때만 같은 제목+같은 본문 글을 찾아 새 글을 만들지 않고 확인 줄을 보인다 — **안내는 글 고치기(POSTEDIT)가 만든 `same_title_note` 그대로**이고 새 문구는 단추 글뿐이다.
-     `그 글 열기` 는 이미 있는 글을, `그래도 새 글로 가져오기` 는 하나 더 만든다(막지 않는다). 붙여 넣기·복제는 예전 그대로다.
+     `그 글 열기` 는 이미 있는 글을, `그래도 새 글로 가져오기` 는 하나 더 만든다(막지 않는다). 붙여 넣기·복제는 예전 그대로다. **`그 글 열기` 는 상세를 열거나 열지 못한 까닭을 알린다 — 말없이 창만 닫지 않는다**:
+     서비스가 알려 준 번호라 낡은·없는·오류인 목록에 그 글이 없어도 연다(`OpenThatPostTest`, 셸 쪽 약속은 `SourceRulesTest`).
   5) `[시험]` 제목의 글을 올리기 확인창(Pages)·저장 확인창(Blogger)에서 보면 맨 위에 경고 한 줄이 더해지고, 보통 글의 확인창은 한 글자도 안 바뀐다. 확인창을 보였다는 표식 규칙은 그대로다.
   6) 새 단추 글은 문구표의 다른 글과 겹치지 않는다.
 """
@@ -50,6 +51,22 @@ def bridge_import(controller, title, body):
     """초안 화면에서 보낸 것처럼 가져오기 대화를 열고(`open_bridge`) 가져오기를 끝까지 돌린다 → `(시작 상태, 끝난 일, 셸이 할 일)`."""
     assert controller.open_bridge()
     return pc.drive(controller, lambda **cb: controller.start_import(title, body, **cb))
+
+
+def open_that_post(controller):
+    """셸의 `그 글 열기` 와 같은 순서 — 컨트롤러가 번호를 주며 대화를 닫으면 그 번호를 서비스가 알려 준 번호(`known`)로 읽는다 → `(번호, 결과)`: 결과는 `"ok"`(상세를 받았다) · 읽기가 실패했으면 `apply_detail_failed` 의 값(`"gone"`·`"error"` …) ·
+    읽기를 시작하지 못했으면 그 상태(`"unknown"`·`"busy"`)."""
+    project_id = controller.open_same_post()
+    assert project_id is not None
+    results = {}
+    status, job = controller.start_open(project_id, known=True, on_done=lambda result, _payload: results.setdefault("ok", result), on_error=lambda failure, _payload: results.setdefault("failed", failure))
+    if status != "started":
+        return project_id, status
+    job.join(10)
+    if "ok" in results:
+        controller.apply_detail(results["ok"])
+        return project_id, "ok"
+    return project_id, controller.apply_detail_failed(results["failed"])
 
 
 class Recording(post_fake.FakePostsProvider):
@@ -123,6 +140,33 @@ class PracticeBodyTest(unittest.TestCase):
         self.assertFalse(claims.find_claims(self.body), "가격·날짜·통계·경험담·건강 단정 같은 확인이 필요한 주장이 없다")
         self.assertIsNone(re.search(r"https?://|www\.|\.com|\.kr", self.body), "외부 링크가 없다")
         self.assertIsNone(re.search(r"[0-9]", self.body), "숫자 주장이 없다")
+
+    def test_the_practice_hint_stops_at_approval_because_the_shipped_build_never_reaches_the_upload_confirm(self):
+        # R-3(독립 검증 Q, 총괄): 출하판(올리기 스위치가 꺼진 판)에서는 승인해도 이 앱이 글을 올리지 않고 올리기 확인창에도 닿지 못한다 — 안내가 '올리기 확인까지' 를 약속하면 거짓이다
+        hint = T["post_practice_hint"]
+        self.assertEqual(hint, "처음이라면 연습용 글로 검토부터 승인까지 먼저 따라 해 볼 수 있어요.")
+        for promise in ("올리기 확인", "올릴 수 있", "올라가"):
+            self.assertNotIn(promise, hint, f"올리는 기능을 켜지 않은 판에서도 참이어야 한다: {promise}")
+        self.assertIn("승인까지", hint)
+
+    def test_every_upload_sentence_of_the_body_is_conditional_on_the_upload_being_turned_on_and_agrees_with_the_shipped_screens(self):
+        # R-3(독립 검증 Q, 총괄): 출하판에서는 승인 뒤에도 '올릴 수 있어요·확인 창이 한 번 더' 가 일어나지 않는다 — 본문이 조건 없이 그렇게 적으면 거짓이다. 올리기가 있다고 말하는 문장은 같은 문단에서 '켜진 판' 조건을 먼저 달고 있어야 한다
+        promises = ("올릴 수 있", "확인 창이 한 번 더", "올라가요", "올리는 것도")
+        blocks = self.body.split("\n\n")
+        sections = dict(zip(blocks[0::2], blocks[1::2]))
+        self.assertEqual(len(sections), 8, "소제목 여덟")
+        for heading, paragraph in sections.items():
+            conditioned = False                                                   # 이 문단이 '켜진 판' 조건을 이미 말했는가
+            for sentence in re.split(r"(?<=[.])\s+", paragraph):
+                conditioned = conditioned or "켜진 판" in sentence
+                if any(promise in sentence for promise in promises):
+                    self.assertTrue(conditioned, f"{heading}: 올리기가 있다고 말하는 문장에 '켜진 판' 조건이 없다 — {sentence}")
+        upload = sections["## 올리기 전에 한 번 더"]
+        self.assertTrue(upload.startswith("올리기는 올리는 기능이 켜진 판에서만 할 수 있어요."), "올리기 문단은 조건으로 시작한다")
+        closed = "올리는 기능이 꺼진 판에서는 승인까지가 연습의 끝이고, 이 앱은 글을 어디에도 올리지 않아요."
+        self.assertIn(closed, upload, "출하판(올리는 기능이 꺼진 판)에서 일어나는 일도 사실대로 적는다")
+        self.assertIn("이 앱은 글을 어디에도 올리지 않아요", T["post_done_approved"], "화면 글(승인 뒤 알림)과 같은 말이다")
+        self.assertIn("올리는 기능이 꺼져 있어요", T["post_confirm_body"], "화면 글(승인 확인창)과 같은 말이다")
 
     def test_the_title_is_the_try_head_plus_a_number_and_the_head_is_the_one_the_dialogs_look_for(self):
         self.assertEqual(post_practice.title_for(1), "[시험] 연습용 글 1")
@@ -206,6 +250,16 @@ class PracticeFlowTest(unittest.TestCase):
         controller.edit_mode = ""
         controller.state = "error"
         self.assertFalse(controller.view()["practice"]["enabled"])
+
+    def test_a_press_before_the_list_is_read_is_refused_by_the_rule_too_and_picks_no_number(self):
+        # R1 와 함께 한 고침(독립 검증 S 의 N9): 단추는 목록을 읽기 전에 꺼져 있지만(위 시험) 규칙(`start_practice`)은 거절하지 않아, 목록 없이 부르면 이미 있는 `[시험] 연습용 글 N` 과 같은 제목이 또 나갈 수 있었다
+        provider = Recording("normal")
+        controller = posts_view.PostsController(provider, pc.jobs.JobRunner())
+        self.assertIsNone(controller.data)
+        self.assertEqual(controller.start_practice(), ("busy", None), "목록을 읽기 전에는 번호를 셀 수 없다 — 단추처럼 규칙도 거절한다")
+        self.assertEqual((provider.requests, controller.practice_seen, controller.pending), ([], 0, None), "일도 번호도 시작하지 않았다")
+        reload_list(controller)
+        self.assertEqual(pc.drive(controller, controller.start_practice)[:2], ("started", "ok"), "목록을 읽은 뒤에는 시작한다")
 
     def test_the_practice_button_is_off_while_the_list_is_loading_even_with_an_older_list_in_hand(self):
         # 시험 틈 메움(독립 검증 Q 변이 Q05): 위 시험은 목록을 못 읽은 `error` 만 보고 오류 뒤 다시 읽는 중(`loading`)은 안 봤다 — 11-1 은 '읽는 중에는 꺼짐' 이다
@@ -402,6 +456,68 @@ class SameContentTest(unittest.TestCase):
         self.assertIsNotNone(controller.import_view(5, 200, "같은 제목")["same"])
 
 
+class OpenThatPostTest(unittest.TestCase):
+    """`그 글 열기`(BRIDGE 고침 R1, 독립 검증 S 의 권고) — 불변식: **상세를 열거나, 열지 못한 까닭을 알림으로 말한다. 말없이 창만 닫지 않는다.**
+    확인 줄의 글 번호는 서비스가 방금 알려 준 것이라 화면의 목록이 낡았거나(그 글을 읽은 뒤에 생겼다) 아예 없어도(목록 읽기가 실패했다) 그 번호로 읽는다 — 줄을 눌러 여는 길은 그대로 목록에 있는 글만 연다."""
+
+    def waiting(self, how):
+        """같은 글 확인 줄이 떠 있고 화면의 목록에는 그 글이 없는 세 모습 → `(공급자, 컨트롤러, 이미 있는 글 번호)`: `old` 목록을 읽은 뒤에 그 글이 생겼다 · `none` 목록을 한 번도 읽지 못했다 · `error` 목록 읽기가 실패해 오류 상태다."""
+        provider = Recording("empty")
+        controller = posts_view.PostsController(provider, pc.jobs.JobRunner())
+        if how == "old":
+            reload_list(controller)
+        existing = provider.add_post("같은 제목", BODY)
+        if how == "error":
+            controller.apply_load_failed(posts.PostFailure(T["post_error_desc"], code="SAMPLE_POSTS_UNREADABLE", kind="corrupt"))
+        self.assertEqual(bridge_import(controller, "같은 제목", BODY)[:2], ("started", "ok"))
+        self.assertEqual((len(provider.projects), controller.import_same.project_id, controller.import_open), (1, existing, True), "새 글을 만들지 않았고 확인 줄이 떠 있다")
+        self.assertIsNone(controller.row(existing), "화면의 목록에는 그 글이 없다")
+        return provider, controller, existing
+
+    def assert_opened(self, controller, existing):
+        self.assertEqual((controller.open_id, controller.detail_state, controller.detail.project_id, controller.detail.title, controller.view()["mode"]), (existing, "normal", existing, "같은 제목", "detail"), "그 글의 상세가 열렸다")
+        self.assertEqual((controller.import_open, controller.import_same, controller.import_origin), (False, None, ""), "가져오기 대화는 닫혔다")
+
+    def test_open_that_post_reads_it_by_its_number_when_the_list_on_screen_is_older_than_the_post(self):
+        provider, controller, existing = self.waiting("old")
+        self.assertEqual(controller.start_open(existing), ("unknown", None), "줄을 눌러 여는 길은 그대로 목록에 있는 글만 연다 — 번호를 안다는 표시(`known`)가 있어야 목록 밖의 글을 읽는다")
+        self.assertEqual(open_that_post(controller), (existing, "ok"))
+        self.assert_opened(controller, existing)
+        self.assertEqual(len(provider.projects), 1, "새 글은 만들지 않는다")
+
+    def test_open_that_post_also_works_when_the_list_was_never_read(self):
+        provider, controller, existing = self.waiting("none")
+        self.assertIsNone(controller.data)
+        self.assertEqual(open_that_post(controller), (existing, "ok"))
+        self.assert_opened(controller, existing)
+
+    def test_open_that_post_also_works_when_the_list_read_failed_and_the_list_still_says_so_after_going_back(self):
+        provider, controller, existing = self.waiting("error")
+        self.assertEqual((controller.state, controller.data), ("error", None))
+        self.assertEqual(open_that_post(controller), (existing, "ok"))
+        self.assert_opened(controller, existing)
+        self.assertEqual(controller.view()["state"], "error", "상세가 열려도 목록을 못 읽은 사실은 지워지지 않는다")
+        self.assertEqual(controller.close_post(), existing)
+        back = controller.view()
+        self.assertEqual((back["mode"], back["state"], back["error"]["title"], back["error"]["button"]), ("list", "error", T["post_error_title"], T["post_retry"]), "목록으로 돌아가면 다시 시도를 안내하는 오류 카드다")
+
+    def test_a_post_that_vanished_before_the_read_is_said_with_the_gone_notice_and_the_list_comes_back(self):
+        provider, controller, existing = self.waiting("old")
+        del provider.projects[existing]                                         # 확인 줄이 뜬 사이 그 글이 사라졌다
+        self.assertEqual(open_that_post(controller), (existing, "gone"))
+        self.assertEqual((controller.open_id, controller.detail, controller.notice, controller.view()["mode"]), (None, None, ("warning", T["post_detail_gone"]), "list"))
+        self.assertEqual(controller.view()["notice"], {"level": "warning", "text": T["post_detail_gone"]}, "알림은 화면에 보인다")
+
+    def test_a_failed_read_of_that_post_shows_the_detail_error_card_with_its_reason_and_the_way_back(self):
+        provider, controller, existing = self.waiting("none")
+        provider.fail["load_post"] = posts.PostFailure(T["post_fail_other"], code="X", kind="other")
+        self.assertEqual(open_that_post(controller), (existing, "error"))
+        view = controller.view()
+        card = view["detail"]
+        self.assertEqual((view["mode"], card["state"], card["error"]["title"], card["error"]["desc"], card["error"]["button"], card["back"]["text"]),
+                         ("detail", "error", T["post_detail_error_title"], T["post_fail_other"], T["post_retry"], T["post_back"]), "열지 못한 까닭이 카드에 보이고 다시 시도·목록으로 가는 길이 있다")
+
+
 class DraftBridgeTest(unittest.TestCase):
     def test_the_button_is_a_third_level_action_before_the_naver_open_button_and_is_not_a_copy_button(self):
         controller = dc.made(dc.GENERIC)
@@ -578,6 +694,31 @@ class SourceRulesTest(unittest.TestCase):
         self.assertIn("ctx.reading_only", calls, "읽기 전용 컨텍스트로만 읽는다")
         self.assertNotIn("ctx.store", calls)
         self.assertFalse({"write", "write_text", "open", "mkdir", "unlink", "rename", "replace"} & {name.rsplit(".", 1)[-1] for name in calls})
+
+    def test_the_shell_opens_that_post_by_the_known_number_and_a_post_that_cannot_be_opened_always_says_so(self):
+        # R1 — PySide6 가 없는 CI 에서도 셸 쪽 약속을 지키게 소스 모양으로 못박는다(실제 화면 시험은 `test_ui_qt_bridge`): `그 글 열기` 는 번호를 안다는 표시(`known=True`)로 열고, 열 수 없으면 알림으로 말한다
+        tree = self.tree("qt/post_flow.py")
+        same = self.function(tree, "post_import_open_same", "PostFlowMixin")
+        opens = [node for node in ast.walk(same) if isinstance(node, ast.Call) and ast.unparse(node.func) == "self.post_open"]
+        self.assertEqual([[(item.arg, ast.unparse(item.value)) for item in call.keywords] for call in opens], [[("known", "True")]], "`그 글 열기` 는 서비스가 알려 준 번호로 연다 — 낡은·없는 목록에 그 글이 없어도")
+        opener = self.function(tree, "post_open", "PostFlowMixin")
+        starts = [node for node in ast.walk(opener) if isinstance(node, ast.Call) and ast.unparse(node.func) == "self.state.posts.start_open"]
+        self.assertEqual([sorted((item.arg or "", ast.unparse(item.value)) for item in call.keywords) for call in starts], [[("", "self.post_detail_bridge.callbacks()"), ("known", "known")]], "받은 `known` 을 그대로 컨트롤러에 넘긴다")
+
+        def calls_of(body):
+            return [ast.unparse(item.value.func) for item in body if isinstance(item, ast.Expr) and isinstance(item.value, ast.Call)]
+
+        chain, node = [], next(item for item in opener.body if isinstance(item, ast.If))
+        while True:
+            chain.append(node)
+            if len(node.orelse) != 1 or not isinstance(node.orelse[0], ast.If):
+                break
+            node = node.orelse[0]
+        self.assertTrue(node.orelse, "시작(`started`)도 바쁨(`busy`)도 아닌 결과(`unknown`)에도 갈래가 있다")
+        self.assertIn("self.notify", calls_of(node.orelse), "목록에 없거나 읽을 수 없는 글은 알림으로 말한다 — 말없이 넘어가지 않는다")
+        busy = [item for item in chain if "busy" in ast.unparse(item.test)]
+        self.assertEqual(len(busy), 1)
+        self.assertIn("self.notify", calls_of(busy[0].body), "이미 읽는 중이라 못 열 때도 알림으로 말한다")
 
     def test_the_bridge_arrival_goes_through_the_only_move_function_and_the_text_is_not_kept_in_any_controller(self):
         shell = (UI_DIR / "qt" / "shell.py").read_text(encoding="utf-8")

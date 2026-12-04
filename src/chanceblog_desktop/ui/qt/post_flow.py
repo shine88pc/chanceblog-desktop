@@ -63,14 +63,16 @@ class PostFlowMixin:
         self.render()
         return True
 
-    def post_open(self, project_id):
-        """글 줄을 눌러 상세를 연다(읽기뿐 — 글을 읽는 동안 '읽는 중' 이 보인다)."""
-        status, _job = self.state.posts.start_open(project_id, **self.post_detail_bridge.callbacks())
+    def post_open(self, project_id, *, known=False):
+        """글 줄을 눌러 상세를 연다(읽기뿐 — 글을 읽는 동안 '읽는 중' 이 보인다). `known` — 번호를 서비스가 방금 알려 준 글(`그 글 열기`)이라 화면의 목록에 없어도 읽는다. 열 수 없으면 말없이 넘어가지 않고 한 줄로 알린다."""
+        status, _job = self.state.posts.start_open(project_id, known=known, **self.post_detail_bridge.callbacks())
         if status == "started":
             self.render()
             self._restore_focus("post:back")
         elif status == "busy":
             self.notify(T["load_busy"])
+        else:
+            self.notify(T["post_detail_error_title"])                                  # 목록에 없거나 읽을 수 없는 글(`unknown`) — 말없이 아무것도 안 여는 길이 없다(BRIDGE 고침 R1)
 
     def post_close(self):
         posts = self.state.posts
@@ -170,14 +172,15 @@ class PostFlowMixin:
         return status
 
     def post_import_open_same(self):
-        """확인 줄의 `그 글 열기` — 이미 있는 같은 글의 상세를 연다(새 글은 만들지 않는다). 가져오기 대화는 닫힌다."""
+        """확인 줄의 `그 글 열기` — 이미 있는 같은 글의 상세를 연다(새 글은 만들지 않는다). 가져오기 대화는 닫힌다. 그 글이 화면의 목록에 없어도(목록이 낡았거나 읽지 못했다) 서비스가 알려 준 번호로 연다 —
+        열지 못하면 까닭을 알린다(말없이 창만 닫지 않는다)."""
         if self._post_import_live() is None:
             return None
         project_id = self.state.posts.open_same_post()
         if project_id is None:
             return None
         self.close_dialog()                                                           # 정리 훅이 칸을 비운다
-        self.post_open(project_id)
+        self.post_open(project_id, known=True)                                        # 서비스가 알려 준 번호다 — 화면의 목록에 있는지는 보지 않는다(낡았거나 읽지 못한 목록 때문에 말없이 창만 닫지 않는다)
         return project_id
 
     def post_import_again(self):

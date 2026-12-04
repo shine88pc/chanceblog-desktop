@@ -220,10 +220,12 @@ class PostsController:
                 return key
         return PAGES
 
-    def start_open(self, project_id, on_progress=None, on_done=None, on_error=None, on_cancel=None):
-        """글을 열고 그 글을 작업 스레드에서 읽는다 → `(상태, 작업)`: `("unknown", None)` 목록에 없거나 읽을 수 없는 글 · `("busy", None)` 이미 읽는 중 · `("started", 작업)`."""
+    def start_open(self, project_id, on_progress=None, on_done=None, on_error=None, on_cancel=None, *, known=False):
+        """글을 열고 그 글을 작업 스레드에서 읽는다 → `(상태, 작업)`: `("unknown", None)` 목록에 없거나 읽을 수 없는 글 · `("busy", None)` 이미 읽는 중 · `("started", 작업)`.
+        `known` — 번호를 서비스가 방금 알려 준 글이다(같은 글 확인 줄의 `그 글 열기`): 화면의 목록이 낡았거나(그 글이 목록을 읽은 뒤에 생겼다) 아예 없어도(목록 읽기가 실패했다) 그 번호로 읽는다 —
+        읽지 못하면 읽기 실패 알림·오류 카드가 말한다(말없이 아무것도 안 여는 길이 없다). 목록에서 줄을 눌러 여는 길(`known` 아님)은 그대로 목록에 있는 글만 연다(BRIDGE 고침 R1)."""
         found = self.row(project_id)
-        if found is None or found.error:
+        if not known and (found is None or found.error):
             return "unknown", None
         if self.open_id != project_id:
             self.platform, self.review, self.approve_asked = self._default_platform(project_id), None, None
@@ -416,7 +418,8 @@ class PostsController:
         return self._start("import", {}, lambda progress, cancelled: self.provider.import_post(request, progress, cancelled), callbacks)
 
     def open_same_post(self):
-        """확인 줄의 `그 글 열기` — 이미 있는 같은 글의 번호를 돌려주고 대화를 닫는다(두 글이 같아서 입력한 글을 잃지 않는다). 확인 줄이 없으면 None."""
+        """확인 줄의 `그 글 열기` — 이미 있는 같은 글의 번호를 돌려주고 대화를 닫는다(두 글이 같아서 입력한 글을 잃지 않는다). 확인 줄이 없으면 None.
+        이 번호는 서비스가 방금 알려 준 것이라 화면의 목록이 낡았거나 없어도 `start_open(번호, known=True)` 로 연다 — 목록에 없다고 말없이 창만 닫지 않는다(BRIDGE 고침 R1)."""
         found, project_id = self.import_same, None
         if found is not None and self.import_open and not self.busy:
             project_id = found.project_id
@@ -433,10 +436,10 @@ class PostsController:
     # ---- 연습용 글(BRIDGE, D-1070) — 글 검토 목록의 `연습용 글 만들기`. 실제 가져오기 서비스를 한 번 부른다 ----
     @blocked_while_restoring
     def start_practice(self, **callbacks):
-        """`연습용 글 만들기` → `(상태, 내용)`: `("busy", None)` 다른 쓰기가 도는 중이거나 가져오기 대화가 열려 있다 · `("editing", None)` 글을 고치는 중 · `("started", 작업)`.
+        """`연습용 글 만들기` → `(상태, 내용)`: `("busy", None)` 다른 쓰기가 도는 중이거나 가져오기 대화가 열려 있거나 글 목록을 아직 읽지 못했다(번호를 셀 수 없다 — 단추도 꺼져 있다) · `("editing", None)` 글을 고치는 중 · `("started", 작업)`.
         제목은 `[시험] 연습용 글 N`(`post_practice.next_number`), 본문은 코드 안의 고정 글이다. 가져오기와 같은 쓰기 열쇠(`posts-write`)를 쓰므로 연타해도 글은 하나만 만들어진다(둘째 누름은 `busy`) —
         작업 스레드가 이미 끝났어도 그 결과를 아직 받지 않았다면(`pending`) 새 번호를 정하지 않는다(받기 전에는 방금 만든 글이 목록에도 `practice_seen` 에도 없어 같은 번호가 또 나갈 수 있다)."""
-        if self.busy or self.import_open or self.pending is not None:
+        if self.busy or self.import_open or self.pending is not None or self.data is None:        # 목록을 읽기 전에는 번호를 셀 수 없다 — 이미 있는 번호를 또 고르지 않게 단추(`_practice_ready`)처럼 규칙도 거절한다
             return "busy", None
         number = post_practice.next_number(self.data.rows if self.data is not None else (), self.practice_seen)
         request = ImportRequest("markdown", post_practice.title_for(number), post_practice.BODY)

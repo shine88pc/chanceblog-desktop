@@ -9,6 +9,7 @@
      · `계속 고치기`·Esc → 초안이 그대로이고 아무것도 바뀌지 않는다(글 검토 상태·가져오기 대화·알림 모두) · `저장` → 저장이 끝난 뒤에 간다(저장한 글이 있고 대화에 같은 글)
      · 저장이 안 돼도 나가기를 막지 않고, 나가면 글은 가져오기 대화에 남는다 · 글 검토가 쓰기로 바쁘면 옮기지 않고 한 줄로 알리며 초안은 그대로다.
   4) 같은 글을 또 보내면 가져오기 대화 안에 확인 줄(`그 글 열기` / `그래도 새 글로 가져오기`)이 뜨고 새 글이 만들어지지 않는다 — 막지 않고, 일부러 하나 더도 된다.
+     `그 글 열기` 는 화면의 목록이 낡아 그 글이 목록에 없어도 그 글의 상세를 연다(말없이 창만 닫지 않는다).
   5) `연습용 글 만들기` 는 빈 목록이면 안내 카드 안에, 아니면 목록 머리에 **하나만** 있고, 눌러도 대화 없이 글 하나가 만들어져 상세가 열린다. 연타해도 한 글이고 다음에 누르면 번호가 하나 는다.
 """
 import sys
@@ -323,6 +324,23 @@ class BridgeSameContentQtTest(Base):
         self.wait_for(lambda: window.state.posts.detail_state == "normal")
         self.settle(4)
         self.assertEqual((window.state.posts.open_id, len(fake_posts.projects), window.dialog.is_open, window.post_import_form), (existing, 1, False, None))
+
+    def test_open_that_post_opens_the_existing_post_even_when_the_list_on_screen_was_read_before_it_existed(self):
+        # R1(독립 검증 S 의 s5 장면): 글 검토 목록을 읽은 뒤에 같은 글이 생겨 화면의 목록에 그 글이 없어도 `그 글 열기` 는 말없이 창만 닫지 않고 그 글의 상세를 연다
+        fake_posts = Recording("empty")
+        window = self.posts_window(fake_posts)
+        existing = fake_posts.add_post("같은 제목이에요", SAMPLE_BODY)                  # 목록을 읽은 뒤에 같은 글이 생겼다(다른 곳에서 가져왔다) — 화면의 목록은 낡았다
+        form = window._post_open_bridge("같은 제목이에요", SAMPLE_BODY)
+        form.start_button.click()
+        self.idle(window)
+        self.assertEqual([button.text() for button in form.same_buttons], [T["post_im_same_open"], T["post_im_same_again"]])
+        self.assertEqual((len(fake_posts.projects), window.state.posts.import_open, window.dialog.is_open), (1, True, True), "새 글을 만들지 않았고 확인 줄이 떠 있다")
+        self.assertIsNone(window.state.posts.row(existing), "화면의 목록에는 그 글이 없다")
+        form.same_buttons[0].click()
+        self.wait_for(lambda: window.state.posts.detail_state == "normal")
+        self.settle(4)
+        posts = window.state.posts
+        self.assertEqual((posts.open_id, posts.detail.title, len(fake_posts.projects), window.dialog.is_open, window.post_import_form), (existing, "같은 제목이에요", 1, False, None), "그 글의 상세가 열렸다 — 말없이 창만 닫지 않는다")
 
     def test_import_again_on_purpose_makes_one_more_post_and_editing_the_text_withdraws_the_question(self):
         fake_posts = Recording("empty")
