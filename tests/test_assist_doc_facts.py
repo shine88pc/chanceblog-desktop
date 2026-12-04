@@ -10,7 +10,10 @@
   3) 행이 말하는 개수(문장 스물세 가지·재료 열한 가지·코드가 넣는 셋·여덟·이름표 13+2·assist 여섯 파일)가 소스와 같고, 문서가 인용한 `assist/…` 파일은 모두 있는 파일이다.
   4) `docs/AI_REQUEST.md` 의 상태 줄·요청서 길이 예시·프롬프트 상한·`추가 보완` 횟수·계획 행(프롬프트가 비었을 때 고르는 일은 호출하는 쪽)이 소스와 맞는다.
   5) 이 갈래가 기대는 이웃 결정 문장(D-1101·D-1116)이 그대로이고, 답 쪽 관문의 알려진 한계(경로 모양)가 문서가 말하는 그대로다.
+  6) 12차(S 권고 가) 문서 문장 다섯 곳(근거 확인의 등급·발행 전 검사 이중 방어 없음·'요청서 쪽은 둘 다 막는다'·이름표 개수·근거 확인은 막지 않는다)과 12차에 더한 알려진 한계(거꾸로 쓴 짝·낫표 구멍·탭·U+2800 번호·U+2028 바로 뒤 라벨·걸림 100건 한도)가 소스의 동작 그대로다.
+  7) 12차 구조 문장(D-1118 ⑭ — 따옴표 점검을 읽기 둘로 따로 지어 각자 끝까지 돌리고 마지막에 합친다)이 말하는 함수 역할(`quoted_texts`·`_quote_findings`·`_joined_findings`·`_extra_findings`·`_unite_findings`)이 소스의 서명·호출과 같다.
 """
+import inspect
 import re
 import sys
 import unittest
@@ -26,6 +29,7 @@ from chanceblog_desktop.assist import reply as RP  # noqa: E402
 from chanceblog_desktop.assist import request as R  # noqa: E402
 from chanceblog_desktop.assist import session as S  # noqa: E402
 from chanceblog_desktop.content import quality_rules as rules  # noqa: E402
+from chanceblog_desktop.topics import safety  # noqa: E402
 
 ASSIST_FILES = ("__init__.py", "messages.py", "provider.py", "reply.py", "request.py", "session.py")
 ASSIST_HEADING = "## 7. 선택 보조 AI"
@@ -193,6 +197,187 @@ class ReplyGateKnownLimitTest(unittest.TestCase):
             self.assertEqual(wide, ("block", False, {rules.CODE_UNGROUNDED_NUMBER}), sentence[:5])               # 전각은 각자의 이유 없이 '재료에 없던 숫자' 로만 막힌다
             self.assertIn(R.KIND_PERSONAL_NUMBER, self.request_side(sentence.translate(FULL)), sentence[:5])    # 요청서 쪽은 전각도 번호로 본다
         self.assertIn("각자의 이유 없이 '재료에 없던 숫자'(`UNGROUNDED_NUMBER`)로만 막힌다", row("D-1118"))
+
+
+@lru_cache(maxsize=None)
+def nail_request(wide=False):
+    """문단 하나를 읽는 시험용 요청서 — `wide` 는 분량 보완(한 제안 9,000자 상한)이라 줄이 많은 답도 '너무 길어요' 로 닫히지 않는다."""
+    item = R.Improvement(R.IMP_LENGTH, metric="length_chars", measured=100, target_low=3000, target_high=6000, add=3000, paragraph_max=300) if wide else R.Improvement(R.IMP_INTRO, metric="intro_keyword")
+    result = R.build_request([R.PostInfo(topic="겨울 이불 추천", keywords=("겨울 이불",), sub_keywords=("보관",)), R.Improvements((item,))])
+    assert isinstance(result, R.Request)
+    return result
+
+
+def reading_of(*lines, wide=False):
+    """`문단: …` 줄들을 가짜 AI 답으로 읽어 (판정, 선택 가능, 이유 코드 집합, 걸림 수, 잘림) 을 돌려준다."""
+    text = "[[보완 1]]\n소제목: (없음)\n" + "\n".join(lines) + "\n[[끝 1]]\n"
+    proposal = RP.read_answer(text, nail_request(wide)).proposals[0]
+    return proposal.verdict.verdict, proposal.selectable, {finding.code for finding in proposal.verdict.findings}, len(proposal.verdict.findings), proposal.verdict.truncated
+
+
+def reading_of_paragraph(sentence):
+    verdict, selectable, codes, _count, _truncated = reading_of("문단: " + sentence)
+    return verdict, selectable, codes
+
+
+class SentenceNailsTest(unittest.TestCase):
+    """12차(독립 검증 S 권고 가) — 문서가 코드에 대해 하는 말 다섯 곳을 문장 통째로(또는 말 속의 등급·단계 이름·개수를 뽑아 코드와 견주어) 못박는다.
+    S 가 문서를 틀리게 고쳐 본 다섯 곳(D02 근거 확인의 등급·D03 '발행 전 검사가 같은 문장을 다시 잡는다' 는 거짓 문장·D05 '요청서 쪽은 둘 다 막는다'·D06 이름표 개수·D07 근거 확인을 '막는다' 고 적기)을 기존 시험은 하나도 못 잡았다."""
+    CHECKS = (("건강 효과 단정", R.CODE_HEALTH_CLAIM), ("건강 효과 말의 근거 확인", R.CODE_HEALTH_EVIDENCE), ("요청서에 없던 인용", R.CODE_UNGROUNDED_QUOTE), ("이름 같은 말", R.CODE_UNGROUNDED_NAME))
+    NUMBER_WORDS = {"하나": 1, "둘": 2, "셋": 3}
+    PUBLISH_CHECK = re.compile(r"service/gate\.py|run_gates|발행 전 검사")
+    HEALTH_CONTEXT = re.compile(r"건강|같은 문장|HEALTH_|단정")
+    RE_CATCH = re.compile(r"다시 (?:잡|막|걸)|한 번 더 (?:잡|막|걸)|이중|중복 방어|겹쳐 (?:잡|막)")
+    NEGATION = re.compile(r"없|않|못|아니")
+
+    def test_the_request_doc_gives_each_added_check_the_level_the_source_gives_it(self):                  # D02
+        line = request_doc_line("- **다시 검사**")
+        pattern = "·".join(rf"{name}\((막힘|확인 권장)\)" for name, _code in self.CHECKS) + r" 검사는 구현 갈래 AI-1b 에서 그 위에 얹혔다\(D-1116·D-1118 ⑫\)"
+        match = re.search(pattern, line)
+        self.assertIsNotNone(match, "docs/AI_REQUEST.md 8절 '다시 검사' 줄에 '건강 효과 단정(막힘)·건강 효과 말의 근거 확인(확인 권장)·요청서에 없던 인용(막힘)·이름 같은 말(확인 권장) 검사는 구현 갈래 AI-1b 에서 그 위에 얹혔다' 문장이 없다")
+        self.assertEqual(len(R.EXTRA_BLOCK_CODES) + len(R.EXTRA_REVIEW_CODES), len(self.CHECKS), "더한 코드가 문서의 네 검사와 다르다 — 문서와 이 시험을 함께 고친다")
+        expected = tuple("막힘" if code in R.EXTRA_BLOCK_CODES else "확인 권장" for _name, code in self.CHECKS)
+        self.assertEqual(match.groups(), expected, "AI_REQUEST 8절이 말하는 등급이 소스(`EXTRA_BLOCK_CODES`·`EXTRA_REVIEW_CODES`)가 주는 등급과 다르다")
+        self.assertEqual(expected, ("막힘", "확인 권장", "막힘", "확인 권장"))
+        self.assertIn(f"건강 효과 말의 근거 확인({expected[1]})", line)
+
+    def test_the_row_says_the_stop_stage_blocks_and_the_evidence_stage_only_asks_for_a_check_and_the_gate_does_exactly_that(self):          # D07
+        clause = f"단계가 중지(`{safety.STAGE_STOP}`)이면 막고(`{R.CODE_HEALTH_CLAIM}`), '근거 확인 필요'(`{safety.STAGE_EVIDENCE}`)이면 막지 않고 확인 권장 하나(`{R.CODE_HEALTH_EVIDENCE}`"
+        self.assertIn(clause, row("D-1118"), "D-1118 ⑫ (가) 의 '단계가 중지이면 막고 … 근거 확인 필요이면 막지 않고 확인 권장 하나' 문장이 소스와 어긋난다")
+        self.assertIn(R.CODE_HEALTH_CLAIM, R.EXTRA_BLOCK_CODES)
+        self.assertIn(R.CODE_HEALTH_EVIDENCE, R.EXTRA_REVIEW_CODES)
+        self.assertEqual(reading_of_paragraph("이 영양제를 먹으면 암이 완치됩니다."), ("block", False, {R.CODE_HEALTH_CLAIM}))
+        self.assertEqual(reading_of_paragraph("하루 세 번 이 차를 마시면 혈압이 내려갑니다."), ("review", True, {R.CODE_HEALTH_EVIDENCE}))
+
+    def test_no_doc_sentence_says_the_publish_check_catches_the_health_sentence_again(self):                # D03
+        texts = (("docs/AI_REQUEST.md", read("docs/AI_REQUEST.md")), ("docs/AI_QUALITY.md", read("docs/AI_QUALITY.md")), ("docs/DECISIONS.md D-1118", row("D-1118")), ("docs/ARCHITECTURE.md assist/ 말", architecture_assist_text()))
+        checked = 0
+        for place, text in texts:
+            for sentence in re.split(r"(?<=\.)\s+|\n", text):
+                if not (self.PUBLISH_CHECK.search(sentence) and self.HEALTH_CONTEXT.search(sentence)):
+                    continue
+                checked += 1
+                for match in self.RE_CATCH.finditer(sentence):
+                    self.assertTrue(self.NEGATION.search(sentence[match.end():match.end() + 14]), f"{place}: 발행 전 검사(`service/gate.py`)가 같은 건강 문장을 다시 잡는다고 적었다 — 사실이 아니다(그 검사에는 건강 판정이 없다): {sentence[:90]}")
+        self.assertGreaterEqual(checked, 2, "발행 전 검사와 건강을 함께 말하는 문장을 두 곳(AI_REQUEST 8절·D-1118 ⑫)에서 찾지 못했다 — 이 시험이 아무것도 훑지 않은 채 통과하지 않게 한다")
+        self.assertIn("같은 문장을 그 검사가 다시 잡는다고 믿지 않는다", row("D-1118"))
+
+    def test_the_docs_say_the_request_side_blocks_both_path_shapes_the_reply_gate_misses(self):               # D05
+        self.assertIn("막지 못한다(요청서 쪽은 둘 다 막는다)", read("docs/AI_REQUEST.md"))
+        self.assertIn("막지 못하고(요청서 쪽 P2 는 둘 다 막고 평범한 윈도 경로는 답 쪽도 막는다)", row("D-1118"))
+        for sentence in (POSIX_PATH_SENTENCE, WIN_PATH_SENTENCE.translate(FULL)):
+            self.assertIn(R.KIND_LOCAL_PATH, {item.kind for item in R.check_user_text("user_facts", sentence)}, sentence[:12])            # 요청서 쪽(P2)은 둘 다 막는다
+            self.assertEqual(reading_of_paragraph(sentence), ("pass", True, set()), sentence[:12])                                         # 답 쪽 관문은 둘 다 못 막는다
+        self.assertEqual(reading_of_paragraph(WIN_PATH_SENTENCE)[0], "block")                                                              # 평범한 윈도 경로는 답 쪽도 막는다
+
+    def test_the_numbers_item_thirteen_gives_for_the_codes_and_the_name_table_are_the_source_counts(self):       # D06
+        match = re.search(r"코드는 막힘 (하나|둘|셋)·확인 권장 (하나|둘|셋)이 되었고 이유 이름표는 막힘뿐이라 (\d+)개 그대로다", row("D-1118"))
+        self.assertIsNotNone(match, "D-1118 ⑬ 에 '코드는 막힘 N·확인 권장 N이 되었고 이유 이름표는 막힘뿐이라 N개 그대로다' 문장이 없다")
+        said = (self.NUMBER_WORDS[match.group(1)], self.NUMBER_WORDS[match.group(2)], int(match.group(3)))
+        self.assertEqual(said, (len(R.EXTRA_BLOCK_CODES), len(R.EXTRA_REVIEW_CODES), len(R.REASON_NAMES)), "D-1118 ⑬ 이 말하는 코드·이름표 개수가 소스와 다르다")
+        self.assertEqual(said, (2, 2, 15))
+
+    def test_the_timing_sentence_names_its_source_and_makes_no_worst_case_or_no_growth_claim(self):          # S 권고 나 — 값은 못박지 않고 낱말만 못박는다
+        text = row("D-1118")
+        start = text.index("(사) **잰 값 — 11차**")
+        timing = text[start:text.index("⑬ **11차", start)]
+        self.assertIn("'S 측정 재현'", timing)
+        for word in ("가장 나쁜 경우", "최악", "거의 늘지 않는다"):
+            self.assertNotIn(word, timing, f"D-1118 (사) 의 시간 문장에 과한 말 '{word}' 이 다시 들어갔다 — S 측정 재현 값으로만 쓴다")
+
+    def test_item_thirteen_gives_the_real_number_of_changed_existing_tests_and_item_fourteen_names_the_two_readings(self):
+        text = row("D-1118")
+        self.assertNotIn("기존 시험의 기대가 달라진 곳은 하나다", text, "⑬ 의 '기대가 달라진 곳은 하나다' 는 사실과 다르다(바뀐 기존 시험 17개)")
+        self.assertIn("11차에 본문이 바뀐 기존 시험은 17개다", text)
+        self.assertIn("단정을 약하게 하거나 지운 시험은 없다", text)
+        legacy, current = RP._MARKS_LEGACY.pattern[1:-1], RP._MARKS.pattern[1:-1]
+        added = [char for char in current if char not in legacy]
+        self.assertEqual((len(legacy), len(added)), (6, 7), "옛 표지 여섯·새 표지 일곱 이 달라졌다 — D-1118 (나) 의 '표지 여섯'·'새 표지 일곱' 을 고친다")
+        self.assertIn("옛 읽기(11차 이전의 읽기 — 표지 여섯 `" + legacy + "`)", text)
+        self.assertIn("새 표지 일곱 `" + "".join(added) + "` 를 더한 것", text)
+        self.assertIn("(10차의 덮음 ⊆ 12차의 덮음", text)
+
+    def test_item_fourteen_describes_the_structure_the_functions_really_have(self):                      # 12차 구조 문장
+        text = row("D-1118")
+        sentence = "구조는 이렇다 — `quoted_texts` 는 읽기(표·fold)를 인자로 받고(기본은 새 읽기 — 11차와 글자까지 같고 옛 읽기를 주면 10차와 같다), `_quote_findings` 는 읽기 하나가 줄마다 읽은 걸림을(읽기를 주지 않으면 두 읽기를 줄마다 읽어 합친 걸림을), `_joined_findings` 는 읽기 하나가 줄 바꿈으로 쪼갠 글을 이어 읽은 걸림을 만들고, `_extra_findings` 는 읽기마다 둘을 합친 길"
+        self.assertIn(sentence, text, "D-1118 ⑭ 의 구조 문장이 소스의 함수 역할과 어긋난다 — 문서와 이 시험을 함께 고친다")
+        self.assertIn("`_unite_findings` 로 두 길의 걸림을 합친다", text)
+        self.assertEqual(inspect.signature(RP.quoted_texts).parameters["reading"].default, RP._NEW_READING)                 # 기본은 새 읽기
+        quote = inspect.signature(RP._quote_findings).parameters
+        self.assertIsNone(quote["reading"].default)                                                                         # 읽기를 주지 않으면 두 읽기를 합친다
+        self.assertIn("legacy_grounds", quote)
+        self.assertIn("reading", inspect.signature(RP._joined_findings).parameters)
+        extra = inspect.getsource(RP._extra_findings)
+        self.assertIn("_joined_findings(", extra)
+        self.assertIn("_unite_findings(runs[0], runs[1], view)", extra)
+        view = rules.TextView('"앞말 «' + "침구는계절마다바꿔덮는편이좋다" + '" 뒷말')                                           # 새 여는 표지가 곧은 인용을 가린 줄
+        self.assertEqual(RP._quote_findings(view, "", RP._NEW_READING), [])                                                 # 읽기를 정하면 그 읽기 하나
+        self.assertEqual(len(RP._quote_findings(view, "")), 1)                                                              # 읽기를 주지 않으면 옛 읽기가 되살린 걸림이 더해진다
+
+
+class QuoteAndLineKnownLimitsTest(unittest.TestCase):
+    """12차 — D-1118 (라)·(바)·AI_REQUEST 10절이 알려진 한계로 적은 따옴표·번호·줄 이어 보기의 빈틈이 지금 소스의 동작 그대로다(통과하는 모양을 실제로 넣어 본다). 관문이 달라지면 이 시험이 문장을 고치게 한다."""
+    Q = "침구는계절마다바꿔덮는편이좋다"            # 재료에 없는 15자 — 읽히기만 하면 막힌다
+    REVERSED = ("»{q}«", "›{q}‹", "‚{q}‘", "‟{q}”", "〝{q}〟")
+
+    def test_reversed_pairs_are_not_read_as_quotes_and_pass(self):
+        for shape in self.REVERSED:
+            sentence = "앞말 " + shape.format(q=self.Q) + " 뒷말"
+            self.assertEqual(reading_of_paragraph(sentence), ("pass", True, set()), shape)
+        self.assertEqual(reading_of_paragraph("앞말 «" + self.Q + "» 뒷말"), ("block", False, {R.CODE_UNGROUNDED_QUOTE}))           # 맞게 쓴 짝은 막는다
+        self.assertIn("거꾸로 쓴 짝(`»…«`·`›…‹`·`‚…‘`·`‟…”`·`〝…〟`)은 여는 표지와 닫는 표지가 서로 맞지 않아 짝으로 읽지 않으므로 통과한다(10차에도 같다", row("D-1118"))
+        self.assertIn("닫는 표지가 먼저 오는 거꾸로 쓴 짝(`»…«` 같은 모양)", read("docs/AI_REQUEST.md"))
+
+    def test_an_unclosed_corner_bracket_inside_a_straight_quote_hides_that_quote_from_both_readings(self):
+        for opener in ("「", "『"):
+            sentence = '앞말 "앞말 ' + opener + self.Q + '" 뒷말'
+            self.assertEqual(reading_of_paragraph(sentence), ("pass", True, set()), opener)                    # 10차부터 있던 구멍 — 합쳐도 그대로다
+        self.assertEqual(reading_of_paragraph('「앞말 "' + self.Q + '" 뒷말'), ("block", False, {R.CODE_UNGROUNDED_QUOTE}))        # 낫표가 곧은 인용 앞에 있으면 읽힌다
+        for opener in ("«", "‹", "„", "〝"):
+            sentence = '앞말 "앞말 ' + opener + self.Q + '" 뒷말'
+            self.assertEqual(reading_of_paragraph(sentence), ("block", False, {R.CODE_UNGROUNDED_QUOTE}), opener)                     # 새 표지는 12차가 이 구멍을 만들지 않는다
+        self.assertIn('(`"앞말 「…" 뒷말`·`"앞말 『…" 뒷말`) 낫표가 곧은 따옴표의 닫힘을 막아 그 인용을 읽지 못한다', row("D-1118"))
+        self.assertIn("곧은 따옴표 안쪽에 닫히지 않은 낫표 `「`·`『` 가 열려 있으면 그 곧은 따옴표 인용은 짝이 되지 못해 읽지 못한다((라) 알려진 한계)", row("D-1118"))
+        self.assertIn("곧은 따옴표 안쪽에 닫히지 않고 열린 낫표(`「`·`『`)가 낀 인용은 읽지 못하고(둘 다 10차부터 같다)", read("docs/AI_REQUEST.md"))
+
+    def test_a_number_split_by_a_tab_or_u2800_is_not_seen_by_the_request_side_and_is_blocked_only_as_an_ungrounded_number(self):
+        shapes = ("카드는 4111{s}1111{s}1111{s}1111 이에요.", "번호는 900101{s}1234567 이에요.")
+        for separator in ("\t", chr(0x2800)):
+            for shape in shapes:
+                sentence = shape.format(s=separator)
+                self.assertNotIn(R.KIND_PERSONAL_NUMBER, {item.kind for item in R.check_user_text("user_facts", sentence)}, repr(separator))
+                self.assertEqual(reading_of_paragraph(sentence), ("block", False, {rules.CODE_UNGROUNDED_NUMBER}), repr(separator))
+        for sentence in (CARD_SENTENCE, RESIDENT_SENTENCE):
+            self.assertIn(R.KIND_PERSONAL_NUMBER, {item.kind for item in R.check_user_text("user_facts", sentence)})                    # 공백으로 나눈 번호는 요청서 쪽도 번호로 본다
+        self.assertIn("탭이나 점자 공백(U+2800)처럼 접는 공백(U+00A0·U+1680·U+2000–U+200A·U+202F·U+205F·U+3000) 밖의 글자로 나눠 쓴 카드·주민 번호는 요청서 쪽 점검이 번호로 보지 않고(10차에도 같다)", row("D-1118"))
+
+    def test_a_line_break_that_is_u2028_or_u2029_followed_by_a_label_word_is_not_joined(self):
+        first, second = "이 영양제를 먹으면 당뇨가", "완치됩니다."
+        for separator in (chr(0x2028), chr(0x2029)):
+            joined = reading_of("문단: " + first + separator + second)
+            self.assertEqual((joined[0], joined[1], joined[2]), ("block", False, {R.CODE_HEALTH_CLAIM}), repr(separator))             # 라벨 글자가 없으면 이어 본다
+            for label_part in ("문단: " + second, " 문단: " + second):
+                split = reading_of("문단: " + first + separator + label_part)
+                self.assertEqual((split[0], split[1], split[2]), ("review", True, {R.CODE_HEALTH_EVIDENCE}), repr(separator))          # 라벨 글자가 바로 오면 이어 보지 못한다
+        newline = reading_of("문단: " + first, "문단: " + second)
+        self.assertEqual((newline[0], newline[2]), ("review", {R.CODE_HEALTH_EVIDENCE}))                                                # 줄 바꿈 다음 줄이 라벨이면 새 줄이다(설계)
+        self.assertIn("반대로 줄 바꿈이 U+2028·U+2029 이고 그 바로 뒤(공백·탭은 건너뛴다)에 라벨 낱말과 콜론(`문단:`)이 글자 그대로 오면 이어 보지 않는다", row("D-1118"))
+
+    def test_more_than_a_hundred_evidence_findings_push_a_later_name_review_out_of_the_hundred_cap(self):
+        name_line = "문단: 이 차는 서울대학교 김민준 교수가 권했어요."
+        evidence = [f"문단: {chr(0xAC00 + index * 7)}마을 분들은 하루 세 번 이 차를 마시면 혈압이 내려갑니다." for index in range(120)]
+        alone = reading_of(name_line, wide=True)
+        self.assertEqual((alone[0], alone[2], alone[4]), ("review", {R.CODE_UNGROUNDED_NAME}, False))
+        before_cap = reading_of(*evidence[:98], name_line, wide=True)
+        self.assertEqual((before_cap[0], before_cap[2], before_cap[3]), ("review", {R.CODE_HEALTH_EVIDENCE, R.CODE_UNGROUNDED_NAME}, rules.MAX_FINDINGS))        # 걸림이 100건에 닿아도 이름이 아직 들어 있다
+        at_cap = reading_of(*evidence[:100], name_line, wide=True)
+        self.assertEqual((at_cap[0], at_cap[1], at_cap[2], at_cap[3], at_cap[4]), ("review", True, {R.CODE_HEALTH_EVIDENCE}, rules.MAX_FINDINGS, True))                  # 이름 확인이 한도에 밀려 안 보이고 잘렸다는 표시만 남는다
+        blocked = reading_of(*evidence[:100], name_line, "문단: 이 영양제를 먹으면 암이 완치됩니다.", wide=True)
+        self.assertEqual((blocked[0], blocked[1], blocked[3]), ("block", False, rules.MAX_FINDINGS))
+        self.assertIn(R.CODE_HEALTH_CLAIM, blocked[2])                                                                                            # 막힘 걸림은 정렬이 먼저라 판정은 막힘 그대로다
+        self.assertIn("한 답의 걸림은 최대 100건이라 건강 근거 확인이 100건에 이르면 그 뒤의 확인 권장(이름 확인 등)은 한도에 밀려 보이지 않을 수 있다", row("D-1118"))
+        self.assertIn("한 답의 걸림은 최대 100건이라 건강 근거 확인이 100건에 이르면 뒤쪽 확인 권장(이름 확인 등)이 밀려 보이지 않을 수 있다", read("docs/AI_REQUEST.md"))
+        self.assertEqual(rules.MAX_FINDINGS, 100)
 
 
 if __name__ == "__main__":
