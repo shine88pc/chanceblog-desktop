@@ -33,6 +33,7 @@ FAILURE_TEXT = {"conflict": "blogs_fail_conflict", "busy": "blogs_fail_busy", "i
 
 class BlogsController:
     save_gate = None                                         # 복원이 도는 중이면 참을 돌려주는 함수 — `AppState` 가 이어 준다(F030: 복원 중에는 저장·복제·삭제를 시작하지 않는다)
+    import_view = None                                       # (슬롯 열쇠, 번호 칸의 지금 글) → '내 블로그 가져오기' 상자의 뷰모델을 돌려주는 함수 — `AppState` 가 이어 준다(없으면 상자가 없다, INPUTS-2 B)
 
     def __init__(self, provider, runner):
         self.provider, self.runner = provider, runner
@@ -49,6 +50,8 @@ class BlogsController:
         self.custom_typed = {}                               # (슬롯, 칸 이름) → 칩이 대신 들어가기 전에 '직접 입력' 칸에 쓴 글 — '직접 입력' 을 다시 열면 되살린다(화면 상태에만 있고 파일에 쓰지 않는다)
         self.auto_intro = set()                              # 앱이 소개글을 고른 값으로 만들어 미리 넣어 둔 새 블로그 슬롯 — 사용자가 소개글을 고치면 빠진다(앱 닫기 확인이 세지 않는다)
         self.ref_notes = {}                                  # 슬롯 → 블로그 ID 또는 주소 칸 아래 알림(붙여 넣은 주소에서 아이디·번호만 뽑았어요)
+        self.site_hint = ""                                   # 저장소 연결에서 만든 GitHub Pages 공개 주소 제안 — 마지막 읽기(`apply_loaded`)가 알려 준 값. 새 GitHub 블로그 폼을 열 때 한 번만 미리 채운다(그 뒤 다시 읽어도 열린 폼은 바꾸지 않는다, D-1128)
+        self.seeded_ref = {}                                 # 슬롯 → 앱이 미리 넣은 주소 제안 — 사용자가 고치지 않았다면 앱 닫기 확인이 세지 않는다
         self.folds_open = set()                              # (슬롯, 구역) — 사용자가 펼쳐 둔 접힌 구역
         self.drafts = {}                                     # 슬롯 → {고친 칸 이름: 입력값}(고친 칸만 — 안 고친 칸은 늘 저장된 최신 값을 따른다)
         self.touched = {}                                    # 슬롯 → 사용자가 고친 칸 이름들
@@ -81,6 +84,7 @@ class BlogsController:
         return job
 
     def apply_loaded(self, data):
+        self.site_hint = self._clean_hint(getattr(data, "site_address", ""))
         stale = self._adopt(data)
         self.failure = None
         self.state = "normal"
@@ -166,6 +170,8 @@ class BlogsController:
             names -= {"display_name", "alias"}
         if key in self.auto_intro and "intro" not in self.touched.get(key, set()):
             names.discard("intro")
+        if key in self.seeded_ref and bf.normalize(bf.SPEC["blog_ref"], self.values(key).get("blog_ref")) == self.seeded_ref[key]:
+            names.discard("blog_ref")                                                                         # 앱이 미리 채운 주소를 그대로 두었다면 사용자가 친 입력이 아니다
         names |= {name for (slot, name), text in self.custom_typed.items() if slot == key and bf.clean_line(text)}      # 칩이 대신해 칸에는 안 보여도 '직접 입력' 으로 되살릴 수 있게 기억해 둔 글도 사용자가 친 입력이다(닫을 때 말없이 사라지지 않게)
         return names
 
@@ -204,6 +210,7 @@ class BlogsController:
                  "custom": {name for slot, name in self.custom_open if slot == key}, "typed": {name: text for (slot, name), text in self.custom_typed.items() if slot == key}, "auto_intro": key in self.auto_intro}
         self.auto_intro.discard(key)
         self.ref_notes.pop(key, None)
+        self.seeded_ref.pop(key, None)
         self.folds_open = {item for item in self.folds_open if item[0] != key}
         self.drafts.pop(key, None)
         self.submitted.discard(key)
@@ -305,8 +312,21 @@ class BlogsController:
         self.adding.add(key)
         self.drafts[key] = {"display_name": bf.suggest_alias(key)}                                           # 이름은 종류 + 번호를 미리 넣는다 — 아직 못 정했어도 저장할 수 있고 고쳐도 된다
         self.seeded[key] = bf.suggest_alias(key)
+        if kind == "github" and self.site_hint and "blog_ref" not in self.drafts[key]:                         # 저장소 연결에서 만든 공개 주소 제안 — 새 폼을 여는 이 한 번만, 빈 칸에만 채운다(사용자가 쓴 글은 덮어쓰지 않는다 — 새 폼에는 쓴 글이 없다). 고칠 수 있고 맞는지는 확인하지 않는다
+            self.drafts[key]["blog_ref"] = self.site_hint
+            self.seeded_ref[key] = self.site_hint
+            self.ref_notes[key] = T["blogs_ref_prefilled"]
         self.selected, self.picking, self.notice = key, False, None
         return key
+
+    @staticmethod
+    def _clean_hint(address):
+        """미리 채워도 되는 주소 제안인가 — 다듬어도 그대로이고 칸 검사와 GitHub 주소 모양(https)을 모두 지나야 한다. 아니면 빈 글(미리 채우지 않는다)."""
+        spec = bf.SPEC["blog_ref"]
+        typed = bf.normalize(spec, address)
+        if not typed or typed != address or bf.problem_of(spec, typed) or bf.ref_kind_problem("github", typed):
+            return ""
+        return typed
 
     def is_dirty(self, key):
         return bool(self.dirty_names(key))
@@ -445,6 +465,34 @@ class BlogsController:
     def toggle_tag(self, tag):
         """협찬 가능 분야 하나를 켜고 끈다(이름표가 있는 여섯 가지만) — `toggle_choice` 의 협찬 분야 칸."""
         return self.toggle_choice("monetization_focus", tag)
+
+    def apply_import_choice(self, slot, blog_id, name):
+        """'내 블로그 가져오기' 에서 고른 블로그를 폼에 채운다 — 저장하지 않는다(사용자가 '저장' 을 눌러야 한다). 번호는 늘 채우고, 이름은 이름 칸이 비었거나 앱이 넣어 둔 제안 이름(또는 기본 이름) 그대로일 때만 채운다(사용자가 쓴 글은 덮어쓰지 않는다).
+        → `None`(채우지 않았다 — 그 폼이 열려 있지 않거나 Blogger 블로그가 아니거나 번호가 규칙에 맞지 않거나 쓰는 중) · `"filled"`(번호와 이름) · `"kept"`(번호만 — 이름 칸에 사용자가 쓴 이름이 있다) · `"number"`(번호만 — 구글이 보낸 이름이 칸 규칙을 지나지 못한다: 길거나 표기·키 모양이 섞였다)."""
+        key = self.selected
+        if self.data is None or self.busy or key is None or key != slot or bf.KIND_KEY.get(key) != "blogger" or key not in self.listed_keys():
+            return None
+        if not isinstance(blog_id, str) or not bf.BLOGGER_NUMBER.fullmatch(blog_id):
+            return None
+        spec = bf.SPEC["display_name"]
+        typed = bf.clean_line(name)
+        usable = bool(typed) and not bf.problem_of(spec, typed) and bf.shown(typed, spec.limit) == typed
+        current = bf.user_name(key, self.values(key).get("display_name"))
+        replaceable = not current or (key in self.seeded and current == self.seeded[key] and "display_name" not in self.touched.get(key, set()))
+        self.edit("blog_ref", blog_id)
+        if not usable:
+            return "number"
+        if not replaceable:
+            return "kept"
+        self.edit("display_name", typed)
+        return "filled"
+
+    def _import_of(self, key):
+        """그 슬롯 폼에 놓일 '내 블로그 가져오기' 상자의 뷰모델 — Blogger 블로그 폼에만, 그리고 `AppState` 가 이어 준 뒤에만 있다."""
+        if self.import_view is None or bf.KIND_KEY.get(key) != "blogger":
+            return {"visible": False}
+        ref = self.values(key).get("blog_ref")
+        return self.import_view(key, ref if isinstance(ref, str) else "")
 
     def revert(self):
         """되돌리기 — 그 슬롯의 초안을 버린다. 새로 연결하던 슬롯이면 연결을 취소하는 일이다(카드가 사라지고 다른 카드로 옮겨 간다)."""
@@ -700,7 +748,7 @@ class BlogsController:
                 "status": {"tone": "ok" if slot.registered else "muted", "text": T["blogs_status_registered" if slot.registered else "blogs_status_new"]},
                 "unsaved": {"tone": "warning", "text": T["blogs_status_unsaved"]} if dirty and not fresh else None,
                 "sections": sections, "actions": actions, "dirty": dirty, "dirty_names": dirty_names, "saving": busy, "saving_text": T["blogs_saving"],
-                "preset": preset, "actions_a11y": T["blogs_actions_a11y"]}
+                "preset": preset, "actions_a11y": T["blogs_actions_a11y"], "import": self._import_of(key)}
 
     def _card(self, slot):
         key = slot.key
