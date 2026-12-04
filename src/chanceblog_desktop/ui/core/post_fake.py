@@ -201,8 +201,20 @@ class FakePostsProvider(PostsProvider):
         markdown = html_to_markdown(body) if request.kind == "html" else body
         if not markdown.strip():
             raise PostFailure(T["post_fail_input"].format(field=T["post_im_body_label"]), code="CONTENT_INVALID", kind="input")
+        if request.check_same and request.kind != "html":                          # 초안 화면에서 보낸 글만 — 실제 어댑터와 같은 규칙(제목·본문이 모두 같은 글이 있으면 새 글을 만들지 않는다, BRIDGE D-1070)
+            same = self._same_post(title, body)
+            if same is not None:
+                return PostOutcome("same", same=same)
         project_id = self.add_post(title, markdown)
         return PostOutcome("imported", self._detail(self.projects[project_id]))
+
+    def _same_post(self, title, body):
+        """제목·본문이 모두 같은 글의 줄(가장 최근 것부터 — `_rows` 가 최근 순이다) 또는 None."""
+        for row in self._rows():
+            project = None if row.error else self.projects.get(row.project_id)
+            if project is not None and rules.same_content(title, body, project.title, project.source_content):
+                return row
+        return None
 
     def _guard_platform(self, platform):
         if platform not in PLATFORMS:
