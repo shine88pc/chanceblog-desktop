@@ -181,6 +181,7 @@ QToolTip {{ background: {c['inverse_bg']}; color: {c['inverse_text']}; border: 0
 {_tones(c)}
 QLabel[role="ok"] {{ color: {c['success_text']}; font-weight: 600; }}
 QFrame#topbar {{ background: {c['surface']}; border-bottom: 1px solid {c['border']}; }}
+QFrame#flowbar {{ background: {c['surface']}; border-bottom: 1px solid {c['border']}; }}
 QFrame#sidebar {{ background: {c['bg_sidebar']}; border-right: 1px solid {c['sidebar_border']}; }}
 QLabel[soon="true"] {{ color: {c['soon_text']}; }}
 QFrame#brandcard {{ background: {c['surface']}; border: 1px solid {c['border']}; border-radius: {r['card']}px; }}
