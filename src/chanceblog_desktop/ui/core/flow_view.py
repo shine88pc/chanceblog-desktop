@@ -4,7 +4,8 @@
   · `write_started` — 글에 대한 쓰기가 시작되면 세 곳(윗 알림·Pages 구역·Blogger 카드)의 지난 알림을 모두 거둔다(낡은 '아직 아무 곳에도 올라가지 않았어요' 가 새 일 뒤에 남지 않게).
   · `chosen`·`touched`·`reset` — 고정 줄이 어느 채널을 따라가는지(플랫폼 칩을 누르면 그 칩, Blogger 카드를 만지면 그 칸).
   · `guard`·`merged_notice` — 알림을 그릴 때 그 문장이 **지금 상태에서 참인지** 표(`flow_rules.CLAIMS`)로 걸러 참이 아니면 내지 않고(어긋난 문장이 동시에 두 곳에 있을 수 없다), 단추가 없는 월드에서는 그 단추를 부르지 않는 문장으로 바꾼다.
-    윗 알림은 쓰기 결과를 낸 쪽(글 검토·Pages·Blogger)의 알림을 보여 준다 — Pages 의 포기·옛 기록 되돌리기 결과는 구역이 없어진 상태(실패)에서도 여기서 보인다.
+    윗 알림은 쓰기 결과를 낸 쪽(글 검토·Pages·Blogger)의 알림을 보여 주되 **지금 화면에 구역이 있는 쪽의 것만** 보여 준다 — Pages 는 Pages 칩에서(포기·옛 기록 되돌리기 결과는 구역이 없어진 상태(실패)에서도 여기서 보인다),
+    Blogger 는 줄이 그 카드를 따라갈 때, 글을 고치는 동안은 글 검토의 알림만(그 알림이 부르는 단추가 화면에 없는 일이 없게). 숨길 뿐 지우지는 않는다 — 구역으로 돌아오면 그대로 보인다.
   · `bar_view` — 글 상세 위의 고정 줄(`목록으로` · 글 제목 · 채널 · 단계 · 다음 할 일 한 줄 · 단추 하나). 단계·문장은 `flow_rules` 의 표에서만 나오고 단추의 글자·켜짐·이유는 이미 있는 단추(검토 카드·Pages 구역·복사 패키지 카드·Blogger 카드)의 값 그대로다 — 새 쓰기 길은 없다.
 """
 from __future__ import annotations
@@ -109,7 +110,7 @@ class FlowGuide:
         return self.guard(notice, fr.BLOGGER, status)
 
     def merged_notice(self, own):
-        """윗 알림 — 글 검토의 알림(`own`)이 지금 글·상태에서 참이면 그것, 아니면 같은 글에 대해 Pages·Blogger 가 낸 알림 중 참인 것. 모두 아니면 None.
+        """윗 알림 — 글 검토의 알림(`own`)이 지금 글·상태에서 참이면 그것, 아니면 같은 글에 대해 Pages·Blogger 가 낸 알림 중 **지금 화면에 그 구역이 있고** 참인 것. 모두 아니면 None.
         Pages 는 올린 직후 알림 대신 결과 카드를 두므로(`pages.result`) 병합 기다리는 글의 결과 카드가 있으면 그 문장이 같은 사실로 윗 알림이 된다."""
         app = self.app
         posts, detail = app.posts, app.posts.detail
@@ -119,13 +120,15 @@ class FlowGuide:
         candidates = [(own, family, status)]
         pages, project = app.pages, detail.project_id
         pages_status = pr.status_of(detail)
-        if pages.notice is not None and pages.notice[2] == project:
-            candidates.append(({"level": pages.notice[0], "text": pages.notice[1]}, fr.PAGES, pages_status))
-        elif pages.result is not None and pages.result.get("id") == project:
-            candidates.append(({"level": "ok", "text": T["pg_result_text"]}, fr.PAGES, pages_status))
+        editing = bool(posts.edit_mode)                              # 글을 고치는 동안에는 Pages 구역도 Blogger 카드도 그려지지 않는다(`bar_view` 의 editing 갈래)
+        if not editing and family == fr.PAGES:                       # Pages 구역은 Pages 칩에서만 그려진다 — 다른 칩 화면에 그 구역의 단추를 부르는 알림이 남지 않게(문서의 알림의 정직 소절)
+            if pages.notice is not None and pages.notice[2] == project:
+                candidates.append(({"level": pages.notice[0], "text": pages.notice[1]}, fr.PAGES, pages_status))
+            elif pages.result is not None and pages.result.get("id") == project:
+                candidates.append(({"level": "ok", "text": T["pg_result_text"]}, fr.PAGES, pages_status))
         blogger = app.blogger
         slot_status = self._slot_status()
-        if blogger.post_notice and slot_status is not None and blogger.opens().blogger_login:
+        if not editing and self.follow == posts.open_id and blogger.post_notice and slot_status is not None and blogger.opens().blogger_login:      # 줄이 Blogger 카드를 따라갈 때만 — 칩을 누르면 줄과 함께 돌아간다
             candidates.append(({"level": blogger.post_notice[0], "text": blogger.post_notice[1]}, fr.BLOGGER, slot_status))
         for notice, fam, stat in candidates:
             checked = self.guard(notice, fam, stat)
