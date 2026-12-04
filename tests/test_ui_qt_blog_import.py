@@ -369,6 +369,21 @@ class ImportArrivalAndSlotsTest(ImportBase):
         self.assertEqual(len(back.chips), len(blogger_fake.SAMPLE_BLOGS), "돌아오면 읽어 둔 목록이 그대로다")
         self.assertEqual(self.blogger.reads(), [("list_blogs", EN)])
 
+    def test_a_box_of_another_slot_is_never_put_into_the_place_of_this_slot(self):
+        """상자만 그 자리에서 바꾸는 길은 같은 슬롯일 때만이다 — 화면이 아직 옛 폼인 사이에 열린 폼의 슬롯이 바뀐 채 다시 짜라는 일이 오면 자리를 바꾸지 않고 화면 전체를 다시 그린다(다른 슬롯의 칩·단추가 이 슬롯의 자리에 얹히지 않는다)."""
+        window = self.make_import(GatedBlogger(logged_in=(EN, KO)))
+        self.open_blogger_form(window)
+        self.press_import(window)
+        self.wait_chips(window)
+        holder = self.ui(window).import_slot
+        self.assertEqual((holder.slot_key, self.ui(window).import_box.slot), (EN, EN))
+        self.assertTrue(window.state.blogs.select(KO))                                  # 컨트롤러만 바꾼다 — 화면은 아직 영문 폼이다
+        window._render_blog_import()
+        self.settle()
+        ui = self.ui(window)
+        self.assertEqual((ui.import_slot.slot_key, ui.import_box.slot), (KO, KO), "자리와 상자가 같은 슬롯의 것이다")
+        self.assertIsNot(ui.import_slot, holder, "화면 전체를 다시 그렸다")
+
 
 class ImportViewTest(ImportBase):
     def test_chips_have_names_work_with_space_and_the_focus_comes_back_to_the_chip_after_choosing(self):
@@ -390,6 +405,27 @@ class ImportViewTest(ImportBase):
         self.assertEqual(focused.property("focus_key"), "blogs:import:chip:1", "고른 뒤 포커스가 같은 칩으로 돌아온다")
         self.assertTrue(focused.isChecked())
         self.assertEqual(self.ui(window).fields["blog_ref"].edit.text(), blogger_fake.SAMPLE_BLOGS[1][0])
+
+    def test_a_rebuilt_box_gives_the_keyboard_focus_back_to_the_same_keyed_part(self):
+        """상자가 칩을 고르는 길이 아닌 까닭으로 다시 짜져도(한 줄이 바뀔 때) 상자 안에 있던 키보드 포커스는 같은 열쇠의 새 부품으로 돌아온다 — 칩을 고르는 길은 돌려주기를 한 번 더 하지만 이 길은 상자를 다시 짜는 함수의 돌려주기뿐이다."""
+        import dataclasses
+        window = self.make_import()
+        self.open_blogger_form(window)
+        self.press_import(window)
+        self.wait_chips(window)
+        importer = window.state.blog_import
+        for key, part in (("blogs:import", lambda current: current.button), ("blogs:import:chip:1", lambda current: current.chips[1])):
+            with self.subTest(key=key):
+                before = self.ui(window).import_box
+                self.focus(part(before))
+                self.assertEqual(QApplication.focusWidget().property("focus_key"), key)
+                found = importer.fresh(EN, window.state.blogger)
+                importer.results[EN] = (importer.results[EN][0], dataclasses.replace(found, more=not found.more))        # 한 줄이 바뀐다('더 있음' 문장 ↔ 처음 문장) — 고르기도 읽기도 아닌 다시 그리기
+                window._render_blog_import()
+                self.settle()
+                after = self.ui(window).import_box
+                self.assertIsNot(after, before, "상자가 새로 짜졌다")
+                self.assertIs(QApplication.focusWidget(), part(after), "포커스가 같은 열쇠의 새 부품에 있다")
 
     def test_long_unnamed_and_more_results_are_cut_named_and_told_without_leaking_the_full_text_into_the_chip(self):
         blogger = GatedBlogger(logged_in=(EN,))
