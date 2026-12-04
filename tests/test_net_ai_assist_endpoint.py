@@ -431,8 +431,11 @@ class SwitchTest(unittest.TestCase):
 
     def test_this_switch_alone_opens_it_and_the_outer_write_switch_is_not_needed(self):
         env = ns.Harness(self, OK, switches=("NET_AI_ASSIST",))
-        env, response = run(self, harness=env)
-        self.assertEqual((response.status, len(env.dials), capabilities.EXTERNAL_WRITE), (200, 1, False))
+        with env, og.Tripwire() as wire:
+            outer_write = capabilities.EXTERNAL_WRITE                              # 이 세계(정확히 이 스위치 하나만 열린 합성 판) 안에서 읽는다 — 밖에서 읽으면 소스의 출하 값이라 이 시험의 세계와 상관이 없다
+            response = env.client.request("ai_assist", "POST", url(), body=BODY, bearer=KEY)
+        self.assertEqual(wire.calls, [], "진짜 바깥 호출이 일어났다")
+        self.assertEqual((response.status, len(env.dials), outer_write), (200, 1, False))
 
 
 class NoLeakTest(unittest.TestCase):

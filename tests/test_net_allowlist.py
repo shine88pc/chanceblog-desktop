@@ -19,6 +19,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "packaging"))
+import capability_support as cs  # noqa: E402
 import net_support as ns  # noqa: E402
 import outgoing_support as og  # noqa: E402
 import packaging_support as ps  # noqa: E402
@@ -434,7 +435,7 @@ class NarrowGateTest(unittest.TestCase):
         from chanceblog_desktop.service import cli, pages_flow
         from chanceblog_desktop.service.backend import GitPagesBackend
         from chanceblog_desktop.render.pages import PagesPost
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(capabilities, "EXTERNAL_WRITE", True):
+        with tempfile.TemporaryDirectory() as tmp, cs.only_open("EXTERNAL_WRITE"):                      # 합성 판 — 윗 스위치 하나만 켜고 좁은 스위치(NET_PAGES_SITE)는 닫는다(켜기 묶음 O1 이 출하 판에서 둘 다 켰으므로 '윗 스위치만 켜진 판'을 시험이 직접 만든다)
             backend = ss.FakeBackend()
             ctx = ss.make_ctx(Path(tmp), backend=backend)
             project_id = ss.make_approved(ctx)

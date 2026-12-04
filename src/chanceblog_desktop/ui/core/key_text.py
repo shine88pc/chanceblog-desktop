@@ -25,7 +25,7 @@ KEY_T = {
     "keys_act_test": "연결 시험", "keys_act_rename": "별칭 바꾸기", "keys_act_delete": "삭제", "keys_act_up": "우선순위 올리기", "keys_act_down": "우선순위 내리기",
     "keys_act_to_active": "사용으로 바꾸기", "keys_act_to_standby": "예비로 바꾸기", "keys_act_to_off": "끄기", "keys_act_turn_on": "켜기",
     "keys_act_a11y": "{action} — {name}", "keys_actions_a11y": "{name} 키 행동",
-    "keys_why_prep": "아직 시험할 수 없어요(준비 중). 이 서비스는 아직 실제 연결 기능이 없어요.", "keys_why_terms": "이용 약관을 확인하기 전이라 연결 시험을 하지 않아요.",
+    "keys_why_prep": "아직 시험할 수 없어요(준비 중). 이 서비스는 아직 실제 연결 기능이 없어요.", "keys_why_terms": "이용 약관을 확인하기 전이라 연결 시험을 하지 않아요.", "keys_why_blogger": "여기서는 시험하지 않아요. 로그인과 연결 확인은 이 카드 아래 ‘Blogger 연결’ 의 단추로 해요.",
     "keys_why_first": "이미 맨 위예요.", "keys_why_last": "이미 맨 아래예요.", "keys_why_nokey": "보관소에서 키를 찾지 못했어요.",
     "keys_why_readonly": "이 화면에서는 읽기만 할 수 있어요.",
     # 결과 안내(화면 위쪽 띠)

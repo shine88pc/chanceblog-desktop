@@ -103,10 +103,10 @@ def _check_python():
 
 
 def _check_external_write():
-    """외부 게시(원격에 쓰는 일)의 상태 한 줄 — 이 시험 버전은 소스 상수로 꺼져 있다(켜는 길이 없다). 켜진 빌드는 '가지 올리기' 상태를 함께 알린다(앱은 main 에 올리지 않고 새 가지에만 올린다 — PUBPR)."""
+    """외부 게시(원격에 쓰는 일)의 상태 한 줄 — 닫힌 판(1.0.0 같은 모양)은 소스 상수로 꺼져 있다(켜는 길이 없다). 켜진 판은 '가지 올리기' 상태를 함께 알린다(앱은 main 에 올리지 않고 새 가지에만 올린다 — PUBPR). 켜기 묶음(D-950)이 켠 상태도 이 줄이 사실대로 말한다."""
     if capabilities.external_write_enabled():
-        branch = "가지 올리기: 켜져 있어요(main 에는 올리지 않아요)" if capabilities.pages_branch_push_enabled() else "가지 올리기: 꺼져 있어요"
-        return check("외부 게시", "warn", "", f"켜져 있습니다 — 개발·시험용 빌드입니다(소스 상수를 바꿨습니다). {branch}. 개인 PC 제한 시험 버전에서는 꺼져 있어야 합니다.")
+        branch = "가지 올리기: 켜져 있어요(main 에는 올리지 않아요)" if capabilities.pages_branch_push_enabled() else "가지 올리기: 꺼져 있어요(그래서 이 상태로는 아무것도 올라가지 않아요)"
+        return check("외부 게시", "warn", "", f"켜져 있습니다 — 소스 상수로 켠 빌드예요. 앱은 사용자가 확인한 뒤에만 연결한 chanceblog 저장소의 새 가지에 올리고 main 에는 올리지 않습니다. {branch}.")
     return check("외부 게시", "ok", "", "이 시험 버전에서는 꺼져 있어요 — GitHub 에 올리기·Blogger·네이버로 보내는 기능이 없습니다(글은 이 PC 에서 쓰고 검토한 뒤 복사해 직접 올립니다). 가지 올리기: 꺼져 있어요.")
 
 
@@ -115,7 +115,7 @@ def _check_net():
     opened = capabilities.open_switch_names()
     count = net_usage.SESSION.count()
     if opened:
-        return check("인터넷 접속", "warn", "", f"열려 있는 스위치가 있어요: {', '.join(opened)} — 개발·시험용 빌드입니다(소스 상수를 바꿨습니다). 접속은 사용자가 누를 때만 일어나고, 이번 실행의 접속 기록은 {count}건입니다.")
+        return check("인터넷 접속", "warn", "", f"열려 있는 스위치가 있어요: {', '.join(opened)} — 소스 상수로 켠 빌드예요. 접속은 사용자가 누를 때만 일어나고(시작 때·예약·백그라운드 접속은 없어요), 이번 실행의 접속 기록은 {count}건입니다.")
     return check("인터넷 접속", "ok", "", f"열려 있는 스위치가 없어요 — 앱은 사용자가 누를 때만 접속하고 이 시험 버전에서는 접속이 모두 꺼져 있습니다. 이번 실행의 접속 기록은 {count}건입니다.")
 
 
@@ -125,7 +125,7 @@ def _check_blogger(ctx):
     opened = [label for label, on in (("입력 칸", capabilities.blogger_oauth_input_enabled()), ("로그인·읽기", capabilities.net_blogger_oauth_enabled()), ("초안 저장", capabilities.net_blogger_draft_enabled())) if on]
     count = len(connections.load(ctx).of_purpose(connections.BLOGGER_PURPOSE)) if ctx.workspace.connections_path.exists() else 0
     if opened:
-        return check("Blogger", "warn", "", f"열려 있는 것이 있어요: {', '.join(opened)} — 개발·시험용 빌드입니다(소스 상수를 바꿨습니다). 연결 항목은 {count}개입니다. 초안만 저장하고 공개는 하지 않습니다.")
+        return check("Blogger", "warn", "", f"열려 있는 것이 있어요: {', '.join(opened)} — 소스 상수로 켠 빌드예요. 접속은 사용자가 누를 때만 일어나고 연결 항목은 {count}개입니다. 초안만 저장하고 공개는 하지 않습니다.")
     return check("Blogger", "ok", "", f"이 시험 버전에서는 닫혀 있어요 — 로그인·초안 저장이 모두 꺼져 있고 Blogger 로는 아무것도 보내지 않습니다. 저장해 둔 연결 항목은 {count}개입니다.")
 
 
@@ -135,6 +135,8 @@ def _check_git(ctx):
     except AppError as error:
         if error.code != "EXTERNAL_WRITE_DISABLED":
             raise
+        if capabilities.external_write_enabled():                      # 켜기 묶음(D-950)의 출하 판 — 이 줄의 git 실행기는 늘 거절형이라 `git --version` 을 부르지 않는다(연결한 저장소 줄은 자기 백엔드로 읽기 전용 git 을 부르고, 올리기 길은 올릴 때 자기 git 으로 확인한다)
+            return check("git", "skip", "", "이 줄에서는 git 을 실행해 보지 않아요 — git 은 연결한 저장소를 읽을 때(아래 '연결한 chanceblog 저장소' 줄)와 올리기·올리기 권한 확인(`doctor --online`)을 할 때 쓰이고, 없으면 그때 쉬운 안내가 나와요.")
         return check("git", "skip", "", "이 시험 버전은 git 을 쓰지 않아요(외부 게시가 꺼져 있습니다) — 점검하지 않았습니다.")
     if done.returncode != 0:
         return check("git", "fail", "GIT_NOT_INSTALLED", "git 을 실행하지 못했습니다.")

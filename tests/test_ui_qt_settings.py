@@ -939,14 +939,18 @@ class ThemeTest(Base):
         self.assertEqual([w for w in window.screen_widget.findChildren(UI.Pressable)], [])                # 눌러도 아무 일 없는 카드를 만들지 않았다
 
 
+_MODULE_WORLD = []
+
+
 def setUpModule():
     import capability_support
-    capability_support.blogger_input_on()                    # 이 모듈의 시험은 예시 화면의 blogger 카드(인증 정보 오류 칩)를 쓴다 — Blogger 입력을 임시로만 연다(소스 상수는 False — PCSEC1). 닫힌 모양은 아래 두 클래스가 따로 본다
+    world = capability_support.only_open("BLOGGER_OAUTH_INPUT")      # 이 모듈의 전제(켜기 묶음 전의 모양) — 예시 화면의 blogger 카드(인증 정보 오류 칩)를 쓰므로 Blogger 입력만 열고 나머지는 닫은 합성 판. 출하 판이 Pages 를 열어도 카드 글·줄바꿈 기대가 같다
+    world.__enter__()
+    _MODULE_WORLD.append(world)
 
 
 def tearDownModule():
-    import capability_support
-    capability_support.blogger_input_off()
+    _MODULE_WORLD.pop().__exit__(None, None, None)
 
 
 class _ClosedBlogger:

@@ -14,7 +14,7 @@ from .posts import PAGES
 
 KINDS_OF_FAILURE = ("retry", "wait", "fix_post", "fix_setup", "operator", "internal", "state", "off", "info", "folder_shape")
 CONNECTION_STATES = ("none", "connected", "invalid", "unreadable")                  # 연결 안 됨 · 연결됨 · 폴더를 확인해 주세요 · 읽지 못함
-PROBLEMS = ("repo", "not_main", "settings", "shape")                                # 폴더를 확인해 주세요 의 종류 — 저장소가 아님·main 이 아님·설정 파일이 깨짐·이 PC 의 보통 폴더 모양이 아님
+PROBLEMS = ("repo", "not_main", "settings", "shape", "config")                    # 폴더를 확인해 주세요 의 종류 — 저장소가 아님·main 이 아님·설정 파일이 깨짐·이 PC 의 보통 폴더 모양이 아님·폴더 안 Git 설정에 위험할 수 있는 줄이 있음(`config`, 켜기 묶음 4-e)
 STAGES = ("branch", "merge_check", "verify", "done")                               # 서비스 `PagesPlan.stage` 와 같다 — 올리기 · 병합 기다림 · 공개 확인 · 끝
 
 
@@ -37,6 +37,7 @@ class Connection:
     code: str = ""
     epoch: object = None                                     # 컨트롤러가 읽기를 시작할 때 붙이는 세대 번호 — 그 뒤에 쓰기가 끝났으면 낡은 값이라 버린다(공급자는 비워 둔다)
     sample: bool = False
+    names: str = field(default="", repr=False)               # `problem == "config"` 일 때만 — 위험한 설정 줄의 **고정 이름들**(서비스 오류의 `설정` 칸을 가린 뒤 줄인 글, 값은 없다)
 
     @property
     def connected(self):

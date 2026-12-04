@@ -14,6 +14,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
 
+import capability_support as cs  # noqa: E402
 from chanceblog_desktop import capabilities  # noqa: E402
 from chanceblog_desktop.net import client, usage  # noqa: E402
 
@@ -182,8 +183,7 @@ class Harness:
     def __enter__(self):
         self.stack = contextlib.ExitStack()
         neutral_environment(self.stack)                                                              # 신뢰 저장소 환경 변수가 걸린 PC·러너에서도 시험이 흔들리지 않게(Q 재검증 필수-2)
-        for name in self.switches:
-            self.stack.enter_context(mock.patch.object(capabilities, name, True))
+        self.stack.enter_context(cs.only_open(*self.switches))                                       # 세계는 **정확히** `switches` 만 열린 합성 판이다 — 출하 값(켜기 묶음, D-950)이 무엇이든 '꺼진 것' 은 꺼져 있다(예전에는 켜지 않은 상수가 늘 False 라는 데 기댔다)
         self.stack.enter_context(mock.patch.object(client, "_dial", self._dial))
         self.stack.enter_context(mock.patch.object(client, "_secure", lambda connection, raw: raw))
         self.stack.enter_context(mock.patch.object(client, "_make_context", shared_context))

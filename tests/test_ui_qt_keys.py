@@ -29,6 +29,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
+import capability_support as cs  # noqa: E402
 import key_leak_support as leak  # noqa: E402
 import service_support as ss  # noqa: E402
 
@@ -244,6 +245,7 @@ class ScreenTest(Base):
         self.assertEqual(ui_offscreen.find_clipping(window), [])
 
     def test_a_card_without_keys_says_not_connected_and_offers_the_registration_and_github_has_no_key_controls(self):
+        cs.use_world(self, "BLOGGER_OAUTH_INPUT")                                          # 합성 판 — 이 모듈의 전제(Blogger 입력만 열린 모양, `setUpModule`)로 올리기·외부 쓰기는 닫는다 — 켜기 묶음(D-950)이 올리기를 연 출하 판에서도 닫힌 'GitHub 저장소' 카드 문장을 그대로 시험한다
         window = self.make(keys.FakeKeysProvider("not_connected"))
         texts = [label.plain_text() for label in window.screen_widget.findChildren(UI.Label)]
         self.assertEqual(texts.count(T["keys_none"]), 4)                                 # 키를 받는 카드 넷(NAVER API HUB·이미지 공급자·AI 보조·Blogger) — 키 없는 GitHub 카드는 이 문장이 없다

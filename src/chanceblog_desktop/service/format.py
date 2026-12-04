@@ -582,8 +582,8 @@ def _stage_lines(provider):
 
 
 def keys_purpose_dict(spec):
-    accepts = connections.accepts_input(spec)                                  # 이 빌드가 새 키 입력을 받는 용도인가(Blogger 는 꺼져 있다 — 입력 칸을 알리지 않는다)
-    found = {"purpose": spec.key, "label": spec.label, "summary": spec.summary, "takes_keys": accepts, "implemented": spec.implemented, "works_without_key": spec.works_without_key,
+    accepts = connections.accepts_input(spec)                                  # 이 빌드가 새 키 입력을 받는 용도인가(Blogger 입력 스위치가 꺼진 판은 입력 칸을 알리지 않는다)
+    found = {"purpose": spec.key, "label": spec.label, "summary": spec.summary, "takes_keys": accepts, "implemented": connections.is_implemented(spec), "works_without_key": spec.works_without_key,
              "client_scope": spec.client_scope, "fields": [{"name": item.name, "label": item.label, "masked": item.secret, "min_len": item.min_len, "max_len": item.max_len, "example": item.example} for item in spec.entered_fields()] if accepts else [],
              "providers": [{"provider": item.key, "label": item.label, "rotation": item.rotation, "limits": _limit_text(item), "default_tier": item.default_tier, "tiers": list(item.tier_names())} for item in spec.providers],
              "fallback_providers": list(spec.fallback_providers), "note": connections.purpose_note(spec) if spec.takes_keys is False or accepts else connections.BLOGGER_INPUT_OFF}
@@ -614,7 +614,10 @@ def keys_purposes_lines(registry):
                 lines += _stage_lines(provider)
         if connections.keeps_one_key(spec):                                  # 키를 하나만 두는 용도(NAVER API HUB·AI 보조) — 개수는 읽을 때의 천장이 아니라 더하기 상한에서 읽는다(`connections.entry_limit`)
             lines.append(f"  항목 수: 이 용도는 키를 {connections.entry_limit(spec)}개만 둡니다 — 한도를 늘리려고 키를 돌려 쓰지 않습니다(키를 바꾸려면 기존 항목을 지운 뒤 새로 넣습니다)")
-        lines.append("  준비 상태: " + ("실제 호출 코드가 있어 연결 시험을 할 수 있습니다" if spec.implemented else "아직 실제 호출 코드가 없어 연결 시험을 하지 않습니다(키를 저장해 둘 수는 있습니다)"))
+        if spec.key == connections.BLOGGER_PURPOSE and connections.is_implemented(spec):               # 켜기 묶음(D-950)의 출하 판 — Blogger 는 로그인이 열려 실제 호출 코드가 있다(연결 확인은 `blogger` 명령이 하고 `keys test` 는 시험 함수가 없다)
+            lines.append("  준비 상태: 실제 호출 코드가 있습니다 — 연결은 `blogger login`·`blogger check` 로 하고 `keys test` 는 쓰지 않습니다")
+        else:
+            lines.append("  준비 상태: " + ("실제 호출 코드가 있어 연결 시험을 할 수 있습니다" if connections.is_implemented(spec) else "아직 실제 호출 코드가 없어 연결 시험을 하지 않습니다(키를 저장해 둘 수는 있습니다)"))
         lines.append(f"  범위: {spec.client_scope}")
     exceptions = [(item.label, connections.entry_limit(item)) for item in registry.values() if connections.entry_limit(item) < connections.MAX_ENTRIES_PER_PURPOSE]      # 실제 예외 — 같은 접근자(AI-2a 고침 라운드 1)
     lines.append(f"용도마다 키 항목은 {connections.MAX_ENTRIES_PER_PURPOSE}개까지입니다" + ("(예외: " + ", ".join(f"{label} {count}개" for label, count in exceptions) + ")." if exceptions else "."))
@@ -656,7 +659,7 @@ def keys_add_lines(view, notes, *, fake=False):
     lines = (["주의: 시험 전용 가짜 보관소를 쓰는 중입니다 — 실제 키를 넣지 마세요"] if fake else []) + ["키 항목을 추가했습니다(키는 보관소에만 저장했고 화면과 기록에는 남기지 않았습니다).", _entry_line(view)]
     lines += [f"안내: {note}" for note in notes]
     if view.entry.state == connections.ACTIVE:
-        lines.append(f"참고: 연결 시험은 아직 준비 중이라 '{connections.STATUS_TEXT[view.status]}' 로 보입니다. 키가 없어도 핵심 기능은 그대로 됩니다.")
+        lines.append(connections.add_note_text(connections.PURPOSES.get(view.entry.purpose), connections.STATUS_TEXT[view.status]))
     return lines
 
 

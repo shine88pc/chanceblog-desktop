@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import capability_support as cs  # noqa: E402
 import service_support as ss  # noqa: E402
 
 from chanceblog_desktop.content.profiles import NaverProfile  # noqa: E402
@@ -286,12 +287,23 @@ class ContextTest(unittest.TestCase):
         self.assertTrue(ctx.workspace.store_path.is_file())
 
     def test_make_context_builds_the_real_parts_with_the_guarded_data_folder(self):
+        cs.use_world(self)                                                        # 합성 닫힌 판(1.0.0 처럼) — 켜기 묶음(D-950)의 출하 판은 `wiring.register_enabled()` 가 올리기 어댑터를 꽂아 기본 backend 가 달라진다(앱 검사가 빨갰다)
         ctx = context.make_context(data_dir=str(self.tmp / "d"), repo=str(self.tmp / "r"), env={})
         self.assertEqual((ctx.workspace.root, ctx.repo_override), (self.tmp / "d", str(self.tmp / "r")))
         self.assertEqual(type(ctx.backend).__name__, "LocalOnlyBackend")          # 의도적 갱신(PCSEC1 H3): 꽂힌 외부 어댑터가 없으면(이 빌드는 늘 없다) 파일만 읽는 backend 가 기본이다(예전: GitPagesBackend)
         self.assertEqual(ctx.git.__name__, "refusing_git")                        # 기본 git 실행기는 어떤 호출도 거절한다
         (self.tmp / "g" / ".git").mkdir(parents=True)
         self.assertEqual(ss.code_of(context.make_context, data_dir=str(self.tmp / "g" / "d"), env={}).code, "DATA_DIR_UNSAFE")
+
+    def test_make_context_in_the_shipped_world_plugs_the_branch_backend_and_keeps_the_refusing_git(self):
+        """열린 판의 짝 — 출하 모양에서는 올리기 어댑터(`pages_git`)가 꽂혀 기본 backend 가 새 가지에만 올리는 `GitBranchBackend` 이고, 기본 git 실행기는 그대로 거절형이다(올리기 길은 자기 git 을 쓴다)."""
+        pages_open = "EXTERNAL_WRITE" in cs.SHIPPED_ON and "PAGES_BRANCH_PUSH" in cs.SHIPPED_ON
+        with cs.only_open(*cs.SHIPPED_ON):
+            ctx = context.make_context(data_dir=str(self.tmp / "d"), repo=str(self.tmp / "r"), env={})
+            self.assertEqual(type(ctx.backend).__name__, "GitBranchBackend" if pages_open else "LocalOnlyBackend")
+            self.assertEqual(ctx.git.__name__, "refusing_git")
+        with cs.closed_world():
+            self.assertEqual(type(context.make_context(data_dir=str(self.tmp / "d2"), repo=str(self.tmp / "r"), env={}).backend).__name__, "LocalOnlyBackend")
 
 
 if __name__ == "__main__":

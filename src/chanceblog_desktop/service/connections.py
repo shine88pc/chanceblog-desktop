@@ -645,12 +645,12 @@ def check_slot_name(spec, name):
 
 
 def is_implemented(spec):
-    """이 용도에 실제 호출 코드가 열려 있는가 — 표의 `implemented`, 또는 Blogger 는 로그인·읽기 스위치가 켜져 있을 때(스위치는 관문 함수로만 읽는다). 이 빌드는 스위치가 꺼져 있어 늘 표의 값이다."""
+    """이 용도에 실제 호출 코드가 열려 있는가 — 표의 `implemented`, 또는 Blogger 는 로그인·읽기 스위치가 켜져 있을 때(스위치는 관문 함수로만 읽는다). 로그인·읽기 스위치가 꺼진 판은 늘 표의 값이다."""
     return spec.implemented or (spec.key == BLOGGER_PURPOSE and capabilities.net_blogger_oauth_enabled())
 
 
 def accepts_input(spec):
-    """이 빌드에서 그 용도에 새 키 입력을 받는가 — 키를 받는 용도(`takes_keys`)이고, Blogger 는 입력이 열려 있을 때(`capabilities.BLOGGER_OAUTH_INPUT`, 이 빌드는 False — 호출 코드가 없다)만이다.
+    """이 빌드에서 그 용도에 새 키 입력을 받는가 — 키를 받는 용도(`takes_keys`)이고, Blogger 는 입력이 열려 있을 때(`capabilities.BLOGGER_OAUTH_INPUT` 소스 상수 — 출하 값은 docs/SECURITY.md 의 스위치 표가 말한다)만이다.
     저장 구조(자격 증명 관리자·`connections.json`)와 이미 저장된 항목의 읽기·지우기는 그대로이고 **새 입력만** 막는다(PCSEC1 — 운영자 결정 2026-11-11)."""
     if not spec.takes_keys:
         return False
@@ -1000,6 +1000,38 @@ class TestResult:
     message: str = ""
 
 
+TEST_NOT_READY = "시험 기능 준비 중 — 이 용도는 아직 실제 호출을 하지 않습니다"          # 호출 코드가 없는 용도에서 사실이다(합성 닫힌 판의 모든 용도·로그인이 열리지 않은 판의 Blogger)
+# 켠 판(Blogger 로그인이 열린 판 — `is_implemented`)의 Blogger 는 실제 호출 코드가 있다. `keys test`·`keys add` 의 문장이 그렇게 말하지 않으면 거짓이라, 같은 사실 한 곳에서 세 문장이 나온다
+# (`keys purposes` 의 준비 상태 줄과 같은 사실 — 연결은 `blogger` 명령과 설정 화면 단추가 하고 `keys test` 는 시험 함수가 없다).
+BLOGGER_OPEN_WAY = "Blogger 는 로그인이 열려 있어 로그인과 연결 확인을 `blogger login`·`blogger check` 로 합니다(설정 화면 Blogger 카드의 '로그인'·'연결 확인' 단추도 같은 일입니다)"
+TEST_BLOGGER_OPEN = "이 명령(keys test)은 연결 시험 호출을 하지 않습니다 — " + BLOGGER_OPEN_WAY
+TEST_HELP = "연결 시험(최소 호출 1번) — 지금은 어느 용도도 실제 호출을 하지 않아 준비 중이라고만 알립니다"
+TEST_HELP_BLOGGER_OPEN = "연결 시험(최소 호출 1번) — 이 명령은 시험 호출을 하지 않고 준비 중이라고만 알립니다(Blogger 는 로그인이 열려 있어 연결 확인을 `blogger check` 로 합니다)"
+
+
+def _blogger_is_open(spec):
+    return spec is not None and spec.key == BLOGGER_PURPOSE and is_implemented(spec)
+
+
+def not_ready_text(spec):
+    """`keys test` 가 아무것도 부르지 않고 답하는 말. 호출 코드가 없는 용도에는 '아직 실제 호출을 하지 않습니다' 가 사실이다. 로그인이 열린 판의 Blogger 에는 거짓이므로
+    '이 명령은 시험하지 않고 로그인·연결 확인은 `blogger` 명령(과 설정 화면 단추)으로 한다' 고 사실대로 말한다. 어느 쪽에도 접속·키 사용은 없다."""
+    return TEST_BLOGGER_OPEN if _blogger_is_open(spec) else TEST_NOT_READY
+
+
+def add_note_text(spec, status_text):
+    """`keys add` 가 키를 넣은 뒤 덧붙이는 '참고' 한 줄 — 로그인이 열린 판의 Blogger 는 '연결 시험이 준비 중' 이 아니라 '로그인과 연결 확인을 `blogger` 명령·설정 화면 단추로 한다' 고 말한다.
+    그 밖의 용도·판의 글은 예전 그대로다(`status_text` 는 `STATUS_TEXT` 의 낱말)."""
+    if _blogger_is_open(spec):
+        return f"참고: {BLOGGER_OPEN_WAY}. 지금은 '{status_text}' 로 보입니다. 키가 없어도 핵심 기능은 그대로 됩니다."
+    return f"참고: 연결 시험은 아직 준비 중이라 '{status_text}' 로 보입니다. 키가 없어도 핵심 기능은 그대로 됩니다."
+
+
+def test_help_text():
+    """`keys test` 도움말 한 줄 — 로그인이 열린 판에서만 Blogger 의 연결 확인 길을 가리킨다(합성 닫힌 판의 글은 그대로다)."""
+    return TEST_HELP_BLOGGER_OPEN if _blogger_is_open(PURPOSES[BLOGGER_PURPOSE]) else TEST_HELP
+
+
 def test_entry(ctx, text, tester=None, *, keystore=None, guard=None, registry=PURPOSES):
     """연결 시험 — **최소 호출 한 번**. 이 용도에 실제 호출 코드가 없거나(`implemented` 가 거짓) 시험 함수가 없으면 아무것도 하지 않는다('준비 중').
     같은 키는 `TEST_MIN_INTERVAL` 초 안에 다시 시험하지 않는다. 인증 실패면 그 항목을 '인증 정보 오류' 로 두고 사용을 멈춘다(재시도하지 않는다).
@@ -1008,7 +1040,7 @@ def test_entry(ctx, text, tester=None, *, keystore=None, guard=None, registry=PU
     row = resolve(numbered(data.entries, registry), text)
     entry, spec = row.entry, registry[row.entry.purpose]
     if tester is None or not spec.implemented:
-        return TestResult(False, "not_ready", entry=entry, message="시험 기능 준비 중 — 이 용도는 아직 실제 호출을 하지 않습니다")
+        return TestResult(False, "not_ready", entry=entry, message=not_ready_text(spec))
     now = ctx.now()
     if entry.checked_at:
         waited = (now - _parse_stamp(entry.checked_at)).total_seconds()

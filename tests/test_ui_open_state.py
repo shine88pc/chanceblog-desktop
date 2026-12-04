@@ -21,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "src"))
+import capability_support as cs  # noqa: E402
 
 from chanceblog_desktop import capabilities  # noqa: E402
 from chanceblog_desktop.errors import AppError  # noqa: E402
@@ -88,10 +89,15 @@ def github_card():
 
 class OpenStateTruthTableTest(unittest.TestCase):
     def test_the_released_build_reads_everything_closed(self):
-        """1.0.0 은 스위치가 모두 꺼진 채다 — 읽은 값도 모두 닫힘이고 이름·용도 이름이 없다(스위치를 켜는 갈래가 이 시험도 함께 바꾼다)."""
-        state = open_state.read_open_state()
-        self.assertEqual(state, open_state.OpenState())
-        self.assertEqual((state.pages_push, state.pages_site, state.blogger_input, state.blogger_login, state.blogger_draft, state.names, state.kinds), (False, False, False, False, False, (), ()))
+        """(이름은 옛 것 — 사라진 id 0) 1.0.0 은 스위치가 모두 꺼진 채였다 — 합성 닫힌 판(아홉 상수를 모두 False 로 패치)에서 읽은 값도 모두 닫힘이고 이름·용도 이름이 없다.
+        켜기 묶음(D-950)을 켠 판은 그 단계의 출하 모양 표(`capability_support.SHIPPED_ON`)에서 나온 진리표와 같다 — 이 시험을 켜는 갈래가 함께 바꾸라고 적어 둔 자리다."""
+        with opened(set()):
+            state = open_state.read_open_state()
+            self.assertEqual(state, open_state.OpenState())
+            self.assertEqual((state.pages_push, state.pages_site, state.blogger_input, state.blogger_login, state.blogger_draft, state.names, state.kinds), (False, False, False, False, False, (), ()))
+        real = open_state.read_open_state()
+        self.assertEqual(shown(real), table(set(cs.SHIPPED_ON)))
+        self.assertEqual(real.names, cs.SHIPPED_ON)
 
     def test_the_64_combinations_of_the_six_switches_match_the_table_and_the_real_gates(self):
         """설계서 DQ-4 — 여섯 상수의 64가지 조합 전부에서 읽은 다섯 값 = 이 시험의 진리표 = 실제 관문의 통과·거절."""
@@ -108,7 +114,8 @@ class OpenStateTruthTableTest(unittest.TestCase):
     def test_the_github_card_wording_follows_pages_push_in_all_64_combinations_so_opening_blogger_first_does_not_make_the_card_lie(self):
         """설계 검토 W-3 — 켜짐 판정이 둘로 갈리면(카드는 외부 쓰기 하나만, 화면은 `pages_push`) Blogger 초안(외부 쓰기를 쓴다)을 Pages 보다 먼저 켰을 때 'GitHub 저장소' 카드가
         '컴퓨터의 Git 로그인을 써요' 라고 거짓을 말한다. 카드는 `pages_push` 를 따른다 — 64가지 조합 어디서든 올리는 길이 닫혀 있으면 닫힌 문장 그대로다."""
-        closed = github_card()
+        with opened(set()):                                                       # 합성 닫힌 판 — 출하 판이 열려 있어도 닫힌 문장의 기준을 본다
+            closed = github_card()
         self.assertEqual((closed["desc"], closed["note"]), (T["purpose_github_repo_off"], T["nokey_note_off"]))
         opened_card = None
         for bits in itertools.product((False, True), repeat=len(SIX)):
@@ -177,13 +184,16 @@ class OpenStateTruthTableTest(unittest.TestCase):
 
     def test_it_reads_each_time_and_keeps_nothing(self):
         """캐시 없음 — 같은 프로세스에서 값이 바뀌면 다음에 읽는 값도 바뀐다(시험이 `mock.patch.object` 로 바꿀 수 있어야 한다)."""
-        first = open_state.read_open_state()
+        with opened(set()):
+            first = open_state.read_open_state()
         with opened({"EXTERNAL_WRITE", "PAGES_BRANCH_PUSH"}):
             second = open_state.read_open_state()
             self.assertTrue(second.pages_push)
-        third = open_state.read_open_state()
+        with opened(set()):
+            third = open_state.read_open_state()
         self.assertEqual((first.pages_push, third.pages_push), (False, False))
         self.assertEqual(first, third)
+        self.assertEqual(open_state.read_open_state(), open_state.read_open_state(), "바깥(합성 판 밖)에서는 소스의 출하 값을 매번 같게 읽는다")
 
     def test_the_state_is_read_only_and_equal_by_value(self):
         state = open_state.read_open_state()

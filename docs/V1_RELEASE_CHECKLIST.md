@@ -62,7 +62,7 @@
 | C10 | `docs/SECURITY.md:30` | `이 시험 버전에는 업데이트 경로가 없다(미구현 설계)` | §3 업데이트 보안을 구현된 내려받기·서명·해시 검증·다운그레이드 거부 설명으로 | test_security_as2b_docs(옛 §3 문장과 이 문장을 단언한다 — 새 사실로 바꾼다) | UPDATE | 대기 |
 | C11 | `docs/SECURITY.md:10` | `이 시험 버전은 입력 칸이 없고` | Blogger OAuth 줄 — BLOGGER 가 입력을 연 뒤의 사실로 | test_external_write_gate | BLOGGER | 고침 |
 | C12 | `docs/SECURITY.md:130` | `이 시험 버전에는 글을 외부로 쓰는 길이` | PCSEC1 절의 '네 겹으로 막혀 있다' 를 PUBPR·BLOGGER 가 연 범위의 사실로(켠 길과 막힌 길을 나눠) | test_external_write_gate·test_external_write_zero | PUBPR·BLOGGER | 대기 |
-| C13 | `docs/TROUBLESHOOTING.md:130` | `이 시험 버전은 외부 쓰기가 소스 상수로 완전히 꺼져 있고` | `EXTERNAL_WRITE_DISABLED` 행을 켠 범위의 사실로. 표를 고치면 `python scripts/sync_errors.py` 로 `errors/catalog.py` 를 다시 만든다 | test_errors_catalog·test_errors_wording | PUBPR | 대기 |
+| C13 | `docs/TROUBLESHOOTING.md:130` | `이 시험 버전은 외부 쓰기가 소스 상수로 완전히 꺼져 있고` | `EXTERNAL_WRITE_DISABLED` 행을 켠 범위의 사실로. 표를 고치면 `python scripts/sync_errors.py` 로 `errors/catalog.py` 를 다시 만든다 | test_errors_catalog·test_errors_wording | PUBPR | 고침 |
 | C14 | `docs/TROUBLESHOOTING.md:100` | `UPDATE_SIGNATURE_INVALID` | §7 의 `UPDATE_*` 행은 표에만 있고 일으키는 코드가 없다 — UPDATE 가 실제로 일으키는 곳을 이어 행 문구를 확정한다. `UPDATE_DOWNGRADE_BLOCKED` 의 안내는 `RELEASE.md` 를 가리킨다(복구 모드 설명이 그 문서에 남아야 한다) | test_errors_catalog·test_errors_wording | UPDATE | 대기 |
 | C15 | `docs/UI_STATES.md:489` | `꼴 · 버전 파일을 못 읽은 개발 화면은` | 앱 버전 칸의 예시 글(v0.1.0-preview.1 꼴)을 'v1.0.0 꼴' 로(낮은 우선) | — | DOCS(b) | 대기 |
 | C16 | `docs/UI_IMAGES.md:54` | `설치 마무리 단계의 시험 항목` | §4 '설치 파일에서 확인할 것' 에 실제로 확인한 결과(날짜·환경)를 더한다 | — | INSTALLER·FINAL | 대기 |

@@ -179,17 +179,67 @@ class WorkflowDocsTest(unittest.TestCase):
         clean(self, banner)
 
     def test_the_off_switch_claims_in_the_readme_and_the_release_banner_are_true_exactly_while_the_switches_are_off(self):
-        """A7(D-901, 점검표 A03·A04·A05·D01): '이 버전에서는 …이 꺼져 있다' 는 문장은 스위치 열이 모두 꺼진 동안의 사실이다 — 누군가 스위치를 켜면 이 시험이 빨개져 문서를 함께 고치게 한다.
-        (AI-2a 의도적 갱신: AI 보완 접속 스위치 `NET_AI_ASSIST` 가 열째로 늘어 '아홉' 을 '열' 로, 수 9 를 10 으로 고쳤다 — 모두 꺼짐이라는 사실은 그대로다.)"""
+        """A7(D-901, 점검표 A03·A04·A05·D01): '이 버전에서는 …이 꺼져 있다' 는 문장은 그 스위치가 꺼진 동안의 사실이다 — 누군가 스위치를 켜면 이 시험이 빨개져 문서를 함께 고치게 한다.
+        (AI-2a 의도적 갱신: AI 보완 접속 스위치 `NET_AI_ASSIST` 가 열째로 늘어 '아홉' 을 '열' 로, 수 9 를 10 으로 고쳤다 — 모두 꺼짐이라는 사실은 그대로다.)
+        (이름은 옛 것 — 사라진 id 0) 켜기 묶음(D-950)부터 일반화: 문장마다 **그 문장이 말하는 조건**이 참인 동안만 README 에 있고(예전에는 모두 '스위치 열이 모두 꺼짐' 하나에 묶었다), README 는 켜진 채 나가는 스위치와 꺼진 채 나가는 스위치의 **이름 목록**을
+        두 줄로 적어 소스의 켜진 집합·꺼진 집합과 정확히 같아야 한다."""
+
         from chanceblog_desktop import capabilities
-        all_off = capabilities.open_switch_names() == ()
+        from chanceblog_desktop.errors import AppError
+        on = {name for name in capabilities.SWITCH_NAMES if getattr(capabilities, name) is True}
+        all_off = not on
+
+        def use_open(use):
+            try:
+                capabilities.require_net(use, "시험")
+            except AppError:
+                return False
+            return True
+        calls_out = any(use_open(use) for use in capabilities.NET_USES)
         readme = read("README.md")
-        for claim in ("이 버전에서는 외부 게시가 꺼져 있습니다", "스위치 열이 모두 꺼진 채 나갑니다", "이 버전에서는 어느 서비스도 실제로 부르지 않습니다", "Blogger 로그인 정보(OAuth)는 이 버전이 받지 않습니다"):
+        claims = {"이 버전에서는 외부 게시가 꺼져 있습니다": not capabilities.external_write_enabled(),
+                  "스위치 열이 모두 꺼진 채 나갑니다": all_off,
+                  "이 버전에서는 어느 서비스도 실제로 부르지 않습니다": not calls_out and not capabilities.external_write_enabled(),
+                  "Blogger 로그인 정보(OAuth)는 이 버전이 받지 않습니다": not capabilities.blogger_oauth_input_enabled()}
+        for claim, true_now in claims.items():
             with self.subTest(claim=claim):
-                self.assertEqual(claim in readme, all_off, "스위치 상태가 바뀌었다 — README 의 이 문장을 사실에 맞게 고친다")
+                self.assertEqual(claim in readme, true_now, "스위치 상태가 바뀌었다 — README 의 이 문장을 사실에 맞게 고친다")
         banner = "\n".join(self.release.splitlines()[1:5])
         self.assertEqual("인터넷 접속·업데이트 스위치가 모두 꺼진 채 나가서" in banner, all_off, "스위치 상태가 바뀌었다 — RELEASE.md 배너의 이 문장을 사실에 맞게 고친다")
         self.assertEqual(len(capabilities.SWITCH_NAMES), 10, "README 의 '스위치 열' — 스위치 수가 바뀌면 문장도 고친다")
+        on_line = re.search(r"(?m)^- 켜진 채 나가는 스위치: (.*)$", readme)
+        off_line = re.search(r"(?m)^- 꺼진 채 나가는 스위치: (.*)$", readme)
+        self.assertTrue(on_line and off_line, "README 에 '켜진 채 나가는 스위치:' 와 '꺼진 채 나가는 스위치:' 두 줄이 있어야 한다")
+        names_on = set(re.findall(r"`([A-Z][A-Z_]+)`", on_line.group(1)))
+        names_off = set(re.findall(r"`([A-Z][A-Z_]+)`", off_line.group(1)))
+        self.assertEqual(names_on, on, "README 의 켜진 채 나가는 스위치 목록이 소스에서 켜진 상수와 다르다")
+        self.assertEqual(names_off, set(capabilities.SWITCH_NAMES) - on, "README 의 꺼진 채 나가는 스위치 목록이 소스에서 꺼진 상수와 다르다")
+
+    def test_the_readme_yes_sentence_names_exactly_the_commands_that_have_a_yes_option_and_the_ones_that_connect_at_once(self):
+        """S1 F-3·S2 N-3 — README '외부 게시' 줄의 `--yes` 설명이 명령 정의와 같다: '`--yes` 를 줘야 실제로 한다' 고 적은 명령은 `--yes` 옵션이 있고, '`--yes` 가 없어서 곧바로 접속한다' 고 적은 명령은 옵션이 없다.
+        (다섯 명령이 정확히 이 두 묶음이다 — 한 명령이 빠지거나 묶음이 바뀌면 빨개진다.) 닫힌 판의 외부 게시 줄에는 이 문장이 없다(그 줄은 `test_open_rollback` 이 지킨다)."""
+        import argparse
+        from chanceblog_desktop.service import cli
+        line = next((item for item in read("README.md").splitlines() if item.startswith("- **외부 게시: 켜진 스위치만 일합니다")), None)
+        if line is None:
+            self.skipTest("닫힌 판의 외부 게시 줄이다 — `--yes` 문장은 열린 판의 줄에만 있다")
+        writers = re.search(r"쓰는 명령 ((?:`[^`]+`·?)+) 은 `--yes` 를 줘야", line)
+        readers = re.search(r"읽기만 하는 ((?:`[^`]+`·?)+) 에는 `--yes` 가 없어서", line)
+        self.assertTrue(writers and readers, "README 외부 게시 줄에 '쓰는 명령 … 은 `--yes` 를 줘야' 와 '읽기만 하는 … 에는 `--yes` 가 없어서' 두 문장이 있어야 한다")
+        parser = cli.build_parser()
+        commands = next(action for action in parser._actions if isinstance(action, argparse._SubParsersAction)).choices
+
+        def command_of(token):
+            return token.split()[0]
+
+        wrote = [command_of(token) for token in re.findall(r"`([^`]+)`", writers.group(1))]
+        read_only = [command_of(token) for token in re.findall(r"`([^`]+)`", readers.group(1))]
+        for name in wrote:
+            self.assertIn("--yes", commands[name]._option_string_actions, f"`{name}` 은 `--yes` 를 줘야 한다고 적었는데 옵션이 없다")
+        for name in read_only:
+            self.assertNotIn("--yes", commands[name]._option_string_actions, f"`{name}` 은 `--yes` 가 없다고 적었는데 옵션이 있다")
+        self.assertEqual(sorted(wrote + read_only), ["abandon", "check-deploy", "doctor", "merge-check", "publish-pages"], "이 줄이 말하는 다섯 명령이 정확히 이 둘이다")
+        self.assertIn("--online", commands["doctor"]._option_string_actions, "`doctor --online` 의 옵션이 있다")
 
     def test_package_section_10_states_the_merged_workflow_facts_that_the_workflow_file_really_has(self):
         facts = self.facts()

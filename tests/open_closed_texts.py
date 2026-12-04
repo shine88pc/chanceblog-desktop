@@ -1,0 +1,8 @@
+"""켜기 묶음(OPEN C1) 되돌리기 시험의 자료 — 닫힌 판(1.0.0 모양)에서 README·RELEASE 에 있어야 하는 문장의 **원문**(바탕 커밋 51e7eb3 의 글자 그대로 — 옛 기준 커밋 c62f54e 의 글에서 스위치가 열이 되어 '아홉' 이 '열' 로 바뀐 것만 다르다. OPENR 의도적 갱신)과, 열린 판의 배너 문장.
+시험 모듈이 아니다(이름이 `test` 로 시작하지 않는다). 되돌릴 때 이 줄을 README 에 되살린다 — `tests/test_open_rollback.py` 가 되돌린 판의 README 가 닫힌 판의 약속과 같음을 견준다."""
+
+CLOSED_PUBLISH_LINE = "- **이 버전에서는 외부 게시가 꺼져 있습니다 — 켠 외부 쓰기는 하나도 없습니다**(인터넷 접속·업데이트 스위치를 포함한 스위치 열이 모두 꺼진 채 나갑니다 — [`docs/SECURITY.md`](docs/SECURITY.md) 의 스위치 표). `publish-pages`·`merge-check`·`abandon`·`check-deploy`·`doctor --online` 은 아무것도 보내지 않고 `EXTERNAL_WRITE_DISABLED` 로 멈춥니다(PC 에 Git 로그인이 있어도 마찬가지이고 켜는 설정·옵션도 없습니다 — 'PCSEC1' 절). 켜는 것은 소스의 스위치 상수를 고치는 별도 변경이고 스위치마다 운영자의 번호 있는 승인이 있어야 합니다. 글은 이 PC 에서 쓰고 `preview`·`naver-package` 로 검토·복사해 직접 올립니다. `connect` 는 폴더 파일만 읽어 확인합니다. 아래 '확인 없이는 올리지 않습니다' 의 올리기 흐름(새 가지 하나에만 올림)은 그 스위치가 켜진 빌드의 동작입니다."
+CLOSED_CONNECTIONS_LINE = '- **연결 설정(키)·한도 안전장치**: NAVER API HUB·이미지(Unsplash)·AI 보조 같은 서비스의 키를 용도별로 넣어 두는 곳입니다. 키는 **Windows 자격 증명 관리자에만** 저장하고 파일·화면·기록에는 남기지 않으며(보이는 것은 상태와 이름뿐), 키가 없어도 모든 핵심 기능은 그대로 됩니다. 이 버전에서는 어느 서비스도 실제로 부르지 않습니다(인터넷 접속 스위치가 모두 꺼져 있고, 키를 저장해 두고 사용량·한도 틀만 갖췄습니다).'
+CLOSED_BLOGGER_LINE = '- **Blogger 로그인 정보(OAuth)는 이 버전이 받지 않습니다**(`keys add blogger` 도 거절하고 화면에는 입력 칸이 없습니다 — Blogger 로그인·초안 저장은 구현과 검증까지 되어 있지만 스위치가 꺼져 있고, 켜는 순서와 준비는 [`docs/BLOGGER_SETUP.md`](docs/BLOGGER_SETUP.md) 에 있습니다).'
+CLOSED_BANNER = '이 버전(1.0.0)은 인터넷 접속·업데이트 스위치가 모두 꺼진 채 나가서 앱이 스스로 새 버전을 확인하거나 적용하지 않는다([`SECURITY.md`](SECURITY.md) 의 스위치 표).'
+OPEN_BANNER = '공개된 1.0.0 은 인터넷 접속·업데이트 스위치가 모두 꺼진 채 나갔다. 이 소스에서 어느 스위치가 켜져 있는지는 [`SECURITY.md`](SECURITY.md) 의 스위치 표와 README 의 스위치 두 줄이 말하고, 앱이 스스로 새 버전을 확인하거나 적용하는 스위치는 켜지 않았다.'

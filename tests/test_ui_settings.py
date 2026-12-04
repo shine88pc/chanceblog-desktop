@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
+import capability_support as cs  # noqa: E402
 import service_support as support  # noqa: E402
 from chanceblog_desktop import capabilities  # noqa: E402
 from chanceblog_desktop.errors import AppError  # noqa: E402
@@ -125,7 +126,11 @@ class GroupsTest(Base):
         self.assertEqual([group["title"] for group in view["groups"]], ["데이터 Provider", "이미지", "AI 보조", "발행·연결"])         # 의도적 갱신(UI-C1b): 새 기준 이름 — 운영자 2026-11-06 확인 요청 004 의 답 7 (옛 이름 '데이터'·'AI'). 마지막 묶음 이름은 그대로 '발행·연결'(통합 전달서 §34 — Blogger·GitHub)
         for key in cn.PURPOSES:
             self.assertTrue(text.T.get("purpose_" + key), f"{key} 의 한 줄 설명이 문구표에 없다")
-        self.assertEqual({key: card["desc"] for key, card in cards_of(view).items()}, {**{key: text.T["purpose_" + key] for key in cards_of(view)}, "github_repo": text.T["purpose_github_repo_off"]})        # 의도적 갱신(PCSEC1 H3): 외부 게시가 꺼진 빌드의 GitHub 카드 설명
+        with cs.closed_world():                                                    # 합성 닫힌 판 — 닫힌 판의 카드 문장(1.0.0 과 같은 모양)
+            closed_view = view_of(*[info(key) for key, spec in cn.PURPOSES.items() if not spec.legacy_to])
+            self.assertEqual({key: card["desc"] for key, card in cards_of(closed_view).items()}, {**{key: text.T["purpose_" + key] for key in cards_of(closed_view)}, "github_repo": text.T["purpose_github_repo_off"]})
+        shipped_open = "EXTERNAL_WRITE" in cs.SHIPPED_ON and "PAGES_BRANCH_PUSH" in cs.SHIPPED_ON
+        self.assertEqual({key: card["desc"] for key, card in cards_of(view).items()}, {**{key: text.T["purpose_" + key] for key in cards_of(view)}, "github_repo": text.T["purpose_github_repo" if shipped_open else "purpose_github_repo_off"]})        # 의도적 갱신(PCSEC1 H3): 외부 게시가 꺼진 빌드의 GitHub 카드 설명
 
     def test_a_purpose_the_group_table_does_not_know_still_shows_instead_of_vanishing(self):
         new = services.PurposeInfo("some_new_purpose", "새 용도", status="not_connected")
@@ -423,9 +428,13 @@ class CardTextTest(unittest.TestCase):
                 self.assertTrue(text.T[key].startswith("이 버전은"))
 
     def test_github_takes_no_key_and_has_no_connection_badge(self):
-        card = cards_of(view_of(info("github_repo")))["github_repo"]
+        with cs.closed_world():                                                    # 합성 닫힌 판(1.0.0 과 같은 모양) — 켜기 묶음(D-950)의 출하 판이 열려 있어도 닫힌 문장의 기준을 본다
+            card = cards_of(view_of(info("github_repo")))["github_repo"]
         self.assertEqual((card["ready"]["text"], card["conn"], card["note"], card["choices"], card["policy"], card["gray"]),
-                         ("키 없음", None, text.T["nokey_note_off"], None, "", False))                  # 의도적 갱신(PCSEC1 H3): 외부 게시가 꺼진 빌드는 'Git 로그인을 써요' 라고 말하지 않는다
+                         ("키 없음", None, text.T["nokey_note_off"], None, "", False))
+        shipped_open = "EXTERNAL_WRITE" in cs.SHIPPED_ON and "PAGES_BRANCH_PUSH" in cs.SHIPPED_ON                  # 출하 판의 카드는 소스의 출하 값을 따른다(올리기 길이 열렸으면 'Git 로그인을 써요')
+        real = cards_of(view_of(info("github_repo")))["github_repo"]
+        self.assertEqual(real["note"], text.T["nokey_note" if shipped_open else "nokey_note_off"])                  # 의도적 갱신(PCSEC1 H3): 외부 게시가 꺼진 빌드는 'Git 로그인을 써요' 라고 말하지 않는다
         with mock.patch.object(capabilities, "EXTERNAL_WRITE", True), mock.patch.object(capabilities, "PAGES_BRANCH_PUSH", True):          # 켜면(시험에서만) 예전 문장 그대로다 — 의도적 갱신(UI1C-BASE, D-945): GitHub 에 올리는 길은 외부 쓰기와 가지 올리기가 **함께** 열릴 때다(외부 쓰기만 열려도 닫힌 문장 그대로 — `OpenStateTruthTableTest`)
             card = cards_of(view_of(info("github_repo")))["github_repo"]
         self.assertEqual(card["note"], "키를 받지 않고 컴퓨터의 Git 로그인을 써요. 로그인 확인은 아직 못 해요.")      # 연결 상태를 말하지 않는 대신 '확인은 아직 못 한다' 고 알린다(L5). 의도적 갱신(UI-C1b, D-183): 앞 두 문장을 하나로 줄였다 — 뜻은 같다
@@ -799,15 +808,27 @@ class AdapterTest(Base):
         self.assertEqual(self.store._blobs, blobs)
 
     def test_an_empty_install_lists_six_purposes_all_not_connected_with_no_entries(self):
-        data = self.read()
-        self.assertEqual([(item.key, item.status, item.entries, item.implemented) for item in data.purposes],
-                         [("naver_apihub", "not_connected", (), False), ("naver_searchad", "not_connected", (), False), ("image_provider", "not_connected", (), False),
-                          ("ai_assist", "not_connected", (), False), ("blogger", "not_connected", (), False), ("github_repo", "", (), False)])
-        view = view_of(*data.purposes)
-        self.assertEqual([item.key for item in data.purposes if item.on_demand], ["naver_searchad"])                       # 어댑터는 여섯을 읽어 오되 검색광고에 '필요할 때만 보임' 표시를 단다
-        self.assertEqual(sorted(cards_of(view)), ["ai_assist", "blogger", "github_repo", "image_provider", "naver_apihub"])   # 항목이 없는 검색광고는 카드가 없다(§34 '실제 연결 시에만')
-        self.assertEqual([group["summary"] for group in view["groups"]], ["준비 중 1", "준비 중 1", "준비 중 1", "준비 중 1"])
-        self.assertEqual(sv.default_open(data.purposes), "data")
+        with cs.only_open("BLOGGER_OAUTH_INPUT"):                                     # 입력만 열린 합성 판 — Blogger 로그인(호출 코드)이 닫힌 판의 약속이다(로그인이 열린 판은 아래 시험이 따로 본다)
+            data = self.read()
+            self.assertEqual([(item.key, item.status, item.entries, item.implemented) for item in data.purposes],
+                             [("naver_apihub", "not_connected", (), False), ("naver_searchad", "not_connected", (), False), ("image_provider", "not_connected", (), False),
+                              ("ai_assist", "not_connected", (), False), ("blogger", "not_connected", (), False), ("github_repo", "", (), False)])
+            view = view_of(*data.purposes)
+            self.assertEqual([item.key for item in data.purposes if item.on_demand], ["naver_searchad"])                       # 어댑터는 여섯을 읽어 오되 검색광고에 '필요할 때만 보임' 표시를 단다
+            self.assertEqual(sorted(cards_of(view)), ["ai_assist", "blogger", "github_repo", "image_provider", "naver_apihub"])   # 항목이 없는 검색광고는 카드가 없다(§34 '실제 연결 시에만')
+            self.assertEqual([group["summary"] for group in view["groups"]], ["준비 중 1", "준비 중 1", "준비 중 1", "준비 중 1"])
+            self.assertEqual(sv.default_open(data.purposes), "data")
+
+    def test_an_empty_install_in_the_login_open_world_has_the_blogger_call_code_and_no_preparing_chip_for_it(self):
+        """S2 N-2 — Blogger 로그인이 열린 판(켜기 묶음 O2·O3)의 설정은 Blogger 를 '호출 코드가 있다' 로 읽고 발행·연결 묶음의 '준비 중' 칩이 사라진다(나머지 세 묶음은 그대로 '준비 중 1')."""
+        with cs.only_open("BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH"):
+            data = self.read()
+            self.assertEqual([(item.key, item.status, item.entries, item.implemented) for item in data.purposes],
+                             [("naver_apihub", "not_connected", (), False), ("naver_searchad", "not_connected", (), False), ("image_provider", "not_connected", (), False),
+                              ("ai_assist", "not_connected", (), False), ("blogger", "not_connected", (), True), ("github_repo", "", (), False)])
+            view = view_of(*data.purposes)
+            self.assertEqual(sorted(cards_of(view)), ["ai_assist", "blogger", "github_repo", "image_provider", "naver_apihub"])
+            self.assertEqual([group["summary"] for group in view["groups"]], ["준비 중 1", "준비 중 1", "준비 중 1", ""])
 
     def test_a_search_ad_entry_makes_its_card_appear_and_the_sample_flags_the_same_purpose(self):
         self.add("naver_searchad", "광고 키", {"customer_id": "1234567", "access_license": "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6", "secret_key": "Q7r8S9t0U1v2W3x4Y5z6A7b8C9d0E1f2"})

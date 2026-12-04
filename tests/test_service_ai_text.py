@@ -23,6 +23,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import capability_support as cs  # noqa: E402
 import service_support as ss  # noqa: E402
 
 from chanceblog_desktop.service import connections as cn  # noqa: E402
@@ -58,6 +59,12 @@ BLOCK_HASHES = {
     "image_provider": "4842fa9c77a6fb94129508089b8a32ef855b9346a7f8004360f329ba4846b95f",
     "blogger": "32a93ac4bc07e10f72b2e2d6306e3bd6b44b25d886bea4e21378c341331cb2a1",
     "github_repo": "ae72130893382b2ffe118b5d821d2b036de22c0540733fc31eb94e199f9fe1f6",
+}
+# 켜기 묶음(OPENR)의 켠 판(합성 — 이 여섯 이름만 열림)에서 `keys purposes` 가 바꾸는 두 블록의 글 해시 — 이 나무에서 잰 값이다. 위 BLOCK_HASHES 는 기준 나무(닫힌 빌드)의 값이라 닫힌 판에서만 맞는다.
+OPEN_NAMES = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT")
+OPEN_BLOCK_HASHES = {
+    "blogger": "875a3b89861cfcd11e0f9facbd468ce0fa4f82c24a1e68c3b2a081cb3198b783",
+    "github_repo": "cc627e53b5165fc606c3991c5a3e0e0607bc3ffbd33f1b20ad7625e9ca45c104",
 }
 LEDGER_BASE = dict(day_attempts=12, day_successes=10, month_attempts=340, month_successes=300, day_limit=100, month_limit=27000, console_limit=30000, last_success="2026-11-02T01:30:12Z",
                    last_error=None, stage="notice", stage_text="이번 달 사용량이 70%를 넘었습니다", stopped=False, stop_code="", stop_cause="", stop_text="")
@@ -198,9 +205,32 @@ class PurposesTextTest(Case):
         self.assertEqual(last, LAST_LINE)
 
     def test_every_other_block_and_the_head_are_what_they_were(self):
-        head, blocks, _last = blocks_of(self.cli("keys", "purposes"))
+        # 기준 나무(a8001c3)는 닫힌 빌드였다 — 그 값은 합성 닫힌 판에서 그대로 못박는다(출하 판이 무엇이든 같은 장면). 켠 판의 짝은 바로 아래 시험이다.
+        with cs.closed_world():
+            head, blocks, _last = blocks_of(self.cli("keys", "purposes"))
         self.assertEqual(sha(head), PURPOSES_HEAD_HASH)
         self.assertEqual({key: sha(body) for key, body in blocks.items() if key != AI}, BLOCK_HASHES)
+
+    def test_with_the_six_switches_on_only_the_blogger_and_github_blocks_change_and_they_say_the_new_facts(self):
+        """켜기 묶음(OPENR)의 켠 판(합성 — 여섯 이름만 열림)에서 `keys purposes` 가 바꾸는 것은 Blogger 블록과 GitHub 블록뿐이다(둘 다 스위치를 따라 안내가 사실로 바뀐다) —
+        머리·마지막 줄·나머지 블록(AI 보조 포함)은 닫힌 판과 한 글자도 다르지 않고, 두 블록은 켠 판의 글로 못박는다. 닫힌 글의 말('이 시험 버전')은 켠 판에 남지 않는다."""
+        with cs.closed_world():
+            closed_head, closed_blocks, closed_last = blocks_of(self.cli("keys", "purposes"))
+        with cs.only_open(*OPEN_NAMES):
+            open_head, open_blocks, open_last = blocks_of(self.cli("keys", "purposes"))
+        self.assertEqual((open_head, open_last), (closed_head, closed_last), "머리와 마지막 줄은 두 판이 같다")
+        self.assertEqual(sorted(closed_blocks), sorted(open_blocks), "두 판의 용도 목록이 같다")
+        changed = sorted(key for key in closed_blocks if closed_blocks[key] != open_blocks[key])
+        self.assertEqual(changed, ["blogger", "github_repo"], "켜기 묶음이 글을 바꾸는 용도는 이 둘뿐이다 — AI 보조·NAVER·이미지 공급자 블록은 한 글자도 안 바뀐다")
+        self.assertEqual({key: sha(open_blocks[key]) for key in changed}, OPEN_BLOCK_HASHES)
+        self.assertIn("이 시험 버전에서는 Blogger 로그인 정보를 받지 않습니다", closed_blocks["blogger"])
+        self.assertNotIn("이 시험 버전", open_blocks["blogger"])
+        self.assertIn("받는 칸: client_id", open_blocks["blogger"])
+        self.assertIn("실제 호출 코드가 있습니다", open_blocks["blogger"])
+        self.assertIn("이 시험 버전은 글을 GitHub 에 올리지 않아요", closed_blocks["github_repo"])
+        self.assertNotIn("이 시험 버전", open_blocks["github_repo"])
+        self.assertIn("컴퓨터의 Git 로그인", open_blocks["github_repo"])
+        self.assertIn("main 에 올리지 않고 새 가지에만 올려요", open_blocks["github_repo"])
 
     def test_the_exception_list_is_made_from_the_definitions_not_written_down(self):
         registry = dict(cn.PURPOSES)

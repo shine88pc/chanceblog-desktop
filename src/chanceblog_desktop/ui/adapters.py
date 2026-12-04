@@ -459,11 +459,11 @@ class ServiceConnectionsProvider(ConnectionsProvider):
                     if found is None and store is not None and "keystore" not in partial:
                         partial.append("keystore")
                     entries.append(EntryInfo(entry.name, entry.state, found, entry.entry_id, entry.provider, entry.last_ok_at, entry.check_result, entry.order))        # 행동의 대상·표시용 값뿐(비밀 칸에서 만든 값 없음)
-                accepts = connection_service.accepts_input(spec)                         # 이 빌드가 새 키 입력을 받는 용도인가(Blogger 는 꺼져 있다 — 입력 칸·단추가 없다)
+                accepts = connection_service.accepts_input(spec)                         # 이 빌드가 새 키 입력을 받는 용도인가(Blogger 입력 스위치가 꺼진 판은 입력 칸·단추가 없다)
                 status = guard.purpose_status(key, keystore=store) if accepts and not spec.legacy_to else ""
                 providers = tuple(ProviderInfo(item.key, item.label, spec.entry_cap(item.key), item.second_key_needs_terms) for item in spec.providers) if accepts else ()
                 fields = tuple(FieldInfo(item.name, item.label, item.min_len, item.secret, item.example) for item in spec.entered_fields()) if accepts else ()          # 비밀 여부·모양 안내도 함께(INPUTS-1) — 값은 없다
-                infos.append(PurposeInfo(key, spec.label, spec.implemented, accepts, spec.max_entries, spec.providers[0].rotation, bool(spec.legacy_to), status, tuple(entries),
+                infos.append(PurposeInfo(key, spec.label, connection_service.is_implemented(spec), accepts, spec.max_entries, spec.providers[0].rotation, bool(spec.legacy_to), status, tuple(entries),
                                          usage_of(spec, usages.get(key)), key in ON_DEMAND, providers, fields, self._can_test(spec), "terms" if key in TERMS_PENDING else "",
                                          tuple(connection_service.BLOGGER_SLOT_NAMES) if (key == connection_service.BLOGGER_PURPOSE and accepts) else ()))
         except AppError as error:

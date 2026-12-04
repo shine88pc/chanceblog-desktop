@@ -20,6 +20,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
+import capability_support as cs  # noqa: E402
 import outgoing_support as og  # noqa: E402
 import service_support as ss  # noqa: E402,F401
 
@@ -806,6 +807,7 @@ class ExclusiveBindTest(Base):
 class GateTest(unittest.TestCase):
     def test_with_the_switch_off_no_socket_is_ever_created(self):
         """BT-80·81 의 창구 쪽 — 스위치가 꺼져 있으면 소켓을 만들기 전에 거절한다."""
+        cs.use_world(self)                                                         # 합성 닫힌 판 — 켜기 묶음(D-950)이 Blogger 로그인을 연 출하 판에서도 닫힌 판의 약속을 그대로 시험한다
         created = []
         with mock.patch.object(socket, "socket", side_effect=lambda *args, **kwargs: created.append(args)), og.Tripwire() as wire:
             with self.assertRaises(AppError) as caught:
@@ -818,10 +820,12 @@ class GateTest(unittest.TestCase):
         listener.close()
 
     def test_the_draft_switch_alone_does_not_open_the_window(self):
-        with mock.patch.object(capabilities, "NET_BLOGGER_DRAFT", True), mock.patch.object(capabilities, "EXTERNAL_WRITE", True):
+        with cs.only_open("EXTERNAL_WRITE", "NET_BLOGGER_DRAFT"):                  # 합성 판 — 초안·외부 쓰기만 열고 로그인(창구의 스위치)은 닫는다(출하 판은 로그인이 열려 있다)
             with self.assertRaises(AppError) as caught:
                 lb.open_listener()
         self.assertEqual(caught.exception.code, "NETWORK_DISABLED")
+        with cs.only_open("NET_BLOGGER_OAUTH"):                                    # 대조 — 로그인 스위치 하나면 창구가 열린다(소켓 생성 전의 관문만 지난다)
+            self.assertIsNone(capabilities.require_net("blogger_oauth", "시험"))
 
 
 if __name__ == "__main__":

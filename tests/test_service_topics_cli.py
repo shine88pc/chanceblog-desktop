@@ -21,6 +21,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import capability_support as cs  # noqa: E402
 import service_support as ss  # noqa: E402
 import topics_support as ts  # noqa: E402
 from test_service_topics import World  # noqa: E402
@@ -33,6 +34,7 @@ from chanceblog_desktop.topicdb import backup as bk  # noqa: E402
 from chanceblog_desktop.topicdb.store import TopicStore, open_for_write  # noqa: E402
 from chanceblog_desktop.topics import layout, notice  # noqa: E402
 
+PAGES_OPEN = ("EXTERNAL_WRITE", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH")        # 이 모듈의 `setUpModule` 이 여는 셋 — 아래 고정 해시가 만들어진 전제
 KEY_LIKE = "AI" + "za" + "E" * 35
 TODAY = "2026-11-10"
 
@@ -125,7 +127,7 @@ def help_hashes():
                 for name, sub in action.choices.items():
                     walk(sub, [*path, name])
 
-    with mock.patch.object(sys, "argv", [STABLE_ARGV0]), mock.patch.dict(os.environ, {"COLUMNS": "100"}):          # 시험을 어떻게 시작했든(`python.exe -m unittest`·`python -m unittest`·pytest) 같은 글이 나오게 시작 이름과 줄 너비를 고정한다
+    with cs.only_open(*PAGES_OPEN), mock.patch.object(sys, "argv", [STABLE_ARGV0]), mock.patch.dict(os.environ, {"COLUMNS": "100"}):          # 시험을 어떻게 시작했든(`python.exe -m unittest`·`python -m unittest`·pytest) 같은 글이 나오게 시작 이름과 줄 너비를 고정한다
         walk(cli.build_parser(), [])
     return found
 
@@ -162,13 +164,42 @@ class ExistingOutputUnchangedTest(unittest.TestCase):
         self.assertIn("topics", text)
 
     def test_some_existing_outputs_are_byte_for_byte_the_same_as_before_p3(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, cs.only_open(*PAGES_OPEN):      # 이 모듈의 전제(`setUpModule` 이 Pages 올리기 셋을 연 채)와 같은 합성 판 + Blogger 는 닫힘 — 켜기 묶음(D-950)이 Blogger 입력을 연 출하 판에서도 이 바이트 그대로를 지킨다
             ctx = ss.make_ctx(tmp)
             ss.naver_profiles(ctx)
             for argv, code, expected in OUTPUTS:
                 with self.subTest(argv=" ".join(argv)):
                     got_code, out, _err = ss.run_cli(ctx, *argv)
                     self.assertEqual((got_code, hashlib.sha256(out.encode("utf-8")).hexdigest()), (code, expected))
+
+    def test_the_keys_purposes_output_only_changes_in_the_blogger_block_when_the_blogger_input_switch_opens(self):
+        """열린 판의 짝 — Blogger 입력 스위치 하나가 열리면 `keys purposes` 는 Blogger 블록만 '안내' 한 줄에서 '받는 칸' 으로 바뀌고 다른 용도의 블록은 바이트 그대로다."""
+        def blocks(text):
+            found, current = {}, None
+            for line in text.splitlines():
+                if line.startswith("["):
+                    current = line.split("]")[0][1:]
+                    found[current] = []
+                if current is not None:
+                    found[current].append(line)
+            return found
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = ss.make_ctx(tmp)
+            ss.naver_profiles(ctx)
+            with cs.only_open(*PAGES_OPEN):
+                closed_code, closed_out, _err = ss.run_cli(ctx, "keys", "purposes")
+            with cs.only_open(*PAGES_OPEN, "BLOGGER_OAUTH_INPUT"):
+                open_code, open_out, _err = ss.run_cli(ctx, "keys", "purposes")
+        self.assertEqual((closed_code, open_code), (0, 0))
+        closed_blocks, open_blocks = blocks(closed_out), blocks(open_out)
+        self.assertEqual(sorted(closed_blocks), sorted(open_blocks))
+        for key in closed_blocks:
+            if key != "blogger":
+                self.assertEqual(closed_blocks[key], open_blocks[key], f"{key}: 입력 스위치 하나가 다른 용도의 출력을 바꾸면 안 된다")
+        self.assertTrue(any(line.startswith("  안내:") for line in closed_blocks["blogger"]))
+        self.assertFalse(any(line.startswith("  받는 칸:") for line in closed_blocks["blogger"]))
+        self.assertTrue(any(line.startswith("  받는 칸:") for line in open_blocks["blogger"]))
+        self.assertFalse(any(line.startswith("  안내:") for line in open_blocks["blogger"]))
 
 
 class TopicsCliTest(unittest.TestCase):

@@ -341,6 +341,8 @@ def notices_text(version, packages, commit):
     runtime = {item["name"].lower(): item for item in packages if item["role"] == "runtime"}
     pyside = runtime.get("pyside6_essentials") or runtime.get("pyside6") or {"version": "?", "license": "?"}
     shiboken = runtime.get("shiboken6") or {"version": "?", "license": "?"}
+    connect_note = ("스위치가 모두 꺼진 지금은 접속하지 않는다" if not pc.SHIPPED_OPEN_SWITCHES
+                    else "켜진 스위치의 기능에서만, 사용자가 누를 때만 접속한다 — 켜진 스위치의 목록은 같은 묶음의 `PACKAGE_INFO.json` 의 `open_switches` 에 있다")      # 출하 표가 비어 있는 닫힌 판의 옛 문장 그대로, 켜기 묶음(D-950)부터는 사실대로
     qt_version = pyside["version"]                                  # PySide6 배포 파일은 같은 판 번호의 Qt 를 싣는다 — 6.12.0 배포본의 Qt6Core.dll 안 판 표시(Qt 6.12.0 · 공유 빌드)로 확인했다(다른 판은 확인하지 않았다)
     if not (isinstance(qt_version, str) and QT_VERSION_SHAPE.fullmatch(qt_version)):    # 판을 못 읽었거나 `X.Y.Z`(앞자리 0 없는 숫자 셋)가 아니면 소스 위치를 지어내지 않고 멈춘다(fail closed) — 사람이 Qt 판과 소스 압축 파일 이름을 다시 확인해 고친다
         raise mm.BuildRefused("PySide6 의 판이 X.Y.Z 모양(앞자리 0 없는 숫자 셋)이 아니에요 — 제3자 고지의 Qt 소스 안내(정확한 판과 소스 압축 파일 이름)를 사람이 확인한 뒤 고쳐야 해요.")
@@ -356,7 +358,7 @@ def notices_text(version, packages, commit):
         f"| Python 런타임 | {sys.version.split()[0]} | PSF License(PYTHON-LICENSE.txt) | 프로그램 실행 |",
         "| PyInstaller 부트로더 | 빌드 도구 버전과 같음 | GPL-2.0 와 부트로더 예외(PYINSTALLER-COPYING.txt) | 실행 파일의 시작 부분 |",
         f"| vendor/ (chanceblog 의 파이프라인 파일 4개·스크립트 1개) | 저장소 커밋 {commit[:7]} | 이 앱과 같은 MIT(이 저장소 소유자의 코드를 한 글자도 바꾸지 않고 가져옴) | 글 검사·변환 |",
-        "| OpenSSL 3 (libssl-3.dll·libcrypto-3.dll) | Python 3.12 가 함께 싣는 것 | Apache-2.0 | Python 표준 `ssl`(`_ssl`) — **이 앱의 접속 틀(`net/`)이 보안 접속(TLS)에 쓴다**(스위치가 모두 꺼진 지금은 접속하지 않는다). 인증서는 윈도 신뢰 저장소를 쓰고 앱은 인증서 묶음(CA bundle)을 싣지 않는다. Qt 의 네트워크 파이썬 모듈(QtNetwork)·TLS 플러그인과 그 OpenSSL(`-x64` 이름)은 앱이 쓰지 않아 묶음에서 뺐고, 들어 있으면 빌드가 거절합니다(Qt6Network.dll 자체는 PySide6 의 Qt DLL 이고 Qt 의 터치 플러그인 qtuiotouchplugin.dll 이 가져오기 때문에 남습니다) |",
+        f"| OpenSSL 3 (libssl-3.dll·libcrypto-3.dll) | Python 3.12 가 함께 싣는 것 | Apache-2.0 | Python 표준 `ssl`(`_ssl`) — **이 앱의 접속 틀(`net/`)이 보안 접속(TLS)에 쓴다**({connect_note}). 인증서는 윈도 신뢰 저장소를 쓰고 앱은 인증서 묶음(CA bundle)을 싣지 않는다. Qt 의 네트워크 파이썬 모듈(QtNetwork)·TLS 플러그인과 그 OpenSSL(`-x64` 이름)은 앱이 쓰지 않아 묶음에서 뺐고, 들어 있으면 빌드가 거절합니다(Qt6Network.dll 자체는 PySide6 의 Qt DLL 이고 Qt 의 터치 플러그인 qtuiotouchplugin.dll 이 가져오기 때문에 남습니다) |",
         "| libffi · SQLite · bzip2 · liblzma | Python 3.12 가 함께 싣는 것 | MIT · 퍼블릭 도메인 · BSD 계열 · 퍼블릭 도메인 | Python 표준 모듈(ctypes·sqlite3·bz2·lzma) |",
         "| expat · zlib · libmpdec | Python 3.12 가 함께 싣는 것(이 묶음에 든 표준 모듈에 따라 있을 수 있습니다) | MIT 계열 · zlib 라이선스 · BSD 계열 | Python 표준 모듈(XML 읽기 pyexpat·압축 zlib·십진 계산 decimal) |",
         "| Microsoft Visual C++ 런타임(VCRUNTIME140·MSVCP140) | 빌드한 PC 의 것 | Microsoft 의 재배포 가능 구성 요소 | Python·Qt 의 실행에 필요 |",

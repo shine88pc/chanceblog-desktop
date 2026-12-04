@@ -22,6 +22,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
+import capability_support as cs  # noqa: E402
 import packaging_support as ps  # noqa: E402
 
 from chanceblog_desktop import capabilities  # noqa: E402
@@ -52,6 +53,11 @@ NUMBER = ps.VERSION
 COMMIT7 = ps.FAKE_COMMIT[:7]
 
 
+def shipped_line():
+    """지금의 출하 모양(`SHIPPED_ON`)에서 카드가 보이는 줄 — 표가 비면(되돌린 판) '없음' 한 줄이다."""
+    return SOME_PREFIX + " · ".join(WORDS[name] for name in CARD_ORDER if name in cs.SHIPPED_ON) if cs.SHIPPED_ON else NONE_LINE
+
+
 def opened(names):
     stack = contextlib.ExitStack()
     for name in TEN:
@@ -80,10 +86,28 @@ def a_data():
 
 class OpenCardTruthTest(unittest.TestCase):
     def test_the_released_build_shows_exactly_one_none_line_and_no_alert(self):
-        for version in (None, VersionInfo("v1.0.0", "file"), VersionInfo("개발 버전", "dev"), VersionInfo("v1.0.0", "file", COMMIT7, "코드 서명 없음", ())):
-            with self.subTest(version=version):
-                self.assertEqual(info_of(version)["open_switches"], {"text": NONE_LINE, "alert": ""})
+        """(이름은 옛 것 — 사라진 id 0) 닫힌 판(1.0.0 과 같은 모양 — 아홉 상수를 모두 False 로 패치한 합성 판)의 줄은 '없음' 한 줄뿐이다. 켜기 묶음(D-950)의 출하 판의 줄은 아래 `test_the_shipped_build_...` 가 정확히 지킨다."""
+        with opened(set()):
+            for version in (None, VersionInfo("v1.0.0", "file"), VersionInfo("개발 버전", "dev"), VersionInfo("v1.0.0", "file", COMMIT7, "코드 서명 없음", ())):
+                with self.subTest(version=version):
+                    self.assertEqual(info_of(version)["open_switches"], {"text": NONE_LINE, "alert": ""})
         self.assertEqual(T["info_open_none"], NONE_LINE)
+
+    def test_the_shipped_build_shows_exactly_the_shipped_kinds_in_card_order_and_the_alert_follows_the_package_list(self):
+        """켜기 묶음(D-950) — 지금 소스의 출하 판: 줄은 `capability_support.SHIPPED_ON` 의 쉬운 말을 카드 순서대로 하나씩만 보이고 '없음' 이 없으며, 승인 밖 스위치(업데이트·글자 읽기)의 말은 없다.
+        묶음 정보의 `open_switches`(= 출하 표)가 같은 이름이면 경보가 없고, 비어 있거나 하나라도 다르면 경보가 붙는다."""
+        listed = lambda *names: VersionInfo("v1.0.0", "file", COMMIT7, "코드 서명 없음", tuple(names))  # noqa: E731
+        shown = info_of(listed(*sorted(cs.SHIPPED_ON)), a_data())
+        wanted = shipped_line()
+        self.assertEqual(shown["open_switches"], {"text": wanted, "alert": ""})
+        self.assertEqual("없음" in shown["open_switches"]["text"], not cs.SHIPPED_ON, "'없음' 은 켜진 것이 하나도 없을 때(되돌린 판)만 보인다")
+        for name in cs.STAYS_OFF:
+            self.assertNotIn(WORDS[name], shown["open_switches"]["text"], f"승인 밖 스위치 {name} 의 말이 줄에 있다")
+        self.assertEqual(shown["diag"]["text"].splitlines()[-1], "open_switches: " + (", ".join(cs.SHIPPED_ON) or "none"))
+        for other in ((), tuple(cs.SHIPPED_ON[:-1]), tuple(cs.SHIPPED_ON) + ("NET_UPDATE_CHECK",), tuple(TEN)):
+            with self.subTest(package_lists=other):
+                self.assertEqual(info_of(listed(*other), a_data())["open_switches"]["alert"], "" if set(other) == set(cs.SHIPPED_ON) else MISMATCH, "묶음 정보가 지금의 출하 표와 다르면 경보가 붙는다")
+        self.assertEqual(info_of(None, a_data())["open_switches"]["alert"], "", "묶음 정보 파일을 읽지 못한 개발 화면에는 견줄 것이 없어 경보가 없다")
 
     def test_the_info_group_has_the_one_new_top_level_key_and_the_old_shapes_are_untouched(self):
         info = info_of(VersionInfo("v1", "file", COMMIT7, "알림"))
@@ -115,10 +139,12 @@ class OpenCardTruthTest(unittest.TestCase):
         self.assertEqual(ran, 1024)
 
     def test_the_card_reads_through_open_state_each_time_and_a_changed_switch_changes_the_next_card(self):
-        self.assertEqual(info_of()["open_switches"]["text"], NONE_LINE)
-        with opened({"EXTERNAL_WRITE", "PAGES_BRANCH_PUSH"}):
-            self.assertEqual(info_of()["open_switches"]["text"], SOME_PREFIX + WORDS["PAGES_BRANCH_PUSH"] + " · " + WORDS["EXTERNAL_WRITE"])
-        self.assertEqual(info_of()["open_switches"]["text"], NONE_LINE)
+        with opened(set()):
+            self.assertEqual(info_of()["open_switches"]["text"], NONE_LINE)
+            with opened({"EXTERNAL_WRITE", "PAGES_BRANCH_PUSH"}):
+                self.assertEqual(info_of()["open_switches"]["text"], SOME_PREFIX + WORDS["PAGES_BRANCH_PUSH"] + " · " + WORDS["EXTERNAL_WRITE"])
+            self.assertEqual(info_of()["open_switches"]["text"], NONE_LINE)
+        self.assertEqual(info_of()["open_switches"]["text"], shipped_line(), "바깥(합성 판 밖)에서는 소스의 출하 값을 읽는다")
         fake = open_state.OpenState(names=("X_SWITCH",), kinds=("pages_site",))
         self.assertEqual(sv.info_vm(None, False, None, None, open_state=fake)["open_switches"]["text"], SOME_PREFIX + WORDS["NET_PAGES_SITE"], "시험이 읽은 값을 직접 줄 수 있다")
 
@@ -136,8 +162,9 @@ class OpenCardTruthTest(unittest.TestCase):
 
     def test_the_alert_shows_only_when_the_package_lists_something_else_than_what_is_open(self):
         listed = lambda *names: VersionInfo("v1.0.0", "file", COMMIT7, "코드 서명 없음", tuple(names))  # noqa: E731
-        self.assertEqual(info_of(listed())["open_switches"]["alert"], "", "묶음도 없음, 지금도 없음")
-        self.assertEqual(info_of(listed("EXTERNAL_WRITE"))["open_switches"]["alert"], MISMATCH, "묶음은 열렸다고 하는데 지금은 닫혀 있다")
+        with opened(set()):                                                                           # 합성 닫힌 판 — 출하 판이 열려 있어도 '묶음도 없음, 지금도 없음' 장면을 본다
+            self.assertEqual(info_of(listed())["open_switches"]["alert"], "", "묶음도 없음, 지금도 없음")
+            self.assertEqual(info_of(listed("EXTERNAL_WRITE"))["open_switches"]["alert"], MISMATCH, "묶음은 열렸다고 하는데 지금은 닫혀 있다")
         with opened({"EXTERNAL_WRITE", "NET_PAGES_SITE"}):
             self.assertEqual(info_of(listed())["open_switches"]["alert"], MISMATCH, "지금은 열려 있는데 묶음 정보에는 없다")
             self.assertEqual(info_of(listed("NET_PAGES_SITE", "EXTERNAL_WRITE"))["open_switches"]["alert"], "", "이름 순서는 상관없다")
@@ -150,8 +177,10 @@ class OpenCardTruthTest(unittest.TestCase):
         for state in ("loading", "normal", "empty", "error", "partial", "offline"):
             with self.subTest(state=state):
                 data = a_data() if state in ("normal", "partial", "offline") else None
-                view = sv.build_settings_view(data, state)
-                self.assertEqual(view["info"]["open_switches"], {"text": NONE_LINE, "alert": ""})
+                with opened(set()):                                                                   # 합성 닫힌 판
+                    view = sv.build_settings_view(data, state)
+                    self.assertEqual(view["info"]["open_switches"], {"text": NONE_LINE, "alert": ""})
+                self.assertEqual(sv.build_settings_view(data, state)["info"]["open_switches"]["text"], shipped_line(), "출하 판의 줄도 모든 상태에 있다")
         with opened({"NET_BLOGGER_OAUTH"}):
             self.assertEqual(sv.build_settings_view(None, "error")["info"]["open_switches"]["text"], SOME_PREFIX + WORDS["NET_BLOGGER_OAUTH"])
 
@@ -191,7 +220,7 @@ class PackageInfoOpenSwitchesTest(unittest.TestCase):
             with self.subTest(variant=variant):
                 info = packaged(None, variant)
                 self.assertEqual(info["open_switches"], sorted(ps.pkgcommon.SHIPPED_OPEN_SWITCHES))
-                self.assertEqual(info["open_switches"], [], "지금 출하 표는 비어 있다")
+                self.assertEqual(info["open_switches"], sorted(cs.SHIPPED_ON), "지금의 출하 표(켜기 묶음 D-950)가 그대로 들어간다")
                 keys = list(info)
                 self.assertEqual(keys[keys.index("signing") + 1], "open_switches")
                 self.assertEqual(info["schema"], 1, "schema 번호는 올리지 않는다(D-833 의 선택 칸 규칙)")
@@ -219,9 +248,13 @@ class PackageInfoOpenSwitchesTest(unittest.TestCase):
         text = ps.make_manifest.render_markdown(info)
         self.assertEqual(len([line for line in text.splitlines() if "켜진 채 출하하는" in line]), 1)
         self.assertIn("`EXTERNAL_WRITE`", text)
-        none = ps.make_manifest.render_markdown(packaged(None, "outer"))
+        none = ps.make_manifest.render_markdown(packaged((), "outer"))                             # 빈 출하 표(닫힌 판)의 글
         self.assertIn("없음 — 모두 꺼진 채 출하해요", none)
-        old = {key: value for key, value in packaged(None, "outer").items() if key != "open_switches"}
+        real = ps.make_manifest.render_markdown(packaged(None, "outer"))                           # 지금의 진짜 출하 표
+        self.assertEqual("없음 — 모두 꺼진 채 출하해요" in real, not cs.SHIPPED_ON, "'없음' 문장은 출하 표가 비어 있을 때(되돌린 판)만 있다")
+        for name in cs.SHIPPED_ON:
+            self.assertIn(f"`{name}`", real)
+        old = {key: value for key, value in packaged((), "outer").items() if key != "open_switches"}
         self.assertNotIn("켜진 채 출하하는", ps.make_manifest.render_markdown(old), "칸이 없는 옛 정보는 줄을 더하지 않는다(예전과 글자까지 같다)")
         self.assertEqual([line for line in none.splitlines() if "켜진 채 출하하는" not in line], ps.make_manifest.render_markdown(old).splitlines(), "그 한 줄 말고는 같다")
         headings = [line for line in none.splitlines() if line.startswith("## ")]
@@ -286,13 +319,17 @@ class OpenCardQtTest(unittest.TestCase):
         return frame, [label.plain_text() for label in frame.findChildren(UI.Label)]
 
     def test_the_closed_build_draws_the_none_line_once_right_after_the_version_and_the_notice(self):
-        package = VersionInfo("v1.0.0", "file", COMMIT7, app_version.PACKAGE_NOTICE)
-        _frame, labels = self.labels(package)
-        self.assertEqual(labels[:4], ["버전", f"v1.0.0 · 커밋 {COMMIT7}", "코드 서명 없음", NONE_LINE])
-        self.assertEqual(labels.count(NONE_LINE), 1)
-        _frame, plain = self.labels(VersionInfo("v1.0.0", "file"))
-        self.assertEqual(plain[:3], ["버전", "v1.0.0", NONE_LINE], "묶음 정보가 없는 개발 화면에도 줄은 한 줄 있다")
-        self.assertEqual(len(plain), len(labels) - 1, "개발 화면과 다른 것은 안내 한 줄뿐이다")
+        with opened(set()):                                                                           # 합성 닫힌 판(켜기 묶음 D-950 의 출하 판이 열려 있어도 같은 장면)
+            package = VersionInfo("v1.0.0", "file", COMMIT7, app_version.PACKAGE_NOTICE)
+            _frame, labels = self.labels(package)
+            self.assertEqual(labels[:4], ["버전", f"v1.0.0 · 커밋 {COMMIT7}", "코드 서명 없음", NONE_LINE])
+            self.assertEqual(labels.count(NONE_LINE), 1)
+            _frame, plain = self.labels(VersionInfo("v1.0.0", "file"))
+            self.assertEqual(plain[:3], ["버전", "v1.0.0", NONE_LINE], "묶음 정보가 없는 개발 화면에도 줄은 한 줄 있다")
+            self.assertEqual(len(plain), len(labels) - 1, "개발 화면과 다른 것은 안내 한 줄뿐이다")
+        shipped = shipped_line()       # 출하 판 — 줄은 한 번, 묶음 정보가 같은 이름을 적었으면 경보가 없다
+        _frame, labels = self.labels(VersionInfo("v1.0.0", "file", COMMIT7, app_version.PACKAGE_NOTICE, tuple(sorted(cs.SHIPPED_ON))))
+        self.assertEqual((labels[3], labels.count(shipped), MISMATCH in labels), (shipped, 1, False))
 
     def test_an_open_switch_changes_the_drawn_line_and_a_mismatch_adds_the_alert_line_after_it(self):
         with opened({"NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "EXTERNAL_WRITE"}):
@@ -316,8 +353,11 @@ class OpenCardQtTest(unittest.TestCase):
             self.assertEqual(diag_body.plain_text().splitlines()[-1], "open_switches: " + ", ".join(capabilities.SWITCH_NAMES))
 
     def test_the_card_of_the_error_state_has_the_line_too(self):
+        with opened(set()):
+            _frame, labels = self.labels(VersionInfo("v1.0.0", "file"), None, with_diag=False)
+            self.assertIn(NONE_LINE, labels)
         _frame, labels = self.labels(VersionInfo("v1.0.0", "file"), None, with_diag=False)
-        self.assertIn(NONE_LINE, labels)
+        self.assertIn(shipped_line(), labels)
 
 
 class ReleaseCheckIgnoresNewFieldTest(unittest.TestCase):

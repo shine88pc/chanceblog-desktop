@@ -13,6 +13,7 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import capability_support as cs  # noqa: E402
 import net_support as ns  # noqa: E402
 import outgoing_support as og  # noqa: E402
 import service_support as ss  # noqa: E402
@@ -84,11 +85,7 @@ class BackendPathTest(unittest.TestCase):
 
     def test_the_adapter_passes_both_gates_before_any_work(self):
         """둘째 문장이 좁은 스위치다 — `EXTERNAL_WRITE` 만 켠 채로는 접속을 시도하기 전에 거절한다."""
-        ss.external_write_off()
-        self.addCleanup(ss.external_write_on)
-        from capability_support import switch_on, switch_off
-        switch_on("EXTERNAL_WRITE")
-        self.addCleanup(switch_off, "EXTERNAL_WRITE")
+        cs.use_world(self, "EXTERNAL_WRITE")                                      # 합성 판 — 정확히 `EXTERNAL_WRITE` 하나만 열려 있다(출하 판의 `NET_PAGES_SITE` 가 열려 있어도 같은 장면)
         with og.Tripwire() as wire:
             error = ss.code_of(GitBranchBackend().check_deployed, ".", _Post(POST, pd.KO_TEXT), pd.NOW, 0, 1)
         self.assertEqual((error.code, wire.calls), ("NETWORK_DISABLED", []))

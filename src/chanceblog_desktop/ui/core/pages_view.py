@@ -31,7 +31,7 @@ CONNECTION_VIEW_STATES = ("loading", "none", "connected", "invalid", "error")
 WORKING_TEXT = {"connect": "pg_conn_loading", "access": "pg_access_working", "disconnect": "pg_conn_loading", "publish": "pg_pub_working", "merge_check": "pg_merge_working", "abandon": "flow_working_abandon",
                 "legacy": "flow_working_legacy"}      # 쓰는 일 → 진행 줄 글(공개 확인은 진행 글을 따로 받는다) — 정리하는 일은 '병합했는지 읽는 중' 이 아니라 자기 글을 쓴다(FLOW)
 CONN_KINDS = ("connect", "access", "disconnect")             # 연결 구역의 일(알림이 설정 카드에 보인다) — 나머지는 글 상세 구역의 일이다
-PROBLEM_TEXT = {"repo": "pg_conn_bad_repo", "not_main": "pg_conn_bad_not_main", "settings": "pg_conn_bad_settings", "shape": "pg_conn_bad_shape"}
+PROBLEM_TEXT = {"repo": "pg_conn_bad_repo", "not_main": "pg_conn_bad_not_main", "settings": "pg_conn_bad_settings", "shape": "pg_conn_bad_shape", "config": "pg_conn_bad_config"}
 
 
 def _stamped(item, epoch):
@@ -482,7 +482,12 @@ class PagesController:
         elif conn.state == "invalid":
             state = "invalid"
             problem = conn.problem if conn.problem in PROBLEM_TEXT else "repo"
-            lines = [T["pg_conn_bad_title"], T[PROBLEM_TEXT[problem]].format(branch=rules.shown(conn.branch, 40)) if problem == "not_main" else T[PROBLEM_TEXT[problem]]]
+            body = T[PROBLEM_TEXT[problem]]
+            if problem == "not_main":
+                body = body.format(branch=rules.shown(conn.branch, 40))
+            elif problem == "config":                                                # 위험한 설정 줄의 고정 이름들만(값은 서비스도 담지 않는다) — 화면 글이 지나가는 한 지점(`rules.shown`)을 한 번 더 지난다
+                body = body.format(names=rules.shown(conn.names, 160) or T["pg_config_unnamed"])
+            lines = [T["pg_conn_bad_title"], body]
             buttons = [{"name": "change", "text": T["pg_btn_change"], "a11y": T["pg_btn_change_a11y"], "enabled": free, "primary": True, "focus_key": "pages:change"},
                        {"name": "disconnect", "text": T["pg_btn_disconnect"], "a11y": T["pg_btn_disconnect_a11y"], "enabled": free, "primary": False, "focus_key": "pages:disconnect"}]
         else:
