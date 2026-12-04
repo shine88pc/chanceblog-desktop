@@ -7,7 +7,7 @@
 규칙(모두 시험이 지킨다):
   · 입력 오류 문구·세부·로그에 **입력한 값을 넣지 않는다**(모양 검사는 이유만 돌려준다 — `security.shape`).
   · 항목 수 상한은 둘이다. ① **읽을 때의 천장** — 용도마다 최대 `MAX_ENTRIES_PER_PURPOSE`(3)개(키를 하나만 두는 NAVER API HUB 는 1개)이고 넘는 파일은 깨진 파일이다(무제한 키 돌려쓰기를 구조로 막는다).
-    ② **더할 때의 상한(운영자 정책 표)** — 제공자마다 `Provider.max_entries`(Unsplash·기타 1개, AI 제공자 3개, Blogger 는 채널마다 1개라 2개)이고 넘기면 `KEY_ENTRY_LIMIT` 로 거절한다 — 읽기는 그대로라 상한을 낮춰도 옛 파일·옛 항목은 지우거나 막지 않는다.
+    ② **더할 때의 상한(운영자 정책 표)** — 제공자마다 `Provider.max_entries`(Unsplash·기타 1개, AI 보조(Gemini) 1개 — AI-2a 가 3개에서 좁혔다(D-1112), Blogger 는 채널마다 1개라 2개)이고 넘기면 `KEY_ENTRY_LIMIT` 로 거절한다 — 읽기는 그대로라 상한을 낮춰도 옛 파일·옛 항목은 지우거나 막지 않는다.
     같은 서비스에 둘째 키를 더할 때는 약관 확인(`terms_ack`)이 있어야 하고(Blogger 처럼 둘째가 다른 채널의 연결이면 아니다) 그 사실과 시각을 항목에 적는다.
   · 같은 값(보관소에 있는 값과 직접 비교한다 — 값에서 만든 지문을 파일에 두지 않는다)·같은 이름은 같은 용도에 두 번 넣지 못한다.
   · 쓰기는 연결 설정 잠금 안에서 '읽고 → 바꾸고 → 쓴다'. 지울 때는 보관소의 값을 **먼저** 지우고(남은 항목은 '확인 필요' 로 보여 다시 지울 수 있다) 그다음 메타데이터를 지운다.
@@ -115,6 +115,8 @@ class Provider:
     stop_text: str = ""        # 신규 호출을 멈췄을 때 사용자에게 보이는 고정 문구(기술 오류 코드는 보이지 않는다)
     max_entries: int = 0       # 이 제공자의 키 항목을 **더할 때** 상한(운영자 정책 표) — 0 은 '용도의 상한을 따른다'(표에 없는 시험용 제공자의 옛 동작). 실제 표의 제공자는 모두 양수를 직접 적는다(시험이 못박는다)
     second_key_needs_terms: bool = True     # 거짓이면 같은 제공자의 둘째 항목이 '같은 서비스의 한도를 나누는 키' 가 아니라 다른 채널의 연결이라 약관 확인을 묻지 않는다(Blogger)
+    no_retry: bool = False     # 참이면 일시 오류(5xx·시간 초과) 뒤에도 같은 키로 다시 보내지 않는다 — 재시도 0(한 번의 부탁이 한도를 두 번 쓰지 않게, AI-2a). 거짓이면 지금까지처럼 요청마다 최대 1번
+    saved_info: bool = False   # 참이면 멈춘 뒤에도 저장해 둔 조회 결과·기본 규칙으로 일을 이어 간다(NAVER API HUB). 거짓이면 그런 저장본이 없어 안내 글에 '저장된 정보로 계속합니다' 를 쓰지 않는다(AI 보조 — AI-2a 고침 라운드 1)
 
     def windows(self, tier=""):
         wanted = tier or self.default_tier
@@ -169,6 +171,21 @@ class Purpose:
         return next((item.name for item in self.fields if item.secret), "")
 
 
+def entry_limit(spec):
+    """이 용도에 **새로 더할 수 있는 키 항목의 최대 개수**(AI-2a 고침 라운드 1) — 제공자마다의 더하기 상한(`Provider.max_entries`, 운영자 정책 표 — 0 이면 용도의 상한)의 합이되 읽을 때의 천장(`Purpose.max_entries`)을 넘지 않는다.
+    '이 용도는 키가 몇 개인가' 를 말하는 글은 모두 여기서 읽는다(`keys policy`·`keys purposes`) — 읽을 때의 천장은 옛 파일 때문에 AI 보조처럼 3 으로 남은 용도가 있어 그 값으로 말하면 거짓이 된다(`keys policy ai_assist` 가 '다른 키로 전환' 이라 말했던 까닭)."""
+    caps = [item.max_entries or spec.max_entries for item in spec.providers]
+    return min(spec.max_entries, sum(caps)) if caps else spec.max_entries
+
+
+def keeps_one_key(spec):
+    """키를 하나만 두고 어떤 오류에도 다른 키로 넘어가지 않는 용도인가 — 읽을 때의 천장이 1 이거나(NAVER API HUB, 기준 나무의 규칙) 더하기 상한이 1(`entry_limit`)이고 모든 제공자가 `rotation == never` 일 때(AI 보조)다.
+    네이버 검색광고는 상한이 1 이어도 전환을 허용하는 제공자라 아니고, 이미지 공급자·Blogger 는 항목이 둘 이상이라 아니다 — 이 용도들의 출력은 기준 그대로다."""
+    if spec.max_entries == 1:
+        return True
+    return bool(spec.providers) and entry_limit(spec) == 1 and all(item.rotation == ROTATION_NEVER for item in spec.providers)
+
+
 BLOGGER_DAY_LIMIT, BLOGGER_MINUTE_LIMIT = 30, 6          # Blogger 항목마다 앱이 스스로 두는 한도(보수적 — 서버 쪽 숫자는 공개 문서에서 확인하지 못했다, 설계 3.12)
 APIHUB_STOP_TEXT = "NAVER API HUB의 새로운 데이터 조회를 사용할 수 없습니다. 저장된 정보와 기본 주제 선정 규칙으로 후보 생성을 계속합니다."     # 고정 문구 — 사유(기술 오류 코드 없이 쉬운 한국어)는 따로 덧붙인다
 APIHUB_INTERNAL_DAY, APIHUB_INTERNAL_MONTH, APIHUB_CONSOLE_MONTH = 100, 27000, 30000      # 프로그램 안 기준(하루·월)과 콘솔 월 한도 — 안 기준 월 27,000 은 콘솔 30,000 의 90%
@@ -181,6 +198,12 @@ APIHUB_STAGES = (
 )
 
 
+# AI 보조(Gemini) 프로그램 안 한도 — **이 한 줄이 전부다**(AI-2a, 결정 D-1111). 시작값 분당 2회·하루 20회는 공식 무료 수치를 문서에서 확인하지 못해 정한 보수적인 값이고, 운영자가 AI Studio 에서 읽은 값의 절반 이하로
+# 줄이려면 아래 수만 바꾼다(하루는 달력 날짜가 아니라 최근 1,440분 미끄럼 — 구글의 하루는 태평양 시간 자정에 초기화돼 한국 시간 창과 시각이 다르기 때문이다). 한도를 낮추면 지난 24시간의 기록 때문에 잠시 '확인할 수 없음' 으로 멈출 수 있다.
+GEMINI_MINUTE_LIMIT, GEMINI_DAY_LIMIT, GEMINI_DAY_MINUTES = 2, 20, 1440
+GEMINI_STOP_TEXT = "AI 보조(Gemini)를 지금은 쓸 수 없습니다. 요청서를 복사해 붙이는 방식과 앱의 기본 규칙으로 계속합니다."      # 고정 문구 — 사유(기술 오류 코드 없이 쉬운 한국어)는 따로 덧붙인다
+
+
 def _purposes():
     day_naver = (("default", (Window("day", "day", 25000),)),)
     unsplash = Provider("unsplash", "Unsplash", ROTATION_NEVER, (("demo", (Window("hour", "sliding", 50, 60, True),)), ("production", (Window("hour", "sliding", 1000, 60, True),))), "demo",
@@ -189,7 +212,7 @@ def _purposes():
                       "프로그램 안 기준은 하루 100회·이번 달 27,000회이고 서비스 콘솔의 월 한도(30,000회 — 계정 설정에 따라 최대 50,000회, 100% 에서 호출이 차단됩니다)는 마지막 안전장치입니다. "
                       "실패한 호출도 시도로 세고 월 경계는 한국 시간 달력 월로 잡습니다(실패한 호출이 공식 사용량에 들어가는지·월 초기화 시각은 공개 문서에 없어 안전한 쪽으로 가정했습니다). "
                       "키는 하나만 쓰고 429 가 나도 다른 키로 넘어가지 않습니다",
-                      ledger=True, fail_closed=True, console_limit=APIHUB_CONSOLE_MONTH, stages=APIHUB_STAGES, stop_text=APIHUB_STOP_TEXT, max_entries=1)
+                      ledger=True, fail_closed=True, console_limit=APIHUB_CONSOLE_MONTH, stages=APIHUB_STAGES, stop_text=APIHUB_STOP_TEXT, max_entries=1, saved_info=True)
     return (
         Purpose("naver_apihub", "NAVER API HUB 검색어 트렌드", "네이버 데이터랩 '검색어 트렌드' 로 키워드의 관심도 변화를 조회해 후보의 지표를 보정하는 데 씁니다(준비 중 — 안전 장치만 있고 호출 코드는 아직 없습니다). "
                 "키는 하나만 두고 한도를 늘리려고 돌려 쓰지 않습니다.",
@@ -206,7 +229,11 @@ def _purposes():
                  Provider("pixabay", "Pixabay", ROTATION_LIMITED, (("default", ()),), "default", "자리만 있고 아직 코드가 없습니다", max_entries=1))),
         Purpose("ai_assist", "AI 보조(선택)", "요약·설명 같은 보조 기능에 씁니다. 기본은 꺼짐이고 키가 없어도 모든 핵심 기능이 그대로 됩니다.",
                 (Field("key", "API 키", True, 16, 256, "영문·숫자·기호 40자 안팎"),),
-                (Provider("gemini", "Gemini", ROTATION_LIMITED, (("default", ()),), "default", "한도는 모델·계정마다 달라 확인하지 못했습니다 — 한도 오류 응답으로만 감지합니다", max_entries=3),)),
+                (Provider("gemini", "Gemini", ROTATION_NEVER, (("default", (Window("minute", "sliding", GEMINI_MINUTE_LIMIT, 1), Window("day", "sliding", GEMINI_DAY_LIMIT, GEMINI_DAY_MINUTES))),), "default",
+                          f"프로그램 안 기준은 1분 {GEMINI_MINUTE_LIMIT}회·최근 24시간 {GEMINI_DAY_LIMIT}회입니다(시작값 — 구글의 무료 한도 수치는 AI Studio 화면에서만 보여 확인하지 못했습니다). 우선순위에 따라 실제로 쓸 수 있는 횟수는 이보다 적을 수 있습니다. "
+                          "실패한 호출도 시도로 세고, 키는 하나만 쓰며 한도 오류가 나도 다른 키로 넘어가지 않고, 실패해도 같은 부탁을 다시 보내지 않습니다. "
+                          "앱은 이 키가 무료인지 알 방법이 없어요 — 결제수단이 연결되지 않은 프로젝트의 키만 넣으세요",
+                          ledger=True, fail_closed=True, stop_text=GEMINI_STOP_TEXT, max_entries=1, no_retry=True),)),
         Purpose("blogger", "Blogger", "Blogger 초안 저장에 씁니다 — 구글에서 로그인을 허용하면 앱이 받은 값을 자격 증명 관리자에만 보관해요(초안만 저장하고 공개는 사람이 Blogger 에서 해요).",
                 (Field("client_id", "클라이언트 ID", False, 20, 128, "영문·숫자·점·하이픈 70자 안팎"), Field("client_secret", "클라이언트 시크릿", True, 8, 128, "영문·숫자·하이픈 35자 안팎"),
                  Field("refresh_token", "갱신용 인증 값", True, 20, 512, "로그인 때 앱이 받아 보관하는 값 — 직접 넣지 않아요", entered=False)),

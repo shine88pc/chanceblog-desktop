@@ -208,6 +208,7 @@ class AddTest(Base):
         self.assertEqual([(item.name, item.provider, item.order) for item in info.entries], [("언스", "unsplash", 1), ("펙스", "pexels", 2)])
 
     def test_each_service_error_becomes_a_plain_kind_and_never_repeats_the_key(self):
+        ss.use_old_gemini(self)                                                                   # 의도적 갱신(AI-2a, D-1112): 둘째 키(약관·이름·값 겹침)가 필요한 오류 종류는 실제 Gemini 가 키 하나라 바뀌기 전 모양으로 본다
         self.add("image_provider", "언스", provider="unsplash")
         self.add("ai_assist", "가")
         cases = {
@@ -295,6 +296,7 @@ class AddTest(Base):
 class ChangeTest(Base):
     def setUp(self):
         super().setUp()
+        ss.use_old_gemini(self)                                                                   # 의도적 갱신(AI-2a, D-1112): 바꾸기 시험은 키가 둘인 용도가 필요하다 — 실제 Gemini 는 하나만 두므로 바뀌기 전 모양으로 본다
         self.add("ai_assist", "가")
         self.add("ai_assist", "나", key=OTHER, terms=True)
         self.first, self.second = [item.ref for item in self.info("ai_assist").entries]
@@ -471,6 +473,10 @@ class TestKeyTest(Base):
 
 class FullFlowTest(Base):
     """화면 상태(`AppState`·컨트롤러·작업 틀)와 실제 어댑터·서비스를 이어 한 번 끝까지 — 키가 어디에도 없다."""
+
+    def setUp(self):
+        super().setUp()
+        ss.use_old_gemini(self)                                                                   # 의도적 갱신(AI-2a, D-1112): 끝까지 가는 시험은 키가 둘인 용도가 필요하다 — 실제 Gemini 는 하나만 두므로 바뀌기 전 모양으로 본다
 
     def env(self):
         runner = jobs.JobRunner()

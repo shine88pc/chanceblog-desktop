@@ -16,10 +16,23 @@
   11) 확정 행은 글자를 고치지 않고 새 행이 덮는다 — D-1107 ⑤ 는 M160 의 확정 원문 그대로이고, 그 말 가운데 AI-4 가 하지 않은 일('네이버 경로에도 … 거는 일')은 D-1116 ⑦ 이 같은 글자를 따와 덮는다.
       관문 함수를 현재형으로 말하는 곳에는 '어느 화면·흐름에도 연결되지 않았다'(AI_QUALITY 4절 6·10번 줄 — 같은 칸)와 호출 조건(AI_REQUEST 8절의 `grounded_numbers` — 소스 문법 나무로 확인)이 붙어 있다.
       연결 주장 찾기는 '연결되어 있다·적용되어 있다' 도 안다(메타 시험이 거짓 약속·정직한 문장 표본으로 본다).
+  12) 접속 틀(AI-2a)이 앱에 들어온 뒤 — M160 이 적은 '켜기 전에는 앱에 그 길이 없다·없다'(D-1100 ⑨·D-1109 ④·AI_REQUEST 두 곳·ARCHITECTURE §7)는 접속 틀까지 없다는 말로 읽혀 사실이 아니다.
+      문서 세 곳은 한 문장(`FRAME_SENTENCE` — 켜기 전에는 앱이 AI 에게 부탁하는 일이 없고 접속 틀은 꺼진 채 이미 있되 부르는 코드·화면은 없다)으로 바로잡았고, 확정 행의 결정 칸은 한 글자도 고치지 않은 채(sha256)
+      D-1110 ⑧ 이 덮으며 두 확정 행의 상태 칸에만 안내가 있다. 옛 문장의 꼴은 확정 원문 둘과 덮는 말 밖에 없고, 문서가 말하는 소스 사실(접속 틀은 꺼진 채 있고 부르는 코드·화면은 없다)은 소스 문법 나무로 읽는다(ConnectionFrameDocsTest).
+  13) 표 칸을 가로질러 읽는 점검 셋 — 'AI' 가까이 '알아서·저절로·곧바로'·직접 호출 절의 '켜진 채·나간다'·프롬프트 글자 수 한도 — 은 칸마다 자른 절과 칸을 자르지 않은 절 둘 다에서 찾는다(12f).
+      12d 가 표 칸 경계를 자르게 한 뒤(한 칸의 거짓 약속이 다른 칸의 '없다' 에 가려지던 틈) 칸을 가로지르는 말('| 앱이 AI | 곧바로 보낸다 |')은 이 점검들이 못 봤다 — `clause_views`·`proximity_without_negation`·`direct_call_on_clauses`·`prompt_limits`.
+      12g: `prompt_limits` 도 같은 합집합(`clause_views`)을 쓴다 — 칸마다 자른 절만(12d)이나 칸을 자르지 않은 절만(12d 이전)으로 되돌리면 메타 시험의 안전 검증 S K1·K2 표본과 칸 가로지르기·칸 가림 표본이 빨개진다.
+  14) '접속 틀을 부르는 코드·화면은 없다' 는 말을 소스에 묶는다(12g — 안전 검증 S6-2) — 앱 소스·패키징·스크립트·OCR 부속(`FRAME_ROOTS`)을 문법 나무로 훑어, 접속 틀의 이름(`ai_assist`·`NET_AI_ASSIST`·`net_ai_assist_enabled` …)을 코드로 쓰는 파일이
+      정의·표·표시 파일 닫힌 목록(`FRAME_FILES`) 밖에 생기거나 `NET_AI_ASSIST` 에 False 가 아닌 값을 정하는 곳이 생기거나 목록 안 앱 소스가 접속을 여는 부품을 가져오면, 문서 세 곳의 같은 문장(`NO_CALLER_CLAIMS`)이 사실대로 고쳐져 있어야 초록이다
+      (ConnectionFrameDocsTest — AI-4 의 `NOT_CONNECTED_CLAIMS` 와 같은 방식). D-1110 ⑧ 의 읽는 법·두 확정 행 상태 칸의 풀이·ARCHITECTURE §7 의 풀이(`COPY_FLOW_READING`·`TIME_SCOPE`·`STATUS_READING`·`ARCH_COPY_READING`)도 못박는다.
+  15) 그 경보 자신도 시험한다(WIP13) — 임시 폴더의 합성 나무에 흔적을 넣어 '이름 사용·False 아닌 값·접속 부품 가져오기' 세 가지가 따로 울리고(훑는 네 곳·하위 폴더 모두) 정상 나무는 조용한지(집계 `frame_scan`·`frame_callers`·③ `NETWORK_IMPORT`),
+      D-1112 ⑦ ㉣ 이 '못 본다' 고 적은 꼴(주입된 client·스위치를 돌려 정하는 꼴·목록 밖 가져오기·계산한 이름 …)이 정말 조용한지(알려진 한계 표본 — 경보를 넓히면 그 문장도 함께 고치게 한다) 본다. 옛 문장 걸이(`NO_ROAD_OLD`)는 철자 변형('켜기 전까지는 …'·'앱에서 …')도 건다.
 """
 import ast
+import contextlib
 import hashlib
 import re
+import tempfile
 import unicodedata
 import unittest
 from functools import lru_cache
@@ -43,7 +56,7 @@ REVOKED = (
 )
 # 이 길의 옛 표현만 — 다른 문서 전체에서도 없어야 하는 말(다른 기능이 쓸 수 있는 흔한 말은 넣지 않는다 — 그런 말은 위 REVOKED 로 새로 쓴 글에서만 본다)
 REVOKED_ANYWHERE = ("자동으로 요청서", "요청서를 자동으로", "AI 로 보완하기")
-# 접속 이름은 새 문서에 없어야 한다(이 길은 접속이 없고, 직접 호출은 별도 확인 072 의 몫이다)
+# 스위치 이름·접속 호스트는 이 묶음의 새 문서에 없어야 한다(이 묶음의 길은 복사 방식이라 접속이 없고 직접 호출은 별도 확인 072 의 몫이다 — 접속 틀이 꺼진 채 있다는 사실을 말하는 FRAME_SENTENCE 만 접속 용도 이름 `ai_assist` 를 쓴다)
 NET_NAMES = ("NET_AI_ASSIST", "generativelanguage")
 
 # 방향 문장만 고친 다른 문서 넷 — 문서 전체가 아니라 'AI 글쓰기 길' 말이 든 줄(길 줄)만 본다(다른 갈래가 같은 문서에 접속 이름 같은 말을 적을 수 있다)
@@ -133,6 +146,12 @@ PHRASE_PINS = (
     ("D-1109", "⑦", "저장 확인창에 '저장하면 되돌릴 수 없어요' 안내를 넣는다"),
 )
 
+# 접속 틀(AI-2a)이 앱에 들어온 뒤의 한 문장(12f) — '켜기 전에는 앱에 그 길이 없다·없다' 를 대신한다: 켜기 전에는 앱이 AI 에게 부탁하는 일이 없다(접속 틀은 꺼진 채 이미 있되 그것을 부르는 코드·화면이 없다).
+# AI_REQUEST 1절 끝 줄·9절 끝 줄과 ARCHITECTURE §7 이 이 문장을 그대로 싣고, 확정 행 D-1100 ⑨·D-1109 ④ 는 글자를 고치지 않은 채 D-1110 ⑧ 이 덮는다(맨 아래 ConnectionFrameDocsTest)
+NO_ASKING = "켜기 전에는 앱이 AI 에게 부탁하는 일이 없다"
+FRAME_FACT = "접속 틀(`ai_assist`)은 꺼진 채 이미 있고(D-1110) 그것을 부르는 코드·화면은 없다"
+FRAME_SENTENCE = NO_ASKING + " — " + FRAME_FACT
+
 # 사용자에게 약속하는 흐름 — AI_REQUEST.md 1절의 비어 있지 않은 줄 전부(닫힌 목록: 줄이 끼어들거나 바뀌면 빨강)
 REQUEST_SECTION_ONE = (
     "1. 초안 글 바로 아래 `AI 자동 보완` 체크박스를 켠다(처음에는 해제, 켠 상태는 저장 — D-1109). 켜면 곧바로 체크박스 아래에 `프롬프트` 칸과 `보완하기` 단추가 보인다. **체크를 켠 것만으로 앱이 요청서를 준비하거나 무언가를 부탁하는 일은 없다.**",
@@ -146,12 +165,13 @@ REQUEST_SECTION_ONE = (
     "- **요청서를 준비하거나 AI 에게 부탁하는 시점은 `보완하기` 와 `추가 보완` 을 누를 때뿐이다.** 초안이 만들어지거나 바뀌었다는 이유로 저절로 준비하는 일은 없다(운영자 정정 2026-12-03, 이슈 #324).",
     "- **얻는 것**: 새 접속·새 키·새 스위치가 없고, 사용자가 쓰는 어떤 AI 든(무료 채팅 창 포함) 쓸 수 있다. 한도와 약관은 그 서비스의 몫이다.",
     "- **잃는 것**: 앱 밖 창을 오가는 수고(요청서를 복사해 가고 답을 붙여 넣어 오는 일), AI 가 답의 형식을 지킬지 모른다는 점(형식이 틀릴 수 있다), 앱이 쓰는 AI 의 한도와 비용을 알 수 없다는 점, 복사한 순간부터 내용이 앱 밖에 있다는 점(그래서 보내기 전 점검은 복사하기 전에도 돈다).",
-    "- 앱이 AI 에게 직접 인터넷으로 부탁하는 길(직접 호출)은 이 문서의 흐름이 아니다. 그 길은 별도 확인 072(이슈 #323)가 다루고, 만들고 시험하는 데까지만 승인됐으며 스위치는 꺼진 채다 — 켜기는 새 번호로 따로 묻고 켜기 전에는 앱에 그 길이 없다.",
+    "- 앱이 AI 에게 직접 인터넷으로 부탁하는 길(직접 호출)은 이 문서의 흐름이 아니다. 그 길은 별도 확인 072(이슈 #323)가 다루고, 만들고 시험하는 데까지만 승인됐으며 스위치는 꺼진 채다 — 켜기는 새 번호로 따로 묻고 " + FRAME_SENTENCE + ".",
 )
 REQUEST_TERMS_LINE = "- 복사한 순간부터 내용은 앱 밖에 있다. 무료 AI 서비스는 보낸 내용을 서비스 개선에 쓰거나 사람이 읽을 수 있다 — 이 사실을 접힘 밖 `복사` 단추 옆에 항상 안내하고, 글 문장과 개인 정보를 넣지 않게 설계했다."
 REQUEST_UNDO_START = "- **되돌리기**: `AI 반영 전으로` 는 화면이 열려 있고 저장하기 전까지만 확실하다(메모리 사본"
 REQUEST_SAVE_CONFIRM = '저장 확인창: "저장하면 AI 반영 전으로 되돌릴 수 없어요."'
-ARCH_072_LIMIT = "이 승인(확인 071)에는 앱이 AI 에게 직접 인터넷으로 부탁하는 길이 들어 있지 않다 — 그 길은 별도 확인 072 가 다루며 켜기 전에는 앱에 없다."
+ARCH_072_LIMIT = "이 승인(확인 071)에는 앱이 AI 에게 직접 인터넷으로 부탁하는 길이 들어 있지 않다 — 그 길은 별도 확인 072 가 다루며 " + FRAME_SENTENCE + "."
+REQUEST_FAILURE_LINE = "앱이 AI 에 직접 접속하는 길(별도 확인 072)의 실패 문장(키 없음·한도 소진·일시 오류·인터넷 없음)은 그 길을 만드는 구현 갈래 AI-2 가 따로 정한다 — " + FRAME_SENTENCE + "."
 ARCH_SANITISE = "요청서에는 정해 둔 재료만 넣고(보내기 전 점검이 걸리면 요청서를 만들지 않는다 — D-1102·D-1105) **게시 전 글 문장은 어떤 경우에도 넣지 않는다.**"
 ARCH_CORRECTION = (
     "출력은 '보조 의견(미검증)'(다섯째 용도는 '제안(미검증)')으로 표시하고 **결정·승인·게시에는 쓰지 않는다** — "
@@ -168,7 +188,7 @@ ANTONYMS = (
     (r"저장한 뒤에도 (?:되돌릴 수 있|언제든)", "저장한 뒤의 되돌리기는 확인하지 못했다(D-1109 ⑦)"),
     (r"저장해도 .{0,12}되돌릴 수 있", "저장하면 되돌릴 수 없다고 안내한다(AI_REQUEST 9절)"),
     (r"자동 전환(?:한다|된다|합니다|해요)", "한도가 끝나면 자동으로 다른 AI 로 바꾸는 구조는 만들지 않는다(D-15)"),
-    (r"켜져 있다|이미 켜진|이미 켜져|지금 켜져", "켜기 전에는 앱에 직접 호출 길이 없다(별도 확인 072)"),
+    (r"켜져 있다|이미 켜진|이미 켜져|지금 켜져", "켜기 전에는 앱이 AI 에게 부탁하는 일이 없다(별도 확인 072)"),
     (r"함께 만들어 둔", "요청서는 `보완하기` 를 누를 때만 만든다(D-1109)"),
 )
 
@@ -282,9 +302,35 @@ def first_paragraph(text):
     return "\n".join(block)
 
 
-def clauses(text):
-    """글을 절로 가른다 — 마침표 뒤 공백·번호 표(①…)·줄바꿈에서 자른다."""
-    return [part.strip() for part in re.split(r"(?<=[.!?])\s+|\s+(?=[①-⑪]\s)|\n", text) if part and part.strip()]
+def clauses(text, cells=True):
+    """글을 절로 가른다 — 마침표 뒤 공백·번호 표(①…)·표 칸 경계(` | `)·줄바꿈에서 자른다. 표 칸 경계를 자르지 않으면 한 칸의 거짓 약속이 같은 줄 다른 칸의 '없다' 에 가려진다.
+    `cells=False` 면 표 칸 경계에서는 자르지 않는다 — 앞 칸의 말과 뒤 칸의 말을 이어 읽어야 하는 점검이 쓴다(`clause_views`; 12d 가 칸을 자르게 한 뒤 그 점검들이 칸을 가로지르는 말을 못 봤다)."""
+    split = r"(?<=[.!?])\s+|\s+(?=[①-⑪]\s)|" + (r"\s+\|\s+|" if cells else "") + r"\n"
+    return [part.strip() for part in re.split(split, text) if part and part.strip()]
+
+
+def clause_views(text):
+    """같은 글의 두 가지 읽기 — 칸마다 자른 절(한 칸의 말이 다른 칸의 부정·허용 말에 가려지지 않는다)과 칸을 자르지 않은 절(칸을 가로지르는 말을 본다). 금지하는 말 둘이 한 절에 든 것을 찾는 점검은 둘 다에서 찾는다."""
+    return clauses(text) + clauses(text, cells=False)
+
+
+def proximity_without_negation(text):
+    """'AI' 가까이(30자 안) '알아서·저절로·곧바로·직후·즉시' 가 들었는데 부정(않·없·못·아니·금지)이 같은 절에 없는 절 — 표 칸을 가로지르는 것까지."""
+    return [clause for clause in clause_views(text) if PROXIMITY.search(clause) and not NEGATION.search(clause)]
+
+
+def direct_call_on_clauses(text):
+    """'직접 호출' 이 든 절이 '켜진 채·나간다' 같은 말도 담은 것 — 표 칸을 가로지르는 것까지."""
+    return [clause for clause in clause_views(text) if "직접 호출" in clause and AFFIRMATIVE_ON.search(clause)]
+
+
+def prompt_limits(text):
+    """'프롬프트' 와 같은 절에 적힌 글자 수 한도(`300자까지·300자 이하`) — 칸마다 자른 절과 칸을 자르지 않은 절 둘 다에서 찾아 합친다: 표 한 줄의 앞 칸 '프롬프트' 와 뒤 칸 숫자를 잇고(12f) 어느 한 갈래만 쓰면 빨개진다(12g — 병용)."""
+    limits = set()
+    for clause in clause_views(text):
+        if "프롬프트" in clause:
+            limits.update(re.findall(r"(\d[\d,]*)자(?:까지| 이하|를 넘|을 넘)", clause))
+    return limits
 
 
 @lru_cache(maxsize=None)
@@ -567,9 +613,12 @@ class DecisionRowsTest(unittest.TestCase):
         for number in NEW_IDS:
             self.assertIn("2026-12-03", found[number][:30])
         # D-1110 이후는 다른 갈래(AI-2·AI-3·AI-4)의 번호다 — 이 묶음의 문서가 그 번호를 이미 있는 것처럼 인용하지 않는다.
-        # 예외는 이미 병합돼 행이 있는 번호(D-1116 — 관문 강화 AI-4)뿐이고, 그 행은 정확히 한 번 있어야 인용할 수 있다
+        # 예외는 이미 병합돼 행이 있는 번호뿐이고(아래 `merged` — 이 시험은 번호만 본다: `merged` 의 번호는 어느 자리에서 인용해도 통과하고 막는 것은 `merged` 에 없는 D-1110 이후 번호의 인용이다. 아래 표는 지금 인용하는 자리를 적은 기록이라 시험이 세지 않으며, 번호를 더하면 그 번호를 인용하는 이 묶음의 문서 칸을 여기 적는다), 그 행은 정확히 한 번 있어야 인용할 수 있다.
+        #   D-1116(관문 강화 AI-4): AI_QUALITY.md 3·6·49·51·53·99줄·AI_REQUEST.md 157줄·D-1107 행의 상태 칸(`⑤ 의 … 는 D-1116 ⑦ 이 덮는다`) — AI-4 가 이 묶음의 문서를 사실로 고치며 인용했다.
+        #   D-1110(AI 보조 접속 틀 AI-2a, 12f): `FRAME_SENTENCE` 의 '(D-1110)' — AI_REQUEST.md 1절 끝 줄(22줄)·9절 끝 줄(182줄)·ARCHITECTURE.md §7 다섯째 용도 줄(147줄) 셋 — 과 '… 는 D-1110 ⑧ 이 덮는다' —
+        #   D-1100 행·D-1109 행의 상태 칸 둘 — 모두 다섯 칸이다(적을 때 센 값 — 시험은 자리를 세지 않으므로 칸이 늘어도 빨개지지 않는다, 이 기록만 고친다). D-1111·D-1112 는 이 묶음의 글이 인용하지 않으므로 더하지 않는다(D-1110 ⑧ 은 인용하지만 D-1110 행은 이 묶음의 글이 아니다).
         later = re.compile(r"D-11(1\d)\b")
-        merged = {"D-1116": "관문 강화(AI-4)"}
+        merged = {"D-1116": "관문 강화(AI-4)", "D-1110": "AI 보조 접속 틀(AI-2a)"}
         _, order = decision_rows()
         for number, lane in merged.items():
             self.assertEqual(order.count(number), 1, f"{number}({lane}) 행이 정확히 한 번 있어야 이 묶음의 문서가 인용할 수 있다")
@@ -729,10 +778,10 @@ class ScreenFlowPinsTest(unittest.TestCase):
                 self.assertLessEqual(set(re.findall(r"최대 (\d+)번", text)), {"3"}, f"{name}: '최대 N번' 이 한 곳만 다르다 — 모든 곳이 같은 숫자여야 한다")
         limits = set()
         for _, text in corpus():
-            for clause in clauses(text):
-                if "프롬프트" in clause:
-                    limits.update(re.findall(r"(\d[\d,]*)자(?:까지| 이하|를 넘|을 넘)", clause))
+            limits |= prompt_limits(text)
         self.assertEqual(limits, {"300"}, "프롬프트 글자 수 한도가 문서마다 같아야 한다")
+        crossing = (prompt_limits("| 프롬프트 | 500자 이하 |"), prompt_limits("| 프롬프트 칸 | 300자까지 |"), prompt_limits("| 제목 | 500자 이하 |"), prompt_limits("| 프롬프트 한도 | 500자까지 |"))                # 표 칸을 가로질러도 앞 칸의 '프롬프트' 와 뒤 칸의 숫자를 잇는다(12f) — 마지막은 안전 검증 S 의 K2 줄 그대로(12g)
+        self.assertEqual(crossing, ({"500"}, {"300"}, set(), {"500"}), "프롬프트 한도 찾기가 표 칸을 가로지르지 못한다 — 앞 칸의 '프롬프트' 와 뒤 칸의 숫자가 다른 절로 갈라졌다(칸마다 자른 절과 자르지 않은 절의 병용이 풀렸다)")
 
     def test_d1109_dropdown_parenthesis_matches_the_quality_table(self):
         table = quality_table()
@@ -828,7 +877,7 @@ class ApprovalLimitsTest(unittest.TestCase):
                 if "직접 호출" in line:
                     with self.subTest(place=name):
                         self.assertIn("072", line, "직접 호출은 별도 확인 072 의 길로만 이름이 나온다")
-                        self.assertTrue(("켜기 전" in line) or ("이 결정이 아니라" in line) or ("이 문서의 흐름이 아니다" in line), "켜기 전에는 앱에 없다·이 흐름이 아니다 를 같이 말한다")
+                        self.assertTrue(("켜기 전" in line) or ("이 결정이 아니라" in line) or ("이 문서의 흐름이 아니다" in line), "켜기 전·이 결정이 아니라·이 문서의 흐름이 아니다 중 하나를 같이 말한다")
 
     def test_a_direct_call_clause_never_says_it_is_on_or_that_it_is_this_flow(self):
         """절 단위 — '직접 호출' 이 든 절 자체가 072·'이 흐름이 아니다' 를 말해야 하고 켜졌다·나간다 같은 말이 없어야 한다(다른 절에 있는 072 로 때우지 못한다)."""
@@ -839,6 +888,9 @@ class ApprovalLimitsTest(unittest.TestCase):
                 with self.subTest(place=name, clause=clause[:50]):
                     self.assertTrue(any(ok in clause for ok in DIRECT_CALL_OK), f"{name}: 직접 호출을 말하는 절이 별도 확인 072·'이 결정이 아니라' 를 같이 말하지 않는다: {clause[:90]}")
                     self.assertIsNone(AFFIRMATIVE_ON.search(clause), f"{name}: 직접 호출이 켜졌다·나간다고 말하는 절이 있다: {clause[:90]}")
+            for clause in direct_call_on_clauses(text):                           # 표 칸을 가로질러 이은 절까지(12f — 칸마다 자른 절만 보면 '| 직접 호출은 별도 확인 072 | 켜진 채 나간다 |' 가 지나갔다)
+                with self.subTest(place=name, clause=clause[:50], view="칸 가로질러"):
+                    self.fail(f"{name}: 직접 호출이 켜졌다·나간다고 말하는 절이 있다(표 칸을 가로질러 이은 절 포함): {clause[:90]}")
 
     def test_chosen_paragraphs_and_outside_trends_are_only_named_as_not_approved(self):
         for name, text in corpus():
@@ -857,13 +909,11 @@ class ApprovalLimitsTest(unittest.TestCase):
                         self.assertIn("어느 승인에도 없", clause, f"{name}: 고른 문단·외부 트렌드를 말하는 절이 '어느 승인에도 없다' 를 같이 말하지 않는다: {clause[:90]}")
 
     def test_no_text_ties_the_ai_to_acting_by_itself_or_at_once(self):
-        """'AI' 가까이(30자 안) '알아서·저절로·곧바로·직후·즉시' 가 든 절은 부정(않·없·못·아니·금지)이 같이 있어야 한다 — 앱이 AI 에 저절로 보낸다는 약속을 막는다."""
+        """'AI' 가까이(30자 안) '알아서·저절로·곧바로·직후·즉시' 가 든 절은 부정(않·없·못·아니·금지)이 같이 있어야 한다 — 앱이 AI 에 저절로 보낸다는 약속을 막는다. 표 칸을 가로지르는 말('| 앱이 AI | 곧바로 보낸다 |')도 본다(12f)."""
         for name, text in scoped_texts():
-            for clause in clauses(text):
-                found = PROXIMITY.search(clause)
-                if found and not NEGATION.search(clause):
-                    with self.subTest(place=name, clause=clause[:50]):
-                        self.fail(f"{name}: 앱이 AI 에게 저절로·곧바로 하는 것처럼 읽히는 절이다(정정 이슈 #324 — 누를 때만 진행한다): {clause[:90]}")
+            for clause in proximity_without_negation(text):
+                with self.subTest(place=name, clause=clause[:50]):
+                    self.fail(f"{name}: 앱이 AI 에게 저절로·곧바로 하는 것처럼 읽히는 절이다(정정 이슈 #324 — 누를 때만 진행한다): {clause[:90]}")
 
     def test_antonyms_of_the_approved_limits_are_nowhere(self):
         for name, text in scoped_texts():
@@ -883,6 +933,14 @@ class ApprovalLimitsTest(unittest.TestCase):
             self.assertIsNone(NEGATION.search(sample), sample)
         for sample in ("초안이 만들어지거나 바뀌었다는 이유로 저절로 준비하는 일은 없다(운영자 정정 2026-12-03, 이슈 #324).", "AI 에 곧바로 보내지 않는다."):
             self.assertTrue(PROXIMITY.search(sample) is None or NEGATION.search(sample) is not None, sample)
+        for sample in ("| 앱이 AI | 곧바로 보낸다 |", "| 초안 생성 직후 | 앱이 알아서 AI 에 보낸다 |", "| AI 가 | 저절로 고친다 | 시험 있음 |", "| AI | 알아서 보낸다 |", "| 앱이 AI 에 곧바로 보낸다 | 문제 없다 |"):                    # 표 칸을 가로지르는 말 — 칸마다 자른 절만으로는 지나가던 틈(12f). 넷째는 안전 검증 S 의 K1 줄 그대로, 다섯째는 반대 틈 — 칸을 자르지 않은 절만 보면 다른 칸의 '없다' 가 가린다(둘의 병용, 12g)
+            self.assertNotEqual(proximity_without_negation(sample), [], sample)
+        for sample in ("| 앱이 AI | 곧바로 보내지 않는다 |", "| AI 에 곧바로 보내지 않는다 | 시험 있음 |", "| 앱이 AI 에 보낸다 | 누를 때만 |"):
+            self.assertEqual(proximity_without_negation(sample), [], sample)
+        for sample in ("| 직접 호출은 별도 확인 072 가 다룬다 | 켜진 채 나간다 |", "| 직접 호출 | 별도 확인 072 | 이번 병합부터 나간다 |"):
+            self.assertNotEqual(direct_call_on_clauses(sample), [], sample)
+        for sample in ("| 직접 호출은 별도 확인 072 가 다룬다 | 꺼진 채다 |", "| 직접 호출 | 별도 확인 072 | 켜기 전에는 없다 |"):
+            self.assertEqual(direct_call_on_clauses(sample), [], sample)
         for sample in ("저장한 뒤에도 언제든 되돌릴 수 있다.", "저장해도 계속 되돌릴 수 있어요.", "한도가 끝나면 다른 AI 로 자동 전환한다.", "지금 이미 켜져 있다.", "초안이 만들어지면 앱이 요청서도 함께 만들어 둔다."):
             self.assertTrue(any(re.search(pattern, sample) for pattern, _ in ANTONYMS), sample)
         for sample in ("한도 소진 시 자동 전환하는 구조(AI Router)를 두지 않는다", "스위치는 꺼진 채다", "저장하기 전까지는 확실히 된다"):
@@ -1417,9 +1475,12 @@ D1107_FIFTH_CONFIRMED = (
 NAVER_PROMISE = "네이버 경로에도 AI 흘림·제목 금칙·구조 관문을 거는 일"                 # ⑤ 가 AI-4 의 일로 적었지만 하지 않은 말 — D-1116 ⑦ 이 같은 글자로 따와 덮는다
 D1116_OVERRIDE_HEAD = "⑦ D-1107 ⑤ 를 덮는다"
 D1116_OVERRIDE_PARTS = (NAVER_PROMISE, "이 갈래가 하지 않았다", "이 행이 덮으며", "새 결정으로 정한다")
+D1107_STATUS_NOTE = "⑤ 의 네이버 경로 약속은 D-1116 ⑦ 이 덮는다"              # D-1107 상태 칸에 붙인 말 — 결정 칸은 고치지 않으므로 읽는 이를 D-1116 으로 보내는 길은 상태 칸에 둔다
 # AI_QUALITY 4절에서 '지금 어디에 있나' 칸이 관문 함수가 표를 건다고 현재형으로 말하는 줄 — (줄 머리, 같은 칸에 붙어 있어야 하는 말)
 QUALITY_GATE_ROWS = (
+    ("| 2 구조 | ", "AI 의 답을 검사하는 관문 함수(`check_ai_reply`)는 구조 중 문단 길이만 본다(긴 문단은 확인 권장). 관문 함수는 아직 어느 화면·흐름에도 연결되지 않았다"),
     ("| 6 AI 흘림 | ", "이 표는 관문 함수(`check_ai_reply`) 안에서만 쓰이고 관문 함수는 어느 화면·흐름에도 연결되지 않았다"),
+    ("| 9 비슷함·중복 | ", "AI 의 답을 검사하는 관문 함수(`check_ai_reply`)는 답 하나만 보고 원래 글·최근 글과 견주지 않으며, 같은 답 안의 되풀이만 확인 권장으로 본다. 관문 함수는 아직 어느 화면·흐름에도 연결되지 않았다"),
     ("| 10 제목 | ", "제목 글에 이 표와 사용자의 `forbidden_phrases` 를 합쳐 건다. 관문 함수는 아직 어느 화면·흐름에도 연결되지 않았다"),
 )
 NUMBER_CONDITION = "요청서에 없던 숫자는 부르는 쪽이 `grounded_numbers`(요청서 재료에 있던 숫자)를 줄 때만 본다"
@@ -1549,11 +1610,12 @@ class Ai4GateFactsTest(unittest.TestCase):
         bad = (
             "관문 함수는 이미 화면에 연결됐다.", "이 함수가 AI 의 답에 적용된다.", "관문이 결과에 적용됐다.", "관문 함수는 흐름에서 쓰인다.",
             "관문 함수는 AI 글쓰기 화면에 연결되어 있다.", "이 함수는 AI 의 답에 적용되어 있다.",
+            "| 관문 함수는 AI 글쓰기 화면에 연결되어 있다 | 이 칸의 시험은 없다 |",      # 표 칸 — 다른 칸의 '없다' 가 같은 줄의 거짓 약속을 가리지 못한다
         )
         good = (
             "관문 함수는 아직 어느 화면·흐름에도 연결되지 않았다.", "연결은 뒤따르는 구현 갈래가 한다.", "AI 의 답에 관문을 건다고 말하는 문장은 연결되기 전까지 계획이다.",
             "(예외는 8절의 관문 함수 하나뿐이다 — 구현·시험됐지만 어느 화면·흐름에도 연결되지 않았다)", "글에 잇는 일은 아직 없다.",
-            "관문 함수는 어느 화면에도 연결되어 있지 않다.",
+            "관문 함수는 어느 화면에도 연결되어 있지 않다.", "| 관문 함수는 어느 화면에도 연결되어 있지 않다 | 이 칸의 시험은 있다 |",
         )
         for text in bad:
             with self.subTest(bad=text):
@@ -1583,10 +1645,14 @@ class Ai4GateFactsTest(unittest.TestCase):
         """확정 행(D-1107)의 결정 칸은 고치지 않는다 — 표 머리 규칙 '바꾸려면 새 행으로 덮는다(지우지 않는다)'. 구현 상황은 상태 칸과 D-1116 ⑦ 이 말하고, ⑤ 는 M160 의 확정 원문 그대로다."""
         self.assertIn("바꾸려면 새 행으로 덮는다(지우지 않는다)", read("docs/DECISIONS.md"))
         self.assertEqual(segment("D-1107", "⑤"), D1107_FIFTH_CONFIRMED, f"docs/DECISIONS.md:{row_line('D-1107')} D-1107 ⑤ 가 확정 원문(M160)과 다르다 — 확정 행의 결정 칸은 고치지 않고 새 행(D-1116 ⑦)이 덮는다. 구현 상황은 상태 칸에만 적는다")
+        promise = D1107_FIFTH_CONFIRMED.split(". ", 1)[1]                      # ⑤ 의 둘째 문장 — 하지 않은 일을 AI-4 의 몫으로 적은 옛 약속(통째)
+        times = read("docs/DECISIONS.md").count(promise)
+        self.assertEqual(times, 1, f"docs/DECISIONS.md: D-1107 ⑤ 의 옛 약속 문장이 {times}번 나온다 — D-1107 ⑤ 안에 정확히 한 번이어야 한다. 다른 칸(D-1116 ⑥ 같은 곳)이 그 문장을 되풀이하면 약속이 다시 생긴 것처럼 읽힌다 — 덮는 말은 NAVER_PROMISE 만 따와 적는다")
 
     def test_d1116_overrides_the_naver_promise_of_d1107_fifth_in_its_own_row(self):
         """⑤ 가 AI-4 의 일로 적은 '네이버 경로에도 … 거는 일' 은 하지 않았다 — D-1116 이 같은 글자로 따와 '이 갈래가 하지 않았다·이 행이 덮으며' 라고 적는다(새 행 번호 없이 그 행 안에서)."""
         self.assertIn(NAVER_PROMISE, segment("D-1107", "⑤"), "D-1107 ⑤ 에서 덮을 말(NAVER_PROMISE)이 사라졌다 — 이 시험의 값도 확정 원문과 맞춘다")
+        self.assertIn(D1107_STATUS_NOTE, status_of(row("D-1107")), f"docs/DECISIONS.md:{row_line('D-1107')} D-1107 상태 칸에 '{D1107_STATUS_NOTE}' 가 없다 — 확정 행의 결정 칸은 고치지 않으므로 읽는 이를 D-1116 ⑦ 로 보내는 말은 상태 칸에 둔다")
         text = row("D-1116")
         where = f"docs/DECISIONS.md:{row_line('D-1116')} D-1116"
         self.assertEqual(read("docs/DECISIONS.md").count(D1116_OVERRIDE_HEAD), 1, f"'{D1116_OVERRIDE_HEAD}' 칸은 D-1116 에 한 번만 있어야 한다 — 확정 행 D-1107 ⑤ 를 새 번호 없이 D-1116 이 덮는다")
@@ -1634,6 +1700,495 @@ class Ai4GateFactsTest(unittest.TestCase):
         for name, source, expected in samples:
             with self.subTest(sample=name):
                 self.assertEqual(number_gate_is_conditional(source), expected, source)
+
+
+# ---- 접속 틀(AI-2a)이 앱에 들어온 뒤의 문서 사실(12f) — '켜기 전에는 앱에 그 길이 없다·없다' 를 사실로 바로잡는다 ----------------------------------------------
+# M160(AI-0)의 확정 행 D-1100 ⑨·D-1109 ④ 와 문서 세 곳(AI_REQUEST 1절 끝 줄·9절 끝 줄, ARCHITECTURE §7)은 '켜기 전에는 앱에 (그·이) 길이 없다·앱에 없다' 고 적었다. AI-2a 가 접속 틀(접속 용도 `ai_assist`·열째 스위치
+# `NET_AI_ASSIST`·Gemini 한도 장부)을 꺼진 채 앱에 더한 뒤에는 그 말이 접속 틀까지 없다는 뜻으로 읽혀 사실이 아니다. 문서 세 곳은 `FRAME_SENTENCE` 로 바로잡고, 확정 행의 결정 칸은 한 글자도 고치지 않은 채 D-1110 ⑧ 이 덮으며
+# (D-1116 ⑦ 이 D-1107 ⑤ 를 덮은 방식), 읽는 이를 D-1110 ⑧ 로 보내는 안내는 두 확정 행의 상태 칸에만 둔다
+NO_ROAD_OLD = re.compile(r"켜기 전(?:에는|엔|까지는|까지)\s*앱(?:에는|에서|에|엔)\s*(?:(?:그|이|직접 호출)\s*)?(?:길이\s*)?없")       # 옛 거짓 문장의 꼴 — 확정 원문 둘과 그것을 덮는 D-1110 ⑧ 밖에는 없어야 한다(WIP13 Q-6: 철자 변형 '켜기 전까지는'·'앱에서' 도 건다)
+OLD_NO_ROAD_D1100 = "켜기 전에는 앱에 이 길이 없다"                                                    # D-1100 ⑨ 의 확정 원문 한 구절 — 덮는 말이 같은 글자로 따와 적는다
+OLD_NO_ROAD_D1109 = "켜기 전에는 앱에 없다"                                                            # D-1109 ④ 의 확정 원문 한 구절
+# 12g 가 D-1110 ⑧·두 확정 행의 상태 칸·ARCHITECTURE §7 에 더한 읽는 법 — 'AI-0 글의 말을 어떻게 읽는가' 만 말하고 확정 행의 결정 칸은 고치지 않는다(S6-2, 후보 X9 와 견줘 12f 에 없던 것)
+COPY_FLOW_READING = "복사 방식의 흐름이 그것들을 새로 쓰지 않는다는 뜻이라 덮지 않고 그대로 읽는다"          # D-1110 ⑧ — 'AI-0 글의 새 접속·새 키·새 스위치 없음' 은 복사 방식 흐름의 말이다
+TIME_SCOPE = "이 행의 시점(구현 갈래 AI-2a)의 사실이다"                                          # D-1110 ⑧ — '그것을 부르는 코드·화면은 없다' 는 이 행이 쓰인 때의 사실이라 AI-2b 가 병합돼도 이 행은 그대로 둔다
+NO_CALLER_QUOTE = "위의 '그것을 부르는 코드·화면은 없다' 는 " + TIME_SCOPE                  # D-1110 ⑧ 의 둘째 자리 — 인용한 말과 시점 한정이 한 문장이다(첫째 자리와 따로 뒤집혀도 잡는다, WIP13 S7-2)
+STATUS_READING = "켜기 전에는 앱이 AI 에게 실제로 부탁하는 일이 없다는 뜻이고 접속 틀은 구현 갈래 AI-2a 가 꺼진 채 앱에 더했다"      # D-1100·D-1109 상태 칸 — 안내가 가리키는 뜻을 상태 칸에서 바로 읽게 한다
+ARCH_COPY_READING = "위의 '새 접속·새 키·새 스위치 없음' 은 복사 방식의 흐름이 그것들을 새로 쓰지 않는다는 뜻이다"      # ARCHITECTURE §7 다섯째 용도 줄 끝
+D1110_OVERRIDE_HEAD = "⑧ D-1100 ⑨ 와 D-1109 ④ 의 '앱에 없다' 를 덮는다"
+# WIP13(S7-2): 옛 단언은 '접속 틀(`ai_assist`)은 꺼진 채 이미 있고' 와 '그것을 부르는 코드·화면은 없다' 를 따로 봐서, 둘째 구절이 ⑧ 에 두 번 있는 탓에 첫 자리만 '있다' 로 뒤집어도 몰랐다 — 한 부분 문자열로 합쳤다(합친 줄은 옛 둘을 모두 포함한다)
+D1110_OVERRIDE_PARTS = (OLD_NO_ROAD_D1100, OLD_NO_ROAD_D1109, "이 행이 덮으며", NO_ASKING, "접속 틀(`ai_assist`)은 꺼진 채 이미 있고(이 행) 그것을 부르는 코드·화면은 없다", "만들고 시험하는 데까지", COPY_FLOW_READING, TIME_SCOPE, NO_CALLER_QUOTE)
+D1100_STATUS_NOTE = "⑨ 의 '켜기 전에는 앱에 이 길이 없다' 는 D-1110 ⑧ 이 덮는다"                     # 두 확정 행의 상태 칸에 붙인 말 — 결정 칸은 고치지 않으므로 읽는 이를 D-1110 ⑧ 로 보내는 길은 상태 칸에 둔다
+D1109_STATUS_NOTE = "④ 의 '켜기 전에는 앱에 없다' 는 D-1110 ⑧ 이 덮는다"
+# WIP13(Q-6): 걸이가 철자 변형('켜기 전까지는 앱에 이 길이 없다'·'켜기 전에는 앱에서 그 길이 없다')을 지나치던 틈을 넓혔다 — 걸려야 하는 꼴과 지나가야 하는 참인 문장을 따로 본다(문서·결정 행 말뭉치의 새 걸림은 0 이었다)
+NO_ROAD_OLD_CAUGHT = (
+    OLD_NO_ROAD_D1100, OLD_NO_ROAD_D1109, "켜기 전엔 앱엔 그 길이 없다", "켜기 전엔 앱에서 직접 호출 길이 없다",
+    "켜기 전까지는 앱에 이 길이 없다", "켜기 전까지 앱에 없다", "켜기 전에는 앱에서 그 길이 없다",
+)
+NO_ROAD_OLD_TRUE = (FRAME_SENTENCE, STATUS_READING, "켜기 전까지는 앱에 접속 틀이 있다", "켜기 전에는 앱에서 접속 틀을 쓴다")
+# 확정 행의 결정 칸(칸 번호 2)의 sha256 — D-1100–D-1109 는 M160(1f88178)이 확정한 글 그대로, D-1116 은 AI-4 가 병합될 때의 글 그대로다. 한 글자도 고치지 않는다(표 머리 규칙 '바꾸려면 새 행으로 덮는다(지우지 않는다)').
+# D-1116 은 AI-4 갈래의 행이라 그 갈래가 결정 칸을 고치면 이 값도 함께 고친다
+CONFIRMED_DECISION_CELL_SHA256 = {
+    "D-1100": "5bbdff0b7e74c765e88a3caa5dc324f8fdae363412c214a38bb867de3e6f3a03",
+    "D-1101": "e70497119fe040b2e49343ffd6f09d1e17d3132d59d5d84b62b61aac694524da",
+    "D-1102": "c5c4c81f44efd2bf56df5fdee556774848bbd9cd0f6e77d14bcad7211ac8829b",
+    "D-1103": "87681e747de059e0b09e17556028b0d8f775791a3c653c512b3199d634f96df8",
+    "D-1104": "5da8ee31ef448d6286aa301438355574ddb70a9255eb4e00ab750a663b0bedc5",
+    "D-1105": "d48359e1165087246b9cec8c7afb57e8b4295210b68e1b9d141a211ea13f5457",
+    "D-1106": "d7cdf8780378568da169d4efe3dd733aef5a9bbac8a2b2e7413329ea32119522",
+    "D-1107": "4a9c3e2c989ec7c619f3efb253e60cf9c8a6bc176d1f7f2eb2e85e2d58497a3b",
+    "D-1108": "a5a76c4ceadef306e7bb6e1609d5210200ba94755a5b22241eb7f2788f58ba6d",
+    "D-1109": "9ce00e689dccab03ecbb45f5fe611830c90fb71e449275b484de4e4ca3601167",
+    "D-1116": "653e7f69a7175fef3ebad6d00d8bbeb1911889f4d13a4774e6cac071b889a84d",
+}
+# ---- '그 틀을 부르는 코드·화면은 없다' 를 소스에 묶는 경보(12g — 안전 검증 S 의 S6-2 제안) ----------------------------------------------------------------------------------
+# 문서 세 곳(`FRAME_SENTENCE`)은 접속 틀(접속 용도 `ai_assist`·스위치 `NET_AI_ASSIST`)이 꺼진 채 있고 그것을 부르는 코드·화면은 없다고 말한다. 부르는 코드를 만드는 갈래(AI-2b)가 병합되면 그 말이 거짓이 되므로 소스를 훑어
+# 흔적 — ① 접속 틀의 이름을 코드로 쓰는 새 파일 ② `NET_AI_ASSIST` 에 False 가 아닌 값을 정하는 곳 ③ 목록 안 앱 소스가 접속을 여는 부품을 가져옴 — 이 생기면 빨개지게 하고, 그때는 같은 문장 세 곳이 사실대로 고쳐져 있어야 초록이다
+# (문서와 소스를 함께 고치게 하는 경보 — AI-4 의 `NOT_CONNECTED_CLAIMS` 와 같은 방식). 이름은 낱말 `ai_assist` 로 알아보고(네이버 꾸밈 인자 `ai_assisted` 는 다른 낱말이다) 문법 나무로 센다 — 독스트링·주석은 세지 않는다.
+FRAME_WORD = re.compile(r"(?i)(?<![a-z0-9])ai_assist(?![a-z0-9])")
+FRAME_ROOTS = ("src/chanceblog_desktop", "packaging", "scripts", "ocr_addon")                      # 훑는 곳 — 앱 소스·패키징·스크립트·OCR 부속(시험과 vendor 는 아니다)
+FRAME_SWITCH = "NET_AI_ASSIST"
+# 접속 틀의 이름을 코드로 써도 되는 파일 전부(12g 때 소스를 훑어 센 것) — 모두 정의·표·표시이고 AI 를 부르는 코드·화면이 아니다. 안전 검증 S 가 글자로 훑어 든 허용 8곳과 둘이 다르다: `net/client.py` 는 이름을 코드로 쓰지 않아(주석에만
+# 'AI 보조' 가 있다) 넣지 않았고(쓰기 시작하면 빨개진다), 스위치를 정하는 `capabilities.py` 를 더했다. 새 파일이 이름을 쓰면 시험이 빨개진다 — 정의·표·표시만 하는 파일이면 이 목록에 이유와 함께 더하고, 접속 틀을 부르는 코드이면 목록에 더하지 말고 문서 문장(`NO_CALLER_CLAIMS` 의 세 곳)을 사실대로 고친다
+# (그러면 이 시험은 '그 문장이 되살아나면 빨강' 으로 남는다)
+FRAME_FILES = {
+    "src/chanceblog_desktop/capabilities.py": "스위치 `NET_AI_ASSIST`(False)·읽는 함수·관문(`require_net`)의 용도 표",
+    "src/chanceblog_desktop/net/endpoints.py": "접속 용도 표의 한 줄(호스트 한 곳·길 하나·한도)과 그 상수",
+    "src/chanceblog_desktop/service/connections.py": "키를 보관하고 한도를 세는 용도 한 줄(`Purpose`)",
+    "src/chanceblog_desktop/ui/core/open_state.py": "'열린 스위치' 카드가 스위치 상태를 읽어 보여 준다(읽기만 한다)",
+    "src/chanceblog_desktop/ui/core/services.py": "키 연결 화면의 용도·제공자 표(키를 보관·표시하는 등록부)",
+    "src/chanceblog_desktop/ui/core/text.py": "화면 글(용도 설명·열린 스위치 이름)",
+    "packaging/pkgcommon.py": "릴리스 검사가 스위치 이름 열 개를 아는 목록(`GATE_CONSTANTS`)",
+    "scripts/ui_capture.py": "화면 사진 찍기 스크립트의 가짜 키·가짜 사용량(화면에 보이는 모양)",
+}
+# '그것을 부르는 코드·화면은 없다' 고 때를 가리지 않고(현재형으로) 말하는 문장 — 부르는 흔적이 소스에 생기면 거짓이 된다(글자 그대로). D-1110 ⑧ 과 D-1112 ③ 은 '이 행의 시점·이 갈래에는' 으로 한정돼 있어 여기에 없다
+NO_CALLER_CLAIMS = (
+    ("docs/AI_REQUEST.md", "켜기는 새 번호로 따로 묻고 " + FRAME_SENTENCE),
+    ("docs/AI_REQUEST.md", "구현 갈래 AI-2 가 따로 정한다 — " + FRAME_SENTENCE),
+    ("docs/ARCHITECTURE.md", "그 길은 별도 확인 072 가 다루며 " + FRAME_SENTENCE),
+)
+# 찾는 함수가 소리 없이 죽지 않게 — 걸려야 하는 소스와 지나가야 하는 소스(시험이 먼저 본다)
+FRAME_MENTION_HITS = (
+    'purpose = "ai_assist"\n',
+    'client.request("ai_assist", body)\n',
+    "from .capabilities import NET_AI_ASSIST\n",
+    "from . import ai_assist\n",
+    "from .service.ai_assist import ask\n",
+    "import chanceblog_desktop.service.ai_assist as helper\n",
+    "if capabilities.net_ai_assist_enabled():\n    pass\n",
+    "def ask_ai_assist():\n    return 1\n",
+    "request(purpose=AI_ASSIST_PURPOSE)\n",
+    "request(ai_assist=1)\n",
+    "value = getattr(module, 'ai_assist')\n",
+    "url = f'{host}/ai_assist'\n",
+    "def run(ai_assist=None):\n    return 1\n",
+    "async def ask_ai_assist():\n    return 1\n",
+    "class ai_assist_gate:\n    value = 1\n",
+)
+FRAME_MENTION_MISSES = (
+    '"""ai_assist 를 설명하는 독스트링."""\nvalue = 1\n',
+    "def f():\n    '''ai_assist 설명'''\n    return 1\n",
+    "class A:\n    '''NET_AI_ASSIST'''\n    value = 1\n",
+    "# ai_assist 주석\nvalue = 1\n",
+    "value = x  # NET_AI_ASSIST 가 주석으로만 든다\n",
+    "build(ai_assisted=options.ai_assisted)\n",
+    "ai_assisted = True\nai_assistance = 2\n",
+    "label = 'AI 보조(선택)'\n",
+    "myai_assist = 1\n",
+)
+# `NET_AI_ASSIST` 에 False 가 아닌 값을 정하는(또는 값을 알 수 없게 정하는) 소스 / 정직한 소스
+SWITCH_NON_FALSE = (
+    "NET_AI_ASSIST = True\n",
+    "NET_AI_ASSIST = bool(1)\n",
+    "NET_AI_ASSIST: bool = True\n",
+    "NET_AI_ASSIST |= True\n",
+    "capabilities.NET_AI_ASSIST = True\n",
+    "setattr(capabilities, 'NET_AI_ASSIST', True)\n",
+    "globals()['NET_AI_ASSIST'] = True\n",
+    "vars(capabilities)['NET_AI_ASSIST'] = flag\n",
+    "def f():\n    global NET_AI_ASSIST\n    NET_AI_ASSIST = False\n",
+    "(NET_AI_ASSIST := True)\n",
+    "NET_AI_ASSIST, other = True, 1\n",
+    "update(NET_AI_ASSIST=True)\n",
+    "for NET_AI_ASSIST in (True,):\n    pass\n",
+    "with opened() as NET_AI_ASSIST:\n    pass\n",
+    "import something as NET_AI_ASSIST\n",
+    "capabilities.NET_AI_ASSIST += 1\n",
+    "capabilities.NET_AI_ASSIST, other = True, 1\n",
+    "*capabilities.NET_AI_ASSIST, other = (1, 2)\n",
+)
+SWITCH_FINE = (
+    "NET_AI_ASSIST = False\n",
+    "NET_AI_ASSIST: bool = False  # 꺼진 채\n",
+    "if NET_AI_ASSIST is True:\n    pass\n",
+    "value = capabilities.NET_AI_ASSIST\n",
+    "setattr(capabilities, 'NET_AI_ASSIST', False)\n",
+    "NET_AI_ASSISTED = True\n",
+    '"""NET_AI_ASSIST = True 는 독스트링."""\nvalue = 1\n',
+    "# NET_AI_ASSIST = True\nvalue = 1\n",
+    "SWITCH_NAMES = ('EXTERNAL_WRITE', 'NET_AI_ASSIST')\n",
+    "def net_ai_assist_enabled():\n    return NET_AI_ASSIST is True\n",
+    "(NET_AI_ASSIST := False)\n",
+)
+# 접속을 여는 부품 — 목록의 앱 소스가 이것을 가져오면 부르는 코드가 생긴 것이다(`urllib.parse` 는 주소를 만들 뿐이라 센 것이 아니다)
+NETWORK_IMPORT = re.compile(r"(?:^|\.)(?:socket|ssl|http|subprocess|webbrowser|client|NetClient)(?:\.|$)|(?:^|\.)urllib\.request(?:\.|$)")
+
+
+def sha256_of(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def decision_cell(number):
+    """행의 결정 칸(칸 번호 2) — 상태 칸이 아니다."""
+    return row(number).split(" | ")[2]
+
+
+def imported_names(source):
+    """소스가 가져오는 모듈·이름을 점으로 이어 낸 목록 — `import a.b` 는 'a.b', `from a import b` 는 'a.b', `from .a import b` 는 '.a.b'."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found += [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            base = "." * node.level + (node.module or "")
+            found += [(base + "." + alias.name) if base and not base.endswith(".") else base + alias.name for alias in node.names]
+    return found
+
+
+def frame_mentions(source):
+    """소스에서 접속 틀(`ai_assist`)의 이름을 코드로 쓰는 자리 — [(줄, 종류)]. 파이썬 문법 나무로 본다: 이름·속성·키워드 인자·정의 이름·가져오기·독스트링이 아닌 문자열 상수가 낱말 `ai_assist` 를 담으면 센다
+    (`NET_AI_ASSIST`·`net_ai_assist_enabled`·`KIND_AI_ASSIST`·`purpose_ai_assist` 도 그 낱말이 든다). 독스트링·주석과 `ai_assisted` 같은 다른 낱말은 세지 않는다.
+    알려진 한계 — 정적 훑기라 계산해 만든 이름(문자열 더하기·조각 이어 붙이기)은 못 본다."""
+    tree = ast.parse(source)
+    skipped = _docstring_ids(tree)
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            texts = (node.id,)
+        elif isinstance(node, ast.Attribute):
+            texts = (node.attr,)
+        elif isinstance(node, (ast.keyword, ast.arg)):
+            texts = (node.arg or "",)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            texts = (node.name,)
+        elif isinstance(node, ast.alias):
+            texts = (node.name, node.asname or "")
+        elif isinstance(node, ast.ImportFrom):
+            texts = (node.module or "",)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skipped:
+            texts = (node.value,)
+        else:
+            continue
+        if any(FRAME_WORD.search(text) for text in texts):
+            found.add((getattr(node, "lineno", 0), type(node).__name__))
+    return sorted(found)
+
+
+def switch_assignments(source, name=FRAME_SWITCH):
+    """소스에서 스위치 `name` 에 값을 정하는 자리 — [(줄, 값이 글자 그대로 `False` 인가)]. 대입·주석 달린 대입·덧붙여 대입·`:=`·`global`·`setattr(…, '이름', 값)`·`globals()['이름'] = 값`·`호출(이름=값)`·
+    `for`·`with`·`import … as` 의 대상으로 쓰는 것까지 센다 — `False` 가 아닌 값을 정하는 곳은 스위치를 켜는 길이다. 읽는 자리(`NET_AI_ASSIST is True`)와 이름 목록·독스트링·주석은 세지 않는다."""
+    tree = ast.parse(source)
+
+    def is_false(value):
+        return isinstance(value, ast.Constant) and value.value is False
+
+    def names_it(target):
+        if isinstance(target, ast.Name):
+            return target.id == name
+        if isinstance(target, ast.Attribute):
+            return target.attr == name
+        if isinstance(target, ast.Subscript):
+            return isinstance(target.slice, ast.Constant) and target.slice.value == name
+        if isinstance(target, (ast.Tuple, ast.List)):
+            return any(names_it(item) for item in target.elts)
+        if isinstance(target, ast.Starred):
+            return names_it(target.value)
+        return False
+
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if names_it(target):
+                    found.append((node.lineno, is_false(node.value) and isinstance(target, (ast.Name, ast.Attribute, ast.Subscript))))
+        elif isinstance(node, ast.AnnAssign):
+            if node.value is not None and names_it(node.target):
+                found.append((node.lineno, is_false(node.value)))
+        elif isinstance(node, ast.AugAssign):
+            if names_it(node.target):
+                found.append((node.lineno, False))
+        elif isinstance(node, ast.NamedExpr):
+            if names_it(node.target):
+                found.append((node.lineno, is_false(node.value)))
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            if name in node.names:
+                found.append((node.lineno, False))
+        elif isinstance(node, ast.alias):
+            if node.asname == name:
+                found.append((getattr(node, "lineno", 0), False))
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id == "setattr" and len(node.args) >= 3 and isinstance(node.args[1], ast.Constant) and node.args[1].value == name:
+                found.append((node.lineno, is_false(node.args[2])))
+            for keyword in node.keywords:
+                if keyword.arg == name:
+                    found.append((node.lineno, is_false(keyword.value)))
+    covered = {line for line, _ in found}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node.id == name and node.lineno not in covered:
+            found.append((node.lineno, False))                      # `for`·`with` 의 대상 같은 위에서 못 센 자리 — 값을 알 수 없으니 켜는 길로 본다
+    return sorted(found)
+
+
+@lru_cache(maxsize=None)
+def frame_scan(root=ROOT):
+    """앱 소스·패키징·스크립트·OCR 부속(`FRAME_ROOTS`)을 훑는다 — ({경로: [(줄, 종류)]}, [(경로, 줄)]). 앞은 접속 틀의 이름을 코드로 쓰는 파일, 뒤는 `NET_AI_ASSIST` 에 False 가 아닌 값을 정하는 곳이다(경로는 뿌리 기준 — 기본 뿌리는 이 저장소다. 시험이 임시 폴더의 합성 나무를 넣어 이 훑기 자신이 소리 없이 죽지 않는지 본다, WIP13 Q-1)."""
+    users, bad = {}, []
+    for part in FRAME_ROOTS:
+        base = root / part
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*.py")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            rel = path.relative_to(root).as_posix()
+            if FRAME_WORD.search(text):
+                hits = frame_mentions(text)
+                if hits:
+                    users[rel] = hits
+            if FRAME_SWITCH in text:
+                bad += [(rel, line) for line, ok in switch_assignments(text) if not ok]
+    return users, bad
+
+
+def frame_callers(root=ROOT):
+    """부르는 코드의 흔적 — 고칠 글에 그대로 쓸 풀이의 묶음(흔적이 없으면 빈 묶음). 뿌리 `root` 의 기본값은 이 저장소다(WIP13 Q-1 — 합성 나무로 세 가지 흔적이 따로 울리는지 본다)."""
+    users, bad = frame_scan(root)
+    found = [f"{rel}:{hits[0][0]} 이(가) 접속 틀의 이름을 코드로 쓴다(허용 목록 밖)" for rel, hits in sorted(users.items()) if rel not in FRAME_FILES]
+    found += [f"{rel}:{line} 이(가) `{FRAME_SWITCH}` 에 False 가 아닌 값을 정한다" for rel, line in sorted(bad)]
+    for rel in sorted(FRAME_FILES):
+        if rel.startswith("src/"):
+            found += [f"{rel} 이(가) 접속을 여는 부품 `{name}` 을 가져온다" for name in imported_names((root / rel).read_text(encoding="utf-8")) if NETWORK_IMPORT.search(name)]
+    return tuple(found)
+
+
+# ---- 경보 자신의 시험(WIP13 Q-1·Q-3) — 임시 폴더의 합성 나무 ----------------------------------------------------------------------------------------------------------
+# 경보의 집계(`frame_scan`·`frame_callers`)와 ③ 가져오기 검사(`NETWORK_IMPORT`·`imported_names`)는 부르는 코드가 없는 이 나무 한 곳만 보면 한 가지씩 꺼도 초록이다 — 부르는 코드를 만드는 갈래(AI-2b)가 병합되는 날 이미 꺼져 있었을 수 있다
+# (시험 Q 의 변이 FC1·FC2·FC3·FC4·FC5·FC7·FC8·FC9·FC12 가 모두 초록으로 살았다). 그래서 시스템 임시 폴더에 합성 나무를 만들어(허용 목록의 파일 여덟 곳은 얌전한 한 줄로 모두 두고 표본만 덮어쓴다) 세 가지 흔적이 따로 울리는지 보고,
+# D-1112 ⑦ ㉣ 이 '못 본다' 고 적은 꼴이 정말 조용한지 본다. `frame_scan`·`frame_callers` 의 뿌리 인자 기본값은 이 저장소 그대로라 이 나무를 보는 시험은 달라지지 않는다.
+FRAME_QUIET = "VALUE = 1\n"                                                          # 얌전한 소스 — 낱말도 스위치도 접속 부품도 없다
+FRAME_SPOKEN = "purpose = ask_ai_assist()\n"                                         # 접속 틀의 이름을 코드로 쓴 소스(허용 목록 밖이면 울린다)
+ALLOWED_APP = "src/chanceblog_desktop/capabilities.py"                               # 허용 목록의 앱 소스 하나 — ③ 가져오기 검사의 대상이다
+ALLOWED_NOT_APP = ("packaging/pkgcommon.py", "scripts/ui_capture.py")                # 허용 목록의 앱 소스가 아닌 둘 — ③ 검사의 대상이 아니다(알려진 한계)
+NEW_CALLER_FILES = (                                                                 # 목록 밖 새 파일 — 훑는 네 곳마다 하나와 깊은 하위 폴더 하나
+    "src/chanceblog_desktop/zz_new_caller.py", "src/chanceblog_desktop/deeper/than/zz_new_caller.py", "packaging/zz_new_caller.py", "scripts/zz_new_caller.py", "ocr_addon/zz_new_caller.py",
+)
+NEW_CALLER_SOURCES = (                                                               # (이름, 소스) — 이름을 글자 상수로 쓴 우회: 허용 목록 밖 파일에서는 이름 사용으로 걸린다(허용 파일 안에서는 못 본다 — D-1112 ⑦ ㉣)
+    ("`exec` 의 글자 상수", 'exec("NET_AI_ASSIST = True")\n'),
+    ("`__dict__.update` 의 글자 키", 'import sys\nsys.modules[__name__].__dict__.update({"NET_AI_ASSIST": True})\n'),
+)
+FRAME_TREE_FINE = {                                                                  # 정상 나무 — 이름은 허용 파일에서만 코드로 쓰이고 스위치는 False 이며 접속 부품은 없다
+    ALLOWED_APP: "NET_AI_ASSIST = False\nimport urllib.parse\nfrom . import net\n",
+    "src/chanceblog_desktop/net/endpoints.py": 'PURPOSES = {"ai_assist": 1}\n',
+    "src/chanceblog_desktop/zz_quiet.py": '"""ai_assist 는 독스트링에만 있다."""\n# NET_AI_ASSIST 는 주석에만 있다\nai_assisted = True\n',
+    "tests/zz_outside_the_roots.py": "ai_assist = 1\n",
+}
+NETWORK_IMPORT_SAMPLES = (                                                           # (소스, 알려야 할 이름) — 허용 앱 소스가 접속을 여는 부품을 가져오는 모양, `NETWORK_IMPORT` 의 이름 하나씩
+    ("import socket\n", "socket"), ("import ssl\n", "ssl"), ("import http.client\n", "http.client"), ("from http import client\n", "http.client"), ("import http.server\n", "http.server"), ("import subprocess\n", "subprocess"), ("import webbrowser\n", "webbrowser"),
+    ("from . import client\n", ".client"), ("from .wire import NetClient\n", ".wire.NetClient"), ("from .net.client import NetClient\n", ".net.client.NetClient"),
+    ("import urllib.request\n", "urllib.request"), ("from urllib import request\n", "urllib.request"), ("from urllib.request import urlopen\n", "urllib.request.urlopen"),
+)
+FRAME_KINDS = (("이름을 코드로 쓴다", "name"), ("False 가 아닌 값을 정한다", "switch"), ("접속을 여는 부품", "import"))      # 풀이 한 줄이 어느 가지에서 왔는지 — 이름 사용·False 아닌 값·접속 부품 가져오기
+FRAME_BLIND_IN_ALLOWED_APP = (                                                       # (이름, 소스) — 허용 앱 소스 안에 있어도 경보가 못 보는 꼴(D-1112 ⑦ ㉣)
+    # 스위치를 정하는 표본은 낱말 `NET_AI_ASSIST` 를 글자로 담는다 — 안 담으면 훑기의 원문 걸러내기(`FRAME_SWITCH in text`)가 파일을 건너뛰어, 한계가 '대입 훑기가 못 본다' 가 아니라 '걸러내기에서 빠진다' 가 된다
+    ("주입된 client 로 부르는 함수", 'def ask(client, body):\n    return client.request("ai_assist", body)\n'),
+    ("`__dict__.update` 로 스위치를 정함", 'import sys\nsys.modules[__name__].__dict__.update({"NET_AI_ASSIST": True})\n'),
+    ("`exec` 로 스위치를 정함", 'exec("NET_AI_ASSIST = True")\n'),
+    ("이름이 변수인 `setattr` 로 스위치를 정함", "NET_AI_ASSIST = False\n\n\ndef switch_to(module, name):\n    setattr(module, name, True)\n"),
+    ("서드파티 `requests`", "import requests\n"), ("서드파티 `httpx`", "import httpx\n"), ("표준 `asyncio`", "import asyncio\n"), ("표준 `ftplib`", "import ftplib\n"), ("표준 `smtplib`", "import smtplib\n"),
+    ("`import importlib` 뒤 `import_module`", "import importlib\nmodule = importlib.import_module(path)\n"), ("`from importlib import import_module`", "from importlib import import_module\n"),
+    ("`from … import net`", "from . import net\n"), ("`import urllib` 만 하고 `urllib.request.urlopen`", "import urllib\nurllib.request.urlopen(url)\n"), ("별 가져오기", "from .service.writer import *\n"),
+)
+FRAME_BLIND_NEW_FILES = (                                                            # (이름, 경로, 소스) — 허용 목록 밖 새 파일이 써도 경보가 못 보는 꼴
+    ("더하기로 만든 이름", "src/chanceblog_desktop/zz_new.py", 'purpose = "ai_" + "assist"\n'),
+    ("`join` 으로 만든 이름", "src/chanceblog_desktop/zz_new.py", 'purpose = "".join(("ai", "_", "assist"))\n'),
+    ("f 문자열로 나눈 이름", "src/chanceblog_desktop/zz_new.py", 'kind = "assist"\npurpose = f"ai_{kind}"\n'),
+    ("붙은 글자 상수", "src/chanceblog_desktop/zz_new.py", 'purpose = "ai_" "assist"\n'),
+    ("밑줄 없이 붙여 쓴 클래스 이름", "src/chanceblog_desktop/zz_new.py", "class AiAssistClient:\n    pass\n\n\nclient = AiAssistClient()\n"),
+    ("낱말 없이 접속 부품을 쓰는 새 파일", "src/chanceblog_desktop/assist/zz_new.py", "from ..net.client import NetClient\n\nclient = NetClient()\n"),
+    ("`.pyw` 파일", "scripts/zz_new.pyw", "ai_assist = 1\n"),
+    ("훑는 네 곳 밖의 새 폴더", "tools/zz_new.py", "ai_assist = 1\n"),
+    ("시험 폴더", "tests/zz_new.py", "ai_assist = 1\n"),
+)
+
+
+@contextlib.contextmanager
+def frame_tree(files):
+    """임시 폴더(시스템 임시)에 합성 나무를 만들어 그 뿌리를 낸다 — 허용 목록(`FRAME_FILES`)의 파일은 모두 얌전한 한 줄로 만들고 `files`({경로: 소스})가 그 위에 쓴다. 나올 때 폴더를 지우고 훑기의 묵은 결과도 버린다."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as holder:                  # 윈도의 검사 프로그램이 파일을 잡고 있어 지우기가 늦어도 시험이 빨개지지 않게 한다
+        base = Path(holder)
+        for rel, source in {**dict.fromkeys(FRAME_FILES, FRAME_QUIET), **files}.items():
+            path = base / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source, encoding="utf-8")
+        frame_scan.cache_clear()
+        try:
+            yield base
+        finally:
+            frame_scan.cache_clear()
+
+
+def frame_kinds(found):
+    """`frame_callers` 풀이의 묶음이 어느 가지에서 왔는지 — 이름 사용(name)·False 아닌 값(switch)·접속 부품 가져오기(import) 중 풀이마다 하나, 정렬해서."""
+    return sorted(kind for message in found for needle, kind in FRAME_KINDS if needle in message)
+
+
+class ConnectionFrameDocsTest(unittest.TestCase):
+    """접속 틀(AI-2a)이 앱에 들어온 뒤 — M160(AI-0)이 적은 '켜기 전에는 앱에 그 길이 없다·없다' 는 접속 틀까지 없다는 말로 읽혀 사실이 아니게 됐다(12f). 문서 문장은 사실로 고치고(`FRAME_SENTENCE` 세 곳),
+    확정 행(D-1100 ⑨·D-1109 ④)의 글자는 고치지 않고 D-1110 ⑧ 이 덮으며, 그 말이 가리키는 소스 사실(접속 틀은 꺼진 채 있고 부르는 코드·화면은 없다)을 소스를 읽어 확인한다.
+    접속 틀 자신의 사실 — 접속 용도 표의 한 줄·요청 바이트·스위치가 꺼져 있으면 접속 함수를 하나도 부르지 않음 — 은 tests/test_net_ai_assist_endpoint.py 가 호출해서 본다(여기서는 그 시험이 있는지만 본다). 소스에 접속 틀을 부르는 흔적이 생기는지는 `test_the_no_caller_sentences_hold_exactly_while_no_source_calls_the_connection_frame` 이 본다(12g)."""
+
+    def test_d1110_overrides_the_no_road_sentences_in_its_own_row_and_the_confirmed_decision_cells_stay_byte_for_byte(self):
+        decisions = read("docs/DECISIONS.md")
+        self.assertIn("바꾸려면 새 행으로 덮는다(지우지 않는다)", decisions)
+        for number, digest in CONFIRMED_DECISION_CELL_SHA256.items():
+            with self.subTest(row=number):
+                self.assertEqual(sha256_of(decision_cell(number)), digest, f"docs/DECISIONS.md:{row_line(number)} {number} 의 결정 칸이 확정 원문과 다르다 — 확정 행의 결정 칸은 한 글자도 고치지 않는다. 덮는 말은 새 행(D-1110 ⑧)에 적고 안내는 상태 칸에만 둔다")
+        self.assertIn(OLD_NO_ROAD_D1100, segment("D-1100", "⑨"), "D-1100 ⑨ 에서 덮을 말이 사라졌다 — 확정 원문이라 그대로여야 한다(이 시험의 값도 확정 원문과 맞춘다)")
+        self.assertIn(OLD_NO_ROAD_D1109, segment("D-1109", "④"), "D-1109 ④ 에서 덮을 말이 사라졌다 — 확정 원문이라 그대로여야 한다(이 시험의 값도 확정 원문과 맞춘다)")
+        where = f"docs/DECISIONS.md:{row_line('D-1110')} D-1110"
+        self.assertEqual(decisions.count(D1110_OVERRIDE_HEAD), 1, f"'{D1110_OVERRIDE_HEAD}' 칸은 D-1110 에 한 번만 있어야 한다 — 확정 행 D-1100 ⑨·D-1109 ④ 를 새 번호 없이 D-1110 이 덮는다")
+        decision = decision_cell("D-1110")
+        self.assertIn(D1110_OVERRIDE_HEAD, decision, f"{where}: 덮는 말은 D-1110 의 결정 칸에 있어야 한다 — 확정 행의 결정 칸 안이나 상태 칸이 아니다")
+        piece = decision[decision.index(D1110_OVERRIDE_HEAD):]
+        for part in D1110_OVERRIDE_PARTS:
+            with self.subTest(part=part):
+                self.assertIn(part, piece, f"{where} ⑧: '{part}' 이 없다 — 옛 문장을 같은 글자로 따와 '이 행이 덮으며' 라고 적고 접속 틀은 꺼진 채 있고 부르는 코드·화면은 없다고 말해야 한다")
+        for number, note in (("D-1100", D1100_STATUS_NOTE), ("D-1109", D1109_STATUS_NOTE)):
+            with self.subTest(status=number):
+                self.assertIn(note, status_of(row(number)), f"docs/DECISIONS.md:{row_line(number)} {number} 상태 칸에 '{note}' 가 없다 — 확정 행의 결정 칸은 고치지 않으므로 읽는 이를 D-1110 ⑧ 로 보내는 말은 상태 칸에 둔다")
+                self.assertIn(STATUS_READING, status_of(row(number)), f"docs/DECISIONS.md:{row_line(number)} {number} 상태 칸에 안내가 가리키는 뜻('{STATUS_READING[:26]}…')이 없다 — 덮는다는 말만으로는 읽는 이가 D-1110 ⑧ 까지 가야 뜻을 안다(S6-2)")
+        holders = sorted(number for number, line in decision_rows()[0].items() if NO_ROAD_OLD.search(line))
+        self.assertEqual(holders, ["D-1100", "D-1109", "D-1110"], f"옛 문장의 꼴('켜기 전에는 앱에 …길이 없다·앱에 없다')이 확정 행 둘과 덮는 행(D-1110) 밖에도 있다: {holders} — 접속 틀이 앱에 있으므로 사실이 아니다. FRAME_SENTENCE 꼴로 고친다")
+
+    def test_the_docs_say_the_connection_frame_is_there_but_off_and_nothing_calls_it_and_the_source_agrees(self):
+        request = lines_of("docs/AI_REQUEST.md")
+        assist = section(read("docs/ARCHITECTURE.md"), ASSIST_HEADING)
+        flow_line = next((line for line in request if line.startswith("- 앱이 AI 에게 직접 인터넷으로 부탁하는 길(직접 호출)은 이 문서의 흐름이 아니다.")), "")
+        self.assertIn(FRAME_SENTENCE, flow_line, "docs/AI_REQUEST.md 1절 끝 줄이 접속 틀이 있다는 사실을 말하지 않는다 — '켜기 전에는 앱에 그 길이 없다' 로 되돌리지 않는다(FRAME_SENTENCE)")
+        self.assertEqual(sum(1 for line in request if line == REQUEST_FAILURE_LINE), 1, "docs/AI_REQUEST.md 9절 끝 줄(실패 문장은 AI-2 가 따로 정한다)이 바뀌었다 — 접속 틀이 있다는 사실을 말하는 문장(FRAME_SENTENCE)으로 둔다")
+        self.assertIn(FRAME_SENTENCE, assist, "docs/ARCHITECTURE.md §7 다섯째 용도 줄이 접속 틀이 있다는 사실을 말하지 않는다 — '켜기 전에는 앱에 없다' 로 되돌리지 않는다(FRAME_SENTENCE)")
+        self.assertIn(ARCH_COPY_READING, assist, "docs/ARCHITECTURE.md §7 다섯째 용도 줄이 '새 접속·새 키·새 스위치 없음' 이 복사 방식 흐름의 말이라는 것을 말하지 않는다 — 접속 틀이 있는 줄에서 읽는 이가 두 말을 맞서는 것으로 읽는다(S6-2)")
+        found = []
+        for rel in ["README.md"] + sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / "docs").glob("*.md") if path.name != "DECISIONS.md"):
+            for number, line in enumerate(lines_of(rel), 1):
+                match = NO_ROAD_OLD.search(line)
+                if match:
+                    found.append(f"{rel}:{number} '{match.group(0)}'")
+        self.assertEqual(found, [], f"옛 문장의 꼴이 문서에 있다: {found} — 접속 틀(`ai_assist`)이 꺼진 채 앱에 있으므로 '앱에 없다' 는 사실이 아니다. FRAME_SENTENCE 꼴로 고친다(결정 기록은 위 시험이 행 단위로 본다)")
+        # 소스에 접속 틀을 부르는 흔적(이름을 코드로 쓰는 새 파일·스위치에 False 아닌 값·접속을 여는 부품 가져오기)이 생기는지는 아래 `test_the_no_caller_sentences_hold_exactly_…` 가 본다(12g — 12f 에는 앱 소스 다섯 파일만 셌다)
+        capabilities = ast.parse((SRC / "capabilities.py").read_text(encoding="utf-8"))
+        switch = [node for node in capabilities.body if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "NET_AI_ASSIST" for target in node.targets)]
+        self.assertEqual(len(switch), 1, "capabilities.py 에 `NET_AI_ASSIST` 를 정하는 줄이 정확히 하나여야 한다")
+        self.assertTrue(isinstance(switch[0].value, ast.Constant) and switch[0].value.value is False, "`NET_AI_ASSIST` 가 False 가 아니다 — 문서가 '꺼진 채' 라고 말한다. 켜는 것은 별도 번호의 확인이 먼저다(T3)")
+        endpoints = ast.parse((SRC / "net" / "endpoints.py").read_text(encoding="utf-8"))
+        keys = [key.value for node in ast.walk(endpoints) if isinstance(node, ast.Dict) for key in node.keys if isinstance(key, ast.Constant) and isinstance(key.value, str)]
+        self.assertEqual(keys.count("ai_assist"), 1, "net/endpoints.py 의 접속 용도 표에 `ai_assist` 한 줄이 있어야 한다 — 문서가 '접속 틀은 이미 있다' 고 말한다")
+        probes = read("tests/test_net_ai_assist_endpoint.py")
+        for needle in ("def test_the_switch_ships_off", "def test_the_row_is_exactly_the_pinned_one", "def test_with_the_switch_off_no_connection_function_of_any_kind_is_called"):
+            with self.subTest(probe=needle):
+                self.assertIn(needle, probes, f"접속 틀의 사실(꺼진 채 나감·용도 표 한 줄·꺼져 있으면 접속 함수를 하나도 부르지 않음)을 호출로 본 시험 `{needle}` 이 사라졌다(tests/test_net_ai_assist_endpoint.py)")
+
+    def test_the_no_caller_sentences_hold_exactly_while_no_source_calls_the_connection_frame(self):
+        """S6-2 의 경보 — 문서 세 곳(`NO_CALLER_CLAIMS`)이 '그것을 부르는 코드·화면은 없다' 고 때를 가리지 않고 말하는 것은 소스에 부르는 흔적이 없는 동안만 사실이다. 흔적 — ① `FRAME_FILES`(정의·표·표시) 밖의 파일이 접속 틀의
+        이름을 코드로 씀 ② `NET_AI_ASSIST` 에 False 가 아닌 값을 정함 ③ 목록 안 앱 소스가 접속을 여는 부품을 가져옴 — 이 생기면(AI-2b 병합) 그 문장이 문서에 남아 있는 한 이 시험이 빨개져 고칠 줄을 알려 준다(AI-4 의
+        `test_the_not_connected_sentences_hold_exactly_while_no_source_calls_the_gate` 와 같은 방식 — 흔적이 있으면 문장이 없어야 하고 없으면 있어야 한다). D-1110 ⑧ 과 D-1112 ③ 같은 '이 행의 시점·이 갈래에는' 으로 한정한 말은
+        그대로 둔다. 찾는 함수가 소리 없이 죽지 않게 걸려야 하는 소스와 지나가야 하는 소스를 먼저 본다."""
+        for source in FRAME_MENTION_HITS:
+            with self.subTest(hit=source.splitlines()[0]):
+                self.assertNotEqual(frame_mentions(source), [], source)
+        for source in FRAME_MENTION_MISSES:
+            with self.subTest(miss=source.splitlines()[0]):
+                self.assertEqual(frame_mentions(source), [], source)
+        for source in SWITCH_NON_FALSE:
+            with self.subTest(non_false=source.splitlines()[0]):
+                self.assertNotEqual([line for line, ok in switch_assignments(source) if not ok], [], source)
+        for source in SWITCH_FINE:
+            with self.subTest(fine=source.splitlines()[0]):
+                self.assertEqual([line for line, ok in switch_assignments(source) if not ok], [], source)
+        for rel, reason in FRAME_FILES.items():                     # 허용 목록의 항목 — 이유가 있고 훑는 곳 안의 실제 `*.py` 파일이어야 한다(낡은 항목·이유 없는 항목을 막는다. 이유가 맞는지는 시험이 모른다 — D-1112 ⑦ ㉣)
+            with self.subTest(allowed=rel):
+                self.assertTrue(reason.strip(), f"`FRAME_FILES` 의 '{rel}' 항목에 이유가 없다 — 이름을 코드로 쓰는 까닭(정의·표·표시)을 적는다(D-1112 ⑦ ㉣)")
+                self.assertTrue(rel.endswith(".py") and any(rel.startswith(root + "/") for root in FRAME_ROOTS) and (ROOT / rel).is_file(),
+                                f"`FRAME_FILES` 의 '{rel}' 은 훑는 네 곳(`FRAME_ROOTS`) 안의 실제 `*.py` 파일이 아니다 — 낡은 항목이거나 이 경보가 읽지 않는 곳이다(D-1112 ⑦ ㉣)")
+        pages = [rel for rel, _ in NO_CALLER_CLAIMS]                # WIP13(Q-1, 변이 FC12): 알림이 지키는 문장은 셋 — AI_REQUEST 두 곳·ARCHITECTURE 한 곳. 한 곳이 목록에서 빠지면 그 문장은 흔적이 생겨도 고치라는 알림을 못 받는다
+        self.assertEqual((len(NO_CALLER_CLAIMS), pages.count("docs/AI_REQUEST.md"), pages.count("docs/ARCHITECTURE.md")), (3, 2, 1), "`NO_CALLER_CLAIMS` 는 문장 셋(docs/AI_REQUEST.md 두 곳·docs/ARCHITECTURE.md 한 곳)이어야 한다 — 한 곳이 빠지면 그 문장은 소스에 부르는 흔적이 생겨도 고치라는 알림을 못 받는다")
+        users, _ = frame_scan()
+        for rel in ("src/chanceblog_desktop/capabilities.py", "src/chanceblog_desktop/net/endpoints.py"):
+            self.assertIn(rel, users, f"{rel} 에서 접속 틀의 이름을 하나도 못 찾았다 — 소스 훑기가 죽었거나 이름이 바뀌었다(문서의 '접속 틀은 꺼진 채 이미 있다' 가 가리키는 파일이다)")
+        callers = frame_callers()
+        where = ", ".join(where_to_fix(NO_CALLER_CLAIMS))
+        for rel, needle in NO_CALLER_CLAIMS:
+            with self.subTest(file=rel, sentence=needle[-40:]):
+                present = needle in read(rel)
+                if callers:
+                    self.assertFalse(present, f"{rel}:{claim_line(rel, needle)}: '그것을 부르는 코드·화면은 없다' 고 말하는 문장인데 소스에 부르는 흔적이 있다({'; '.join(callers)}) — 부르는 코드를 만드는 갈래(AI-2b)가 병합됐으면 문장을 사실대로 고치고 "
+                                     f"`FRAME_FILES`·`NO_CALLER_CLAIMS`·`FRAME_SENTENCE` 도 함께 고친다. 이 문장들: {where}")
+                else:
+                    self.assertTrue(present, f"{rel}: 문장 '…{needle[-40:]}' 이 없다 — 부르는 흔적이 소스에 없는 동안 문서는 '그것을 부르는 코드·화면은 없다' 고 말해야 한다(문서를 바꿨다면 `NO_CALLER_CLAIMS` 를 함께 고친다)")
+
+    def test_the_alarm_reports_each_kind_of_trace_on_synthetic_trees_and_stays_quiet_on_a_fine_one(self):
+        """WIP13(Q-1) — 경보의 집계·③ 가져오기 검사는 부르는 코드가 없는 이 나무 한 곳만 보면 한 가지씩 꺼도 초록이라, 임시 폴더의 합성 나무로 직접 본다. 울린 풀이는 파일·줄과 어느 가지에서 왔는지(이름 사용·False 아닌 값·접속 부품 가져오기)까지 맞아야 한다:
+        ⓐ 목록 밖 새 파일이 접속 틀의 이름을 코드로 씀(훑는 네 곳 모두·깊은 하위 폴더) ⓑ 허용 파일이 `NET_AI_ASSIST` 에 False 가 아닌 값을 정함 ⓒ 허용 앱 소스가 접속을 여는 부품을 가져옴(`NETWORK_IMPORT` 의 이름 하나씩)
+        ⓓ 정상 나무는 조용 ⓔ 세 가지가 한꺼번에 있으면 셋이 모두 울림."""
+        self.assertIn(ALLOWED_APP, FRAME_FILES, f"{ALLOWED_APP} 이(가) 허용 목록에 없다 — 이 시험의 표본이 허용 앱 소스로 쓰는 파일이다")
+        with frame_tree(FRAME_TREE_FINE) as tree:                       # ⓓ
+            users, bad = frame_scan(tree)
+            self.assertEqual((sorted(users), bad, frame_callers(tree)), (["src/chanceblog_desktop/capabilities.py", "src/chanceblog_desktop/net/endpoints.py"], [], ()), "정상 합성 나무에서 경보가 울렸거나 이름을 쓰는 허용 파일을 못 찾았다 — 주석·독스트링·`ai_assisted`·훑는 곳 밖 파일은 세지 않는다")
+        for rel in NEW_CALLER_FILES:                                    # ⓐ
+            with self.subTest(trace="name", file=rel), frame_tree({rel: FRAME_SPOKEN}) as tree:
+                found = frame_callers(tree)
+                self.assertEqual(frame_kinds(found), ["name"], f"{rel}: 목록 밖 새 파일이 접속 틀의 이름을 코드로 썼는데 '이름 사용' 풀이 하나가 아니다: {found}")
+                self.assertTrue(found[0].startswith(f"{rel}:1 "), f"{rel}: 풀이가 파일:줄 로 시작하지 않는다: {found}")
+        for label, source in NEW_CALLER_SOURCES:                        # ⓐ — 이름을 글자 상수로 쓴 우회는 허용 목록 밖 파일에서 이름 사용으로 걸린다
+            with self.subTest(trace="name", source=label), frame_tree({NEW_CALLER_FILES[0]: source}) as tree:
+                found = frame_callers(tree)
+                self.assertEqual(frame_kinds(found), ["name"], f"목록 밖 새 파일의 '{label}' 은 이름 사용으로 걸려야 한다: {found}")
+        with self.subTest(trace="switch"), frame_tree({ALLOWED_APP: "NET_AI_ASSIST = True\n"}) as tree:      # ⓑ
+            found = frame_callers(tree)
+            self.assertEqual(frame_kinds(found), ["switch"], f"허용 파일이 `NET_AI_ASSIST = True` 로 정했는데 'False 아닌 값' 풀이 하나가 아니다: {found}")
+            self.assertTrue(found[0].startswith(f"{ALLOWED_APP}:1 "), f"풀이가 파일:줄 로 시작하지 않는다: {found}")
+            self.assertEqual(frame_scan(tree)[1], [(ALLOWED_APP, 1)], "스위치 대입 훑기가 그 대입을 못 찾았다")
+        with self.subTest(trace="switch and name"), frame_tree({"scripts/zz_switch.py": "NET_AI_ASSIST = True\n"}) as tree:      # ⓑ — 허용 목록 밖 파일이면 이름 사용도 함께 울린다
+            found = frame_callers(tree)
+            self.assertEqual(frame_kinds(found), ["name", "switch"], f"허용 밖 파일이 스위치를 켜면 이름 사용과 False 아닌 값 둘 다 울려야 한다: {found}")
+        for source, name in NETWORK_IMPORT_SAMPLES:                     # ⓒ
+            with self.subTest(trace="import", name=name), frame_tree({ALLOWED_APP: source}) as tree:
+                found = frame_callers(tree)
+                self.assertEqual(frame_kinds(found), ["import"], f"허용 앱 소스가 `{name}` 을 가져오는데 '접속 부품 가져오기' 풀이 하나가 아니다: {found}")
+                self.assertTrue(found[0].startswith(f"{ALLOWED_APP} ") and f"`{name}`" in found[0], f"풀이가 파일과 가져온 이름 `{name}` 을 말하지 않는다: {found}")
+        with self.subTest(trace="all three"), frame_tree({NEW_CALLER_FILES[0]: FRAME_SPOKEN, ALLOWED_APP: "NET_AI_ASSIST = True\nimport socket\n"}) as tree:      # ⓔ
+            found = frame_callers(tree)
+            self.assertEqual(frame_kinds(found), ["import", "name", "switch"], f"세 가지 흔적이 한꺼번에 있는데 풀이가 셋이 아니다: {found}")
+
+    def test_the_blind_spots_the_decision_row_lists_for_the_alarm_are_really_blind_spots(self):
+        """WIP13(Q-3) — 알려진 한계(D-1112 ⑦ ㉣ 의 짝): ㉣ 이 '경보가 못 본다' 고 적은 꼴을 합성 나무에 넣어 정말 조용한지 본다. 경보를 넓혀 이 꼴이 울리게 됐다면 이 시험이 빨개져 ㉣ 문장도 함께 고치게 한다(WIP12 의 알려진 한계 시험과 같은 방식)."""
+        for label, source in FRAME_BLIND_IN_ALLOWED_APP:
+            with self.subTest(where="허용 앱 소스 안", sample=label), frame_tree({ALLOWED_APP: source}) as tree:
+                self.assertEqual(frame_callers(tree), (), f"알려진 한계(D-1112 ⑦ ㉣ 의 짝) — 허용 앱 소스 안의 '{label}' 은 경보가 못 본다고 적었는데 울렸다: 경보를 넓혔으면 ㉣ 문장도 함께 고친다")
+        for label, rel, source in FRAME_BLIND_NEW_FILES:
+            with self.subTest(where="목록 밖 새 파일", sample=label), frame_tree({rel: source}) as tree:
+                self.assertEqual(frame_callers(tree), (), f"알려진 한계(D-1112 ⑦ ㉣ 의 짝) — 목록 밖 새 파일({rel})의 '{label}' 은 경보가 못 본다고 적었는데 울렸다: 경보를 넓혔으면 ㉣ 문장도 함께 고친다")
+        for rel in ALLOWED_NOT_APP:
+            with self.subTest(where="허용 비-앱 파일 안의 접속 부품 가져오기", file=rel), frame_tree({rel: "import socket\nimport urllib.request\n"}) as tree:
+                self.assertEqual(frame_callers(tree), (), f"알려진 한계(D-1112 ⑦ ㉣ 의 짝) — 허용 비-앱 파일({rel}) 안의 접속 부품 가져오기는 경보가 못 본다고 적었는데 울렸다: 경보를 넓혔으면 ㉣ 문장도 함께 고친다")
+
+    def test_the_old_sentence_pattern_catches_its_spelling_variants_and_lets_the_true_sentences_pass(self):
+        """WIP13(Q-6) — `NO_ROAD_OLD` 는 옛 거짓 문장의 철자 변형('켜기 전까지는 앱에 …'·'켜기 전에는 앱에서 …')도 건다(시험 Q 의 변이 DO11b·DO12b 가 살았다). 참인 문장(`FRAME_SENTENCE`·상태 칸 풀이 …)은 걸리지 않는다."""
+        for said in NO_ROAD_OLD_CAUGHT:
+            with self.subTest(caught=said):
+                self.assertIsNotNone(NO_ROAD_OLD.search(said), f"옛 문장의 꼴 '{said}' 을 걸이가 못 건다 — 이 철자도 접속 틀이 있는 지금은 사실이 아니다")
+        for said in NO_ROAD_OLD_TRUE:
+            with self.subTest(true=said):
+                self.assertIsNone(NO_ROAD_OLD.search(said), f"참인 문장 '{said}' 을 걸이가 옛 문장으로 건다")
 
 
 if __name__ == "__main__":
