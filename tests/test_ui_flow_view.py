@@ -380,17 +380,6 @@ class NoticePlumbingTest(unittest.TestCase):
             self.assertNotIn("승인할 수 있어요", T["flow_notice_review_blocked"])
             self.assertEqual(fr.claim_key(T["flow_notice_review_blocked"]), "flow_notice_review_blocked")
 
-    def test_a_blocked_review_never_says_approval_is_possible(self):
-        """검토를 마친 알림은 막힘이 있는 결과에서 다른 문장이다(승인할 수 있다고 하지 않는다) — 통과한 결과의 문장은 그대로."""
-        with s.world(*s.WORLDS["open"]):
-            for raw, expected in ((s.RAW_OK, T["post_done_review"]), (s.RAW_BLOCK, T["flow_notice_review_blocked"])):
-                w = s.Walker()
-                w.import_post()
-                w.review(s.PAGES_KEY, raw)
-                self.assertEqual(w.see().view["notice"]["text"], expected)
-            self.assertNotIn("승인할 수 있어요", T["flow_notice_review_blocked"])
-            self.assertEqual(fr.claim_key(T["flow_notice_review_blocked"]), "flow_notice_review_blocked")
-
 
 class BarBehaviourTest(unittest.TestCase):
     def test_editing_shows_one_plain_sentence_and_no_button(self):
