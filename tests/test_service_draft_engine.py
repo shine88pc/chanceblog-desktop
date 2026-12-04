@@ -332,10 +332,11 @@ class SourceRulesTest(unittest.TestCase):
         self.assertFalse({module for module in imported if module and module.split(".")[0] in ("ui", "publish", "render", "assist", "jobs")})
 
     def test_no_ai_client_or_prompt_assembly_exists_in_the_code_so_nothing_can_pass_forbidden_material_to_an_ai(self):
-        """P4e 완료 조건 ⑪·'AI 입력 허용·금지' 점검(운영자 2026-11-09): 이 저장소 코드에는 **AI 호출도 프롬프트를 짜는 곳도 아직 없다**(AI 미연결 — 규칙 기반 초안만). 그래서 AI 에 넘길 수 있는 값이 하나도 없고(허용 목록 밖의 외부 웹페이지 본문·기사·원자료 응답·
-        라이선스 불명 자료·제3자 이미지·개인정보가 넘어갈 길이 없다) 허용·금지 목록과 자동 보류 규칙은 AI 연결 묶음이 프롬프트 조립부와 함께 지켜야 한다. 이 시험은 AI SDK 를 가져오는 곳과 프롬프트를 짜는 함수가 **생기면 실패해서** 그 묶음이 이 점검을 다시 하게 만든다."""
+        """P4e 완료 조건 ⑪·'AI 입력 허용·금지' 점검(운영자 2026-11-09): 이 저장소 코드에는 **AI 를 직접 부르는 코드(SDK·접속)가 아직 없고 프롬프트(요청서)를 짜는 곳은 `assist/request.py` 의 `assemble_prompt` 한 곳뿐이다**(사용자가 복사해 쓰는 AI 에 붙여 넣을 글 — 결정 D-1108·D-1118). 그래서 AI 에 넘어갈 수 있는 값은 그 한 곳의 재료 허용 목록(`MaterialKind` — 글 문단 원문 종류가 없다)에 든 것뿐이고(허용 목록 밖의 외부 웹페이지 본문·기사·원자료 응답·
+        라이선스 불명 자료·제3자 이미지·개인정보가 넘어갈 길이 없다) 허용·금지 목록과 자동 보류 규칙은 AI 연결 묶음이 프롬프트 조립부와 함께 지켜야 한다. 이 시험은 AI SDK 를 가져오는 곳이 생기거나 프롬프트를 짜는 함수가 그 한 곳 밖에 **생기면 실패해서** 그 묶음이 이 점검을 다시 하게 만든다."""
         sdk_roots = {"openai", "anthropic", "litellm", "langchain", "langchain_core", "cohere", "mistralai", "ollama", "google.generativeai", "google.genai", "vertexai", "transformers"}
         assemblers = re.compile(r"(?i)^(?:build|assemble|make|compose|render|create)_?(?:system_|user_|llm_|ai_)?prompt|^(?:system|user)_prompt$|^prompt_(?:for|builder|template)")
+        prompt_assembly_allowed = [("assist/request.py", "assemble_prompt")]          # 결정 D-1108·D-1118 — 요청서를 짜는 코드는 이 파일의 이 함수 하나뿐(복사·붙여넣기 길). 늘리려면 이유와 함께 여기에 더한다
         found_imports, found_functions = [], []
         for path in sorted((ROOT / "src").rglob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -345,9 +346,11 @@ class SourceRulesTest(unittest.TestCase):
                     if module in sdk_roots or module.split(".")[0] in sdk_roots or any(module.startswith(root + ".") for root in sdk_roots):
                         found_imports.append((path.name, module))
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and assemblers.search(node.name):
-                    found_functions.append((path.name, node.name))
+                    found_functions.append((path.relative_to(ROOT / "src" / "chanceblog_desktop").as_posix(), node.name))
         self.assertEqual(found_imports, [], "AI SDK 를 가져오는 곳이 생겼다 — 입력 허용·금지 목록을 지키는지 점검하고 이 시험·결정 기록을 함께 고친다")
-        self.assertEqual(found_functions, [], "프롬프트를 짜는 함수가 생겼다 — 입력 허용·금지 목록·자동 보류 규칙을 지키는지 점검하고 이 시험·결정 기록을 함께 고친다")
+        unexpected = [item for item in found_functions if item not in prompt_assembly_allowed]
+        self.assertEqual(unexpected, [], "프롬프트를 짜는 함수가 (허용한 한 곳 밖에) 생겼다 — 입력 허용·금지 목록·자동 보류 규칙을 지키는지 점검하고 이 시험·결정 기록을 함께 고친다")
+        self.assertEqual(found_functions, prompt_assembly_allowed, "허용한 요청서 조립 함수(`assist/request.py` 의 `assemble_prompt`)가 사라졌거나 둘이 됐다 — 이 허용 목록과 결정 D-1118 을 함께 고친다")
         draft_files = [ROOT / "src" / "chanceblog_desktop" / name for name in ("service/draft_engine.py", "ui/drafts_adapter.py", "ui/core/drafts.py", "ui/core/drafts_view.py", "ui/core/draft_rules.py")]
         for path in draft_files:
             imported = set()
