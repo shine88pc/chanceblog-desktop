@@ -394,7 +394,7 @@ class ScreenTest(Base):
         self.assertGreaterEqual(ui.editor.minimumHeight(), 420)
         self.assertLessEqual(ui.editor.minimumHeight(), 480)
         self.assertEqual([pick.index for pick in ui.picks], [0, 1, 2])
-        self.assertEqual([button.text() for button in ui.action_bar.buttons], ["제목 복사", "본문 복사", "전체 복사", "네이버 글쓰기 열기"])
+        self.assertEqual([button.text() for button in ui.action_bar.buttons], ["제목 복사", "본문 복사", "전체 복사", "글 검토로 보내기", "네이버 글쓰기 열기"])        # 의도적 갱신(BRIDGE, D-1070): 행동 줄에 `글 검토로 보내기` 가 `네이버 글쓰기 열기` 앞에 하나 더해졌다 — 아래 `ui.copy` 는 복사 묶음만이라 그대로다(보내기는 복사가 아니라 이동)
         self.assertEqual(sorted(ui.copy), ["all", "body", "keywords", "summary", "tags", "title"])
         shown = self.texts(window.screen_widget)
         for wanted in ("제목", "본문", "검사 결과", "키워드", "태그", "추천 카테고리", "한 줄 요약", "대표 이미지", "확인 권장", "이미지 검색 전"):
