@@ -866,7 +866,7 @@ class MirrorAndTextTest(unittest.TestCase):
 
     def test_the_dialog_filter_text_is_a_plain_json_filter_and_the_text_module_is_not_yet_merged_into_the_screen_table(self):
         self.assertEqual(T["keyfile_dialog_filter"], "JSON 파일 (*.json)")
-        self.assertTrue(set(T).isdisjoint(text.T) or all(key in text.T for key in T), "B 단계에서 한 번에 합친다 — 반쯤 합쳐진 상태가 없다")
+        self.assertEqual({key: text.T.get(key) for key in T}, dict(T), "B 단계에서 합쳤다 — 키 파일 문구가 화면 문구 표에 키마다 값까지 그대로 들어 있다(반쯤 합쳐진 상태가 없다; 시험 이름은 시험 id 를 지키려고 그대로 둔다 — 'not yet merged' 는 A 단계 때 말이다)")
 
 
 class DocsFactTest(unittest.TestCase):

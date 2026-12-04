@@ -9,13 +9,14 @@ import threading
 
 from ...content import status as st
 from . import blogger_rules as br
-from .blogger import (SLOTS, BlogInfo, BloggerData, BloggerFailure, BloggerOutcome, BloggerPost, BloggerProvider, ReviewSummary, SlotPost, SlotState, STATE_CONNECTED, STATE_LOGIN_NEEDED, STATE_NEEDS_CHECK,
+from .blogger import (SLOTS, BlogChoice, BlogInfo, BlogList, BloggerData, BloggerFailure, BloggerOutcome, BloggerPost, BloggerProvider, ReviewSummary, SlotPost, SlotState, STATE_CONNECTED, STATE_LOGIN_NEEDED, STATE_NEEDS_CHECK,
                       STATE_NOT_CONNECTED)
 from .draft_rules import HealthReview
 from .jobs import JobCancelled
 from .text import T
 
 SAMPLE_BLOG = {"blog_id": "1234567890", "name": "예시 블로그", "url": "example.invalid/blog"}        # 가짜 블로그 — 실제 이름·주소가 아니다
+SAMPLE_BLOGS = (("1234567890", "예시 블로그"), ("2345678901", "예시 블로그 둘"))                      # '내 블로그 가져오기' 가짜 목록 — 가짜 이름뿐이다
 
 
 def _failure(key, code, kind, **values):
@@ -35,6 +36,8 @@ class FakeBloggerProvider(BloggerProvider):
         self.resurrect_after_revoke = False                  # 참이면 승인 취소 직후 다른 쓰기가 낡은 사본으로 덮어 승인이 되살아난다(영문·한글 쓰기가 부딪친 경우 — A4 검증의 사실 1)
         self.opened = []                                     # 로그인 요청이 열기 함수를 담고 왔나(True·False 만 적는다 — 주소는 없다)
         self.counter = 0
+        self.blogs = {key: SAMPLE_BLOGS for key in SLOTS}    # 슬롯 → ((번호, 이름), …) — '내 블로그 가져오기' 가 돌려줄 목록(시험이 바꾼다)
+        self.blogs_more = False                              # 참이면 목록 끝에 '더 있음' 표시가 붙는다
 
     # ---- 시험용 도우미 ----
     def add_post(self, title="예시 글", *, images=0, hangul=100, health="general", spots=(), revision=1, project_id=None):
@@ -86,6 +89,16 @@ class FakeBloggerProvider(BloggerProvider):
     def load_post_state(self, project_id, progress, cancelled):
         self._record("load_post_state", project_id)
         return self._post_of(project_id)
+
+    def list_blogs(self, request, progress, cancelled):
+        """내 블로그 가져오기 — 로그인한 슬롯에서만 목록을 준다(진짜 어댑터와 같다: 항목이 없거나 로그인 전이면 접속 없이 같은 쉬운 문장으로 멈춘다). 아무것도 바꾸지 않는다."""
+        self._record("list_blogs", request.slot)
+        if cancelled():
+            raise JobCancelled()
+        row = self.slots[request.slot]
+        if not row["has_entry"] or not row["logged_in"]:
+            raise _failure("bgi_login_needed", "BLOGGER_NOT_CONNECTED", "fix_setup")
+        return BlogList(request.slot, tuple(BlogChoice(blog_id, name) for blog_id, name in self.blogs[request.slot]), bool(self.blogs_more))
 
     # ---- 연결 쓰기 ----
     def _require_slot(self, key):
@@ -170,4 +183,4 @@ class FakeBloggerProvider(BloggerProvider):
         return BloggerOutcome("saved", request.slot, post=self._post_of(request.project_id))
 
 
-__all__ = ["FakeBloggerProvider", "SAMPLE_BLOG"]
+__all__ = ["FakeBloggerProvider", "SAMPLE_BLOG", "SAMPLE_BLOGS"]
