@@ -4,6 +4,7 @@
 13번의 '같다고 보는 기준'(결정 D-1117)은 `FactEqualityTest` 의 표가 정본이다. 모든 글은 지어낸 예시다.
 """
 import random
+import unicodedata
 import unittest
 from datetime import date
 from unittest import mock
@@ -798,6 +799,246 @@ class SimilarLimitsTest(unittest.TestCase):
             self.assertEqual((q._paragraph_count(blanks), len(similarity._paragraphs(blanks))), (1, 1), "공백만 있는 조각은 문단으로 세지 않는다")
             item = result(q.SIMILAR, title="내 글", body=mine, materials=q.Materials(other_posts=(similarity.Comparable("공백 글", blanks, date="2026-01-01"),)))
             self.assertEqual((calls, item.measure("compared"), item.measure("skipped")), (["공백 글"], 1, 0))
+
+
+class ExpandedLimitTest(unittest.TestCase):
+    """풀어서 길어지는 글(WIP10, D-1117 ⑮의 (사)) — 글자 수 한도(`garbage.MAX_SCAN_CHARS`)가 원문 글자 수로만 걸려 있으면 NFKC·소문자로 풀 때 늘어나는 글자(`ﷺ` 한 자가 18자)로 채운 글이 한도를 새고,
+    `check/similarity` 가 글마다 전체를 여덟 번 푸는 탓에 시간이 풀린 길이에 비례해 늘었다. 그래서 **풀어서 센 길이**(`MAX_EXPANDED_CHARS`)가 한도를 넘는 글은 읽지 않는다: 내 글(제목·본문)은 분량(1)·제목(10)만 재고 나머지는 `재지 못함(TOO_LONG)`,
+    다른 글은 제목·본문·도입부·태그를 붙인 글 가운데 하나라도 넘으면 그 글만 건너뛴다(알림 `OTHER_POSTS_SKIPPED`). 시간이 아니라 **모양**으로 본다(견주기에 무엇이 넘어가는지·판정이 어떻게 나오는지) — 초 단위 상한은 `PathologicalInputTest` 가 CPU 시간으로 본다.
+    풀면 늘어나는 글자는 제목 시험의 `SimilarLimitsTest.EXPANDERS` 를 그대로 쓴다(목록을 따로 두지 않는다 — Q10-2) + 풀면 기호만 남는 글자 셋: 정규화(`similarity.normalize`)는 기호를 빼서 정규화한 길이가 0 이지만 풀기(NFKC)는 길어진 글을 그대로 만들고
+    시간이 그 길이에 비례하므로 관문은 기호를 빼지 않고 센다."""
+
+    LIMIT = q.MAX_EXPANDED_CHARS
+    EXPANDERS = SimilarLimitsTest.EXPANDERS                                       # 제목 시험과 같은 목록(정규화로 2배에서 15배, 풀기만 하면 18배까지)
+    SYMBOL_ONLY = ("\u2034", "\u2057", "\u2a0c")                                 # ‴(′′′)·⁗(′′′′)·⨌(∫∫∫∫) — 풀면 기호만 남는 글자
+    CHARS = EXPANDERS + SYMBOL_ONLY
+    PLACES = ("body", "title", "intro", "tags")
+    BODY = SimilarLimitsTest.BODY
+    BODY_METRICS = (q.STRUCTURE, q.INTRO, q.REPEAT, q.SHAPE, q.AI_LEAK, q.NO_INVENT, q.ADVICE, q.SIMILAR, q.VOICE, q.USER_FACTS, q.PRIVACY)                 # 본문이 한도를 넘으면 재지 못하는 열한 개(분량(1)·제목(10)·시기(12)·AI 표시(15)는 따로)
+
+    @staticmethod
+    def unfolded(text):
+        """NFKC·소문자로 푼 글자 수(공백·기호를 빼지 않는다) — 관문이 세는 길이를 한 번에 푼 값으로. 긴 결합 글자 이음에는 쓰지 않는다(한 덩어리로 풀면 제곱 시간이다)."""
+        return len(unicodedata.normalize("NFKC", text).casefold())
+
+    def fill(self, char, target):
+        """풀어서 정확히 `target` 자인 글 — `char` 를 되풀이하고 모자란 만큼 '가' 로 채운다(원문은 `target` 보다 짧다)."""
+        per = self.unfolded(char)
+        count = target // per
+        return char * count + "가" * (target - count * per)
+
+    def other(self, place, text):
+        """`place`('body'·'title'·'intro'·'tags')에 `text` 를 넣은 다른 글 하나 — 나머지 칸은 보통 글이다."""
+        fields = {"title": "다른 글", "body": S.paragraph(4, 300), "intro": "", "tags": ()}
+        fields[place] = (text,) if place == "tags" else text
+        return similarity.Comparable(fields["title"], fields["body"], tags=fields["tags"], intro=fields["intro"], date="2026-01-01")
+
+    def rich(self, *others):
+        """모든 재료가 갖춰진 `Materials` — 재료가 없으면 `재지 못함` 의 이유가 `TOO_LONG` 보다 먼저 나오는 지표(말투 `NO_OWN_STYLES`·사용자 사실·비슷함 `NO_OTHER_POSTS`)도 큰 글에서 이유 `TOO_LONG` 을 내게 한다(`PathologicalInputTest` 의 `rich_materials` 와 같은 모양)."""
+        own = (style_stats.analyze(" ".join(chr(0xAC00 + index % 40) * 14 + "요." for index in range(50)), "md"), style_stats.analyze(" ".join(chr(0xAC00 + index % 40) * 24 + "요." for index in range(50)), "md"))
+        return q.Materials(must_include=("반드시 넣을 사실입니다",), user_sentences=("사용자가 적은 문장입니다",), experience_given=True, core_keywords=("작은 화분",), own_styles=own,
+                           other_posts=others, season_months=(11, 12, 1), today="2026-12-03", local_path_found=False)
+
+    def sheet(self, others):
+        """점검표를 돌려 견주기에 실제로 넘어간 다른 글들과 비슷함(9) 결과를 돌려준다. 견주기는 미리 낸 값으로 갈음한다 — 한도 크기의 글을 실제로 견주는 시간이 들지 않게(견주기의 시간은 여기서 보지 않는다)."""
+        canned = similarity.compare(similarity.Comparable("가", "가나다"), similarity.Comparable("라", "마바사"))
+        seen = []
+
+        def stub(first, second, thresholds):
+            seen.append(second)
+            return canned
+
+        with mock.patch.object(similarity, "compare", stub):
+            item = q.assess("내 글", self.BODY, materials=q.Materials(other_posts=tuple(others))).result(q.SIMILAR)
+        return seen, item
+
+    def test_the_limit_is_the_scan_limit_and_the_number_the_decision_row_writes(self):
+        self.assertEqual(q.MAX_EXPANDED_CHARS, garbage.MAX_SCAN_CHARS)
+        self.assertEqual(S.documented_limits().expanded, q.MAX_EXPANDED_CHARS, "결정 행 D-1117 이 적은 '풀어서 N만 자' 가 코드 상수와 같아야 한다")
+
+    def test_every_expander_really_grows_and_the_symbol_only_ones_leave_nothing_after_the_symbols_are_dropped(self):
+        for char in self.CHARS:
+            with self.subTest(char=hex(ord(char))):
+                self.assertGreaterEqual(self.unfolded(char), 2)
+                for target in (1, 7, 100, 3_001):
+                    self.assertEqual(self.unfolded(self.fill(char, target)), target, "`fill` 이 풀어서 정확히 그 길이를 만든다")
+        for char in self.SYMBOL_ONLY:
+            with self.subTest(symbol_only=hex(ord(char))):
+                self.assertEqual(similarity.normalize(char * 5), "", "기호로만 풀리는 글자는 정규화(기호 빼기)하면 아무것도 남지 않는다 — 풀기는 길어진다")
+                self.assertGreater(self.unfolded(char * 5), 5)
+
+    def test_the_gate_says_over_exactly_when_the_unfolded_length_passes_the_limit(self):
+        for char in self.CHARS:
+            for target, over in ((self.LIMIT - 1, False), (self.LIMIT, False), (self.LIMIT + 1, True), (self.LIMIT * 3, True)):
+                with self.subTest(char=hex(ord(char)), unfolded=target):
+                    text = self.fill(char, target)
+                    self.assertLess(len(text), target, "원문은 풀어서 센 길이보다 짧다 — 원문 길이가 아니라 풀어서 센 길이 때문에 넘는다")
+                    self.assertIs(q._expanded_over(text), over)
+        self.assertIs(q._expanded_over("가" * self.LIMIT), False)
+        self.assertIs(q._expanded_over("가" * (self.LIMIT + 1)), True)
+        self.assertIs(q._expanded_over(""), False)
+
+    def test_a_post_of_mine_over_the_unfolded_limit_measures_only_the_length_and_the_title_whether_the_body_or_the_title_is_what_grows(self):
+        materials = self.rich(similarity.Comparable("다른 글", S.paragraph(4, 300), date="2026-01-01"))
+        for char in self.CHARS:
+            over = self.fill(char, self.LIMIT + 1)
+            for place, title, body in (("body", "제목", over), ("title", over, S.markdown(3))):
+                with self.subTest(char=hex(ord(char)), place=place):
+                    report = q.assess(title, body, materials=materials)
+                    self.assertEqual(len(report.results), 15)
+                    for metric in self.BODY_METRICS:
+                        item = report.result(metric)
+                        self.assertEqual((item.state, item.reason), (UNKNOWN, q.REASON_TOO_LONG), metric)
+                    self.assertNotEqual(report.result(q.LENGTH).state, UNKNOWN, "분량(1)은 잰다")
+                    self.assertNotEqual(report.result(q.TITLE).state, UNKNOWN, "제목(10)은 잰다")
+
+    def test_exactly_at_the_unfolded_limit_my_post_is_still_read_in_full_and_one_more_character_is_not(self):
+        materials = self.rich(similarity.Comparable("다른 글", S.paragraph(4, 300), date="2026-01-01"))
+        for char in ("ß", "\ufdfa", "\u2034"):                                  # ß 5만 개(2배, 한 글자 더 넘음)·ﷺ(18배)·‴(기호로만 풀림)
+            for place in ("body", "title"):
+                for target, read in ((self.LIMIT, True), (self.LIMIT + 1, False)):
+                    with self.subTest(char=hex(ord(char)), place=place, unfolded=target):
+                        text = self.fill(char, target)
+                        report = q.assess("제목", text, materials=materials) if place == "body" else q.assess(text, S.markdown(3), materials=materials)
+                        for metric in self.BODY_METRICS:
+                            self.assertEqual(report.result(metric).reason == q.REASON_TOO_LONG, not read, metric)
+
+    def test_the_text_the_gate_measures_is_the_one_with_long_runs_of_marks_cut_down_so_such_a_post_is_read_as_it_is(self):
+        """결합 글자 이음은 `_trim_marks` 로 줄인 글을 기존 검사에 넘기므로(MAX_MARK_RUN) 재는 글도 줄인 글이다 — 줄이기 전 글로 재면 이런 글이 거짓으로 '넘는다'. U+0F73(티베트 모음 표시)은 풀면 두 글자가 되어
+    5만 개면 풀린 길이가 한도를 넘지만 줄인 글은 서른 글자 남짓이다. 내 글의 본문·제목과 다른 글의 네 칸 모두."""
+        text = "가" + "\u0f73" * (self.LIMIT // 2 + 1)
+        self.assertLessEqual(len(text), self.LIMIT, "원문은 한도 안이다")
+        self.assertTrue(q._expanded_over(text), "줄이기 전에는 풀면 한도를 넘는다")
+        self.assertFalse(q._expanded_over(q._trim_marks(text)), "줄인 글은 한도 안이다")
+        materials = self.rich(similarity.Comparable("다른 글", S.paragraph(4, 300), date="2026-01-01"))
+        for place, title, body in (("body", "제목", text), ("title", text, S.markdown(3))):
+            with self.subTest(mine=place):
+                report = q.assess(title, body, materials=materials)
+                for metric in self.BODY_METRICS:
+                    self.assertNotEqual(report.result(metric).reason, q.REASON_TOO_LONG, metric)
+        for place in self.PLACES:
+            with self.subTest(other=place):
+                seen, item = self.sheet((self.other(place, text),))
+                self.assertEqual((len(seen), item.measure("compared"), item.measure("skipped")), (1, 1, 0), "결합 글자 이음이 긴 다른 글은 줄인 글로 재서 건너뛰지 않는다")
+
+    def test_another_post_is_skipped_when_any_one_of_its_fields_is_over_the_unfolded_limit_and_is_compared_untouched_at_the_limit(self):
+        for char in self.CHARS:
+            for place in self.PLACES:
+                with self.subTest(char=hex(ord(char)), place=place):
+                    at_limit = self.other(place, self.fill(char, self.LIMIT))
+                    seen, item = self.sheet((at_limit,))
+                    self.assertEqual((len(seen), item.measure("compared"), item.measure("skipped"), q.NOTE_OTHERS_SKIPPED in item.notes), (1, 1, 0, False), "풀어서 정확히 한도인 글은 견준다")
+                    if place != "title":                                                              # 제목은 견주기가 정규화한 앞 N자로 자르므로 같은 글이 아닐 수 있다(바로 위 한도 시험)
+                        self.assertIs(seen[0], at_limit, "한도 이하인 글은 고쳐 만들지 않고 그대로 넘긴다")
+                    over = self.other(place, self.fill(char, self.LIMIT + 1))
+                    seen, item = self.sheet((over,))
+                    self.assertEqual((seen, item.state, item.reason, q.NOTE_OTHERS_SKIPPED in item.notes), ([], UNKNOWN, q.REASON_NO_OTHER_POSTS, True), "한 글자 넘으면 견주기를 부르지도 않는다")
+
+    def test_the_tags_of_another_post_are_counted_joined_so_many_short_tags_cannot_slip_through(self):
+        half = self.LIMIT // 2
+        for char in ("\ufb03", "\ufdfa"):                                                            # ﬃ(3배)·ﷺ(18배)
+            with self.subTest(char=hex(ord(char))):
+                seen, item = self.sheet((similarity.Comparable("다른 글", S.paragraph(4, 300), tags=(self.fill(char, half), self.fill(char, half)), date="2026-01-01"),))
+                self.assertEqual((len(seen), item.measure("skipped")), (1, 0), "태그 둘을 붙여 정확히 한도면 견준다")
+                together = (self.fill(char, half + 5), self.fill(char, half + 5))
+                for each in together:
+                    self.assertFalse(q._expanded_over(each), "한 태그만으로는 한도 안이다")
+                seen, item = self.sheet((similarity.Comparable("다른 글", S.paragraph(4, 300), tags=together, date="2026-01-01"),))
+                self.assertEqual((seen, item.reason, q.NOTE_OTHERS_SKIPPED in item.notes), ([], q.REASON_NO_OTHER_POSTS, True), "붙이면 한도를 넘는 태그들은 칸 하나씩은 안이어도 건너뛴다")
+        for count, kept in ((self.LIMIT, True), (self.LIMIT + 1, False)):                          # 한 글자 태그 아주 많이
+            with self.subTest(one_char_tags=count):
+                seen, item = self.sheet((similarity.Comparable("다른 글", S.paragraph(4, 300), tags=("가",) * count, date="2026-01-01"),))
+                self.assertEqual(bool(seen), kept)
+
+    def test_a_post_whose_raw_length_is_over_the_limit_is_skipped_even_when_it_gets_shorter_when_unfolded(self):
+        """'e' 와 결합 악센트(U+0301) 한 쌍은 풀면(NFKC) 한 글자로 합쳐져 길이가 반이 된다 — 원문은 한도를 넘지만 풀어서는 한도 안인 글. 원문 길이를 먼저 보는 검사가 빠지면 이 글이 지나간다(조각 합은 한도 안이다)."""
+        composing = "e\u0301" * (self.LIMIT // 2 + 1)
+        self.assertGreater(len(composing), self.LIMIT)
+        self.assertEqual(q._trim_marks(composing), composing, "결합 글자 이음이 아니라 줄이지 않는다")
+        self.assertLessEqual(self.unfolded(composing), self.LIMIT, "풀면 한도 안이다")
+        for place in self.PLACES:
+            with self.subTest(place=place):
+                seen, item = self.sheet((self.other(place, composing),))
+                self.assertEqual((seen, item.reason, q.NOTE_OTHERS_SKIPPED in item.notes), ([], q.REASON_NO_OTHER_POSTS, True))
+
+    def test_when_no_other_post_could_be_compared_only_the_unknown_reason_and_the_notice_are_left_and_with_one_compared_post_the_counts_are_kept(self):
+        """D-1117 ⑨ 의 '견준 글 수와 건너뛴 글 수는 결과 칸에 남는다' 는 한 편 이상 견준 때만 참이다(S10-2) — 한 편도 견주지 못하면 `NO_OTHER_POSTS` 와 알림뿐이고 숫자 칸(견줌·건너뜀)이 없다. 건너뛰는 이유가 문단이 너무 많아서든 풀어서 너무 길어서든 같다."""
+        too_many = "\n\n".join(["가"] * (q.MAX_PARAGRAPHS_COMPARED + 1))
+        normal = similarity.Comparable("보통 글", S.paragraph(3, 200), date="2026-01-01")
+        for name, big in (("문단이 너무 많음", too_many), ("풀어서 너무 김", self.fill("ß", self.LIMIT + 1))):
+            with self.subTest(reason=name):
+                skipped_post = similarity.Comparable("큰 글", big, date="2026-01-02")
+                seen, none_left = self.sheet((skipped_post,))
+                self.assertEqual((seen, none_left.state, none_left.reason, none_left.measured, q.NOTE_OTHERS_SKIPPED in none_left.notes), ([], UNKNOWN, q.REASON_NO_OTHER_POSTS, (), True))
+                self.assertEqual((none_left.measure("compared"), none_left.measure("skipped")), (None, None))
+                seen, some = self.sheet((skipped_post, normal))
+                self.assertEqual((len(seen), some.measure("compared"), some.measure("skipped"), q.NOTE_OTHERS_SKIPPED in some.notes), (1, 1, 1, True))
+
+    def test_the_sum_of_the_pieces_the_gate_counts_is_never_shorter_than_the_whole_text_unfolded_at_once(self):
+        """조각 합 ≥ 한 번에 푼 길이(WIP10) — 결합 글자·한글 자모가 조각 경계에서 앞 글자와 합쳐지지 못하면 조각 합이 더 길다(안전한 쪽으로만 틀린다). 무작위 글 900개로 확인한다 — 증명이 아니라 측정이고 가장 큰 차이는 보고에 적는다(한 번에 푼 길이의 1% 안으로 막아 둔다).
+        합이 더 작은 글이 하나라도 나오면 관문이 한도를 넘는 글을 지나가게 하므로 빨개진다. 관문이 정확히 '조각 합 또는 원문 길이' 로 판정하는지도 같은 글로 맞댄다."""
+        step, sim = garbage.NFKC_CHUNK, SimilarLimitsTest
+        pools = {"자모와 기호": sim.LEAD + sim.VOWEL + sim.TRAIL + tuple("가각개") + sim.SYMBOLS * 3, "결합 글자와 기호": sim.BASES + sim.COMBINING + sim.SYMBOLS * 3,
+                 "전부": sim.LEAD + sim.VOWEL + sim.TRAIL + tuple("가각개") + sim.BASES + sim.COMBINING + sim.SYMBOLS * 4}
+        rng, longer, worst = random.Random(20261204), 0, 0.0
+        for name, pool in pools.items():
+            for _ in range(300):
+                text = "".join(rng.choice(pool) for _ in range(rng.randint(step + 50, step * 5)))
+                whole = self.unfolded(text)
+                pieces = sum(self.unfolded(text[start:start + step]) for start in range(0, len(text), step))
+                with self.subTest(pool=name, head=ascii(text[:12])):
+                    self.assertGreaterEqual(pieces, whole)
+                    self.assertTrue(q._expanded_over(text, whole - 1), "한 번에 푼 길이보다 한도가 한 글자 모자라면 늘 넘는다고 한다")
+                    bound = max(len(text), pieces)
+                    self.assertFalse(q._expanded_over(text, bound))
+                    self.assertTrue(q._expanded_over(text, bound - 1))
+                longer += pieces > whole
+                worst = max(worst, (pieces - whole) / whole)
+        self.assertGreater(longer, 0, "조각 합이 더 긴 글을 하나도 못 만났다 — 시험이 비어 있다")
+        self.assertLess(worst, 0.01)
+
+    def test_a_combining_pair_split_by_a_piece_boundary_is_counted_as_two_and_that_is_how_the_gate_over_counts(self):
+        """조각 경계 오차(D-1117 ⑮의 (사)) — 한 번에 풀면 합쳐질 'e' + 결합 악센트가 조각 경계에서 갈리면 두 글자로 센다. 그래서 풀어서 정확히 한도인 글이 경계에서 갈린 쌍 때문에 넘는다고 보일 수 있다 — 안전한 쪽으로만 틀린다.
+        조각 없이 한 번에 풀면 이 글은 한도 안이라 이 시험이 빨개진다."""
+        step = garbage.NFKC_CHUNK
+        text = "\ufb03" + "가" * (step - 2) + "e" + "\u0301"                                        # 앞 조각은 'e' 까지 step 자, 결합 악센트는 다음 조각의 첫 글자
+        self.assertEqual(len(text), step + 1)
+        whole = self.unfolded(text)
+        self.assertEqual(whole, 3 + (step - 2) + 1, "한 번에 풀면 ﬃ 는 세 글자이고 e 와 악센트는 한 글자로 합쳐진다")
+        self.assertTrue(q._expanded_over(text, whole), "조각 합은 한 글자 더 길어 한도(= 한 번에 푼 길이)를 넘는다고 한다")
+        self.assertFalse(q._expanded_over(text, whole + 1))
+
+    def test_the_gate_unfolds_in_pieces_and_stops_at_the_first_piece_that_takes_the_sum_over_the_limit_counted_by_the_unfolding_calls_and_not_by_the_clock(self):
+        """관문의 일의 양(D-1117 ⑮의 (사) '`NFKC_CHUNK` 자씩 풀어 센 합이 한도를 넘는 순간 멈춘다') — 시간이 아니라 **푸는 횟수와 한 번에 푸는 글의 길이**로 본다(시간 상한은 PC 마다 흔들려서, 조각 없이 한 번에 풀기는 빠른 PC 에서 못 가릴 수 있고 일찍 멈춤을 빼는 것은 시간 상한으로는 가릴 수 없었다 — 구현자 변이 시험에서 둘 다 시간 시험만으로는 살아남거나 PC 에 기댔다).
+        ① 푸는 글(`unicodedata.normalize` 에 넘어가는 글)은 한 번에 `NFKC_CHUNK` 자를 넘지 않는다 — 조각 없이 한 번에 풀면 이 시험이 빨개진다. ② 풀어서 한도를 넘는 글은 조각 합이 한도를 넘는 조각에서 멈춘다: 푸는 횟수가 '한도 ÷ 한 조각이 풀린 길이' 에 하나를 더한 수 이하이다 —
+        일찍 멈춤을 빼면 글 전체를 조각마다 풀어서 빨개진다. ③ 풀어도 늘지 않는 글은 멈출 수 없어 조각 수만큼 푼다(시험이 비어 있지 않다는 확인). ④ 원문이 한도를 넘는 글은 한 번도 풀지 않는다(원문 길이만으로 정해진다)."""
+        step, limit = garbage.NFKC_CHUNK, self.LIMIT
+        calls, real = [], unicodedata.normalize
+
+        def counting(form, text):
+            calls.append(len(text))
+            return real(form, text)
+
+        def run(text):
+            del calls[:]
+            with mock.patch.object(unicodedata, "normalize", counting):
+                over = q._expanded_over(text)
+            return over, list(calls)
+
+        flood, plain, raw_over = "\ufdfa" * 99_000, "가" * 99_000, "가" * (limit + 1)
+        self.assertLessEqual(len(flood), limit, "원문은 한도 안이다 — 풀어서만 넘는다")
+        per_piece = self.unfolded("\ufdfa" * step)
+        self.assertGreater(per_piece, 1_000, "한 조각이 한도의 한 토막 이상으로 풀린다")
+        over, unfolding = run(flood)
+        self.assertTrue(over)
+        self.assertLessEqual(max(unfolding), step, "한 번에 푸는 글은 조각 크기 이하다(조각 없이 한 번에 풀지 않는다)")
+        self.assertLessEqual(len(unfolding), limit // per_piece + 1, f"풀어서 한도를 넘으면 넘는 조각에서 멈춘다 — 푼 횟수 {len(unfolding)}")
+        self.assertGreaterEqual(len(unfolding), limit // per_piece, "한도를 넘는다고 정하려면 한도만큼은 풀어야 한다")
+        under, unfolding = run(plain)
+        self.assertFalse(under)
+        self.assertEqual((len(unfolding), max(unfolding)), (-(-len(plain) // step), step), "풀어도 늘지 않는 글은 멈출 수 없어 조각 수만큼 푼다")
+        over, unfolding = run(raw_over)
+        self.assertEqual((over, unfolding), (True, []), "원문이 한도를 넘는 글은 한 번도 풀지 않고 넘는다고 한다")
 
 
 if __name__ == "__main__":

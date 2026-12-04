@@ -50,7 +50,7 @@ QUALITY_T = {
     "quality_note_LIMIT_PHONE_EMAIL_NAME_ADDRESS": "전화번호·이메일·실명·주소는 아직 찾지 못해요. 직접 확인해 주세요.", "quality_note_LOCAL_PATH_UNCHECKED": "이 컴퓨터의 폴더 경로가 들어 있는지는 확인하지 않았어요.",
     "quality_note_STOP_STAGE_UNCHECKED": "주제 점검에서 중지로 정해지는 경우는 이 점검에 넣지 않았어요.", "quality_note_CONSULT_DENIAL_UNCHECKED": "상담이 필요 없다는 식의 표현은 아직 찾지 않아요.",
     "quality_note_TITLE_PROMISE_UNCHECKED": "제목이 약속한 내용이 본문에 있는지는 재지 않아요.", "quality_note_SEASON_PREPARING_UNCHECKED": "철이 오기 전 준비 시기는 보지 않고, 달이 맞는지만 봐요.",
-    "quality_note_OTHER_POSTS_TRIMMED": "다른 글이 많아서 최근 글만 견줬어요.", "quality_note_OTHER_POSTS_SKIPPED": "문단이 너무 많은 글은 견주지 않았어요.",
+    "quality_note_OTHER_POSTS_TRIMMED": "다른 글이 많아서 최근 글만 견줬어요.", "quality_note_OTHER_POSTS_SKIPPED": "문단이 너무 많거나 글이 너무 긴 다른 글은 견주지 않았어요.",
     "quality_note_USER_SENTENCES_TRIMMED": "넣기로 한 문장이 많아서 일부만 확인했어요.", "quality_note_TITLE_TABLE_SKIPPED": "제목이 너무 길어서 금지 표현 확인은 건너뛰었어요.",
     # 보완 방식 드롭다운 항목(설계서 K-1 3번) — 이름과, 쓸 수 없을 때(회색)의 이유
     "quality_mode_auto": "자동 — 부족한 곳부터", "quality_mode_length": "분량 채우기", "quality_mode_structure": "소제목·구조 잡기", "quality_mode_intro": "도입부 쓰기", "quality_mode_title": "제목 후보",

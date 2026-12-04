@@ -386,7 +386,7 @@ class PairingTest(unittest.TestCase):
                     q.REASON_NO_USER_FACTS: "넣기로 한 문장", q.REASON_NO_SLOT: "남기는 칸"}
     NOTE_WORDS = {q.NOTE_HEADINGS_ESTIMATED: "어림해", q.NOTE_DEFAULT_PROFILE: "기본 기준", q.NOTE_KEYWORD_SKIPPED: "핵심 키워드", q.NOTE_PARAGRAPH_LIMIT_SKIPPED: "문단 길이 기준", q.NOTE_LIMIT_PERSONAL: "전화번호",
                   q.NOTE_LOCAL_PATH_UNCHECKED: "폴더 경로", q.NOTE_STOP_STAGE_UNCHECKED: "중지", q.NOTE_CONSULT_DENIAL_UNCHECKED: "상담", q.NOTE_PROMISE_UNCHECKED: "약속한 내용", q.NOTE_PREPARING_UNCHECKED: "준비 시기",
-                  q.NOTE_OTHERS_TRIMMED: "최근 글만", q.NOTE_OTHERS_SKIPPED: "문단이 너무 많은", q.NOTE_FACTS_TRIMMED: "넣기로 한 문장이 많아", q.NOTE_TITLE_NOT_SCANNED: "제목이 너무 길어서"}
+                  q.NOTE_OTHERS_TRIMMED: "최근 글만", q.NOTE_OTHERS_SKIPPED: "문단이 너무 많거나 글이 너무 긴", q.NOTE_FACTS_TRIMMED: "넣기로 한 문장이 많아", q.NOTE_TITLE_NOT_SCANNED: "제목이 너무 길어서"}
     NONE_WORDS = {"auto": "AI 가 고칠 수 있는", "length": "분량은", "structure": "소제목", "intro": "도입부", "title": "제목은 이미"}
     TOOMUCH_WORDS = {"auto": "넘치는 부분", "length": "분량이 이미", "structure": "소제목이 이미"}
 
@@ -407,6 +407,31 @@ class PairingTest(unittest.TestCase):
 
     def test_each_note_sentence_is_the_one_for_its_code(self):
         self.assert_paired(self.NOTE_WORDS, {code: qt.note_text(code) for code in q.NOTES})
+
+    def test_the_skipped_others_notice_names_both_reasons_and_every_real_skip_shows_that_one_sentence(self):
+        """WIP10 — `OTHER_POSTS_SKIPPED` 의 문장은 건너뛰는 이유 둘(문단이 너무 많다·풀어서 글이 너무 길다)을 다 말한다 — 전에는 '문단이 너무 많은 다른 글' 만 말해 풀어서 길어 건너뛴 글에는 거짓이었다(독립 검증 Q10-1 의 UI 문장 지적).
+        (1) 두 이유의 낱말이 이 문장에 다 있고 다른 알림 문장에는 하나도 없다 — 위 짝 시험의 낱말 하나에 더해 낱말 둘을 따로 못박는다(앞의 '문단이 너무 많은' 도 아래 낱말 '문단이 너무 많' 으로 그대로 지킨다)
+        (2) 이유가 다른 실제 점검표 넷(문단이 105개·본문이 풀어서 10만 자 초과·제목이 풀어서 초과·태그가 풀어서 초과)이 같은 알림 코드를 내고 화면 문장이 (1)의 그 문장이며 보통 글 한 편은 그 알림이 없다."""
+        sentence = qt.note_text(q.NOTE_OTHERS_SKIPPED)
+        for word in ("문단이 너무 많", "글이 너무 긴"):
+            self.assertIn(word, sentence)
+            for note in q.NOTES:
+                if note != q.NOTE_OTHERS_SKIPPED:
+                    self.assertNotIn(word, qt.note_text(note), f"{note} 의 문장에도 같은 낱말이 있다")
+        fdfa = "\ufdfa"
+        self.assertGreater(len(fdfa) * 6_000 * 18, q.MAX_EXPANDED_CHARS)
+        cases = {"문단 수": similarity.Comparable("다른 글", "\n\n".join("나" * (n + 1) for n in range(q.MAX_PARAGRAPHS_COMPARED + 5))),
+                 "본문이 풀어서 길다": similarity.Comparable("다른 글", fdfa * 6_000),
+                 "제목이 풀어서 길다": similarity.Comparable(fdfa * 6_000, S.paragraph(2, 300)),
+                 "태그가 풀어서 길다": similarity.Comparable("다른 글", S.paragraph(2, 300), tags=(fdfa * 3_000, fdfa * 3_000))}
+        for name, other in cases.items():
+            with self.subTest(skipped_for=name):
+                item = q.assess("제목", S.markdown(3), materials=q.Materials(other_posts=(other,))).result(q.SIMILAR)
+                self.assertEqual((item.state, item.reason), (UNKNOWN, q.REASON_NO_OTHER_POSTS))
+                self.assertIn(q.NOTE_OTHERS_SKIPPED, item.notes)
+                self.assertEqual([qt.note_text(note) for note in item.notes if note == q.NOTE_OTHERS_SKIPPED], [sentence])
+        normal = q.assess("제목", S.markdown(3), materials=q.Materials(other_posts=(similarity.Comparable("다른 글", S.paragraph(4, 300), date="2026-01-01"),))).result(q.SIMILAR)
+        self.assertNotIn(q.NOTE_OTHERS_SKIPPED, normal.notes)
 
     def test_each_grey_reason_sentence_is_the_one_for_its_dropdown_item_and_its_reason(self):
         self.assert_paired(self.NONE_WORDS, {mode: self.grey(mode, q.MODE_REASON_NO_SHORTFALL) for mode in q.MODES})

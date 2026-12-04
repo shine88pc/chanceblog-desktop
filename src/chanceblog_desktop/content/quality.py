@@ -18,14 +18,14 @@
 **종류**(`KIND_NAVER`·`KIND_PAGES`·`KIND_BLOGGER`)별 차이: 네이버는 프로필(없으면 `NaverProfile` 기본값)의 기준을 읽는다. Pages·Blogger 는 프로필이 없으므로 분량 기준(`Materials.length_min`·`length_max`)·문단 길이(`paragraph_max_chars`)를 부르는 쪽이 준다 —
 주지 않으면 분량은 `재지 못함(NO_CRITERION)`·구조(2)는 규칙이 없어 `재지 못함(NO_RULE)`·도입부의 '너무 긺' 규칙은 건너뛴다(알림 `PARAGRAPH_LIMIT_SKIPPED`). 제목 길이는 `Materials.title_max_chars`, 없으면 글 모델의 제목 상한(`content.model.MAX_TITLE`)이다.
 
-**큰 글·병적 입력**: 본문이나 제목이 `garbage.MAX_SCAN_CHARS`(10만 자)를 넘으면 분량(1)·제목(10)만 재고 나머지는 `재지 못함(TOO_LONG)` 이다. AI 흘림 표(6)는 `quality_rules` 의 큰 입력 가드를 그대로 따른다 — 글을 `REPLY_LIMIT_MAX` 자씩 줄 경계에서 나눠 걸고,
+**큰 글·병적 입력**: 본문이나 제목이 `garbage.MAX_SCAN_CHARS`(10만 자)를 넘거나 글을 NFKC·소문자로 풀어서 10만 자(`MAX_EXPANDED_CHARS` — 같은 상수에서 파생한다)를 넘으면 분량(1)·제목(10)만 재고 나머지는 `재지 못함(TOO_LONG)` 이다(합자 `U+FDFA` 한 자가 열여덟 글자로 풀리는 것처럼 원문은 한도 안이어도 풀면 한도를 크게 넘는 글이 있고, `check/similarity` 가 글마다 전체를 여덟 번 풀어서 시간이 풀린 길이에 비례해 늘기 때문이다 — 관문은 `NFKC_CHUNK` 자씩 풀어 더하다가 한도를 넘으면 멈추며 결합 글자 이음은 줄인 글로 잰다). 다른 글은 제목·본문·도입부·태그를 붙인 글 가운데 하나라도 넘으면 그 글만 건너뛴다(알림 `OTHER_POSTS_SKIPPED`). AI 흘림 표(6)는 `quality_rules` 의 큰 입력 가드를 그대로 따른다 — 글을 `REPLY_LIMIT_MAX` 자씩 줄 경계에서 나눠 걸고,
 `MAX_WHITESPACE_RUN` 자를 넘게 이어진 공백은 줄바꿈 둘로 접어 읽는다(AI 의 답을 막는 AI-4 와 달리 점검표는 글을 막지 않으므로 읽기를 계속한다). 제목 금칙표(10)는 제목의 공백을 하나로 접고 `quality_rules.reply_limit`(제목)
 이하일 때만 `title_ban_hits` 를 부른다(넘으면 알림 `TITLE_TABLE_SKIPPED`) — 금지 표현은 그 함수 안에서 제목에만 걸리고 본문에는 `forbidden_hits` 를 부르지 않는다. 그래서 AI-4 의 찾기 함수 셋(`leak_hits`·`title_ban_hits`·`forbidden_hits`)은 늘
 AI-4 두 가드의 한도(읽을 길이 — 제목은 `reply_limit`(제목)·본문은 상한 `REPLY_LIMIT_MAX` — 와 `MAX_WHITESPACE_RUN` 넘는 공백 이음)를 지킨 글만 받는다(정규화로 길어지는 합자 같은 글은 늘어난 뒤 길이가 한도를
 넘을 수 있으나 선형이다) — 시험이 호출마다 지켜본다. 비슷함(9)은 문단이 `MAX_PARAGRAPHS_COMPARED` 개를 넘는 글을 견주지 않고(내 글이면 `재지 못함(TOO_LONG)`, 다른 글이면 그 글만 건너뛰고 알림 `OTHER_POSTS_SKIPPED`) 다른 글은 `MAX_OTHER_POSTS` 편까지만 견주며, 제목은 정규화(NFKC·소문자·공백과 기호 빼기)한 뒤의 앞 `MAX_TITLE_COMPARED_CHARS` 자만 견준다
-(`check/similarity` 의 문단 모양 견주기와 제목 견주기는 되풀이 입력에서 크기의 세제곱에 가깝게 늘어난다). 그래서 점검표의 시간은 글 길이와 견주는 다른 글의 수에는 선형이지만 비슷함(9)만은 입력 모양에 따라 시간이 크게 다르다(무작위 모양은 빠르고 되풀이 모양이 최악이다 — 병적 입력 시험이 재는 것은 선형인 쪽이다).
-한도 안의 최악(한 입력이 문단 모양·제목·글자 수 세 항을 다 키울 때)은 다른 글 한 편에 개발 PC 에서 CPU 시간 약 0.16초이고 200편이면 약 32초다 — 참고 측정(CPU 시간·PC 부하에 따라 달라짐)이며 시험이 지키지 않는다. 전의 한도에서 같은 되풀이 입력은 문단 300개에서 한 편에 약 0.9초(200편이면 3분 남짓)·문단 1,000개에서 약 35초(200편이면 약 2시간)·제목 500자에서 약 4.4초(200편이면 약 15분)였고,
-전에 적은 시간은 문단 모양이 무작위인 입력만 재서 틀렸다(정정 이력은 D-1117 ⑮). 한도에는 알려진 한계가 있다: 정규화한 제목이 `MAX_TITLE_COMPARED_CHARS` 자를 넘는 두 글은 앞부분만 견주므로 앞이 같고 뒤만 다른 긴 제목 둘은 같은 제목처럼 보일 수 있고, 빈 줄로 가른 항목이 많은 긴 안내글은 문단이 한도를 넘어 `재지 못함(TOO_LONG)` 이 될 수 있다. 정규화한 길이가 `MAX_TITLE_COMPARED_CHARS` 자 이하인 제목은 자르지 않고 원래 제목 그대로 견준다.
+(`check/similarity` 의 문단 모양 견주기와 제목 견주기는 되풀이 입력에서 크기의 세제곱에 가깝게 늘어난다). 그래서 점검표의 시간은 글 길이와 견주는 다른 글의 수에는 선형이지만 비슷함(9)만은 입력 모양에 따라 시간이 크게 다르다(무작위 모양은 빠르고 되풀이 모양이 최악이다 — 병적 입력 시험은 선형인 쪽과 아래의 두 상한을 잰다).
+한도 안의 최악은 풀어도 길어지지 않는 글이면(한 입력이 문단 모양·제목·글자 수 세 항을 다 키울 때) 다른 글 한 편에 개발 PC 에서 CPU 시간 약 0.15초에서 0.19초이고 200편이면 약 31초에서 37초이며, 풀면 늘어나는 글자로 풀어서 10만 자까지 채운 글이면 내 글만 약 0.8초에서 1.3초에 다른 글 한 편 몫 약 0.3초에서 0.55초를 더해 약 1.1초에서 2.0초이고 200편이면 몫만 약 55초에서 110초다 — 둘 다 참고 측정(CPU 시간·PC 부하에 따라 달라짐)이다. 시험이 지키는 것은 숫자가 아니라 모양과 느슨한 상한 둘 — 풀어서 한도를 넘는 글과 다른 글 한 편이 2초 안, 풀어서 한도까지 채운 최악이 8초 안 — 이고, 시험이 지키지 않는 것은 문장의 초 단위 숫자와 점검표 밖에서 같은 견주기를 부르는 길이다(그 길은 이 관문을 지나지 않는다 — D-1117 ⑨). 전의 한도에서 같은 되풀이 입력은 문단 300개에서 한 편에 약 0.9초(200편이면 3분 남짓)·문단 1,000개에서 약 35초(200편이면 약 2시간)·제목 500자에서 약 4.4초(200편이면 약 15분)였고,
+전에 적은 시간은 문단 모양이 무작위인 입력만 재서 틀렸고 '한도 안의 최악' 이라고 적은 시간은 풀면 늘어나는 글자를 재지 않아 틀렸다(정정 이력은 D-1117 ⑮). 한도에는 알려진 한계가 있다: 정규화한 제목이 `MAX_TITLE_COMPARED_CHARS` 자를 넘는 두 글은 앞부분만 견주므로 앞이 같고 뒤만 다른 긴 제목 둘은 같은 제목처럼 보일 수 있고, 빈 줄로 가른 항목이 많은 긴 안내글은 문단이 한도를 넘어 `재지 못함(TOO_LONG)` 이 될 수 있다. 정규화한 길이가 `MAX_TITLE_COMPARED_CHARS` 자 이하인 제목은 자르지 않고 원래 제목 그대로 견준다.
 `재지 못함(TOO_LONG)` 은 아직 어떤 관문에도 연결돼 있지 않다(AI-1c 가 붙기 전). **그래도 부르는 쪽은 `assess` 를 화면 스레드 밖에서 부른다.** 한도를 더 낮추는 것은 견주지 않는 글이 늘어나는 동작 변경이라 문장이 아니라 새 결정으로 한다(D-1117 ⑨·⑮).
 
 계약(AI-1b·AI-1c 가 부르는 것) — 이 파일 맨 아래 `__all__` 과 같다:
@@ -108,7 +108,7 @@ NOTE_CONSULT_DENIAL_UNCHECKED = "CONSULT_DENIAL_UNCHECKED"        # '상담 부�
 NOTE_PROMISE_UNCHECKED = "TITLE_PROMISE_UNCHECKED"      # 제목의 약속과 본문의 일치는 재지 않는다
 NOTE_PREPARING_UNCHECKED = "SEASON_PREPARING_UNCHECKED"           # '준비 시기'(철 직전)는 보지 않는다 — 달 포함 여부만 본다
 NOTE_OTHERS_TRIMMED = "OTHER_POSTS_TRIMMED"             # 다른 글이 너무 많아 최근 글만 견줬다
-NOTE_OTHERS_SKIPPED = "OTHER_POSTS_SKIPPED"             # 문단이 너무 많은 글은 견주지 않았다
+NOTE_OTHERS_SKIPPED = "OTHER_POSTS_SKIPPED"             # 문단이 너무 많거나 풀어서 너무 긴 다른 글은 견주지 않았다(제목·본문·도입부·태그 어느 쪽이든)
 NOTE_FACTS_TRIMMED = "USER_SENTENCES_TRIMMED"           # 사용자 문장이 너무 많아 일부만 견줬다
 NOTE_TITLE_NOT_SCANNED = "TITLE_TABLE_SKIPPED"          # 제목이 너무 길어 금칙 표는 걸지 않았다
 NOTES = (NOTE_HEADINGS_ESTIMATED, NOTE_DEFAULT_PROFILE, NOTE_KEYWORD_SKIPPED, NOTE_PARAGRAPH_LIMIT_SKIPPED, NOTE_LIMIT_PERSONAL, NOTE_LOCAL_PATH_UNCHECKED, NOTE_STOP_STAGE_UNCHECKED, NOTE_CONSULT_DENIAL_UNCHECKED,
@@ -147,6 +147,7 @@ REDUCE_ONLY_SIGNALS = MappingProxyType({STRUCTURE: (_rules.STRUCT_HEADINGS_MANY,
 MAX_OTHER_POSTS = 200                # 견주는 다른 글의 수 — 넘으면 날짜가 최근인 글부터(입력 순서와 상관없이 같은 글들)
 MAX_PARAGRAPHS_COMPARED = 100        # 문단이 이보다 많은 글은 비슷함을 견주지 않는다(전에는 1,000 에서 300 으로 — D-1117 ⑨·⑮) — `check/similarity` 의 문단 모양 견주기는 되풀이 모양에서 문단 수의 세제곱에 가깝게 늘고 시간이 모양에 따라 크게 다르다
 MAX_TITLE_COMPARED_CHARS = 100       # 견줄 때 정규화한 제목의 앞 이만큼만 본다(전에는 `check/similarity` 가 정하는 500자 — D-1117 ⑮) — 제목 견주기도 되풀이 모양에서 글자 수의 세제곱에 가깝다. 정규화한 제목이 이 길이 이하면 한 글자도 안 달라진다
+MAX_EXPANDED_CHARS = _garbage.MAX_SCAN_CHARS      # 제목·본문(다른 글은 도입부와 태그를 붙인 글도)을 NFKC·소문자로 풀어서 센 글자 수의 상한 — 읽는 글자 수(원문)의 상한과 같은 값이라 숫자는 `garbage.MAX_SCAN_CHARS` 한 곳에만 있다. 풀어서 이 길이를 넘는 글은 읽지 않는다(내 글은 `재지 못함(TOO_LONG)`, 다른 글은 건너뜀 — D-1117 ⑮ (사))
 MAX_USER_SENTENCES = 200             # 견주는 사용자 문장의 수 — 넘는 문장은 견주지 않는다(정렬한 차례로 앞 200개 — 입력 순서와 상관없이 같다)
 MAX_MARK_RUN = 30                    # 결합 글자(악센트·모음 표시 등)가 연달아 이어질 수 있는 길이 — 유니코드 '스트림 안전 형식'의 한도다. 넘게 이어진 곳은 넘는 글자를 버리고 읽는다: 기존 검사들의 정규화(NFKC)가 이런 이음에서 제곱 시간이다(D-322)
 LEAK_RULES_MARKDOWN_OK = (15, 16)    # 마크다운 글에서는 정상 서식인 AI 흘림 표 줄(`**` 굵게·`#` 제목 줄) — 평문 글(네이버 초안)에서만 흘림으로 센다
@@ -322,6 +323,20 @@ def _trim_other(item):
     if title is item.title and body is item.body and intro is item.intro and tags == tuple(item.tags):
         return item
     return replace(item, title=title, body=body, intro=intro, tags=tags)
+
+
+def _expanded_over(text, limit=MAX_EXPANDED_CHARS):
+    """글이 한도를 넘게 긴가 — 원문이 `limit` 자를 넘거나, NFKC·소문자로 푼 글자 수가 `limit` 자를 넘으면 참이다. `ﷺ` 한 자가 열여덟 자로 풀리는 것처럼 풀면 늘어나는 글자로 채운 글은 원문이 한도 안이어도 정규화를 부르는 검사가 원문의 열여덟 배까지 읽는다.
+    `garbage._nfkc` 처럼 `NFKC_CHUNK` 자씩 나눠 풀며(긴 결합 글자 이음을 한 덩어리로 풀면 제곱 시간이다 — D-322) 합이 한도를 넘는 것이 정해지면 거기서 멈춘다: 일의 양이 한도에 비례한다. 공백·기호를 빼지 않고 센다 — `‴` 처럼 기호로만 풀리는 글자도 센다
+    (기호를 뺀 `similarity.normalize` 의 길이로 재면 이런 글자를 놓치고, 그 길이를 한 번에 재면 관문 자체가 2초 넘게 걸린다). 조각 합은 한 번에 푼 길이보다 작지 않다(조각 경계에서 붙는 결합은 글자 수를 줄이기만 한다 — 시험이 무작위 글로 확인한다): 한도 이하로 지난 글은 한 번에 푼 길이도 한도 이하다."""
+    if len(text) > limit:
+        return True
+    total, step = 0, _garbage.NFKC_CHUNK
+    for start in range(0, len(text), step):
+        total += len(unicodedata.normalize("NFKC", text[start:start + step]).casefold())
+        if total > limit:
+            return True
+    return False
 
 
 def _is_int(value, low=1):
@@ -575,7 +590,11 @@ class _Context:
         body_too_long, title_too_long = len(body) > _garbage.MAX_SCAN_CHARS, len(title) > _garbage.MAX_SCAN_CHARS
         self.title = title if title_too_long else _trim_marks(title)          # 정규화하는 기존 검사에는 이 글을 넘긴다 — 길이를 재는 곳(분량·문단·제목 글자 수)은 `raw_*` 로 잰다(`_trim_marks` 설명)
         self.body = body if body_too_long else _trim_marks(body)
-        self.too_long = body_too_long or title_too_long                  # 제목·본문 어느 쪽이든 읽을 수 있는 길이를 넘으면 분량(1)과 제목(10)만 잰다
+        if not body_too_long and _expanded_over(self.body):               # 원문은 한도 안이지만 풀면 한도를 넘는 글(`ﷺ` 처럼 풀면 늘어나는 글자로 채운 글) — 정규화를 부르는 검사에 넘길 글(`_trim_marks` 로 줄인 글)로 세고, 넘으면 큰 글로 보고 원문을 그대로 둔다
+            body_too_long, self.body = True, body
+        if not title_too_long and _expanded_over(self.title):
+            title_too_long, self.title = True, title
+        self.too_long = body_too_long or title_too_long                  # 제목·본문 어느 쪽이든 읽을 수 있는 길이를 넘으면(원문으로든 풀어서든) 분량(1)과 제목(10)만 잰다
         self.empty = not body_too_long and not _INVISIBLE.sub("", body).strip()
         self.title_empty = not title_too_long and not _INVISIBLE.sub("", title).strip()
         self.limit = int(self.profile_number("max_title_chars")) if kind == KIND_NAVER else (given.title_max or MAX_TITLE)
@@ -887,7 +906,7 @@ def _m_similar(ctx):
     me = _similarity.Comparable(_compared_title(ctx.title), ctx.body)
     rank, best, compared, skipped = 0, {"overall": 0.0, "body": 0.0, "title": 0.0, "intro": 0.0}, 0, 0
     for other in others:
-        if _paragraph_count(other.body) > MAX_PARAGRAPHS_COMPARED:
+        if _paragraph_count(other.body) > MAX_PARAGRAPHS_COMPARED or any(_expanded_over(text) for text in (other.body, other.title, other.intro, "".join(other.tags))):          # 문단이 너무 많거나 풀어서 너무 긴(제목·본문·도입부·태그 붙인 글) 다른 글 — 견주지 않는다. 한도 이하인 글은 원래 글 그대로 견준다
             skipped += 1
             continue
         title = _compared_title(other.title)
@@ -1179,7 +1198,7 @@ def mode_availability(report):
 
 __all__ = (
     "ADVICE", "AI_CONDITIONAL", "AI_HELP", "AI_LEAK", "AI_NA", "AI_NO", "AI_NOTICE", "AI_VALUES", "AI_YES", "CHANGES", "CHANGE_IMPROVED", "CHANGE_NEW", "CHANGE_SAME", "CHANGE_UNKNOWN", "CHANGE_WORSE", "Comparison",
-    "Delta", "INTRO", "INTRO_TABLE", "IntroTable", "KINDS", "KIND_BLOGGER", "KIND_NAVER", "KIND_PAGES", "LEAK_RULES_MARKDOWN_OK", "LENGTH", "LEVELS", "LEVEL_ADVISE", "LEVEL_NONE", "LEVEL_WARN", "MAX_MARK_RUN",
+    "Delta", "INTRO", "INTRO_TABLE", "IntroTable", "KINDS", "KIND_BLOGGER", "KIND_NAVER", "KIND_PAGES", "LEAK_RULES_MARKDOWN_OK", "LENGTH", "LEVELS", "LEVEL_ADVISE", "LEVEL_NONE", "LEVEL_WARN", "MAX_EXPANDED_CHARS", "MAX_MARK_RUN",
     "MAX_OTHER_POSTS", "MAX_PARAGRAPHS_COMPARED", "MAX_TITLE_COMPARED_CHARS", "MAX_USER_SENTENCES", "MAX_VALUE_TEXT", "METRICS", "METRIC_KEYS", "MIN_OWN_POSTS", "MODES", "MODE_AUTO", "MODE_INTRO", "MODE_LENGTH", "MODE_METRIC", "MODE_REASONS",
     "MODE_REASON_NONE", "MODE_REASON_NOT_APPLICABLE", "MODE_REASON_NO_SHORTFALL", "MODE_REASON_TOO_MUCH", "MODE_REASON_UNMEASURED", "MODE_STRUCTURE", "MODE_TITLE", "MONTHS_PER_YEAR", "Materials", "MetricChange",
     "MetricResult", "ModeAvailability", "NOTES", "NOTE_CONSULT_DENIAL_UNCHECKED", "NOTE_DEFAULT_PROFILE", "NOTE_FACTS_TRIMMED", "NOTE_HEADINGS_ESTIMATED", "NOTE_KEYWORD_SKIPPED", "NOTE_LIMIT_PERSONAL",

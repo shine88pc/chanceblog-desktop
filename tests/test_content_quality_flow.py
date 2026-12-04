@@ -1031,11 +1031,85 @@ class PathologicalInputTest(unittest.TestCase):
                     self.assertNotEqual(report.result(q.AI_LEAK).state, UNKNOWN)
 
     def test_a_flood_of_characters_that_grow_when_normalized_is_read_in_linear_time_too(self):
-        """합자(한 글자가 열여덟 글자로 풀린다)를 읽을 길이 한도까지 채운 글 — 풀린 뒤 길이는 한도를 넘을 수 있어도 선형이다."""
+        """합자(한 글자가 열여덟 글자로 풀린다)를 채운 글 — 풀어서 한도(`MAX_EXPANDED_CHARS`) 안이면 끝까지 읽고 선형이다. WIP10: 전에는 읽을 길이 한도(`REPLY_LIMIT_MAX`)만큼인 12,000개를 넣었는데 풀면 21만 6천 자라 이제 `재지 못함(TOO_LONG)` 이다
+        (바로 아래 새 시험이 그 입력을 그대로 본다) — 그래서 같은 단언(`leak-05` 가 나온다)을 풀어서 한도 안인 5,000개(풀면 9만 자)로 유지한다: 입력만 작아졌고 단언은 그대로다(약화가 아니라 12,000개를 새 단언으로 옮긴 것)."""
+        flood = "ﷺ" * 5_000
+        self.assertLessEqual(len(unicodedata.normalize("NFKC", flood).casefold()), q.MAX_EXPANDED_CHARS, "이 입력은 풀어서 한도 안이어야 끝까지 읽는다")
         started = time.process_time()
-        report = q.assess("제목", "ﷺ" * rules.REPLY_LIMIT_MAX + "\n죄송합니다. 다시 쓸게요")
+        report = q.assess("제목", flood + "\n죄송합니다. 다시 쓸게요")
         self.assertLess(time.process_time() - started, self.LOOSE_SECONDS)
         self.assertEqual(report.result(q.AI_LEAK).signals, ("leak-05",))
+
+    def test_the_same_flood_filled_to_the_reading_length_limit_grows_over_the_unfolded_limit_and_is_not_read_but_fast(self):
+        """WIP10 — 위 시험의 옛 입력(읽을 길이 한도 `REPLY_LIMIT_MAX` 개의 `ﷺ`, 풀면 21만 6천 자)은 풀어서 한도를 넘어 분량(1)·제목(10) 외에는 `재지 못함(TOO_LONG)` 이다 — `leak-05` 가 나오지 않는다. 빠르다."""
+        flood = "ﷺ" * rules.REPLY_LIMIT_MAX
+        self.assertGreater(len(unicodedata.normalize("NFKC", flood).casefold()), q.MAX_EXPANDED_CHARS)
+        started = time.process_time()
+        report = q.assess("제목", flood + "\n죄송합니다. 다시 쓸게요")
+        self.assertLess(time.process_time() - started, self.LOOSE_SECONDS)
+        self.assertEqual((report.result(q.AI_LEAK).state, report.result(q.AI_LEAK).reason), (UNKNOWN, q.REASON_TOO_LONG))
+        self.assertNotEqual(report.result(q.LENGTH).state, UNKNOWN)
+        self.assertNotEqual(report.result(q.TITLE).state, UNKNOWN)
+
+    EXPANDED_OVER_SECONDS = 2.0               # 풀어서 한도를 넘는 글 + 다른 글 한 편(WIP10) — 관문이 없던 때(WIP9) 같은 입력이 개발 PC 에서 CPU 시간 약 15초에서 48초였고 관문이 있으면 0.1초 안이다
+    EXPANDED_FULL_SECONDS = 8.0               # 풀어서 한도까지 채운 최악(내 글의 제목·본문과 다른 글 한 편의 네 칸 모두 `㌀`) — 개발 PC 에서 약 1.1초에서 2.0초(D-1117 ⑨): 관문의 한도가 몇 배로 늘거나 관문이 빠지면 잡히고 느린 PC 에서는 흔들리지 않는 느슨한 안전망
+
+    def best_cpu(self, work, repeats, limit):
+        """`work()` 를 `repeats` 번까지 돌려 CPU 시간(`time.process_time`)의 최솟값을 돌려준다. 이미 `limit` 미만이면 거기서 멈추고(최솟값이 이미 통과다), 모든 시도가 `limit` 의 세 배 이상이면 더 재지 않는다(한 번 더 재도
+        PC 흔들림으로 한도 밑까지 내려올 수 없다 — 관문이 빠진 때 한 입력에 15초에서 48초가 걸리므로 빨개질 때 시험 시간이 몇 분씩 늘지 않게). 벽시계로 재면 공용 PC 가 바쁠 때 흔들린다(WIP7 Q-3)."""
+        best = None
+        for _ in range(repeats):
+            started = time.process_time()
+            work()
+            elapsed = time.process_time() - started
+            best = elapsed if best is None else min(best, elapsed)
+            if best < limit or best >= limit * 3:
+                break
+        return best
+
+    def test_a_text_that_grows_over_the_unfolded_limit_is_read_fast_with_another_post_beside_it(self):
+        """Q10-1·S10-1 — 풀어서 한도를 넘는 글(`ﷺ` 한 자가 열여덟 자)은 읽지 않으므로 다른 글 한 편이 곁에 있어도 빠르다: 문단 100개×990자(정규화하면 약 148만 자)·한 문단 9.9만 자·내 글 제목만 9.9만 자·다른 글 쪽만 9.9만 자(본문·제목).
+        관문이 없던 때(WIP9)는 같은 입력이 CPU 시간 약 15초에서 48초였다 — `process_time` 세 번의 최솟값이 `EXPANDED_OVER_SECONDS` 미만이다. 조각 없이 한 번에 푸는 관문이면 개발 PC 에서는 관문 자체가 3초 남짓이라 이 시험이 빨개진다(더 빠른 PC 에서는 안 빨개질 수 있다 — 느슨한 안전망이며 관문 비용은 바로 아래 시험이 따로 재서 0.5초 미만을 요구한다)."""
+        fdfa = "ﷺ"
+        self.assertGreater(len(unicodedata.normalize("NFKC", fdfa).casefold()), 10)
+        paragraphs, one = "\n\n".join(fdfa * 990 for _ in range(100)), fdfa * 99_000
+        self.assertLessEqual(len(paragraphs), q.MAX_EXPANDED_CHARS, "원문은 한도 안이다")
+        normal = similarity.Comparable("보통 글", S.paragraph(4, 300), date="2026-01-01")
+        cases = {"문단 100개의 본문 + 같은 모양의 다른 글": ("제목", paragraphs, (similarity.Comparable("큰 글", paragraphs, date="2026-01-02"),)),
+                 "한 문단 9.9만 자의 본문 + 같은 모양의 다른 글": ("제목", one, (similarity.Comparable("큰 글", one, date="2026-01-02"),)),
+                 "내 글 제목만 9.9만 자": (one, S.markdown(3), (normal,)),
+                 "다른 글의 본문만 9.9만 자": ("제목", S.markdown(3), (similarity.Comparable("큰 글", one, date="2026-01-02"), normal)),
+                 "다른 글의 제목만 9.9만 자": ("제목", S.markdown(3), (similarity.Comparable(one, S.paragraph(2), date="2026-01-02"), normal))}
+        for name, (title, body, others) in cases.items():
+            with self.subTest(case=name):
+                materials = dataclasses.replace(rich_materials(), other_posts=others)                      # 재료는 재는 구간 밖에서 만든다
+                seconds = self.best_cpu(lambda: q.assess(title, body, materials=materials), 3, self.EXPANDED_OVER_SECONDS)
+                self.assertLess(seconds, self.EXPANDED_OVER_SECONDS, f"{seconds:.1f}초")
+
+    def test_the_worst_text_that_fills_the_unfolded_limit_is_read_in_bounded_time_with_another_post_beside_it(self):
+        """풀어서 한도까지 채운 팽창 글의 최악(D-1117 ⑨) — 내 글의 제목·본문과 다른 글 한 편의 제목·본문·도입부·태그 네 칸 모두를 `㌀`(4배)로 한도까지 채운다: 개발 PC 에서 약 1.1초에서 2.0초(내 글만 약 0.8초에서 1.3초, 다른 글 한 편 몫 약 0.3초에서 0.55초 — 내 글이 보통이면 몫이 작고 같은 팽창 글이면 크다; 참고 측정이며 PC 부하에 따라 달라진다).
+        한도 안은 끝까지 읽으므로 이 시간은 0 이 아니다 — 상한은 `EXPANDED_FULL_SECONDS`(느슨한 안전망)이고 관문의 한도가 몇 배로 늘거나 관문이 빠지면 잡힌다. 입력이 정말 한도까지 읽혔는지(건너뛰지 않았는지)도 확인한다."""
+        field = "\u3300" * (q.MAX_EXPANDED_CHARS // len(unicodedata.normalize("NFKC", "\u3300").casefold()))
+        self.assertEqual(len(unicodedata.normalize("NFKC", field).casefold()), q.MAX_EXPANDED_CHARS)
+        other = similarity.Comparable(field, field, tags=(field,), intro=field, date="2026-01-02")
+        materials = dataclasses.replace(rich_materials(), other_posts=(other,))
+        seen = []
+
+        def work():
+            seen.append(q.assess(field, field, materials=materials))
+
+        seconds = self.best_cpu(work, 2, self.EXPANDED_FULL_SECONDS)
+        self.assertLess(seconds, self.EXPANDED_FULL_SECONDS, f"{seconds:.1f}초")
+        report = seen[0]
+        self.assertEqual(report.result(q.SIMILAR).measure("compared"), 1, "한도 안의 글이라 견줬다 — 건너뛰었으면 이 시험이 최악을 재지 않은 것이다")
+        self.assertNotEqual(report.result(q.REPEAT).reason, q.REASON_TOO_LONG)
+
+    def test_the_gate_itself_is_cheap_on_the_texts_it_turns_away(self):
+        """관문 비용(D-1117 ⑮의 (사)) — 한도를 넘는 팽창 글은 넘는 곳에서 멈추므로 `ﷺ` 9.9만 자도 몇 밀리초다(한 번에 푸는 순진한 관문은 같은 글에 3초 남짓). CPU 시간 세 번의 최솟값이 0.5초 미만."""
+        text = "ﷺ" * 99_000
+        self.assertLessEqual(len(text), q.MAX_EXPANDED_CHARS)
+        seconds = self.best_cpu(lambda: self.assertTrue(q._expanded_over(text)), 3, 0.5)
+        self.assertLess(seconds, 0.5, f"{seconds:.3f}초")
 
     def watch_the_other_lane_tables(self, seen):
         """AI-4 의 찾기 함수 셋을 그대로 부르되 받은 글을 적어 둔다 — `title_ban_hits` 안에서 `forbidden_hits` 가 받는 것(`TextView`)도 함께."""
@@ -1645,12 +1719,13 @@ class DecisionRowTest(unittest.TestCase):
     def test_the_row_and_the_source_say_the_similar_check_is_quadratic_in_paragraphs_and_the_caller_keeps_it_off_the_screen_thread(self):
         """(이름은 WIP7 때의 것이라 id 를 지키려고 그대로 둔다 — '제곱' 은 WIP9 에서 사실로 고쳤다: 비슷함(9)의 문단 모양·제목 견주기는 입력 모양에 따라 시간이 크게 다르고 되풀이 입력에서 세제곱에 가깝다.)
         WIP7 R1·Q-2·WIP9 — 점검표는 글 길이와 다른 글 수에는 선형이고 비슷함(9)만 모양에 따라 다르다. 한도 안의 최악도 길어서 부르는 쪽은 화면 스레드 밖에서 부른다. 한도 숫자는 코드 상수와 같고, 시간 숫자는 참고 측정이라 시험이 지키지 않는다(Q9-5) —
-        시험은 숫자가 아니라 '참고 측정' 표시·'되풀이 입력'·측정 방법 낱말·한도를 못박는다."""
+        시험은 숫자가 아니라 '참고 측정' 표시·'되풀이 입력'·측정 방법 낱말·한도를 못박는다. WIP10(Q10-3): 머리말의 '이며 시험이 지키지 않는다' 는 새 상한 시험(`PathologicalInputTest`)이 생겨 사실이 아니게 되어
+        '시험이 지키는 것은 … / 시험이 지키지 않는 것은 …' 으로 다시 썼다 — 같은 머리말 자리에서 같은 힘으로 못박는다(그 문장의 '참고 측정' 표시는 ⑨ 범위에서도 `item_9` 시험이 못박는다)."""
         row, doc = self.row(), q.__doc__
         marker = "참고 측정(CPU 시간·PC 부하에 따라 달라짐)"
         for clause in ("세제곱", "모양에 따라", "되풀이 입력", marker, "화면 스레드 밖에서 부른다", "새 결정으로 한다", "글 길이에 선형인 시간으로 읽는다", "CPU 시간"):
             self.assertIn(clause, row, clause)
-        for clause in ("세제곱", "모양에 따라", "되풀이 입력", marker, "이며 시험이 지키지 않는다", "화면 스레드 밖에서 부른다", "`MAX_PARAGRAPHS_COMPARED`", "`MAX_TITLE_COMPARED_CHARS`", "`MAX_OTHER_POSTS`", "CPU 시간", "정정 이력은 D-1117 ⑮"):
+        for clause in ("세제곱", "모양에 따라", "되풀이 입력", marker, "시험이 지키는 것은 숫자가 아니라 모양과 느슨한 상한 둘", "시험이 지키지 않는 것은 문장의 초 단위 숫자와 점검표 밖에서 같은 견주기를 부르는 길이다", "화면 스레드 밖에서 부른다", "`MAX_PARAGRAPHS_COMPARED`", "`MAX_TITLE_COMPARED_CHARS`", "`MAX_OTHER_POSTS`", "CPU 시간", "정정 이력은 D-1117 ⑮"):
             self.assertIn(clause, doc, clause)
         for old in ("비슷함(9)만은 문단 수의 제곱", "점검표 전체가 선형 시간으로 읽는다", "이 한계 안에서 시간은 글 길이에 선형이다", "약 6초에서 22초", "약 50초에서 80초"):
             self.assertNotIn(old, doc, old)
@@ -1719,7 +1794,7 @@ class DecisionRowTest(unittest.TestCase):
         self.assertEqual(limit, S.documented_limits().paragraphs)
         self.assertRegex(row, rf"\*\*문단이 {limit}개를 넘는 글은 비슷함을 견주지 않는다\(전에는 [0-9,]+개, WIP8 에서 [0-9,]+개 — WIP9, 총괄 결정 12-04\)\*\*")
         for clause in (f"문단이 정확히 {limit}개인 글은 견준다", f"(나머지는 재지 못함 {q.REASON_TOO_LONG})", "(두 한도는 낮춘 것이다 — ⑨·⑮. ",
-                       f"내 글이 그렇게 길면 비슷함(9)은 재지 못함(`{q.REASON_TOO_LONG}`)이고, 다른 글이 그렇게 길면 그 글만 건너뛰고 알림 `{q.NOTE_OTHERS_SKIPPED}` 로 알리며(견준 글 수와 건너뛴 글 수는 결과 칸에 남는다)",
+                       f"내 글이 그렇게 길면 비슷함(9)은 재지 못함(`{q.REASON_TOO_LONG}`)이고, 다른 글이 그렇게 길면 그 글만 건너뛰고 알림 `{q.NOTE_OTHERS_SKIPPED}` 로 알리며(한 편 이상 견준 때 견준 글 수와 건너뛴 글 수는 결과 칸에 남고, 한 편도 견주지 못하면 `재지 못함({q.REASON_NO_OTHER_POSTS})` 과 알림만 남고 숫자 칸은 없다)",
                        f"측정 근거: 잰 글 가운데 문단이 {limit}개를 넘는 것은 없다", "사람이 쓴 긴 글 표본은 저장소에 없어 재지 못했다",
                        f"새 최악: 문단 모양 항은 문단 {limit}개, 제목 항은 정규화한 제목 {title_limit}자", "세 항을 한 입력이 다 키워도 다른 글 한 편에 개발 PC 에서 CPU 시간 약",
                        "그래서 부르는 쪽(AI-1c 화면)은 `assess` 를 화면 스레드 밖에서 부른다", "한도를 더 낮추는 일도 견주지 않는 글이 늘어나는 동작 변경이라 이 행의 문장이 아니라 새 결정으로 한다",
@@ -1746,6 +1821,70 @@ class DecisionRowTest(unittest.TestCase):
         self.assertEqual((q.MAX_PARAGRAPHS_COMPARED, q.MAX_TITLE_COMPARED_CHARS), (limits.paragraphs, limits.title))
         row = self.row()
         self.assertIn(f"문단 {q.MAX_PARAGRAPHS_COMPARED:,}개·다른 글 {q.MAX_OTHER_POSTS}편·사용자 문장 {q.MAX_USER_SENTENCES}개까지만 견주고 제목은 정규화한 앞 {q.MAX_TITLE_COMPARED_CHARS}자만 견준다", row)
+
+    def item_9(self):
+        """결정 행의 ⑨(알려진 한계·비슷함(9)의 한도와 시간) 한 항목의 글 — 뒤의 ⑩ 앞에서 끊는다."""
+        row = self.row()
+        self.assertEqual(row.count(" ⑨ 알려진 한계"), 1)
+        return row[row.index(" ⑨ 알려진 한계"):].split(" ⑩ ")[0]
+
+    REFERENCE = "참고 측정(CPU 시간·PC 부하에 따라 달라짐)"
+
+    def test_the_row_item_9_gives_the_time_ranges_marks_them_as_reference_measurements_and_says_what_the_tests_keep_and_what_they_do_not(self):
+        """WIP10 S10-3·Q10-3 — ⑨ 의 새 시간 문장: (S10-3) 합친 최악을 한 숫자가 아니라 **범위**로 적는다(모양만 못박는다 — 숫자는 PC 마다 달라 참고 측정이다) (Q10-3) '참고 측정(CPU 시간·PC 부하에 따라 달라짐)' 표시와 '시험이 지키는 것/지키지 않는 것' 구절을 ⑨ 범위에서 못박는다
+        (같은 표시가 ⑮ 등 다른 곳에도 있어 ⑨ 에서만 지워지면 아무 시험도 몰랐다). 시험이 지킨다고 적은 두 상한의 숫자는 이 파일의 상수에서 파생한다. 알려진 한계 한 문장(점검표 밖의 같은 견주기)도 ⑨ 에 있다."""
+        item = self.item_9()
+        self.assertIn(self.REFERENCE, item)
+        self.assertRegex(item, r"풀어도 길어지지 않는 글의 새 최악: .*CPU 시간 약 [0-9.]+초에서 [0-9.]+초이며 200편이면 약 [0-9]+초에서 [0-9]+초이다", "합친 최악은 범위로 적는다")
+        self.assertNotRegex(item, r"CPU 시간 약 0\.16초이며 200편이면 약 32초이다", "옛 한 숫자 문장이 ⑨ 에 돌아오지 않았다(정정 이력 ⑮의 (사) 에만 따옴표로 남는다)")
+        over, full = PathologicalInputTest.EXPANDED_OVER_SECONDS, PathologicalInputTest.EXPANDED_FULL_SECONDS
+        for clause in (f"풀면 늘어나는 글자로 풀어서 {q.MAX_EXPANDED_CHARS // 10_000}만 자까지 채운 글의 최악", "합친 최악은 내 글만 약", "다른 글 한 편 몫",
+                       "시험이 지키는 것은 숫자가 아니라 모양과 느슨한 상한 둘", f"풀어서 한도를 넘는 글과 다른 글 한 편이 CPU 시간 {over:g}초 안", f"풀어서 한도까지 채운 최악(합친 최악 모양)이 {full:g}초 안",
+                       "시험이 지키지 않는 것은 문장의 초 단위 숫자와 점검표 밖에서 같은 견주기를 부르는 길이다",
+                       "알려진 한계: 점검표 밖에서 같은 `similarity.compare`(`check_pair` 포함)를 직접 부르는 곳(`service/naver_flow.py`·`service/previews.py`·`service/review.py`·`content/draft_plan.py`)은 이 관문을 지나지 않는다",
+                       "`check/similarity` 가 글마다 전체를 여덟 번 푸는 것의 근본 고침과 함께 후속이다", "그래서 부르는 쪽(AI-1c 화면)은 `assess` 를 화면 스레드 밖에서 부른다"):
+            self.assertIn(clause, item, clause)
+        self.assertGreater(full, over, "두 상한의 크기 순서가 문장('2초 안'·'8초 안')과 같다")
+
+    def test_the_row_item_15_part_sa_tells_the_expanded_limit_the_gate_the_boundary_error_the_reproductions_the_tag_and_list_limits_and_the_correction(self):
+        """WIP10 ⑮의 (사) — 문장이 코드·시험과 같은 말을 한다: 굵은 결정 문장의 숫자('풀어서 N만 자')가 상수에서 파생한 값(`S.documented_limits().expanded`) · 관문의 모양(조각 크기를 코드에서 읽고 순진한 관문과 비교) · 조각 경계 오차 한 문장 ·
+        재현과 새 최악 · 태그와 사용자 넣은 목록의 한계 · 정정 이력(옛 한 숫자 문장은 이 항목 안에서만 따옴표로 남는다)."""
+        row, item = self.row(), self.item_15()
+        limit, step = q.MAX_EXPANDED_CHARS, garbage.NFKC_CHUNK
+        self.assertEqual(S.documented_limits().expanded, limit)
+        self.assertEqual(limit, garbage.MAX_SCAN_CHARS)
+        self.assertGreaterEqual(row.count(f"풀어서 {limit // 10_000}만 자"), 3, "숫자는 세 곳 이상에 같게 적혀 있다")
+        for clause in (f"(사) **글을 NFKC·소문자로 풀어서 {limit // 10_000}만 자를 넘는 글은 읽지 않는다**(WIP10 — 독립 검증 S·Q 의 필수 지적, 동작 변경 하나)", "한도는 `MAX_EXPANDED_CHARS` 이고 값은 `garbage.MAX_SCAN_CHARS` 와 같은 상수에서 파생한다(숫자를 한 곳에만 둔다)",
+                       "(`ﷺ` 한 자가 풀면 공백까지 18글자·`ﬃ` 3글자·`㌀` 4글자, 풀면 기호만 남는 `‴`·`⁗`·`⨌` 도)", "`check/similarity` 가 글마다 전체를 여덟 번 푸는 탓에 시간이 풀린 길이에 비례해 늘었다",
+                       "내 글(제목 또는 본문 — 결합 글자 이음을 `_trim_marks` 로 줄인 글로 잰다)이 풀어서 " + f"{limit // 10_000}만 자를 넘으면 원문을 그대로 두고 큰 글로 보아 분량(1)·제목(10)만 재고 나머지는 `재지 못함({q.REASON_TOO_LONG})`",
+                       "다른 글은 제목·본문·도입부·태그를 붙인 글 가운데 하나라도 풀어서 " + f"{limit // 10_000}만 자를 넘으면(원문이 {limit // 10_000}만 자를 넘는 글도) 그 글만 건너뛰고 알림 `{q.NOTE_OTHERS_SKIPPED}` 를 단다",
+                       f"풀어서 {limit // 10_000}만 자 이하인 글은 원래 글 그대로 넘어가 판정이 한 글자도 안 달라진다",
+                       "한 번에 푸는 순진한 `len(normalize(…))` 관문은 `ﷺ` 9.9만 자에 약 3.1초에서 3.3초라 쓰지 않고", f"`NFKC_CHUNK`({step})자씩 NFKC·소문자로 풀어 센 합이 한도를 넘는 순간 멈춘다",
+                       "기호와 공백을 빼지 않고 센다", "조각 경계 오차: 결합 글자가 조각 경계에서 앞 글자와 합쳐지지 못하면 조각 합이 한 번에 푼 길이보다 길어진다",
+                       "조각 합이 더 작은 경우는 0개였고 가장 큰 차이는 7글자(0.19%)였다(측정이며 증명은 아니다, 시험이 900개로 다시 본다)", "한도 바로 밑 글이 경계에서 갈린 쌍 때문에 넘는다고 보일 수는 있으나 안전한 쪽으로만 틀린다",
+                       "관문 비용(" + self.REFERENCE + ")", "문단 100개×990자 `ﷺ`(정규화하면 약 148만 자)를 내 글과 다른 글 한 편에 주면 약 15초, 한 문단 9.9만 자는 약 48초, 내 글 제목만 9.9만 자는 약 25초였고 관문 뒤에는 각각 0.0초, 0.02초, 0.02초이다",
+                       "다른 글의 태그는 붙여서 같은 관문에 건다(태그 5,000개 × `ﷺ` 20자는 전에는 한 편에 약 0.5초에서 0.6초를 더 썼고 이제는 건너뛴다)",
+                       "태그 개수 자체와 사용자가 넣은 `must_include`·`core_keywords` 항목의 길이는 이 관문이 보지 않는다", "정정 이력(WIP10): WIP9 까지 ⑨ 와 머리말이 '한도 안의 최악' 이라고 적은 '다른 글 한 편에 약 0.16초이며 200편이면 약 32초' 는 풀어도 길어지지 않는 글에만 참이었고 풀면 늘어나는 글에는 거짓이었다"):
+            self.assertIn(clause, item, clause)
+        self.assertIn(self.REFERENCE, item.split("정정 이력(WIP10)")[0], "(사) 의 시간 숫자는 참고 측정 표시를 단다")
+        outside = row.replace(item, "")
+        self.assertNotIn("약 0.16초이며 200편이면 약 32초", outside, "틀렸던 옛 한 숫자 문장은 (사) 의 정정 이력에만 남는다")
+        self.assertNotIn("순진한 `len(normalize(", outside)
+
+    def test_the_row_item_8_item_14_and_the_header_name_the_expanded_limit_and_the_header_says_what_the_tests_keep(self):
+        """WIP10 — ⑧(길이 상한)의 한 문장·⑭ ⓖ(호출자가 알아야 할 동작 변경)·머리말의 '큰 글' 문단과 시간 문장이 풀어서 센 한도를 같은 말로 적는다. 머리말의 두 상한 숫자는 시험 상수에서 파생한다."""
+        row, limit = self.row(), q.MAX_EXPANDED_CHARS // 10_000
+        self.assertIn(f"이 상한은 원문 글자 수뿐 아니라 글을 NFKC·소문자로 풀어서 센 글자 수에도 같은 숫자로 걸린다 — 풀어서 {limit}만 자(`MAX_EXPANDED_CHARS`, ⑮의 (사))를 넘는 글은 `ﷺ` 처럼 원문이 한도 안이어도 같은 길로 읽지 않는다", row)
+        self.assertIn(f"ⓖ 글을 NFKC·소문자로 풀어서 {limit}만 자를 넘는 글은 어느 칸이든 읽지 않는다(WIP10, ⑮의 (사))", self.item_14())
+        self.assertIn(f"한 편도 견주지 못하면 숫자 칸 없이 `{q.REASON_NO_OTHER_POSTS}` 와 알림만 남는다", self.item_14())
+        doc = q.__doc__
+        over, full = PathologicalInputTest.EXPANDED_OVER_SECONDS, PathologicalInputTest.EXPANDED_FULL_SECONDS
+        for clause in (f"NFKC·소문자로 풀어서 {limit}만 자(`MAX_EXPANDED_CHARS` — 같은 상수에서 파생한다", "`NFKC_CHUNK` 자씩 풀어 더하다가 한도를 넘으면 멈추며", "제목·본문·도입부·태그를 붙인 글 가운데 하나라도 넘으면 그 글만 건너뛴다",
+                       f"풀어서 {limit}만 자까지 채운 글이면", self.REFERENCE, f"풀어서 한도를 넘는 글과 다른 글 한 편이 {over:g}초 안, 풀어서 한도까지 채운 최악이 {full:g}초 안",
+                       "(그 길은 이 관문을 지나지 않는다 — D-1117 ⑨)", "정정 이력은 D-1117 ⑮"):
+            self.assertIn(clause, doc, clause)
+        self.assertRegex(doc, r"풀어도 길어지지 않는 글이면\(한 입력이 문단 모양·제목·글자 수 세 항을 다 키울 때\) 다른 글 한 편에 개발 PC 에서 CPU 시간 약 [0-9.]+초에서 [0-9.]+초이고 200편이면 약 [0-9]+초에서 [0-9]+초이며", "머리말의 합친 최악도 범위다")
+        self.assertNotIn("CPU 시간 약 0.16초이고 200편이면 약 32초다", doc)
 
     def item_14(self):
         """결정 행의 ⑭(호출자가 알아야 할 동작 변경) 한 항목의 글 — 뒤에 ⑮ 가 붙은 뒤로는 ⑮ 앞에서 끊는다."""
@@ -2103,6 +2242,42 @@ class SourceRulesTest(unittest.TestCase):
         self.assertEqual(q.LEAK_RULES_MARKDOWN_OK, (15, 16))
         self.assertEqual([rules.AI_LEAK_RULES[number - 1].number for number in q.LEAK_RULES_MARKDOWN_OK], [15, 16])
 
+    def test_the_expanded_limit_is_read_from_the_scan_limit_and_the_chunk_size_from_the_scan_module_and_neither_is_copied(self):
+        """WIP10 — 풀어서 센 한도는 `garbage.MAX_SCAN_CHARS` 에서 파생하고(숫자를 소스·문서·시험 세 곳에 따로 두지 않는다) 관문의 조각 크기는 `garbage.NFKC_CHUNK` 를 읽는다(복사하지 않는다)."""
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertIs(q.MAX_EXPANDED_CHARS, garbage.MAX_SCAN_CHARS)
+        self.assertRegex(source, r"(?m)^MAX_EXPANDED_CHARS = _garbage\.MAX_SCAN_CHARS\b")
+        self.assertIn("_garbage.NFKC_CHUNK", source)
+        self.assertIn("MAX_EXPANDED_CHARS", q.__all__)
+
+    CALLERS = {"content/draft_plan.py", "content/quality.py", "service/naver_flow.py", "service/previews.py", "service/review.py"}
+
+    def test_the_places_that_call_the_similarity_comparison_directly_are_the_four_the_row_names_plus_the_sheet(self):
+        """D-1117 ⑨ 의 알려진 한계('점검표 밖에서 같은 `similarity.compare`(`check_pair` 포함)를 직접 부르는 곳은 이 관문을 지나지 않는다')가 사실인 동안만 참인 문장이다 — `src` 전체에서 그 둘을 부르는 모듈의 집합을 못박는다
+        (직접 부르는 곳: `service/naver_flow.py`·`service/previews.py`·`service/review.py`·`content/draft_plan.py`, 그리고 관문을 지나는 `content/quality.py` 자신). **의도적 못**: 새 호출 지점이 생기면 이 시험이 빨개지고 그때 ⑨ 의 문장과 이 집합을 다시 쓴다.
+        '부르는 곳' 은 호출(`similarity.compare(…)`·`similarity.check_pair(…)`, 또는 `from … import compare` 로 들여온 이름의 호출)이 있는 모듈이다 — 패키지 `check/__init__.py` 처럼 이름을 다시 내보내기만 하는 곳은 부르는 곳이 아니다."""
+        source_root = ROOT / "src" / "chanceblog_desktop"
+        callers = set()
+        for path in sorted(source_root.rglob("*.py")):
+            relative = path.relative_to(source_root).as_posix()
+            if relative == "check/similarity.py":
+                continue                                                        # 정의한 곳(`check_pair` 가 `compare` 를 부른다)
+            text = path.read_text(encoding="utf-8")
+            if "compare" not in text and "check_pair" not in text:
+                continue                                                        # 이름이 아예 없는 모듈은 구문 트리를 만들지 않는다(소스 전체를 훑는 시험의 시간)
+            tree = ast.parse(text)
+            imported = {alias.asname or alias.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[-1] in ("similarity", "check")
+                        for alias in node.names if alias.name in ("compare", "check_pair")}
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                func = node.func
+                if isinstance(func, ast.Attribute) and func.attr in ("compare", "check_pair") and isinstance(func.value, ast.Name) and func.value.id in ("similarity", "_similarity"):
+                    callers.add(relative)
+                elif isinstance(func, ast.Name) and func.id in imported:
+                    callers.add(relative)
+        self.assertEqual(callers, self.CALLERS)
+
     def test_the_public_list_is_exactly_the_names_defined_without_an_underscore(self):
         tree = self.tree()
         listed = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets))
@@ -2118,9 +2293,10 @@ class SourceRulesTest(unittest.TestCase):
         for name in listed:
             self.assertTrue(hasattr(q, name), name)
         for name in ("assess", "compare", "shortfall_order", "mode_availability", "QualityReport", "MetricResult", "Materials", "Comparison", "ModeAvailability", "AI_HELP", "SHORTFALL_ORDER", "INTRO_TABLE", "LENGTH", "AI_NOTICE", "MAX_TITLE_COMPARED_CHARS",
-                     "REASON_EMPTY", "REASON_NO_SLOT", "NOTE_HEADINGS_ESTIMATED", "NOTE_TITLE_NOT_SCANNED", "MODE_REASON_NO_SHORTFALL", "SIG_LENGTH_LOW", "SIG_LOCAL_PATH"):
+                     "REASON_EMPTY", "REASON_NO_SLOT", "NOTE_HEADINGS_ESTIMATED", "NOTE_TITLE_NOT_SCANNED", "MODE_REASON_NO_SHORTFALL", "SIG_LENGTH_LOW", "SIG_LOCAL_PATH", "MAX_EXPANDED_CHARS"):
             self.assertIn(name, listed, name)
 
+    # 이 시험이 보지 않는 것(S10-4·Q10-4 — 기록만, 동작은 그대로): 묶음 반복 `(…*)+` 꼴(`_RULE` 의 `(?:[ \t]*\1){2,}` 가 그런 꼴인데 S 가 10만 자 되풀이에서 선형임을 쟀다)과, 정규식을 변수에 담아 `re.compile(변수)` 로 부르는 경우(첫 인자가 글 리터럴일 때만 본다 — 변수에 담은 정규식도 이 시험이 못 본다)
     def test_no_regular_expression_of_the_module_repeats_lazily_without_a_bound(self):
         """WIP9(D-1117 ⑮ (라)) — `.*?` 처럼 제한 없는 느긋한 반복(`*?`·`+?`) 뒤에 선택 묶음이나 끝 맞춤이 오면 줄 안 긴 공백에서 글자 수의 제곱 시간이 된다(옛 `_ATX` 가 그랬다). 소스의 모든 정규식(`re.` 로 부르는 글)에 그런 반복이 없다 — `{0,N}?` 처럼 제한이 있는 것만 쓴다."""
         found = 0

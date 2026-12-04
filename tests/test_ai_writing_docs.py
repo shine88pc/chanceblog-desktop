@@ -1028,7 +1028,9 @@ class QualityDocTest(unittest.TestCase):
     def test_the_limit_parentheses_of_the_sheet_rows_name_what_the_sheet_does_and_the_names_are_defined_in_the_code(self):
         """WIP8(Q N-4·DM16)·WIP9 — 점검표가 한 일을 적은 한계 괄호가 사실이다: 9번 줄(비슷함·중복)은 문단 상한을 넘는 글을 견주지 않고(내 글 `REASON_TOO_LONG`·다른 글 `NOTE_OTHERS_SKIPPED`) 다른 글은 `MAX_OTHER_POSTS` 편까지만(`NOTE_OTHERS_TRIMMED`)
         견주며 제목은 정규화한 앞 `MAX_TITLE_COMPARED_CHARS` 자만 견주고, 두 한도를 둔 이유(되풀이 입력에서 세제곱에 가까운 시간)와 정직한 한계 둘을 적는다 — 이 문서는 기준 숫자를 적지 않는다(이름만, '(점검표는' 에서 'D-1117' 사이에 숫자가 없다).
-        3번 줄(도입부)·10번 줄(제목)의 괄호도 같은 모양으로 못박는다. 이름은 점검표 소스에 정의돼 있어야 한다."""
+        3번 줄(도입부)·10번 줄(제목)의 괄호도 같은 모양으로 못박는다. 이름은 점검표 소스에 정의돼 있어야 한다.
+        WIP10 — 9번 줄에 둘째 괄호가 붙었다: 글을 NFKC·소문자로 풀어서 센 길이가 `MAX_EXPANDED_CHARS` 를 넘는 글도 같은 길로 견주지 않고(내 글 `REASON_TOO_LONG`·다른 글 `NOTE_OTHERS_SKIPPED`) 점검표 밖에서 같은
+        `similarity.compare` 를 직접 부르는 곳은 이 한도를 지나지 않는다. 앞의 단언은 그대로 두고(첫 괄호는 한 글자도 안 달라졌다) 둘째 괄호를 더하며, 숫자를 적지 않는 규칙은 괄호마다 지킨다(첫 괄호만 보던 것을 모든 괄호로 넓혔다)."""
         found = self.table()
         similar_cell = found[9][2]
         self.assertIn("(점검표는 문단이 `MAX_PARAGRAPHS_COMPARED` 개를 넘는 글을 견주지 않는다 — 내 글이면 이유 `REASON_TOO_LONG`, 다른 글이면 그 글만 건너뛰고 알림 `NOTE_OTHERS_SKIPPED` — "
@@ -1036,8 +1038,14 @@ class QualityDocTest(unittest.TestCase):
                       "시간이 입력 모양에 따라 달라 되풀이 입력에서 세제곱에 가까워서 두 한도를 두었고, 빈 줄로 가른 항목이 많은 긴 안내글은 문단 한도를 넘어 견주지 못할 수 있으며 "
                       "앞부분이 같은 긴 제목 둘은 같게 보일 수 있다, D-1117 ⑨·⑮)", similar_cell)
         self.assertIsNone(re.search(r"\d", similar_cell.split("(점검표는")[1].split("D-1117")[0]), "이 문서는 기준 숫자를 적지 않는다")
+        self.assertIn("(점검표는 글을 NFKC·소문자로 풀어서 센 길이가 `MAX_EXPANDED_CHARS` 를 넘는 글도 같은 길로 견주지 않는다 — 내 글이면 이유 `REASON_TOO_LONG`, 다른 글이면 제목·본문·도입부·태그 어느 쪽이든 넘으면 그 글만 건너뛰고 알림 `NOTE_OTHERS_SKIPPED` — "
+                      "합자처럼 풀면 길어지는 글이 시간을 먹지 않게 하는 한도이고, 점검표 밖에서 같은 `similarity.compare` 를 직접 부르는 곳은 이 한도를 지나지 않는다, D-1117 ⑨·⑮)", similar_cell)
+        pieces = similar_cell.split("(점검표는")[1:]
+        self.assertEqual(len(pieces), 2, "9번 줄의 한계 괄호는 둘이다(문단·제목 한도 / 풀어서 센 한도)")
+        for piece in pieces:
+            self.assertIsNone(re.search(r"\d", piece.split("D-1117")[0]), "이 문서는 괄호마다 기준 숫자를 적지 않는다")
         source = (SRC / "content" / "quality.py").read_text(encoding="utf-8")
-        for name in ("MAX_PARAGRAPHS_COMPARED", "MAX_TITLE_COMPARED_CHARS", "MAX_OTHER_POSTS", "REASON_TOO_LONG", "NOTE_OTHERS_SKIPPED", "NOTE_OTHERS_TRIMMED"):
+        for name in ("MAX_PARAGRAPHS_COMPARED", "MAX_TITLE_COMPARED_CHARS", "MAX_OTHER_POSTS", "REASON_TOO_LONG", "NOTE_OTHERS_SKIPPED", "NOTE_OTHERS_TRIMMED", "MAX_EXPANDED_CHARS"):
             with self.subTest(name=name):
                 self.assertIsNotNone(re.search(rf"^{name} = ", source, re.M), f"content/quality.py 에 {name} 의 정의가 없다 — 문서의 이름을 함께 고친다")
         self.assertIn("(점검표는 첫 문단의 길이·핵심 키워드·상투구만 잼 — 독자 상황을 재는 점검과 그 알림은 없다, D-1117 ⑨)", found[3][2])
