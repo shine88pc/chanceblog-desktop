@@ -238,7 +238,9 @@ class PagesController:
             return None
         self.publish_asked = (detail.project_id, detail.revision, plan.branch)
         lines, notes = pr.confirm_lines(plan, detail, pending_now), pr.confirm_notes()
-        return {"title": T["pg_pub_title"], "lines": lines, "notes": notes, "body": "\n".join(lines) + "\n\n" + "\n".join(notes), "ok": T["pg_pub_ok"], "cancel": T["pg_pub_cancel"]}
+        warn = T["post_try_warn_pages"] if rules.is_try_title(plan.title) or rules.is_try_title(detail.title) else ""      # 앱 안 연습용 글(`[시험]` 제목 — BRIDGE, D-1070)이면 맨 위에 경고 한 줄만 더한다. 보통 글의 확인창은 그대로다
+        body = "\n".join(lines) + "\n\n" + "\n".join(notes)
+        return {"title": T["pg_pub_title"], "lines": lines, "notes": notes, "warn": warn, "body": warn + "\n\n" + body if warn else body, "ok": T["pg_pub_ok"], "cancel": T["pg_pub_cancel"]}
 
     def discard_publish(self):
         self.publish_asked = None

@@ -26,7 +26,7 @@ class PostsUi:
     """한 번 그린 화면의 부품들 — 시험과 포커스 복원이 단추·카드를 찾으려고 들고 있는다."""
 
     def __init__(self):
-        self.import_button = self.reload_button = self.back_button = None
+        self.import_button = self.reload_button = self.back_button = self.practice_button = None        # `practice_button` — `연습용 글 만들기`(BRIDGE, D-1070): 목록 머리의 보조 단추이고 빈 목록에서는 안내 카드 안의 단추다(한 화면에 하나)
         self.list_card = self.preview = self.review = None
         self.editor = self.edit_button = self.copy_button = None                                       # 글 고치기(POSTEDIT, D-1060) — 편집 카드(`edit_card`)와 제목 줄의 `글 고치기`·`복제해서 새 글로 가져오기`
 
@@ -38,6 +38,29 @@ def _diagnostics(text):
     box.addWidget(UI.Disclosure(T["diag_show"], T["diag_hide"], text))
     box.addWidget(UI.label(T["diag_note"], "caption", wrap=True))
     return holder
+
+
+def _practice_extra(shell, vm, ui):
+    """빈 목록 안내 카드 안의 `연습용 글 만들기`(BRIDGE, D-1070) — 한 줄 설명과 보조 단추. 목록에 글이 생기면 이 자리는 사라지고 같은 단추가 머리로 간다(한 화면에 하나)."""
+    practice = vm["practice"]
+    holder = QWidget()
+    box = QVBoxLayout(holder)
+    box.setContentsMargins(0, 0, 0, 0)
+    box.setSpacing(K.SPACE["2"])
+    hint = UI.label(practice["hint"], "caption", wrap=True)
+    hint.setAlignment(Qt.AlignCenter)
+    box.addWidget(hint)
+    ui.practice_button = _practice_button(shell, practice, "post:practice-empty")
+    box.addWidget(ui.practice_button, 0, Qt.AlignHCenter)
+    return holder
+
+
+def _practice_button(shell, practice, focus_key):
+    button = UI.Button("ghost", practice["text"], accessible=practice["a11y"], focus_key=focus_key)
+    button.setEnabled(bool(practice["enabled"]))
+    UI.with_tooltip(button, practice["tip"])
+    button.clicked.connect(lambda _=False: shell.post_practice())
+    return button
 
 
 def _loading_card(vm_loading):
@@ -58,7 +81,7 @@ def _list_mode(shell, vm, outer, ui):
         outer.addWidget(UI.StateCard("alert", "red", vm["error"]["title"], vm["error"]["user"] or vm["error"]["desc"], vm["error"]["button"], shell.reload_posts, _diagnostics(vm["error"]["diag"])))
     elif state == "empty":
         empty = vm["list"]["empty"]
-        card = UI.StateCard("inbox", "blue", empty["title"], empty["desc"], empty["button"], shell.post_import)
+        card = UI.StateCard("inbox", "blue", empty["title"], empty["desc"], empty["button"], shell.post_import, _practice_extra(shell, vm, ui))
         if card.action is not None:
             card.action.setAccessibleName(vm["import"]["a11y"])
             card.action.setEnabled(vm["import"]["enabled"])
@@ -130,6 +153,9 @@ def posts_screen(shell, vm):
         ui.reload_button = UI.IconButton("refresh", vm["reload"]["a11y"], focus_key="post:reload")
         ui.reload_button.setEnabled(vm["reload"]["enabled"])
         ui.reload_button.clicked.connect(lambda _=False: shell.reload_posts())
+        if not empty:                                                                                # 빈 목록에서는 안내 카드 안에 있다(한 화면에 하나)
+            ui.practice_button = _practice_button(shell, vm["practice"], "post:practice")
+            rights.append(ui.practice_button)
         rights += [ui.import_button, ui.reload_button]
         outer.addLayout(page_head(vm["title"], vm["sub"], rights))
         if vm["banner"]:
