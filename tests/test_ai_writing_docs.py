@@ -9,7 +9,7 @@
   5) 점검표 지표 15개의 이름·'AI 도움' 구분이 표와 3절에서 같고, 기준 숫자를 문서에 복제하지 않았다.
   6) 요청서 문서의 고정 지침 일곱·출력 표지·보내기 전 점검 P0–P8·실패 문장 표가 있다.
   7) 문서가 코드에 대해 하는 말(이름이 있다·경로가 있다·폴더가 없다)이 지금 소스 나무와 맞는다 — 코드가 생기면 이 시험이 알려 문서를 함께 고치게 한다.
-  8) 구현 갈래(AI-1a·AI-1b·AI-1c·관문 강화 AI-4)가 병합돼 짝 파일이 생기면, 그 갈래가 맡은 행·문서의 '구현 전·계획이다·새로 만든다' 문장이 사실대로 고쳐졌는지 파일:줄 로 알려 준다(AI-4 의 짝 파일은 `service/reply_gate.py` 이고 이 나무에 이미 병합돼 있다).
+  8) 구현 갈래(AI-1a·AI-1b·AI-1c·관문 강화 AI-4)가 병합돼 짝 파일이 생기면, 그 갈래가 맡은 행·문서의 '구현 전·계획이다·새로 만든다' 문장이 사실대로 고쳐졌는지 파일:줄 로 알려 준다(AI-4 의 짝 파일은 `service/reply_gate.py`, AI-1a 의 짝 파일은 `content/quality.py` 이고 둘 다 이 나무에 병합돼 있다).
   9) 승인 경계 문장과 사용자에게 약속하는 문장은 글자 그대로 못 박는다 — 바꾸려면 근거(운영자 승인)와 함께 이 시험의 값도 고친다.
   10) 관문 강화(AI-4)와 요청서·답 읽기(AI-1b)가 병합된 사실이 문서와 맞는다 — 문서가 '관문 함수 구현됨' 이라고 하는 곳에는 두 모듈과 공개 이름이 있고, '어느 화면·직접 호출에도 이어지지 않았다' 고 하는 곳(`CONNECTION_SENTENCE`)에는 관문 함수를 부르는 소스가 `assist/reply.py` 하나뿐이고 `assist/` 밖에서 이 패키지를 가져오는 소스가 없다(문법 나무로 센다).
       화면(AI-1c)이나 직접 호출(AI-2)이 `assist/` 를 가져와 이어지면 이 시험이 빨개져 고칠 문장을 파일:줄 로 알려 준다(AI-0 시험은 AI-4 를 몰랐다 — Ai4GateFactsTest 가 그 틈을 메운다).
@@ -68,7 +68,7 @@ ROW_LANES = {
     "D-1100": ("AI-1a", "AI-1b", "AI-1c"), "D-1101": ("AI-1b", "AI-1c"), "D-1102": ("AI-1b",), "D-1103": ("AI-1c",), "D-1104": ("AI-1c",),
     "D-1105": ("AI-1b", "AI-1c"), "D-1106": ("AI-1a",), "D-1107": ("AI-1b", "AI-4"), "D-1108": ("AI-1b", "AI-1c"), "D-1109": ("AI-1c",),
 }
-LANE_PAIR_FILES = {"AI-1a": "content/quality.py", "AI-1b": "assist/request.py", "AI-4": "service/reply_gate.py"}      # AI-4(관문 강화)는 이 나무에 병합돼 짝 파일이 있다 — 문서가 'AI-4 구현 전' 이라고 말하면 빨강
+LANE_PAIR_FILES = {"AI-1a": "content/quality.py", "AI-1b": "assist/request.py", "AI-4": "service/reply_gate.py"}      # AI-4(관문 강화)와 AI-1a(점검표)는 이 나무에 병합돼 짝 파일이 있다 — 문서가 'AI-4·AI-1a 구현 전' 이라고 말하면 빨강
 AI_1C_LABEL = "AI 자동 보완"                        # AI-1c(화면)는 짝 파일 이름을 모른다 — 화면 글자(체크박스 이름)가 소스의 문자열로 생기면 만들어진 것으로 본다
 LANE_EVIDENCE = {"AI-1a": "content/quality.py", "AI-1b": "assist/request.py", "AI-1c": "소스에 화면 글자 `AI 자동 보완`", "AI-4": "service/reply_gate.py"}
 STALE_ENDS = "구현 전|계획이다|새로 만든다"
@@ -82,8 +82,8 @@ CONNECTION_SENTENCE = (
 )
 ASSIST_FILES = ("__init__.py", "messages.py", "provider.py", "reply.py", "request.py", "session.py")      # `assist/` 의 여섯 파일 — 파일이 늘면 이어지는 쪽이 생겼을 수 있어 문서를 다시 본다
 GATE_CALLERS = ("assist/reply.py",)                                                                    # 관문 함수(`check_ai_reply`)를 부르는 소스 — 이 하나뿐이다(`gate_users` 로 센다)
-RULE_TABLE_NAMES = ("AI_LEAK_RULES", "TITLE_BAN_RULES")                                                # AI_QUALITY 4절 6·10번 줄이 말하는 '이 표' — 관문 함수 안에서만 쓰인다
-RULE_MODULE_IMPORTERS = ("assist/messages.py", "assist/reply.py", "assist/request.py", "service/reply_gate.py")      # 표 모듈(content/quality_rules.py)을 가져오는 파일 — `assist/` 셋은 이유 코드·검사 모양만 쓰고 표는 건드리지 않는다
+RULE_TABLE_NAMES = ("AI_LEAK_RULES", "TITLE_BAN_RULES")                                                # AI_QUALITY 4절 6·10번 줄이 말하는 '이 표' — 관문 함수와 점검표 계산(`content/quality.py`)에서만 쓰인다
+RULE_MODULE_IMPORTERS = ("assist/messages.py", "assist/reply.py", "assist/request.py", "content/quality.py", "service/reply_gate.py")      # 표 모듈(content/quality_rules.py)을 가져오는 파일 — `assist/` 셋은 이유 코드·검사 모양만 쓰고 표는 건드리지 않으며 점검표 계산(`content/quality.py`, AI-1a)은 6·10번을 재려고 표를 읽는다
 CONNECTION_DOCS = ("README.md", "docs/AI_QUALITY.md", "docs/AI_REQUEST.md", "docs/ARCHITECTURE.md", "docs/DECISIONS.md", "docs/PLATFORM_POLICY.md", "docs/SECURITY.md", "docs/UI_POST_FLOW.md")      # 연결 문장을 쓸 수 있는 문서 — 쓴 자리는 전부 NOT_CONNECTED_CLAIMS 에 있어야 한다
 
 # (갈래들, 파일, 문장, 이유) — 그 갈래 중 하나라도 만들어지면 이 문장은 낡은 말이다(없어져야 한다). 갈래가 모두 아직이면 문장이 있어야 한다(표가 정직한지 본다)
@@ -217,7 +217,7 @@ ANTONYMS = (
 )
 
 # 인용한 이름 가운데 지금 소스에 없어도 되는 것 — 이유가 있는 것만
-PLANNED_FILES = ("content/quality.py", "ui/core/quality_text.py")      # 구현 갈래가 만들 파일(문서가 '새로 만든다' 로 적은 것) — 요청서·답 읽기 갈래(AI-1b)가 병합돼 `assist/request.py`·`assist/reply.py` 는 이제 있는 파일이어야 한다
+PLANNED_FILES = ()      # 구현 갈래가 만들 파일(문서가 '새로 만든다' 로 적은 것) — 점검표 갈래(AI-1a)와 요청서·답 읽기 갈래(AI-1b)가 병합돼 `content/quality.py`·`ui/core/quality_text.py`·`assist/request.py`·`assist/reply.py` 는 이제 있는 파일이어야 한다(지금은 만들 파일이 없다)
 ALLOWED_MISSING_NAMES = {
     # `NullAssistant` 는 AI-1b 가 만들어 이제 소스에 있다(assist/provider.py) — 허용 목록에서 뺐다(없어지면 문서의 이름 점검이 빨개진다)
     "naver_life_tips_ko": "클라우드 저장소 pipeline/profiles 의 프로필 이름(앱 소스에 없다 — 2026-12-03 확인)",
@@ -702,13 +702,14 @@ class DecisionRowsTest(unittest.TestCase):
         for number in NEW_IDS:
             self.assertIn("2026-12-03", found[number][:30])
         # D-1110 이후는 다른 갈래(AI-2·AI-3·AI-4)의 번호다 — 이 묶음의 문서가 그 번호를 이미 있는 것처럼 인용하지 않는다.
-        # 예외는 이미 병합돼 행이 있는 번호(D-1116·D-1110·D-1118)뿐이고(아래 `merged` — 이 시험은 번호만 본다: `merged` 의 번호는 어느 자리에서 인용해도 통과하고 막는 것은 `merged` 에 없는 D-1110 이후 번호의 인용이다. 아래 표는 지금 인용하는 자리를 적은 기록이라 시험이 세지 않으며, 번호를 더하면 그 번호를 인용하는 이 묶음의 문서 칸을 여기 적는다), 그 행은 정확히 한 번 있어야 인용할 수 있다.
+        # 예외는 이미 병합돼 행이 있는 번호(D-1116·D-1117·D-1110·D-1118)뿐이고(아래 `merged` — 이 시험은 번호만 본다: `merged` 의 번호는 어느 자리에서 인용해도 통과하고 막는 것은 `merged` 에 없는 D-1110 이후 번호의 인용이다. 아래 표는 지금 인용하는 자리를 적은 기록이라 시험이 세지 않으며, 번호를 더하면 그 번호를 인용하는 이 묶음의 문서 칸을 여기 적는다), 그 행은 정확히 한 번 있어야 인용할 수 있다.
         #   D-1116(관문 강화 AI-4): AI_QUALITY.md 3·6·49·51·53·99줄·AI_REQUEST.md 157줄·D-1107 행의 상태 칸(`⑤ 의 … 는 D-1116 ⑦ 이 덮는다`) — AI-4 가 이 묶음의 문서를 사실로 고치며 인용했다.
         #   D-1110(AI 보조 접속 틀 AI-2a, 12f): `FRAME_SENTENCE` 의 '(D-1110)' — AI_REQUEST.md 1절 끝 줄(22줄)·9절 끝 줄(182줄)·ARCHITECTURE.md §7 다섯째 용도 줄(147줄) 셋 — 과 '… 는 D-1110 ⑧ 이 덮는다' —
         #   D-1100 행·D-1109 행의 상태 칸 둘 — 모두 다섯 칸이다(적을 때 센 값 — 시험은 자리를 세지 않으므로 칸이 늘어도 빨개지지 않는다, 이 기록만 고친다). D-1111·D-1112 는 이 묶음의 글이 인용하지 않으므로 더하지 않는다(D-1110 ⑧ 은 인용하지만 D-1110 행은 이 묶음의 글이 아니다).
+        #   D-1117(점검표 AI-1a): AI_QUALITY.md 상태 줄·머리말·4절·5절 줄과 ARCHITECTURE.md §7 다섯째 용도 줄이 인용한다 — AI-1a 가 이 묶음의 문서를 사실로 고치며 인용했다(쓴 곳의 기록이라 시험은 자리를 세지 않는다).
         #   D-1118(요청서·답 읽기 AI-1b): AI_REQUEST.md 157·193·194줄·ARCHITECTURE.md §7 147·148줄·D-1101·D-1102·D-1105·D-1107·D-1108 행의 상태 칸 다섯 — AI-1b 가 이 묶음의 문서를 사실로 고치며 인용했다(적을 때 센 값 — 시험은 자리를 세지 않는다).
         later = re.compile(r"D-11(1\d)\b")
-        merged = {"D-1116": "관문 강화(AI-4)", "D-1110": "AI 보조 접속 틀(AI-2a)", "D-1118": "AI 보완 요청서·답 읽기(AI-1b)"}
+        merged = {"D-1116": "관문 강화(AI-4)", "D-1117": "글 품질 점검표(AI-1a)", "D-1110": "AI 보조 접속 틀(AI-2a)", "D-1118": "AI 보완 요청서·답 읽기(AI-1b)"}
         _, order = decision_rows()
         for number, lane in merged.items():
             self.assertEqual(order.count(number), 1, f"{number}({lane}) 행이 정확히 한 번 있어야 이 묶음의 문서가 인용할 수 있다")
@@ -1188,6 +1189,32 @@ class QualityDocTest(unittest.TestCase):
         self.assertEqual([found[number][0] for number in range(1, 16)], list(self.NAMES))
         self.assertIn("15", row("D-1106"))
 
+    def test_the_limit_parentheses_of_the_sheet_rows_name_what_the_sheet_does_and_the_names_are_defined_in_the_code(self):
+        """WIP8(Q N-4·DM16)·WIP9 — 점검표가 한 일을 적은 한계 괄호가 사실이다: 9번 줄(비슷함·중복)은 문단 상한을 넘는 글을 견주지 않고(내 글 `REASON_TOO_LONG`·다른 글 `NOTE_OTHERS_SKIPPED`) 다른 글은 `MAX_OTHER_POSTS` 편까지만(`NOTE_OTHERS_TRIMMED`)
+        견주며 제목은 정규화한 앞 `MAX_TITLE_COMPARED_CHARS` 자만 견주고, 두 한도를 둔 이유(되풀이 입력에서 세제곱에 가까운 시간)와 정직한 한계 둘을 적는다 — 이 문서는 기준 숫자를 적지 않는다(이름만, '(점검표는' 에서 'D-1117' 사이에 숫자가 없다).
+        3번 줄(도입부)·10번 줄(제목)의 괄호도 같은 모양으로 못박는다. 이름은 점검표 소스에 정의돼 있어야 한다.
+        WIP10 — 9번 줄에 둘째 괄호가 붙었다: 글을 NFKC·소문자로 풀어서 센 길이가 `MAX_EXPANDED_CHARS` 를 넘는 글도 같은 길로 견주지 않고(내 글 `REASON_TOO_LONG`·다른 글 `NOTE_OTHERS_SKIPPED`) 점검표 밖에서 같은
+        `similarity.compare` 를 직접 부르는 곳은 이 한도를 지나지 않는다. 앞의 단언은 그대로 두고(첫 괄호는 한 글자도 안 달라졌다) 둘째 괄호를 더하며, 숫자를 적지 않는 규칙은 괄호마다 지킨다(첫 괄호만 보던 것을 모든 괄호로 넓혔다)."""
+        found = self.table()
+        similar_cell = found[9][2]
+        self.assertIn("(점검표는 문단이 `MAX_PARAGRAPHS_COMPARED` 개를 넘는 글을 견주지 않는다 — 내 글이면 이유 `REASON_TOO_LONG`, 다른 글이면 그 글만 건너뛰고 알림 `NOTE_OTHERS_SKIPPED` — "
+                      "다른 글은 `MAX_OTHER_POSTS` 편까지만 견주고 넘으면 알림 `NOTE_OTHERS_TRIMMED`, 제목은 정규화한 앞 `MAX_TITLE_COMPARED_CHARS` 자만 견준다(정규화한 길이가 그 이하인 제목은 그대로 견준다) — "
+                      "시간이 입력 모양에 따라 달라 되풀이 입력에서 세제곱에 가까워서 두 한도를 두었고, 빈 줄로 가른 항목이 많은 긴 안내글은 문단 한도를 넘어 견주지 못할 수 있으며 "
+                      "앞부분이 같은 긴 제목 둘은 같게 보일 수 있다, D-1117 ⑨·⑮)", similar_cell)
+        self.assertIsNone(re.search(r"\d", similar_cell.split("(점검표는")[1].split("D-1117")[0]), "이 문서는 기준 숫자를 적지 않는다")
+        self.assertIn("(점검표는 글을 NFKC·소문자로 풀어서 센 길이가 `MAX_EXPANDED_CHARS` 를 넘는 글도 같은 길로 견주지 않는다 — 내 글이면 이유 `REASON_TOO_LONG`, 다른 글이면 제목·본문·도입부·태그 어느 쪽이든 넘으면 그 글만 건너뛰고 알림 `NOTE_OTHERS_SKIPPED` — "
+                      "합자처럼 풀면 길어지는 글이 시간을 먹지 않게 하는 한도이고, 점검표 밖에서 같은 `similarity.compare` 를 직접 부르는 곳은 이 한도를 지나지 않는다, D-1117 ⑨·⑮)", similar_cell)
+        pieces = similar_cell.split("(점검표는")[1:]
+        self.assertEqual(len(pieces), 2, "9번 줄의 한계 괄호는 둘이다(문단·제목 한도 / 풀어서 센 한도)")
+        for piece in pieces:
+            self.assertIsNone(re.search(r"\d", piece.split("D-1117")[0]), "이 문서는 괄호마다 기준 숫자를 적지 않는다")
+        source = (SRC / "content" / "quality.py").read_text(encoding="utf-8")
+        for name in ("MAX_PARAGRAPHS_COMPARED", "MAX_TITLE_COMPARED_CHARS", "MAX_OTHER_POSTS", "REASON_TOO_LONG", "NOTE_OTHERS_SKIPPED", "NOTE_OTHERS_TRIMMED", "MAX_EXPANDED_CHARS"):
+            with self.subTest(name=name):
+                self.assertIsNotNone(re.search(rf"^{name} = ", source, re.M), f"content/quality.py 에 {name} 의 정의가 없다 — 문서의 이름을 함께 고친다")
+        self.assertIn("(점검표는 첫 문단의 길이·핵심 키워드·상투구만 잼 — 독자 상황을 재는 점검과 그 알림은 없다, D-1117 ⑨)", found[3][2])
+        self.assertIn("(점검표는 제목 길이와 금칙 표(`TITLE_BAN_RULES`)·프로필 금지 표현만 잼 — 제목과 본문의 일치는 알림 `NOTE_PROMISE_UNCHECKED` 로만 알린다, D-1117 ⑨)", found[10][2])
+
     def test_the_ai_help_column_matches_the_agreed_split(self):
         found = self.table()
         for number, expected in self.HELP.items():
@@ -1552,7 +1579,7 @@ NOT_CONNECTED_CLAIMS = (
     ("docs/AI_QUALITY.md", "관문 강화(AI-4)는 관문 함수까지 구현·시험됐다(D-1116). " + CONNECTION_SENTENCE),
     ("docs/AI_QUALITY.md", "그러나 " + CONNECTION_SENTENCE + "."),
     ("docs/AI_QUALITY.md", "(긴 문단은 확인 권장). " + CONNECTION_SENTENCE),
-    ("docs/AI_QUALITY.md", "안에서만 쓰이고, " + CONNECTION_SENTENCE),
+    ("docs/AI_QUALITY.md", "에서만 쓰이고, " + CONNECTION_SENTENCE),
     ("docs/AI_QUALITY.md", "같은 답 안의 되풀이만 확인 권장으로 본다. " + CONNECTION_SENTENCE),
     ("docs/AI_QUALITY.md", "합쳐 건다. " + CONNECTION_SENTENCE),
     ("docs/AI_QUALITY.md", "**구현됨(D-1116).** " + CONNECTION_SENTENCE + "."),
@@ -1622,7 +1649,7 @@ D1107_STATUS_NOTE = "⑤ 의 네이버 경로 약속은 D-1116 ⑦ 이 덮는다
 # AI_QUALITY 4절에서 '지금 어디에 있나' 칸이 관문 함수가 표를 건다고 현재형으로 말하는 줄 — (줄 머리, 같은 칸에 붙어 있어야 하는 말)
 QUALITY_GATE_ROWS = (
     ("| 2 구조 | ", "AI 의 답을 검사하는 관문 함수(`check_ai_reply`)는 구조 중 문단 길이만 본다(긴 문단은 확인 권장). " + CONNECTION_SENTENCE),
-    ("| 6 AI 흘림 | ", "이 표는 관문 함수(`check_ai_reply`) 안에서만 쓰이고, " + CONNECTION_SENTENCE),
+    ("| 6 AI 흘림 | ", "이 표는 관문 함수(`check_ai_reply`)와 점검표 계산(`content/quality.py` 의 6번 — 참고 신호)에서만 쓰이고, " + CONNECTION_SENTENCE),
     ("| 9 비슷함·중복 | ", "AI 의 답을 검사하는 관문 함수(`check_ai_reply`)는 답 하나만 보고 원래 글·최근 글과 견주지 않으며, 같은 답 안의 되풀이만 확인 권장으로 본다. " + CONNECTION_SENTENCE),
     ("| 10 제목 | ", "제목 글에 이 표와 사용자의 `forbidden_phrases` 를 합쳐 건다. " + CONNECTION_SENTENCE),
 )
@@ -1773,13 +1800,14 @@ class Ai4GateFactsTest(unittest.TestCase):
                 self.assertEqual(assist_reference_lines(source), [], source)
 
     def test_the_rule_tables_are_used_only_by_the_gate_function(self):
-        """AI_QUALITY 4절 6번 줄의 '이 표는 관문 함수 안에서만 쓰이고' — 표(`AI_LEAK_RULES`·`TITLE_BAN_RULES`)의 이름을 쓰는 소스가 관문 함수 파일 하나뿐이다.
-        표 모듈(content/quality_rules.py)은 요청서·답 읽기(`assist/` 셋)도 가져오지만 이유 코드·검사 모양·상한을 쓰려는 것이고 표는 건드리지 않는다 — 그래서 모듈 가져오기가 아니라 표 이름으로 보고, 모듈을 가져오는 파일은 따로 못박는다(새 가져오기는 의식적인 변경이다)."""
-        sentence = "이 표는 관문 함수(`check_ai_reply`) 안에서만 쓰이고"
+        """(이름은 옛 문장 '관문 함수에서만 쓰인다' 에서 왔고 사라지는 시험 id 가 없게 그대로 둔다 — 지금 이 시험이 확인하는 것은 표의 이름을 쓰는 소스가 관문 함수 파일과 점검표 계산 파일 둘뿐이고 표 모듈을 가져오는 소스가 아래 `RULE_MODULE_IMPORTERS` 다섯이라는 것이다. WIP7 참고 9.)
+        AI_QUALITY 4절 6번 줄의 '이 표는 관문 함수와 점검표 계산에서만 쓰이고' — 표(`AI_LEAK_RULES`·`TITLE_BAN_RULES`)의 이름을 쓰는 소스가 관문 함수 파일과 점검표 계산 파일(AI-1a) 둘뿐이다.
+        표 모듈(content/quality_rules.py)은 관문 함수 파일과 점검표 계산 파일(AI-1a)이 표를 쓰려고 가져오고, 요청서·답 읽기(`assist/` 셋)도 가져오지만 `assist/` 셋은 이유 코드·검사 모양·상한을 쓰려는 것이고 표는 건드리지 않는다 — 그래서 표를 쓰는 파일과 모듈을 가져오는 파일을 따로 못박는다(새 가져오기는 의식적인 변경이다)."""
+        sentence = "이 표는 관문 함수(`check_ai_reply`)와 점검표 계산(`content/quality.py` 의 6번 — 참고 신호)에서만 쓰이고"
         self.assertIn(sentence, read("docs/AI_QUALITY.md"), "AI_QUALITY 4절 6번 줄의 문장이 바뀌었다 — 이 시험의 문장을 함께 고친다")
         where = f"docs/AI_QUALITY.md:{line_of('docs/AI_QUALITY.md', sentence)}"
         tables = table_users(RULE_TABLE_NAMES)
-        self.assertEqual(sorted(tables), [GATE_OWNERS["reply_gate"]], f"{where}: '표는 관문 함수 안에서만 쓰인다' 고 말하는데 표(`AI_LEAK_RULES`·`TITLE_BAN_RULES`)를 쓰는 파일이 달라졌다({sorted(tables)}) — 문장을 사실대로 고친다")
+        self.assertEqual(sorted(tables), sorted([GATE_OWNERS["reply_gate"], LANE_PAIR_FILES["AI-1a"]]), f"{where}: '표는 관문 함수와 점검표 계산에서만 쓰인다' 고 말하는데 표(`AI_LEAK_RULES`·`TITLE_BAN_RULES`)를 쓰는 파일이 달라졌다({sorted(tables)}) — 문장을 사실대로 고친다")
         users = gate_users("quality_rules")
         self.assertEqual(sorted(users), sorted(RULE_MODULE_IMPORTERS), f"{where}: 표 모듈(content/quality_rules.py)을 가져오는 파일이 달라졌다({sorted(users)}) — 새 가져오기가 표를 쓰는 것이 아닌지 보고 RULE_MODULE_IMPORTERS 와 문장을 함께 고친다")
 
