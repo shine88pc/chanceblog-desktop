@@ -71,9 +71,13 @@ class BloggerAdapterShapeTest(unittest.TestCase):
     def test_the_real_adapter_follows_the_allow_list_exactly(self):
         self.assertEqual(support.service_problems(SOURCE, **RULES), [])
 
-    def test_the_allow_list_is_exactly_eleven_service_functions(self):
-        self.assertEqual(len(USES), 11)
+    def test_the_allow_list_is_exactly_ten_service_functions(self):
+        self.assertEqual(len(USES - {"blogger_blogs.list_blogs"}), 10)                                  # 이름은 그대로 — UI1C-BLOGGER 가 정한 열 가지는 지금도 정확히 열이다(INPUTS-2 B 가 읽기 하나를 더했다 — 바로 아래 '열하나' 시험)
         self.assertEqual({item.split(".")[0] for item in USES}, set(MODULES))
+
+    def test_the_allow_list_is_exactly_eleven_service_functions(self):
+        self.assertEqual(len(USES), 11)                                                                  # 열 가지 + 내 블로그 가져오기의 `blogger_blogs.list_blogs`(INPUTS-2 B, 결정 D-1129)
+        self.assertIn("blogger_blogs.list_blogs", USES)
 
     def test_every_service_module_is_imported_inside_a_function_only(self):
         self.assertEqual(support.top_level_service_imports(SOURCE, LATE), [])
