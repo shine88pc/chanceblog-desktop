@@ -65,7 +65,7 @@ class AppWideNamesTest(Base):
 
     def test_the_alias_saved_in_the_blog_screen_is_the_name_the_other_screens_use(self):
         window = self.make()
-        self.type_into(window, "alias", "새 맛집 별명")
+        self.type_into(window, "display_name", "새 맛집 별명")                                       # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 이름 한 칸에 합쳐졌다 — 이름 칸에 적어 저장하면 별명도 같은 값이 되어 다른 화면이 쓰는 이름이다
         self.action(window, "save").click()
         self.wait_write(window)
         self.assertEqual(cn.label("naver_a"), "새 맛집 별명", "저장하면 이름이 바로 바뀐다")

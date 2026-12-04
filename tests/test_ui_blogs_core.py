@@ -356,31 +356,31 @@ class ControllerTest(unittest.TestCase):
         calls = list(controller.provider.calls)
         self.assertEqual(controller.start_save(), ("nothing", None))
         controller.edit("display_name", "")
-        controller.edit("alias", "가" * 40)
+        controller.edit("intro", "가" * 400)                                                # 의도적 갱신(INPUTS-1): 별명 칸이 화면에서 빠졌다 — 한도를 넘는 글 칸의 보기는 소개글로 바꾼다
         status, problems = controller.start_save()
         self.assertEqual(status, "invalid")
-        self.assertEqual(problems, {"display_name": "required", "alias": "too_long"})
+        self.assertEqual(problems, {"display_name": "required", "intro": "too_long"})
         self.assertEqual(controller.provider.calls, calls, "칸에 문제가 있으면 서비스를 부르지 않는다")
         self.assertEqual(controller.notice, ("error", T["blogs_save_invalid"]))
         errors = {field["name"]: field["error"] for section in controller.view()["form"]["sections"] for field in section["fields"] if field["error"]}
-        self.assertEqual(set(errors), {"display_name", "alias"}, "저장을 시도하면 문제 칸의 오류가 보인다")
-        self.assertIn("30", errors["alias"])
+        self.assertEqual(set(errors), {"display_name", "intro"}, "저장을 시도하면 문제 칸의 오류가 보인다")
+        self.assertIn("300", errors["intro"])
 
     def test_errors_show_only_for_touched_fields_until_a_save_is_tried(self):
         controller = new_controller("empty")
         start_new(controller)
         errors = lambda: {field["name"]: field["error"] for section in controller.view()["form"]["sections"] for field in section["fields"] if field["error"]}  # noqa: E731
         self.assertEqual(errors(), {}, "처음 보는 빈 등록 칸은 오류로 시작하지 않는다")
-        controller.edit("alias", "가" * 40)
-        self.assertEqual(list(errors()), ["alias"], "고친 칸만 보인다")
+        controller.edit("intro", "가" * 400)                                                # 의도적 갱신(INPUTS-1): 별명 칸이 화면에서 빠졌다 — 소개글로 바꾼다
+        self.assertEqual(list(errors()), ["intro"], "고친 칸만 보인다")
         controller.edit("display_name", "")
-        self.assertEqual(set(errors()), {"alias", "display_name"})
+        self.assertEqual(set(errors()), {"intro", "display_name"})
         controller.start_save()
-        self.assertEqual(set(errors()), {"alias", "display_name", "blog_ref"}, "저장을 시도하면 비어 있는 필수 칸도 보인다")
+        self.assertEqual(set(errors()), {"intro", "display_name", "blog_ref"}, "저장을 시도하면 비어 있는 필수 칸도 보인다")
         controller.revert()
         self.assertIsNone(controller.view()["form"], "새 블로그의 되돌리기는 연결을 그만두는 일 — 폼이 닫힌다(종류 고르기가 다시 보인다)")
         registered = new_controller()
-        registered.edit("alias", "가" * 40)
+        registered.edit("intro", "가" * 400)
         registered.revert()
         self.assertEqual({field["name"]: field["error"] for section in registered.view()["form"]["sections"] for field in section["fields"] if field["error"]}, {}, "등록한 블로그의 되돌리기는 초안만 버린다")
 
@@ -416,14 +416,14 @@ class ControllerTest(unittest.TestCase):
 
     def test_a_service_rejection_marks_the_field_and_keeps_the_values(self):
         controller = new_controller()
-        controller.edit("alias", "고친 별명")
-        controller.provider.save_blog = lambda *a: (_ for _ in ()).throw(blogs.BlogFailure("x", code="CONTENT_INVALID", kind="invalid", problems={"alias": "key_shape"}))
+        controller.edit("intro", "고친 소개")                                                # 의도적 갱신(INPUTS-1): 별명 칸이 화면에서 빠졌다 — 소개글로 바꾼다(별명 문제는 이름 칸에 보이는 것을 새 시험이 따로 본다)
+        controller.provider.save_blog = lambda *a: (_ for _ in ()).throw(blogs.BlogFailure("x", code="CONTENT_INVALID", kind="invalid", problems={"intro": "key_shape"}))
         self.assertEqual(drive(controller, controller.start_save), ("started", "failed", False))
-        field = next(item for section in controller.view()["form"]["sections"] for item in section["fields"] if item["name"] == "alias")
+        field = next(item for section in controller.view()["form"]["sections"] for item in section["fields"] if item["name"] == "intro")
         self.assertEqual(field["error"], T["bf_err_key_shape"])
-        self.assertEqual(controller.values("naver_a")["alias"], "고친 별명")
-        controller.edit("alias", "다시 고친 별명")
-        field = next(item for section in controller.view()["form"]["sections"] for item in section["fields"] if item["name"] == "alias")
+        self.assertEqual(controller.values("naver_a")["intro"], "고친 소개")
+        controller.edit("intro", "다시 고친 소개")
+        field = next(item for section in controller.view()["form"]["sections"] for item in section["fields"] if item["name"] == "intro")
         self.assertEqual(field["error"], "", "그 칸을 다시 고치면 서비스가 알려 준 문제는 사라진다")
 
     def test_a_stale_version_asks_for_a_reload_and_keeps_the_draft_then_says_what_happened(self):
@@ -443,20 +443,20 @@ class ControllerTest(unittest.TestCase):
         """F1(독립 검증) — 초안은 고친 칸만 들고 있다: 다른 창이 바꾼 '고치지 않은 칸'은 다시 읽은 뒤에도 최신 값이 보이고, 저장해도 되돌아가지 않는다."""
         controller = new_controller()
         controller.edit("display_name", "고친 표시 이름")
-        controller.edit("alias", "고친 별명")
-        self.assertEqual(set(controller.drafts["naver_a"]), {"display_name", "alias"}, "초안에는 고친 칸만 있다(저장된 값 전체를 복사해 두지 않는다)")
+        controller.edit("intro", "고친 소개")                                                # 의도적 갱신(INPUTS-1): 별명 칸이 화면에서 빠졌다 — 고친 칸 둘 중 하나를 소개글로 바꾼다
+        self.assertEqual(set(controller.drafts["naver_a"]), {"display_name", "intro"}, "초안에는 고친 칸만 있다(저장된 값 전체를 복사해 두지 않는다)")
         provider = controller.provider
         provider.slots["naver_a"] = dataclasses.replace(provider.slots["naver_a"], tone="다른 창이 바꾼 문체")           # 다른 창이 '고치지 않은 칸'을 먼저 저장했다
         provider.revision += 1
         load(controller)                                                           # 화면이 최신 내용을 다시 읽는다
         values = controller.values("naver_a")
-        self.assertEqual((values["tone"], values["display_name"], values["alias"]), ("다른 창이 바꾼 문체", "고친 표시 이름", "고친 별명"))
-        self.assertEqual(set(controller.dirty_names("naver_a")), {"display_name", "alias"}, "'저장 전 변경' 에 안 고친 문체가 끼지 않는다")
+        self.assertEqual((values["tone"], values["display_name"], values["alias"], values["intro"]), ("다른 창이 바꾼 문체", "고친 표시 이름", "고친 표시 이름", "고친 소개"), "별명은 이름과 같은 값으로 따라간다")
+        self.assertEqual(set(controller.dirty_names("naver_a")), {"display_name", "alias", "intro"}, "'저장 전 변경' 에 안 고친 문체가 끼지 않는다(별명은 이름을 따라 바뀐다)")
         form = {field["name"]: field for section in controller.view()["form"]["sections"] for field in section["fields"]}
-        self.assertEqual((form["tone"]["value"], form["tone"]["changed"], form["alias"]["changed"]), ("다른 창이 바꾼 문체", False, True), "화면 칸도 최신 값이고 고친 칸만 '바뀜' 표시다")
+        self.assertEqual((form["tone"]["value"], form["tone"]["changed"], form["intro"]["changed"]), ("다른 창이 바꾼 문체", False, True), "화면 칸도 최신 값이고 고친 칸만 '바뀜' 표시다")
         self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
         saved = provider.slots["naver_a"]
-        self.assertEqual((saved.tone, saved.display_name, saved.alias), ("다른 창이 바꾼 문체", "고친 표시 이름", "고친 별명"), "저장해도 다른 창의 변경이 낡은 값으로 되돌아가지 않는다")
+        self.assertEqual((saved.tone, saved.display_name, saved.alias, saved.intro), ("다른 창이 바꾼 문체", "고친 표시 이름", "고친 표시 이름", "고친 소개"), "저장해도 다른 창의 변경이 낡은 값으로 되돌아가지 않는다")
 
     def test_the_stale_version_path_keeps_the_other_windows_change_on_unedited_fields_and_the_typed_value_on_edited_ones(self):
         """F1 의 낡은 판 길 — 저장 거절 → 다시 읽기 → 확인 뒤 저장: 안 고친 칸은 최신 값, 고친 칸은 사용자가 친 값(둘 다 바꾼 칸도 사용자가 정한다)."""
@@ -518,7 +518,7 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(controller.start_clone()[0], "unavailable", "이제 빈 자리가 없다")
         fresh = new_controller()
         fresh.select("blogger_ko")
-        fresh.edit("alias", "저장 전 변경")
+        fresh.edit("intro", "저장 전 변경")                                                # 의도적 갱신(INPUTS-1): 별명 칸이 화면에서 빠졌다 — 소개글로 바꾼다
         self.assertEqual(fresh.clone_info(), (False, T["blogs_clone_unsaved"], "blogger_en"), "저장하지 않은 변경이 있으면 먼저 저장하게 한다")
 
     def test_clear_needs_a_registered_slot_and_empties_it_and_the_card_goes_but_the_stored_slot_stays(self):
@@ -589,11 +589,12 @@ class ViewModelTest(unittest.TestCase):
         form = new_controller().view()["form"]
         names = [[field["name"] for field in section["fields"]] for section in form["sections"]]
         self.assertEqual(names[0], ["display_name", "blog_ref", "language", "generation_enabled"])
-        self.assertEqual(names[1], ["alias", "channel_role", "main_topics", "audience", "tone", "categories", "intro", "monetization_focus"])
-        # 의도적 갱신(P4c, D-240): 구역이 셋에서 넷이 되었다 — 새 '주제 설정' 구역이 자세한 정보와 모양 사이에 들어갔다(모양이 맨 끝이라는 것은 그대로다)
-        self.assertEqual([section["key"] for section in form["sections"]], ["basic", "more", "topic", "look"])
-        self.assertEqual(names[2], ["priority_keywords", "exclude_keywords", "preferred_post_types"])
-        self.assertEqual(names[3], ["color_preset", "profile_image", "cover_image"])
+        # 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 '블로그 이름' 한 칸으로 합쳐져 화면에서 빠졌다(저장 형식의 칸은 그대로 — 표 `FIELDS` 에는 남아 있다)
+        self.assertEqual(names[1], ["channel_role", "main_topics", "audience", "tone", "categories", "intro", "monetization_focus"])
+        # 의도적 갱신(INPUTS-1, D-1091): 아직 앱이 쓰지 않는 세 칸의 '주제 설정' 구역이 '고급'(접어 둠)이 되어 맨 끝으로 갔다 — 모양이 그 앞이다(P4c, D-240 의 순서를 바꾼다)
+        self.assertEqual([section["key"] for section in form["sections"]], ["basic", "more", "look", "topic"])
+        self.assertEqual(names[2], ["color_preset", "profile_image", "cover_image"])
+        self.assertEqual(names[3], ["priority_keywords", "exclude_keywords", "preferred_post_types"])
         required = [field["name"] for section in form["sections"] for field in section["fields"] if field["required"]]
         self.assertEqual(required, ["display_name", "blog_ref", "language", "generation_enabled"], "필수 넷 — 네이버 슬롯에서는 사용 여부까지")
         controller = new_controller()
@@ -811,16 +812,16 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
         self.assertEqual(sorted(path.relative_to(self.root).as_posix() for path in self.root.rglob("*") if path.is_file() and path.name != "settings.json"), ["topic_engine/channel_profiles.json"])
         saved = {profile.key: profile for profile in bp.read_snapshot(self.ctx).profiles}["naver_a"]
-        self.assertEqual((saved.display_name, saved.blog_ref, saved.alias), ("예시 블로그 가", "example-blog-a", "네이버 블로그 1"), "제안한 별명은 사용자가 고치지 않으면 그대로 저장된다")
+        self.assertEqual((saved.display_name, saved.blog_ref, saved.alias), ("예시 블로그 가", "example-blog-a", "예시 블로그 가"), "의도적 갱신(INPUTS-1): '블로그 이름' 한 칸이 별명도 같은 값으로 저장한다(미리 넣은 이름은 고치면 그 글로 바뀐다)")
         self.assertEqual([card["key"] for card in controller.view()["list"]["cards"]], ["naver_a"], "저장하면 등록한 블로그의 카드가 된다")
         self.assertEqual(controller.base_raw("naver_a")["blog_ref"], "example-blog-a")
         # 다른 창이 먼저 바꿨다
         other = bp.save_slot(self.ctx, "naver_b", {"display_name": "예시 블로그 나", "blog_ref": "example-blog-b"}, expected_version=bp.read_snapshot(self.ctx).version)
         self.assertEqual(other.kind, "saved")
-        controller.edit("alias", "고친 별명")
+        controller.edit("intro", "고친 소개")                                                # 의도적 갱신(INPUTS-1): 별명 칸이 화면에서 빠졌다 — 소개글로 바꾼다
         self.assertEqual(drive(controller, controller.start_save), ("started", "failed", True))
         self.assertEqual(controller.notice, ("error", T["blogs_fail_conflict"]))
-        self.assertEqual(controller.values("naver_a")["alias"], "고친 별명")
+        self.assertEqual(controller.values("naver_a")["intro"], "고친 소개")
         load(controller)
         self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
 
@@ -954,9 +955,10 @@ class SourceRulesTest(unittest.TestCase):
     def test_every_new_text_is_used_and_the_texts_are_easy_and_free_of_promises(self):
         used = "\n".join(path.read_text(encoding="utf-8") for path in UI_DIR.rglob("*.py") if path.name != "blog_text.py")
         used += "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "scripts").glob("ui_*.py"))
-        families = {"bf_label_": [spec.name for spec in bf.FIELDS], "bf_hint_": [spec.name for spec in bf.FIELDS] + ["generation_off"], "bf_tag_": list(bf.TAG_ORDER), "bf_preset_": [preset or "none" for preset in bf.PRESET_ORDER],
+        ref_kinds = ["blog_ref_naver", "blog_ref_blogger", "blog_ref_github"]                                       # 의도적 갱신(INPUTS-1): 블로그 ID·주소 칸은 종류마다 이름표·예시가 다르다
+        families = {"bf_label_": [spec.name for spec in bf.FIELDS] + ref_kinds, "bf_hint_": [spec.name for spec in bf.FIELDS] + ["generation_off", "main_topics_naver"], "bf_tag_": list(bf.TAG_ORDER), "bf_preset_": [preset or "none" for preset in bf.PRESET_ORDER],
                     "blogs_slot_": list(bf.SLOTS), "blogs_kind_": ["naver", "blogger", "github"], "blogs_lang_": ["ko", "en"], "blogs_sec_": [f"{key}{suffix}" for key in bf.SECTIONS for suffix in ("", "_desc")],
-                    "bf_placeholder_": ["display_name", "blog_ref", "words", "path"], "blogs_kinddesc_": ["naver", "blogger", "github"]}
+                    "bf_placeholder_": ["display_name", "blog_ref", "words", "path"] + ref_kinds, "blogs_kinddesc_": ["naver", "blogger", "github"]}
         for key, value in blog_text.BLOG_T.items():
             family = next((prefix for prefix in families if key.startswith(prefix)), None)
             if family is not None:

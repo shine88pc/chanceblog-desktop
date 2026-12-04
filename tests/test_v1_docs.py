@@ -568,8 +568,9 @@ class PersonalPcTestDraftTest(unittest.TestCase):
 
     def test_the_screen_words_the_draft_tells_the_operator_to_press_are_the_real_app_words(self):
         real = {value for value in T.values() if isinstance(value, str)}
+        # 의도적 갱신(INPUTS-1, D-1090·D-1093): 블로그 관리의 칸 이름표가 바뀌었다 — '표시 이름' 은 '블로그 이름' 한 칸에 합쳐졌고 '블로그 ID 또는 주소' 는 종류마다(네이버 '블로그 아이디') 다르다. 시험지 초안도 같은 이름으로 고쳤다.
         labels = ("홈", "주제 후보", "초안 작성", "Seed 관리", "블로그 관리", "설정", "새 Seed 등록", "승인하기", "후보 만들기", "만들기", "이 주제로 만들기", "키 등록", "삭제", "저장", "정보",
-                  "다음", "표시 이름", "블로그 ID 또는 주소", "Seed 낱말", "대분류", "중분류", "중요도", "대상 유형", "소속", "승인 전으로 등록", "AI 보조", "별칭", "저장된 키", "지금 백업",
+                  "다음", "블로그 이름", "블로그 아이디", "Seed 낱말", "대분류", "중분류", "중요도", "대상 유형", "소속", "승인 전으로 등록", "AI 보조", "별칭", "저장된 키", "지금 백업",
                   "복원", "복원하기", "Credential 제외됨", "백업·복원", "연결 관리", "저장한 초안", "계속 고치기", "진단 정보 복사", "네이버 블로그",
                   "연결 안 됨 — 키 없이도 쓸 수 있어요")
         for label in labels:
@@ -662,7 +663,8 @@ class PersonalPcTestDraftTest(unittest.TestCase):
         서비스 용도 표의 이름(`클라이언트 ID`·`클라이언트 시크릿`)은 `T` 의 값이 아니라 용도 표로 견준다(REVIEW W-11)."""
         real = {value for value in T.values() if isinstance(value, str)}
         step10 = part(self.text, "## 10단계.", "## 11단계.")
-        words = ("블로그 관리", "블로그 ID 또는 주소", "저장", "설정", "발행·연결", "Blogger", "키 등록", "별칭", "한글", "영문", "다음", "저장된 키", "로그인", "시작", "연결 확인", "맞아요", "연결됨", "Blogger 초안",
+        # 의도적 갱신(INPUTS-1, D-1093): Blogger 블로그의 칸 이름표가 '블로그 ID 또는 주소' 에서 '블로그 번호' 가 되었다(시험지 10단계도 같은 이름으로 고쳤다).
+        words = ("블로그 관리", "블로그 번호", "저장", "설정", "발행·연결", "Blogger", "키 등록", "별칭", "한글", "영문", "다음", "저장된 키", "로그인", "시작", "연결 확인", "맞아요", "연결됨", "Blogger 초안",
                  "Blogger 용으로 검토 시작", "승인하기", "승인", "Blogger 에 초안으로 저장", "초안으로 저장", "연결 끊기", "끊기", "다시 시도", "이 PC 의 값만 지우기", "연결 관리", "정보", "진단 정보 복사")
         for word in words:
             with self.subTest(word=word):
