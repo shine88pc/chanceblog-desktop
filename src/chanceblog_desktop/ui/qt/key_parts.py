@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QScrollArea, QV
 
 from ..core import key_rules as rules
 from ..core import tokens as K
+from ..core.key_file import CANCELLED, fill_from_file
 from ..core.keys import SecretBox
 from ..core.text import T
 from . import components as UI
@@ -136,6 +137,17 @@ class DialogScroll(QScrollArea):
     def minimumSizeHint(self):
         return QSize(0, 120)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_bar()
+
+    def _fit_bar(self):
+        """몸이 **전체 폭에서** 영역에 들어가면 세로 막대를 두지 않는다 — Qt 는 막대가 한 번 나타나면 좁아진 폭(막대 14px 만큼)으로 몸의 키를 다시 재서 줄바꿈이 한 줄 늘면 들어가는 몸에도 막대가 계속 남는다(처음 열릴 때 영역이 잠깐 작으면 생긴다 — 글이 긴 안내 줄이 들어간 대화상자에서 21px 짜리 막대가 떴다, INPUTS-2 B).
+        들어가지 않을 때만(창이 낮을 때) 필요할 때 보이는 막대로 되돌린다. 값이 달라질 때만 정책을 바꾸므로 되풀이되지 않는다."""
+        wanted = Qt.ScrollBarAlwaysOff if self.heightForWidth(self.width()) <= self.height() else Qt.ScrollBarAsNeeded
+        if self.verticalScrollBarPolicy() != wanted:
+            self.setVerticalScrollBarPolicy(wanted)
+
 
 class KeyDialog(QWidget):
     """키 등록 대화상자의 안쪽 — 입력 단계(별칭·제공자·마스킹 입력 칸들)와 확인 단계(요약에는 서비스·제공자·별칭만, 키는 안 보인다 + 둘째 키 약관 확인). 단계 상태는 `RegisterDraft`(비밀 아님)가 들고 있고 키 글은 입력 칸에만 있다.
@@ -161,6 +173,7 @@ class KeyDialog(QWidget):
         self.input_page, self.confirm_page = QWidget(), QWidget()
         self.input_buttons, self.confirm_buttons = QWidget(), QWidget()
         self.secret_edits, self.chips, self.errors = {}, {}, {}
+        self.file_button = self.file_note = self.file_stays = None                                  # Blogger 만: '구글에서 받은 파일로 채우기' 단추와 결과 문장(INPUTS-2 B, 결정 D-1127)
         self._build_input(vm)
         self._build_confirm(vm)
         column.addWidget(self.input_page)
@@ -213,6 +226,8 @@ class KeyDialog(QWidget):
             column.addWidget(UI.chip_row(list(self.chips.values())))
             self.errors["provider"] = self._error_label()
             column.addWidget(self.errors["provider"])
+        if self.draft.purpose == "blogger":                                                         # 구글에서 받은 JSON 파일로 두 칸을 채우는 길 — Blogger 키 칸만(다른 용도에는 단추가 없다)
+            self._build_file_fill(column)
         for field in vm["fields"]:
             column.addWidget(UI.label(field["label"], "small"))
             edit = UI.SecretInput(field["a11y"]) if field["secret"] else UI.OpenInput(field["a11y"])      # 비밀이 아닌 칸(구글 클라이언트 ID)은 점이 아니라 글자로 보인다 — 값은 그래도 '다음'·'저장' 을 누를 때만 읽고 닫을 때 비운다(`secret_edits` 는 키 입력 칸 전체의 이름이다)
@@ -264,6 +279,22 @@ class KeyDialog(QWidget):
         self.alias_edit.setText(name)
         self.draft.set_alias(name)
         self.refresh()
+
+    def _build_file_fill(self, column):
+        """Blogger 키 칸 위의 '구글에서 받은 파일로 채우기' — 단추 + 안내 한 줄 + (누른 뒤에만 보이는) 결과 문장. 칸만 채우고 저장은 운영자가 '저장' 을 눌러야 한다(결정 D-1127)."""
+        self.file_button = UI.Button("secondary", T["keyfile_pick"], size="sm", accessible=T["keyfile_pick_a11y"], focus_key="keydlg:keyfile")
+        self.file_button.clicked.connect(lambda _=False: self.pick_key_file())
+        holder = QHBoxLayout()
+        holder.addWidget(self.file_button, 0, Qt.AlignLeft)
+        holder.addStretch(1)
+        column.addLayout(holder)
+        column.addWidget(UI.label(T["keyfile_hint"], "caption", wrap=True))
+        self.file_note = UI.label("", "small", wrap=True)
+        self.file_note.setVisible(False)
+        column.addWidget(self.file_note)
+        self.file_stays = UI.label(T["keyfile_stays"], "caption", wrap=True)                          # 채운 뒤에만 — 앱은 고른 파일을 지우지 않는다는 사실
+        self.file_stays.setVisible(False)
+        column.addWidget(self.file_stays)
 
     def _build_confirm(self, vm):
         column = QVBoxLayout(self.confirm_page)
@@ -374,6 +405,27 @@ class KeyDialog(QWidget):
     def _terms(self, checked):
         self.draft.set_terms(checked)
         self.refresh()
+
+    def pick_key_file(self):
+        """'구글에서 받은 파일로 채우기' — 파일 하나를 고르게 해 두 칸을 채운다(저장은 하지 않는다). 읽기·검사·문장은 `ui/core/key_file.py` 가 정하고 이 함수는 칸에 넣고 결과 문장을 보일 뿐이다.
+        고르지 않고 닫으면 아무 일도 없다. 파일 고르기는 `shell.key_file_path`(진짜 윈도 대화상자는 `shell.qt_file_picker` 한 곳)다."""
+        result = fill_from_file(self.shell.key_file_path, self._fill_from_file)
+        if result.kind == CANCELLED:
+            return result
+        self.file_note.set_text(result.text)
+        self.file_note.set_tone(LEVEL_TONE["ok" if result.filled else "error"])
+        self.file_note.setVisible(True)
+        self.file_stays.setVisible(result.filled)
+        self.refresh()
+        return result
+
+    def _fill_from_file(self, client_id, client_secret):
+        """파일의 두 값을 칸에 넣는다 — 칸이 없으면 아무것도 넣기 전에 예외가 나 `FILL_FAILED` 가 된다(둘 다 넣거나 아무것도 안 넣는다). 두 칸의 옛 문제 문장은 거둔다. 값은 칸 밖 어디에도 적지 않는다."""
+        id_edit, secret_edit = self.secret_edits["client_id"], self.secret_edits["client_secret"]
+        id_edit.setText(client_id)
+        secret_edit.setText(client_secret)
+        for name in ("client_id", "client_secret"):
+            self.draft.problems.pop(name, None)
 
     def go_next(self):
         """'다음' — 입력 칸을 검사한다(글은 이 순간 읽어 문제 이름만 남긴다). 문제가 없으면 확인 단계로 간다(키 칸의 글은 그대로 칸에 둔다)."""

@@ -107,6 +107,8 @@ class BloggerActionsMixin:
     def _render_blogger(self):
         if self.state.page in ("settings", "posts"):                               # 다른 화면을 보는 중이면 값만 받아 두고 다시 그리지 않는다
             self.render()
+        elif self.state.page == "blogs":                                           # 블로그 관리 — 연결 상태가 도착하면 Blogger 폼의 '내 블로그 가져오기' 상자만 맞춘다(없던 상자가 생길 때만 화면을 다시 그린다)
+            self._render_blog_import()
 
     # ---- 읽은 것 받기 ----
     def _on_blogger_state(self, data):

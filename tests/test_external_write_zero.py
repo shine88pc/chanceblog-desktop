@@ -21,7 +21,7 @@ import service_support as ss  # noqa: E402
 from chanceblog_desktop.service import cli  # noqa: E402
 from chanceblog_desktop.service.context import make_context  # noqa: E402
 from chanceblog_desktop.ui.adapters import ServiceHomeProvider  # noqa: E402
-from chanceblog_desktop.ui.core.blogger import ApproveRequest, CheckRequest, LoginRequest, ReviewRequest, RevokeRequest  # noqa: E402
+from chanceblog_desktop.ui.core.blogger import ApproveRequest, CheckRequest, ListBlogsRequest, LoginRequest, ReviewRequest, RevokeRequest  # noqa: E402
 from chanceblog_desktop.ui.core.blogger import DisconnectRequest as BloggerDisconnectRequest  # noqa: E402
 from chanceblog_desktop.ui.core.blogger import SaveRequest as SaveRequest_  # noqa: E402
 from chanceblog_desktop.ui.core.drafts import SaveRequest  # noqa: E402
@@ -175,6 +175,7 @@ class EveryScreenActionTest(unittest.TestCase):
                 ("pages.check_deploy", lambda: pages.check_deploy(DeployRequest("ffffffff"), progress, cancelled)), ("pages.cancel_legacy", lambda: pages.cancel_legacy(LegacyCancelRequest("ffffffff", True), progress, cancelled)),
                 ("blogger.load_state", lambda: blogger.load_state(progress, cancelled)), ("blogger.load_post_state", lambda: blogger.load_post_state("0" * 8, progress, cancelled)),
                 ("blogger.login", lambda: blogger.login(LoginRequest("blogger_en", lambda url: True, True), progress, cancelled)), ("blogger.check_blog", lambda: blogger.check_blog(CheckRequest("blogger_en", True), progress, cancelled)),
+                ("blogger.list_blogs", lambda: blogger.list_blogs(ListBlogsRequest("blogger_en"), progress, cancelled)),                  # 내 블로그 가져오기(INPUTS-2 B) — 읽기 전용 접속이라 스위치가 닫힌 채로는 서비스 관문이 접속 없이 막는다
                 ("blogger.disconnect", lambda: blogger.disconnect(BloggerDisconnectRequest("blogger_en", True, True, True), progress, cancelled)), ("blogger.review", lambda: blogger.review(ReviewRequest("0" * 8, "blogger_en", ("a",)), progress, cancelled)),
                 ("blogger.approve", lambda: blogger.approve(ApproveRequest("0" * 8, "blogger_en", 1, True), progress, cancelled)), ("blogger.revoke", lambda: blogger.revoke(RevokeRequest("0" * 8, "blogger_en"), progress, cancelled)),
                 ("blogger.save_draft", lambda: blogger.save_draft(SaveRequest_("0" * 8, "blogger_en", 1, True), progress, cancelled)),
@@ -208,7 +209,7 @@ class EveryScreenActionTest(unittest.TestCase):
                     "seeds.apply_import", "keys.add_key", "keys.remove_key", "keys.set_key_state", "keys.rename_key", "keys.move_key", "keys.test_key",
                     "backups.load_backups", "backups.create_backup", "backups.restore_backup", "backups.revert_interrupted",
                     "pages.load_connection", "pages.connect", "pages.disconnect", "pages.check_access", "pages.plan_publish", "pages.publish", "pages.merge_check", "pages.abandon", "pages.check_deploy", "pages.cancel_legacy",
-                    "blogger.load_state", "blogger.load_post_state", "blogger.login", "blogger.check_blog", "blogger.disconnect", "blogger.review", "blogger.approve", "blogger.revoke", "blogger.save_draft"}
+                    "blogger.load_state", "blogger.load_post_state", "blogger.login", "blogger.check_blog", "blogger.list_blogs", "blogger.disconnect", "blogger.review", "blogger.approve", "blogger.revoke", "blogger.save_draft"}
         self.assertEqual(found, expected, "화면 어댑터의 공개 동작과 이 시험의 표가 달라졌다 — 새 동작을 표에 더한다")
 
 
