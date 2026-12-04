@@ -26,7 +26,7 @@ PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
 PARTICLE_AFTER_SLOT = re.compile("[}]([’”']?)( ?)(으로|로|은|는|이|가|을|를|과|와|이나|나|이라|라|이에요|예요)(?![가-힣])")      # `test_content_l5_wording` 과 같다
 
 EXPECTED_KEYS = (
-    "assist_check_hint", "assist_mode_label", "assist_mode_hint", "assist_ask_label", "assist_ask_hint", "assist_ask_warn", "assist_ask_count",
+    "assist_check_label", "assist_check_hint", "assist_mode_label", "assist_mode_hint", "assist_ask_label", "assist_ask_hint", "assist_ask_warn", "assist_ask_count",
     "assist_card_title", "assist_card_open", "assist_card_close", "assist_recheck",
     "assist_summary_some", "assist_summary_none", "assist_summary_unknown", "assist_checking", "assist_check_stale", "assist_check_failed",
     "assist_reduce_only", "assist_not_wired", "assist_nothing_fixable",
@@ -42,7 +42,7 @@ EXPECTED_KEYS = (
 
 # 이름표·단추 글·틀(마침표로 끝나지 않는다) — 나머지는 모두 문장(마침표로 끝난다)
 LABELS = {
-    "assist_mode_label", "assist_ask_label", "assist_card_title", "assist_card_open", "assist_card_close", "assist_recheck", "assist_preview_title", "assist_preview_open", "assist_preview_close",
+    "assist_check_label", "assist_mode_label", "assist_ask_label", "assist_card_title", "assist_card_open", "assist_card_close", "assist_recheck", "assist_preview_title", "assist_preview_open", "assist_preview_close",
     "assist_preview_included", "assist_preview_excluded", "assist_preview_check", "assist_paste_label", "assist_paste_read", "assist_calling", "assist_left_title", "assist_right_title",
     "assist_original_open", "assist_original_close", "assist_pick", "assist_pick_blocked", "assist_tag_added", "assist_tag_new", "assist_tag_before", "assist_tag_proposal", "assist_folded_line",
     "assist_use", "assist_badge", "assist_undo_confirm_title", "assist_save_confirm_title", "assist_cancel",
@@ -59,9 +59,9 @@ class TableTest(unittest.TestCase):
         self.assertTrue(LABELS <= set(at.ASSIST_T))
         self.assertTrue(set(SLOTS) <= set(at.ASSIST_T))
 
-    def test_the_checkbox_name_is_not_in_this_table_yet_and_the_two_titles_that_already_exist_elsewhere_are_not_made_again(self):
-        """체크박스 이름표(`assist_check_label`)는 화면에 얹는 단계에서 더한다 — 이 단계의 문구 표에는 없다. 결과 제목은 점검표 쪽 요약 제목(`quality_summary_title_some`)을 그대로 쓴다."""
-        self.assertNotIn("assist_check_label", at.ASSIST_T)
+    def test_the_checkbox_name_is_in_this_table_and_the_result_title_that_already_exists_elsewhere_is_not_made_again(self):
+        """체크박스 이름표(`assist_check_label`)는 화면을 얹은 단계(WIP 5)에서 처음 소스에 들어왔다 — 이 표의 한 곳에만 적는다. 결과 제목은 점검표 쪽 요약 제목(`quality_summary_title_some`)을 그대로 쓴다."""
+        self.assertEqual(at.ASSIST_T["assist_check_label"], "AI 자동 보완")
         self.assertNotIn("assist_result_title", at.ASSIST_T)
         self.assertEqual(quality_text.QUALITY_T["quality_summary_title_some"], "이런 부분이 보완됐어요")
 
@@ -101,6 +101,7 @@ class TableTest(unittest.TestCase):
 
     AI_ALIASES = ("AI", "인공지능", "에이아이", "챗봇", "GPT", "Claude", "클로드", "Gemini", "제미나이")
     ALLOWED_AI_PHRASES = {      # AI 를 가리키는 문구 전부 — AI 가 무엇을 하나(누를 때만)·무엇을 안 하나·무엇이 되돌려지나만 말한다(스스로 한다는 약속이 아니다)
+        "assist_check_label": "AI 자동 보완",            # 체크박스 이름표(설계서 D-1109 가 정한 글) — 켜 두는 설정의 이름이고 AI 를 부르는 시점은 `보완하기` 를 누를 때뿐이다(바로 아래 안내 줄이 말한다)
         "assist_check_hint": "켜 두어도 보완하기를 누를 때만 AI 를 써요.",
         "assist_reduce_only": "줄이기만 하면 풀려요. AI 는 더하는 보완만 해요.",
         "assist_not_wired": "이 항목은 아직 이 화면에서 AI 로 보완하지 않아요.",
@@ -167,7 +168,7 @@ class TableTest(unittest.TestCase):
 
     def test_the_decided_texts_are_spelled_exactly(self):
         decided = {
-            "assist_check_hint": "켜 두어도 보완하기를 누를 때만 AI 를 써요.", "assist_mode_label": "보완 방식", "assist_ask_label": "프롬프트", "assist_ask_hint": "비워 두면 자동으로 보완해요.",
+            "assist_check_label": "AI 자동 보완", "assist_check_hint": "켜 두어도 보완하기를 누를 때만 AI 를 써요.", "assist_mode_label": "보완 방식", "assist_ask_label": "프롬프트", "assist_ask_hint": "비워 두면 자동으로 보완해요.",
             "assist_ask_warn": "개인 정보나 글 문장은 적지 마세요.", "assist_ask_count": "{count}자 · {limit}자까지예요.", "assist_use": "이대로 사용", "assist_badge": "AI 반영함",
             "assist_left_title": "지금 글", "assist_right_title": "보완한 글", "assist_undo_confirm_title": "되돌릴까요?", "assist_save_confirm_title": "저장할까요?",
             "assist_paste_label": "AI 가 준 답을 여기에 붙여 넣으세요", "assist_paste_read": "답 읽기",
@@ -253,12 +254,13 @@ class SourceTest(unittest.TestCase):
                 and node.body and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant) and isinstance(node.body[0].value.value, str)}
         return [(node.value, id(node) in docs) for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)]
 
-    def test_the_source_does_not_write_the_checkbox_name_anywhere_and_the_gate_word_only_as_an_alias_key(self):
-        """체크박스 이름표는 화면에 얹는 단계에서 처음 소스에 들어간다(문서 알람) — 이 단계의 소스 어디에도(독스트링 포함) 없다. '관문' 은 별칭표의 열쇠(요청서 쪽 이름)로만 적는다."""
+    def test_the_checkbox_name_is_written_in_exactly_one_place_and_the_gate_word_only_as_an_alias_key(self):
+        """체크박스 이름표는 화면을 얹은 단계에서 처음 소스에 들어갔다(문서 알람 — `built("AI-1c")`) — 문자열 상수로는 `assist_check_label` 의 값 한 곳뿐이고 독스트링에는 적지 않는다. '관문' 은 별칭표의 열쇠(요청서 쪽 이름)로만 적는다."""
         found = self.string_constants()
         self.assertTrue(found)
+        spelled = [(value, is_doc) for value, is_doc in found if "AI 자동 보완" in value]
+        self.assertEqual(spelled, [("AI 자동 보완", False)])
         for value, is_doc in found:
-            self.assertNotIn("AI 자동 보완", value)
             if not is_doc and value not in at.DISPLAY_ALIASES:
                 self.assertNotIn("관문", value)
 

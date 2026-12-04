@@ -113,7 +113,7 @@ STALE_SENTENCES = (
     (("AI-1a", "AI-1b", "AI-1c"), "docs/ARCHITECTURE.md", "상태: 설계 확정, 구현 전", "ARCHITECTURE 7절 다섯째 용도 상태"),
     (("AI-1b",), "docs/ARCHITECTURE.md", "이 설명은 계획이다", "ARCHITECTURE 7절 assist 문장"),
     # D-1102 ⑥·D-1108 ⑤ 의 옛 문장은 확정 행의 결정 칸이라 글자를 고치지 않는다 — 같은 행의 상태 칸이 덮는지는 아래 COVERED_DECISION_SENTENCES 가 본다(표에서 뺀 것이 아니라 더 엄격한 시험으로 옮겼다)
-    (("AI-1c",), "docs/DECISIONS.md", "(구현 전 — 표시 기록은 계획)", "D-1103 ④"),
+    # D-1103 ④ 의 '(구현 전 — 표시 기록은 계획)' 도 확정 행의 결정 칸이라 글자를 고치지 않는다 — 화면 글자(AI-1c)가 생긴 뒤에는 같은 행의 상태 칸이 덮는지를 아래 COVERED_DECISION_SENTENCES 가 본다(표에서 뺀 것이 아니라 더 엄격한 시험으로 옮겼다 — 의도적 갱신, 결정 D-1130 ⑥)
     (("AI-1c",), "docs/PLATFORM_POLICY.md", "구현 전이라 표시 기록은 계획이다", "PLATFORM_POLICY 고지 문장"),
     (("AI-1b",), "docs/SECURITY.md", "요청서는 구현 전", "SECURITY 참고 글 보관함 줄"),
     (("AI-1c",), "docs/UI_POST_FLOW.md", "'AI 글쓰기 길'(D-1100–D-1109, 구현 전)", "UI_POST_FLOW AI 없이 동작 줄"),
@@ -129,6 +129,7 @@ STALE_SENTENCES = (
 COVERED_DECISION_SENTENCES = (
     (("AI-1b",), "D-1102", "⑥", "전화·이메일 모양을 찾는 점검은 구현 갈래 AI-1b 가 새로 만든다", "전화·이메일 모양 점검은 구현됐다(D-1118 ③ P4)"),
     (("AI-1b",), "D-1108", "⑤", "문서의 `assist/` 설명은 계획이다", "D-1118 ⑨ 가 대체한다"),
+    (("AI-1c",), "D-1103", "④", "(구현 전 — 표시 기록은 계획)", "D-1130 ⑥ 이 덮는다"),
 )
 
 # 옛 행 — 기준(main a8001c3)의 행 한 줄(줄 끝 제외)의 sha256. 옛 기록은 새 결정이 대체하고 행 글자는 고치지 않는다

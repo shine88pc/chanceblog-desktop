@@ -1,6 +1,6 @@
 # chanceblog-desktop
 
-여러 블로그(GitHub Pages·Blogger·네이버)의 글을 **한 곳에서 쓰고·검수하고·플랫폼별로 내보내는 개인용 Windows 데스크톱 프로그램**입니다. 한국어 화면이 기본이고, **AI 없이도 모든 핵심 기능이 동작합니다**(무료 AI 는 선택 보조이고 기본은 꺼짐 — 글 품질 보완은 요청서를 복사해 쓰는 AI 에 붙여 넣는 방식으로 설계가 확정됐고, 글을 재는 점검표 계산과 요청서 만들기·답 읽기는 구현됐지만 어느 화면에도 이어지지 않았으며 화면은 구현 전입니다).
+여러 블로그(GitHub Pages·Blogger·네이버)의 글을 **한 곳에서 쓰고·검수하고·플랫폼별로 내보내는 개인용 Windows 데스크톱 프로그램**입니다. 한국어 화면이 기본이고, **AI 없이도 모든 핵심 기능이 동작합니다**(무료 AI 는 선택 보조이고 기본은 꺼짐 — 글 품질 보완은 요청서를 복사해 쓰는 AI 에 붙여 넣는 방식으로 설계가 확정됐고, 글을 재는 점검표 계산과 요청서 만들기·답 읽기는 구현됐고 초안 화면의 점검표 카드와 복사 길이 이어졌으며 결과 화면은 구현 중입니다 — 켜기 전에는 앱이 AI 에게 부탁하는 일이 없습니다).
 
 > **상태: 첫 정식판 1.0.0 입니다.** 설치 파일(Setup)과 휴대용 압축 파일(zip)은 [Releases](../../releases) 에 올라오는 대로 받을 수 있습니다. 코드 서명이 없어 처음 실행할 때 윈도 경고(SmartScreen)가 뜰 수 있습니다. 이 버전에서는 인터넷에 글을 올리는 기능과 새 버전 확인(업데이트)이 꺼져 있습니다([`docs/SECURITY.md`](docs/SECURITY.md) 의 스위치 표). 설치 파일과 휴대용 압축 파일을 만드는 법은 [`docs/PACKAGE.md`](docs/PACKAGE.md), 운영자가 개인 PC 에서 해 보는 순서는 [`docs/PERSONAL_PC_TEST.md`](docs/PERSONAL_PC_TEST.md) 에 있고, 버전을 올릴 때 내 데이터가 어떻게 되는지는 [`docs/MIGRATION_NOTES.md`](docs/MIGRATION_NOTES.md) 에 있습니다.
 
@@ -163,8 +163,8 @@ PySide6 가 없는 PC 에서 `gui` 를 실행하면 설치 방법을 쉬운 한�
 | [`docs/PERSONAL_PC_TEST_V1_DRAFT.md`](docs/PERSONAL_PC_TEST_V1_DRAFT.md) | v1.0 용 운영자 시험지 초안(설치·제거·업데이트·되돌리기·휴대용·Pages 시험 글·Blogger 초안) — 지금의 시험지는 그대로 |
 | [`docs/MIGRATION_NOTES_TEMPLATE.md`](docs/MIGRATION_NOTES_TEMPLATE.md) | 버전을 올릴 때 사용자 데이터 이관 안내(이관 노트)를 쓰는 틀 — 초안 |
 | [`docs/MIGRATION_NOTES.md`](docs/MIGRATION_NOTES.md) | 버전을 올릴 때 내 데이터가 어떻게 되는지 적은 이관 노트 — 버전마다 절 하나, 가장 새 버전이 맨 위 |
-| [`docs/AI_QUALITY.md`](docs/AI_QUALITY.md) | 글 품질 점검표 — 앱이 AI 없이 규칙으로 재는 지표 15개와 AI 도움 여부(설계 확정 — 점검표 계산은 구현됨, 화면은 구현 전) |
-| [`docs/AI_REQUEST.md`](docs/AI_REQUEST.md) | AI 요청서 — 복사해서 쓰는 AI 에 붙이는 요청서의 고정 지침·재료·출력 표지·보내기 전 점검(설계 확정 — 요청서 만들기·답 읽기는 구현됨, 화면은 구현 전) |
+| [`docs/AI_QUALITY.md`](docs/AI_QUALITY.md) | 글 품질 점검표 — 앱이 AI 없이 규칙으로 재는 지표 15개와 AI 도움 여부(설계 확정 — 점검표 계산은 구현됨, 화면은 초안 화면의 카드까지 구현 중) |
+| [`docs/AI_REQUEST.md`](docs/AI_REQUEST.md) | AI 요청서 — 복사해서 쓰는 AI 에 붙이는 요청서의 고정 지침·재료·출력 표지·보내기 전 점검(설계 확정 — 요청서 만들기·답 읽기는 구현됨, 화면은 복사 길까지 구현 중) |
 
 | [`docs/UI_POST_FLOW.md`](docs/UI_POST_FLOW.md) | 글 흐름 화면(글 검토) 1a 의 설계와 D-18 기능 → 화면 → 시험 매트릭스 |
 

@@ -14,7 +14,8 @@
 from __future__ import annotations
 
 ASSIST_T = {
-    # 체크박스 아래 안내·보완 방식·프롬프트(체크박스 이름표 자체는 화면에 얹을 때 더한다)
+    # 체크박스 이름표(초안 글 바로 아래 — D-1109)와 그 아래 안내·보완 방식·프롬프트
+    "assist_check_label": "AI 자동 보완",
     "assist_check_hint": "켜 두어도 보완하기를 누를 때만 AI 를 써요.",
     "assist_mode_label": "보완 방식", "assist_mode_hint": "고른 방식은 보완하기를 누를 때만 쓰여요.",
     "assist_ask_label": "프롬프트", "assist_ask_hint": "비워 두면 자동으로 보완해요.", "assist_ask_warn": "개인 정보나 글 문장은 적지 마세요.", "assist_ask_count": "{count}자 · {limit}자까지예요.",

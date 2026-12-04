@@ -243,7 +243,7 @@ class DecisionTableTest(unittest.TestCase):
 
     def test_the_decision_words_are_the_six_the_doc_names_and_each_is_used(self):
         self.assertEqual(set(self.decided.values()), set(WORDS))
-        self.assertGreaterEqual(len(self.decided), 58, "범위 칸 전부가 결정표에 있다(T01–T17·T26–T59·갈라진 번호·U-14·P04·글 고치기 카드 T58·T59)")
+        self.assertGreaterEqual(len(self.decided), 58, "범위 칸 전부가 결정표에 있다(T01–T17·T26–T62·갈라진 번호·U-14·P04·글 고치기 카드 T58·T59·AI 자동 보완 카드 T60–T62)")
 
 
 # ---- 결정표 문장 ↔ 앱 글자(고침 라운드 1) --------------------------------------------------------------------------------------------------
@@ -349,6 +349,7 @@ ROW_KEYS = {
     "T44": ("bg_alias_hint",), "T45": ("conn_prep_desc",), "T52": ("keys_reg_shape", "keys_note_blogger_client_id", "keys_reg_open_hint"), "T53": ("keys_reg_shape", "keys_reg_field_hint"),
     "T54": ("bg_alias_hint", "bg_alias_taken"), "T55": ("style_paste_label",), "T56": ("ref_title_hint",), "T57": ("ref_body_hint",),
     "T58": ("post_edit_title_hint",), "T59": ("post_edit_body_hint",),
+    "T60": ("assist_ask_hint", "assist_ask_warn"), "T61": ("assist_mode_hint",), "T62": ("assist_paste_label",),      # AI-1c(D-1130) — 프롬프트 칸 아래 안내와 경고(글자 수 줄 `assist_ask_count` 는 칸 값으로 채우는 틀이라 표 문장에 넣지 않는다)·보완 방식 안내·붙여 넣기 칸 이름
 }
 
 
@@ -550,7 +551,7 @@ class DocNumbersTest(unittest.TestCase):
         self.assertEqual((mine - base, new), (total, total), "D-1099 ③ 의 시험 id 수(새 기준 − 옛 기준·새 id)가 새 시험 수와 다르다")
 
     def test_the_counted_values_are_the_ones_the_old_sentences_said_so_the_check_is_not_an_empty_one(self):
-        self.assertEqual(self.counted(), {"states": 24, "with_parts": 19, "without_parts": 5, "shown": 48, "folded": 39, "decision_rows": 58, "source_rows": 33})
+        self.assertEqual(self.counted(), {"states": 26, "with_parts": 21, "without_parts": 5, "shown": 55, "folded": 55, "decision_rows": 61, "source_rows": 36})      # 의도적 갱신(AI-1c, 결정 D-1130): 초안 작성에 `AI 자동 보완` 카드를 켠 두 상태·결정표 T60–T62·3-1 세 줄이 더해졌다 — 옛 값은 24/19/5/48/39/58/33
 
 
 if __name__ == "__main__":

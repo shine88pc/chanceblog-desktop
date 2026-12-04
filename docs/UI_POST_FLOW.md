@@ -183,7 +183,7 @@ D-18 은 14항목이고 아래는 이를 하위 기능까지 풀어 25줄로 적
 | M35 | Blogger 초안 | Blogger 용 검토·승인·승인 취소 | 명령줄 `blogger review`·`approve`·`revoke` | 1c | `BloggerButtonTableTest` `BloggerConfirmGateCoreTest` `BloggerPostCardCoreTest` |
 | M36 | Blogger 초안 | 초안으로 저장(확인창·사진 글은 막힘·공개는 사람이 Blogger 에서) | 명령줄 `blogger save-draft` | 1c | `BloggerAdapterRealServiceTest` `BloggerTwentyFourHourTest` `BloggerQtPostCardTest` |
 
-**AI 없이 동작**: 위 1a 줄은 모두 AI 호출 코드가 없고(화면 소스에 AI 공급자 이름·호출이 없음을 시험이 훑는다), 가짜 공급자와 임시 데이터 폴더만으로 끝까지 돈다. 'AI 글쓰기 길'(D-1100–D-1109, 구현 전)이 들어와도 이 줄들은 AI 없이 그대로 돈다 — 보완은 `AI 자동 보완` 체크를 켠 사람이 `보완하기` 를 누를 때에만 진행하고 그 길에서도 앱은 인터넷으로 아무것도 보내지 않는다(복사 방식).
+**AI 없이 동작**: 위 1a 줄은 모두 AI 호출 코드가 없고(화면 소스에 AI 공급자 이름·호출이 없음을 시험이 훑는다), 가짜 공급자와 임시 데이터 폴더만으로 끝까지 돈다. 'AI 글쓰기 길'(D-1100–D-1109, 구현됨)이 들어와도 이 줄들은 AI 없이 그대로 돈다 — 보완은 `AI 자동 보완` 체크를 켠 사람이 `보완하기` 를 누를 때에만 진행하고 그 길에서도 앱은 인터넷으로 아무것도 보내지 않는다(복사 방식).
 
 ## 5. 외부 쓰기·네트워크·하위 프로세스 0 증명 계획
 
