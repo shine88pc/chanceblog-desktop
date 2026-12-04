@@ -695,6 +695,7 @@ L8b 의 독립 검증(S·Q 모두 pass, 필수 0)이 남긴 권고 넷을 같은
 | `pages_site` | 글 저장소 소유자의 `github.io` 한 곳(`gitrepo.EXPECTED_OWNER` 에서 만든다 — origin 정규식과 같은 상수) | GET, 허용 문자 집합의 길(맨 앞 `//`·`..`·`%2e`·`%2f`·`%5c`·`%00` 금지) | `cb` = `app` 또는 `app-<시도 번호>`(vendor 확인 도구가 시도마다 바꿔 보낸다) | PUBPR |
 | `blogger_oauth` | `oauth2.googleapis.com` | POST `/token`·`/revoke` 둘뿐(양식 인코딩, 본문 4 KiB 이하) | 없음 | BLOGGER |
 | `blogger_read` | `googleapis.com` 의 `www` 호스트 | GET `/blogger/v3/blogs/<번호>`·`…/posts`·`…/posts/<번호>`(번호는 숫자 25자 이하) | 길마다 고정(`status=DRAFT&orderBy=UPDATED&maxResults=5&fetchBodies=false&view=ADMIN`·`view=ADMIN`) | BLOGGER |
+| `blogger_read`(넷째 길 — 내 블로그 가져오기) | `googleapis.com` 의 `www` 호스트(새 호스트 없음) | GET `/blogger/v3/users/self/blogs` 하나뿐(고정 길 — 번호 자리·본문 없음, 같은 `auth/blogger` 권한 범위) | 없음(질의가 붙으면 거절) | INPUTS-2(결정 D-1123) |
 | `blogger_draft` | `googleapis.com` 의 `www` 호스트 | POST `/blogger/v3/blogs/<번호>/posts`(JSON 본문 1 MiB 이하) | `isDraft=true` | BLOGGER |
 | `ai_assist` | `generativelanguage.googleapis.com` | POST `/v1beta/models/<모델>:generateContent` 하나뿐(모델 이름은 소스의 고정 표 다섯 가운데 하나여야 하고 표 밖은 접속 전에 거절 — JSON 본문 64 KiB 이하, 응답 256 KiB 이하, 총 90초, 이동 0번). 키는 `Authorization` 이 아니라 머리글 `x-goog-api-key` 로만 보낸다(표의 `key_header` 칸 — 허용 이름은 이것 하나) | 없음 | AI-2 |
 
