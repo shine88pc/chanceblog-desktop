@@ -384,6 +384,12 @@ _MARKS = re.compile("[\"'「」『』«»‹›„〝〞]")
 _CLOSER_OF = {"「": "」", "『": "』", "«": "»", "‹": "›", "„": '"', "〝": "〞"}     # 여는 따옴표 → 닫는 따옴표. `„` 는 `“`·`”` 로 닫는데 고른 모양에서 그 둘은 곧은 `"` 가 된다. 《 》·〈 〉 는 책·기사 제목 표시라 일부러 넣지 않는다
 _CLOSERS = "」』»›〞"
 _QUOTE_DROP = str.maketrans("", "", "\"'「」『』«»‹›„〝〞")
+# 옛 읽기의 표(WIP10 까지 — 곧은 따옴표·낫표 여섯만): 새 표지를 더하면서 새 여는 표지가 곧은 따옴표의 닫는 짝을 먼저 먹거나 새 표지를 지운 글자 수가 10 아래로 줄어, 옛 표로는 막히던 인용이 통과했다(D-1118 12차).
+# 그래서 인용 점검은 옛 읽기(옛 표·옛 fold `_legacy_fold`·옛 재료 글 `_legacy_grounds`)로도 끝까지 한 번 더 돌려 — 줄마다 본 것·이어 본 것·합치기까지 — 새 읽기의 걸림에 합친다(`_extra_findings`). 옛 읽기가 잡던 것은 늘 잡히고 새 읽기의 걸림도 하나도 사라지지 않는다. 새 표를 바꾸면 이 옛 표는 그대로 둔다(옛 읽기의 기준이다).
+_MARKS_LEGACY = re.compile("[\"'「」『』]")
+_CLOSER_OF_LEGACY = {"「": "」", "『": "』"}
+_CLOSERS_LEGACY = "」』"
+_QUOTE_DROP_LEGACY = str.maketrans("", "", "\"'「」『』")
 _EDGE_PUNCT = ".,!?…·:;\x7e-"
 _UNREAD = (rules.CODE_NOT_TEXT, rules.CODE_EMPTY, rules.CODE_TOO_LONG, rules.CODE_WHITESPACE)   # AI-4 가 글을 읽지 않고 닫은 이유들 — 이 글에는 이 패키지의 셋도 걸지 않는다(같은 상한)
 GATE_LABELS = {
@@ -430,16 +436,27 @@ def fold(text):
     return "".join(rules.normalize_for_rules(text).translate(_QUOTE_DROP).split()).strip(_EDGE_PUNCT)
 
 
-def quoted_texts(line):
-    """고른 모양의 한 줄에서 닫힌 따옴표 쌍마다 (여는 자리, 닫는 자리 다음, 안쪽 글) — 한 번 훑는다(겹침 깊이 `MAX_QUOTE_DEPTH`). 곧은 따옴표 `"` `'`·낫표 `「」` `『』`·말을 옮기는 따옴표 `«»` `‹›` `„“`(고른 모양에서 `“`·`”` 는 곧은 `"` 라 `„"` 로 읽는다)·`〝〞` 를 읽는다(굽은 따옴표는 고른 모양에서 이미 곧은 것이다).
+def _legacy_fold(text):
+    """옛 읽기의 `fold` — `fold` 와 같되 지우는 따옴표가 옛 표지 여섯(곧은 따옴표·낫표)뿐이다(새 표지 일곱은 글자로 남아 센다). 옛 읽기가 짝을 읽었으면 글자 수 문턱(`MIN_QUOTE_CHARS`)도 이 fold 로 센다 — 새 fold 로 세면 새 표지가 낀 옛 짝이 10자 아래로 내려가 통과한다."""
+    return "".join(rules.normalize_for_rules(text).translate(_QUOTE_DROP_LEGACY).split()).strip(_EDGE_PUNCT)
+
+
+_NEW_READING = (_MARKS, _CLOSER_OF, _CLOSERS, fold)                                      # 새 읽기 — 새 표(곧은 따옴표·낫표·말을 옮기는 일곱 표지)와 새 fold
+_OLD_READING = (_MARKS_LEGACY, _CLOSER_OF_LEGACY, _CLOSERS_LEGACY, _legacy_fold)         # 옛 읽기 — 옛 표(곧은 따옴표·낫표 여섯)와 옛 fold
+
+
+def quoted_texts(line, reading=_NEW_READING):
+    """고른 모양의 한 줄에서 닫힌 따옴표 쌍마다 (여는 자리, 닫는 자리 다음, 안쪽 글) — 한 번 훑는다(겹침 깊이 `MAX_QUOTE_DEPTH`). 기본은 새 읽기라 곧은 따옴표 `"` `'`·낫표 `「」` `『』`·말을 옮기는 따옴표 `«»` `‹›` `„“`(고른 모양에서 `“`·`”` 는 곧은 `"` 라 `„"` 로 읽는다)·`〝〞` 를 읽는다(굽은 따옴표는 고른 모양에서 이미 곧은 것이다).
+    `reading` 으로 옛 읽기(`_OLD_READING` — 곧은 따옴표·낫표 여섯만)를 고르면 옛 표로만 훑는다 — 인용 점검은 두 읽기를 각자 끝까지 돌려 합치므로(D-1118 12차) 새 표지가 옛 짝을 가려도 옛 읽기가 그 짝을 읽는다.
     책·기사 제목 표시 `《》` `〈〉`·백틱·`>` 인용 블록·콜론 발언은 인용으로 읽지 않는다(제목을 막지 않으려고, 나머지는 알려진 한계). 열기만 하고 닫지 않았거나 짝이 안 맞는 따옴표, 영문 줄임표의 `'`(don't·it's), 숫자 바로 뒤에서 열려는 `"`·`'`(인치·피트 표시)는 읽지 않는다. 줄 하나 안에서만 짝을 찾는다."""
+    marks, closer_of, closers, _fold = reading
     found, stack = [], []
-    for match in _MARKS.finditer(line):
+    for match in marks.finditer(line):
         mark, at = match.group(), match.start()
-        if mark in _CLOSER_OF:
+        if mark in closer_of:
             if len(stack) < MAX_QUOTE_DEPTH:
-                stack.append((_CLOSER_OF[mark], at))
-        elif mark in _CLOSERS:
+                stack.append((closer_of[mark], at))
+        elif mark in closers:
             for depth in range(len(stack) - 1, -1, -1):
                 if stack[depth][0] == mark:
                     opened = stack[depth][1]
@@ -512,6 +529,12 @@ def _grounds(request):
     return fold(text) if isinstance(text, str) else ""
 
 
+def _legacy_grounds(request):
+    """`_grounds` 의 옛 읽기 짝 — 같은 '재료' 칸의 글을 옛 fold(`_legacy_fold`)로 접은 글. 옛 읽기가 잡던 인용은 옛 읽기가 보던 재료 글과 견줘야 새 fold 가 재료의 새 표지를 지워 '근거 있음' 으로 바뀌는 일이 옛 걸림을 지우지 않는다."""
+    text = request.materials_text
+    return _legacy_fold(text) if isinstance(text, str) else ""
+
+
 def _health_findings(view):
     found, count = [], 0
     for index, line in enumerate(view.lines):
@@ -539,14 +562,58 @@ def _health_findings(view):
     return found
 
 
-def _quote_findings(view, grounds):
+def _is_ungrounded(core, grounds):
+    """접힌 인용 글이 근거 없는 인용인가 — 공백을 뺀 `MIN_QUOTE_CHARS` 자 이상이고 재료 글(접힌 것)에 글자 그대로 없을 때."""
+    return len(core) >= MIN_QUOTE_CHARS and core not in grounds
+
+
+def _unite_spans(spans, revived):
+    """새 읽기의 걸림 자리(`spans`)에 옛 읽기가 되살린 자리(`revived`)를 더한다. 두 읽기의 자리가 겹치면 같은 인용을 두 가지로 읽은 것이라 겹친 것들을 합친 자리(가장 이른 시작에서 가장 늦은 끝까지) 하나로 알린다 —
+    안쪽이 바깥에 들면 바깥 자리다. 같은 읽기끼리의 겹침(안쪽·바깥 인용이 둘 다 걸린 것)과 겹치지 않는 것은 그대로 두고, 되살린 것이 없으면 `spans` 를 그대로(순서도) 돌려준다. 걸린 자리는 하나도 줄지 않는다(합친 자리가 둘을 모두 덮는다). 정렬하고 한 번 훑는다."""
+    if not revived:
+        return spans
+    marked = sorted([(start, end, False) for start, end in spans] + [(start, end, True) for start, end in revived])
+    united, group, reach = [], [], 0
+    for item in marked + [None]:
+        if group and (item is None or item[0] >= reach):
+            if len({fresh for _start, _end, fresh in group}) == 2:
+                united.append((group[0][0], reach))
+            else:
+                united.extend((start, end) for start, end, _fresh in group)
+            group = []
+        if item is not None:
+            reach = item[1] if not group else max(reach, item[1])
+            group.append(item)
+    return united
+
+
+def _unite_findings(found, legacy, view):
+    """새 읽기의 길이 모은 걸림(`found`)에 옛 읽기의 길이 더 잡은 인용 걸림(`legacy`)을 더한다 — 두 길은 각자 줄마다 본 것에 이어 본 것을 합쳐 끝까지 돈 결과라 어느 쪽의 걸림도 여기서 사라지지 않는다.
+    같은 자리는 하나로, 자리가 겹치면 합친 자리 하나로 알린다(`_unite_spans`). 옛 읽기가 더 잡은 것이 없으면 `found` 를 그대로(순서도) 돌려준다. 건강 걸림은 `found` 에서 그대로다."""
+    mine = [item for item in found if item.code == req.CODE_UNGROUNDED_QUOTE]
+    known = {(item.start, item.end) for item in mine}
+    revived = [item for item in legacy if (item.start, item.end) not in known]
+    if not revived:
+        return found
+    spans = _unite_spans([(item.start, item.end) for item in mine], [(item.start, item.end) for item in revived])
+    template = (mine or revived)[0]
+    picked = {(item.start, item.end): item for item in (*revived, *mine)}
+    return [item for item in found if item.code != req.CODE_UNGROUNDED_QUOTE] + [picked.get(span) or dataclasses.replace(template, start=span[0], end=span[1], line=view.line_of(span[0]) + 1) for span in spans]
+
+
+def _quote_findings(view, grounds, reading=None, legacy_grounds=None):
+    """근거 없는 인용 걸림 — 한 읽기(`reading` = 표·fold)가 줄마다 읽은 따옴표 짝 가운데 안쪽 글이 `MIN_QUOTE_CHARS` 자 이상이고 재료 글(`grounds` — 같은 읽기의 fold 로 접은 것)에 없는 것. 짝을 읽은 읽기가 자기 fold 로 글자 수를 센다.
+    `reading` 을 안 주면 새 읽기와 옛 읽기를 모두 줄마다 읽어 걸림을 합친다(`_unite_findings` — 옛 읽기의 재료 글은 `legacy_grounds`, 없으면 `grounds`) — 글(줄들)의 줄마다 본 걸림이 옛 읽기의 것을 하나도 잃지 않는 모양이다.
+    `_extra_findings` 는 읽기를 정해 읽기마다 줄마다 본 것에 이어 본 것을 끝까지 합친 뒤 같은 합침(`_unite_findings`)을 마지막에 한 번 한다."""
+    if reading is None:
+        return _unite_findings(_quote_findings(view, grounds, _NEW_READING), _quote_findings(view, grounds if legacy_grounds is None else legacy_grounds, _OLD_READING), view)
+    fold_of = reading[3]
     found = []
     for index, norm in enumerate(view.norm_lines):
         start, end = view.span_of_line(index)
         exact = len(norm) == end - start                      # 고른 모양이 글자 수를 안 바꾼 줄은 따옴표 자리를 정확히, 바꾼 줄은 줄 전체로 알린다
-        for opened, closed, inner in quoted_texts(norm):
-            core = fold(inner)
-            if len(core) >= MIN_QUOTE_CHARS and core not in grounds:
+        for opened, closed, inner in quoted_texts(norm, reading):
+            if _is_ungrounded(fold_of(inner), grounds):
                 found.append(_gate_finding(req.CODE_UNGROUNDED_QUOTE, "quote", start + opened if exact else start, start + closed if exact else end, index + 1))
     return found
 
@@ -573,8 +640,8 @@ def _covers(item, other):
     return same and item.start < other.end and other.start < item.end
 
 
-def _joined_findings(view, grounds, kind):
-    """줄 바꿈으로 쪼갠 문장·인용을 다시 본다 — 라벨로 시작하지 않는 줄을 앞 줄에 공백으로 이은 글(글자 수가 그대로라 위치가 같다)에 건강·인용 점검을 한 번 더 건다.
+def _joined_findings(view, grounds, kind, reading=_NEW_READING, health=True):
+    """줄 바꿈으로 쪼갠 문장·인용을 다시 본다 — 라벨로 시작하지 않는 줄을 앞 줄에 공백으로 이은 글(글자 수가 그대로라 위치가 같다)에 건강(`health` 일 때)·인용 점검을 한 번 더 건다. 인용은 `reading` 으로 읽는다.
     걸림의 줄 번호는 원문 줄이다. 제목 후보는 줄 하나가 후보 하나라 이어 보지 않는다."""
     if kind == rules.KIND_TITLE:
         return []
@@ -582,18 +649,21 @@ def _joined_findings(view, grounds, kind):
     if joined == view.text:
         return []
     other = rules.TextView(joined)
-    found = _health_findings(other) + _quote_findings(other, grounds)
+    found = (_health_findings(other) if health else []) + _quote_findings(other, grounds, reading)
     return [dataclasses.replace(item, line=view.line_of(item.start) + 1) for item in found]
 
 
 def _extra_findings(text, request, kind=rules.KIND_BODY):
     view = rules.TextView(text)
-    grounds = _grounds(request)
-    found = _health_findings(view) + _quote_findings(view, grounds)
-    for item in _joined_findings(view, grounds, kind):
-        if not any(_covers(old, item) for old in found):
-            found = [old for old in found if not _covers(item, old)] + [item]       # 이어 본 글에서만 걸린 것을 더하고, 그것이 이미 알린 약한 걸림은 뺀다
-    return found + _name_findings(view, grounds)
+    grounds, legacy_grounds = _grounds(request), _legacy_grounds(request)
+    runs = []
+    for reading, ground, health in ((_NEW_READING, grounds, True), (_OLD_READING, legacy_grounds, False)):      # 읽기 둘을 각자 끝까지 — 줄마다 본 것에 이어 본 것을 합친다(건강 점검은 읽기와 무관해 새 읽기 쪽에서 한 번만)
+        found = (_health_findings(view) if health else []) + _quote_findings(view, ground, reading)
+        for item in _joined_findings(view, ground, kind, reading, health):
+            if not any(_covers(old, item) for old in found):
+                found = [old for old in found if not _covers(item, old)] + [item]       # 이어 본 글에서만 걸린 것을 더하고, 그것이 이미 알린 약한 걸림은 뺀다
+        runs.append(found)
+    return _unite_findings(runs[0], runs[1], view) + _name_findings(view, grounds)
 
 
 def _order(finding):
