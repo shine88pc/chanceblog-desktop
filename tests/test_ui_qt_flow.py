@@ -39,6 +39,7 @@ if HAVE:
     import ui_offscreen
     ui_offscreen.prepare_environment()
     from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, Qt
+    from PySide6.QtGui import QTextCursor
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QAbstractButton, QApplication, QWidget
     from chanceblog_desktop.ui.qt import app as qapp
@@ -145,13 +146,20 @@ class Base(unittest.TestCase):
                                        file_picker=lambda parent, title, filters: "C:/예시/내 글.md", folder_picker=lambda parent, title: "C:/예시/저장소")
         window.resize(*size)
         window.show()
-        self.addCleanup(window.close)
+        self.addCleanup(self.close_window, window)
         self.settle()
         window.activateWindow()
         window.go("posts")
         self.wait_for(lambda: window.state.posts.state != "loading" and not window.state.posts.loading)
         self.settle()
         return window
+
+    def close_window(self, window):
+        """창을 닫는다 — 고치던 글이 있으면 닫기가 세 갈래 확인창으로 막히므로(`posts_guard_quit`) 먼저 버린다(NAV 시험이 고치던 초안을 먼저 지우는 것과 같다)."""
+        with contextlib.suppress(RuntimeError):
+            if window.state.posts.edit_dirty:
+                window.state.posts.edit_discard()
+            window.close()
 
     def row(self, window, project_id):
         card = window.screen_widget.posts_ui.list_card
@@ -270,6 +278,7 @@ class FlowBarPlacementTest(Base):
             self.assertEqual(window.flow_host_layout.count(), 1, index)
             window.post_close()
             self.settle(4)
+            self.flush()                                                              # `bars()` 는 지우기(`deleteLater`)가 끝나기 전의 줄도 센다 — 시험 코드가 직접 부른 `post_close` 가 예약한 지우기는 `settle` 로 끝나지 않고 `flush` 가 끝낸다
             self.assertIsNone(window.flow_bar, index)
             self.assertTrue(window.flow_host.isHidden(), index)
         self.flush()
@@ -383,7 +392,7 @@ class FlowBarActionTest(Base):
             with self.subTest(scenario=name), S.world(*S.OPEN_WORLD):
                 calls = []
                 rig = Rig()
-                rig.add_post("올릴 글", SHORT)
+                rig.add_post("올릴 글", post_fake.sample_text() if name in ("approve", "edit") else SHORT)    # 짧은 글은 어떤 검토 값에서도 품질 관문(분량) 막힘이 있어 줄이 승인이 아니라 고치기를 가리키고 고치기 단추도 두 구역에 생긴다 — 이 두 장면은 관문을 넘는 글이어야 한다
                 build(rig)
                 with self.stubbed(calls):
                     window = self.make(rig)
@@ -447,11 +456,12 @@ class FlowBarActionTest(Base):
             rig = Rig()
             rig.add_post("병합을 기다리는 글", SHORT)
             rig.put(S.PAGES_KEY, st.MERGE_PENDING)
+            rig.pages.merged.add(rig.project_id)                                                          # GitHub 에서 병합됐다고 표시 — 확인이 끝나면 '병합됨' 으로 돌아와 다음 단계(공개 확인)로 넘어간다
             window = self.make(rig)
             self.open_post(window, rig.project_id)
             bar = window.flow_bar
             self.assertEqual((bar.vm["step"], bar.vm["action"]["enabled"]), ("merge", True))
-            merges = lambda: [call for call in rig.pages.calls if call[0] == "merge_check"]               # noqa: E731
+            merges = lambda: [call for call in rig.pages.calls if call[0] == "merge_check"]               # noqa: E731 — 공급자는 일을 **시작해서 풀린 뒤에야** 부름을 적는다(붙잡는 동안은 0건)
             with S.held(rig.pages, "merge_check") as (entered, release):
                 bar.action_button.click()
                 self.wait_for(entered.is_set)
@@ -467,10 +477,11 @@ class FlowBarActionTest(Base):
                 self.assertIsNone(window.flow_action(action), "꺼진 단추는 눌러도 아무 일도 하지 않는다")
                 QTest.mouseClick(bar.action_button, Qt.LeftButton)
                 self.settle(4)
-                self.assertEqual(len(merges()), 1, "병합 확인은 한 번만 시작했다(꺼진 단추는 두 번째를 시작하지 못했다)")
+                self.assertEqual(merges(), [], "붙잡힌 동안은 아직 부름이 적히지 않았다 — 꺼진 단추를 눌러도 새 일이 시작되지 않았다")
                 release()
             self.wait_for(lambda: not window.state.pages.busy)
             self.idle(window)
+            self.assertEqual(len(merges()), 1, "병합 확인은 한 번만 일어났다(꺼진 단추는 두 번째를 시작하지 못했다)")
             self.assertEqual(window.flow_bar.vm["step"], "deploy", "병합이 끝나 다음 일(공개 확인)로 줄이 바뀌었다")
             self.assertTrue(window.flow_bar.action_button.isEnabled())
 
@@ -511,6 +522,13 @@ class FlowBarEditModeTest(Base):
         self.settle(8)
         return window._post_edit_card()
 
+    def type_more(self, card, more):
+        """본문 끝에 글을 더한다 — 글 고치기 시험들(`test_ui_qt_posts_edit`)과 같은 방식(`insertPlainText`): 한글도 그대로 들어가고 칸의 글이 바뀌었다는 신호도 같은 길로 간다."""
+        card.body_input.setFocus(Qt.OtherFocusReason)
+        card.body_input.moveCursor(QTextCursor.End)
+        card.body_input.insertPlainText(more)
+        self.settle(8)
+
     @both_worlds
     def test_while_editing_the_bar_has_no_button_says_so_and_stays_above_the_editor_and_the_amount_line(self):
         rig = Rig()
@@ -524,8 +542,7 @@ class FlowBarEditModeTest(Base):
         self.assertEqual(bar.sentence_label.plain_text(), T["flow_next_editing"])
         self.assertIs(self.ui(window).back_button, bar.back_button)
         self.check_bar_box(window, bar)
-        QTest.keyClicks(card.body_input, " 한 줄을 더 붙였어요.")
-        self.settle(8)
+        self.type_more(card, " 한 줄을 더 붙였어요.")
         self.assertTrue(card.amount.isVisibleTo(window), "분량 줄이 보인다")
         window.scroll.ensureWidgetVisible(card.amount, 0, 24)
         self.settle(6)
@@ -545,8 +562,8 @@ class FlowBarEditModeTest(Base):
         window = self.make(rig)
         self.open_post(window, rig.project_id)
         card = self.start_edit(window)
-        QTest.keyClicks(card.body_input, " 고쳤어요")
-        self.settle(6)
+        self.type_more(card, " 고쳤어요")
+        self.assertTrue(window.state.posts.edit_dirty, "글이 바뀌었다 — 목록으로를 누르면 세 갈래 확인창이 먼저다")
         bar = window.flow_bar
         center = bar.back_button.mapTo(window, bar.back_button.rect().center())
         self.assertTrue(bar.back_button.focusPolicy() != Qt.NoFocus)
@@ -555,7 +572,9 @@ class FlowBarEditModeTest(Base):
         self.assertTrue(window.dialog.is_open, "고친 곳이 있어 세 갈래 확인창이 먼저 뜬다")
         self.assertEqual(len([button for button in window.dialog.findChildren(QAbstractButton) if button.isVisibleTo(window.dialog)]), 3)
         hit = window.childAt(center)
-        self.assertTrue(hit is window.dialog or window.dialog.isAncestorOf(hit), "확인창이 고정 줄 위에 있다 — 줄 단추 자리를 눌러도 확인창이 받는다")
+        self.assertIsNotNone(hit)
+        self.assertFalse(hit is bar or bar.isAncestorOf(hit), "확인창이 고정 줄 위에 있다 — 줄 단추 자리를 눌러도 줄이 받지 않는다")
+        self.assertTrue(hit is window.dialog.scrim or hit is window.dialog or window.dialog.isAncestorOf(hit), "그 자리는 확인창의 막(전체 창을 덮는 scrim)이나 확인창이 받는다")
         self.assertEqual(bar.back_button.focusPolicy(), Qt.NoFocus, "확인창이 열린 동안 줄은 포커스를 받지 않는다")
         self.assertTrue(window.dialog.isAncestorOf(window.focusWidget()), "포커스는 확인창 안에 있다")
         QTest.keyClick(window, Qt.Key_Escape)                                     # Esc = 계속 고치기
@@ -868,6 +887,7 @@ class FlowDeadEndTest(Base):
         rig.add_post("한 글", SHORT)
         window = self.make(rig)
         window.go("home")
+        window.reload()                                                            # 자동 읽기가 꺼져 있다(`autoload=False`) — 홈 목록은 읽기를 시켜야 읽힌다(`go("home")` 만으로는 `list_state` 가 풀리지 않는다)
         self.wait_for(lambda: window.state.list_state != "loading")
         self.settle()
         inside = window.topbar.mapTo(window, window.topbar.brand_rect().center())

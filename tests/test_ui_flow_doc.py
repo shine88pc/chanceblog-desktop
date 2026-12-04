@@ -2,14 +2,15 @@
 
 문서의 표 셋(단계·상태·다음 할 일 갈래)은 코드의 표(`ui/core/flow_rules.py`)에서 **이 파일의 함수가 만든 줄 그대로**다 — 문서를 손으로 고치거나 표가 바뀌면 이 시험이 빨개진다.
 표를 다시 만들려면: `py -3.12 tests/test_ui_flow_doc.py --print` 가 세 표를 마크다운으로 찍는다(문서의 2절(단계·상태)·3절(갈래)에 붙인다).
-절 번호는 제목(`## N. 글 검토의 진행 안내`)에서 찾는다 — 다른 갈래의 절이 먼저 붙어 번호가 밀려도 문서의 큰 번호만 고치면 된다(이 시험은 그대로).
+절 번호는 제목(`## N. 글 검토의 진행 안내`)에서 찾는다 — 다른 갈래의 절이 먼저 붙어 번호가 밀려도 이 시험은 제목을 따라간다(소절 제목·절 안 참조·D-1080 의 절 번호는 새 번호로 같이 고쳐야 5번 시험이 통과한다).
 
 지키는 것:
   1) 문서 표 셋의 데이터 줄이 코드의 표와 글자까지 같다(단계 표 · 상태 표 — 두 번째 소절 / 다음 할 일 갈래 표 — 세 번째 소절). 새 상태·새 갈래·바뀐 문장은 문서도 고쳐야 통과한다.
   2) 시험 표(아홉 번째 소절)의 모든 줄이 다섯 칸이고 번호가 F01 부터 빠짐없이 이어지며 단계 칸이 `진행 안내` 이고, 줄이 적은 시험 클래스(백틱)는 실제로 있고 그 안에 시험이 하나 이상 있다.
-     이 갈래의 시험 파일 다섯(이 파일 포함)의 모든 시험 클래스(부품 클래스 제외)가 표에 올라 있다.
+     이 갈래의 시험 파일 여섯(이 파일 포함)의 모든 시험 클래스(부품 클래스 제외)가 표에 올라 있다.
   3) 문서가 말하는 이름이 실제로 있다: 고정 줄이 부르는 셸 메서드(`CALL_TARGETS`)·막다른 길 정리의 셸 메서드·`AppState` 의 메서드·`posts_screen` 첫 줄의 `sync_flow_bar` 한 줄·`_posts_builder` 가 그대로라는 말.
   4) 이 갈래의 결정 D-1080–D-1089 가 문서(열 번째 소절)와 결정 기록에 하나씩 있고 자기 구간을 넘지 않으며 큰 결정 표 안에서 서로 이어진 한 덩어리다.
+  5) 문서 안의 번호가 실제 제목과 맞다: 소절 제목 번호가 1부터 빠짐없이 이어지고 제목이 자기 소절이며, 절 안 교차 참조(12-3 같은)가 의도한 소절을 가리키고, 결정 행이 말하는 문서 절 번호가 큰 절 번호다.
 """
 import ast
 import re
@@ -29,7 +30,7 @@ from chanceblog_desktop.ui.core.text import T  # noqa: E402
 DOC = ROOT / "docs" / "UI_POST_FLOW.md"
 LOG = ROOT / "docs" / "DECISIONS.md"
 QT_DIR = ROOT / "src" / "chanceblog_desktop" / "ui" / "qt"
-TEST_FILES = ("test_ui_flow_rules.py", "test_ui_flow_claims.py", "test_ui_flow_view.py", "test_ui_qt_flow.py", "test_ui_flow_doc.py")
+TEST_FILES = ("test_ui_flow_rules.py", "test_ui_flow_claims.py", "test_ui_flow_view.py", "test_ui_qt_flow.py", "test_ui_flow_doc.py", "test_qt_typing_guard.py")
 OWN = tuple(range(1080, 1090))
 FAMILY_NAMES = {fr.PAGES: "GitHub Pages", fr.BLOGGER: "Blogger", fr.NAVER: "네이버"}
 TONE_NAMES = {"info": "진행", "warn": "막힘·되돌아감", "ok": "끝남"}
@@ -241,6 +242,84 @@ class DocDecisionsTest(unittest.TestCase):
         block = section_of(10)
         for number in OWN:
             self.assertEqual(len(re.findall(rf"D-{number}\b", block)), 1, f"문서 {flow_number()}-10 에 D-{number} 가 한 번만 있다")
+
+
+TITLE_WORDS = {1: "고정 줄", 2: "단계와 상태", 3: "다음 할 일 갈래", 4: "알림의 정직", 5: "문구 정정", 6: "막다른 길", 7: "글 목록 카드", 8: "알려진 한계", 9: "시험 매트릭스", 10: "결정", 11: "만나는 곳"}
+# 문서 12절 안의 절 참조(`12-3` 같은) 전부 — (참조 바로 앞 열 글자[큰 절 번호는 N 으로], 가리키는 소절 번호) 를 문서에 나오는 순서대로. 새 참조를 더하거나 번호를 바꾸면 여기에도 적는다
+# (참조가 엉뚱한 소절을 가리키게 바뀌거나 사라지면 이 시험이 빨개진다).
+REFERENCES = [
+    ("고정 줄 하나**(", 1), ("**(N-1부터 ", 3), ("이게 하는 것**(", 4), (" 것**(N-4·", 5), (" 길 셋 정리**(", 6), ("일' 한 구절**(", 7), ("그대로** 부른다(", 3), ("은 알려진 한계다(", 8),
+    ("닫는다 — 뿌리는 ", 8), (" 칩으로 돌아간다(", 1), ("신 누르지 않는다(", 1), ("끝낸 것으로 센다(", 2), ("인 문장만** — ", 4), ("리와 모양** — ", 1), ("단추의 일** — ", 3), ("문구 정정** — ", 5),
+    (" 일 구절** — ", 7), ("글 열기`** — ", 6), ("는 홈으로** — ", 6), ("추천 서랍** — ", 6), ("한 판단들** — ", 8),
+]
+
+
+def number_problems(doc_text, log_text):
+    """문서의 이 갈래 절 안 번호 문제 목록(없으면 빈 목록) — ① 소절 제목 번호가 큰 절 번호로 시작해 1부터 빠짐없이 이어지고 제목이 자기 소절이다 ② 절 안의 모든 참조(`N-k`)가 `REFERENCES` 와 같고
+    가리키는 소절이 있다 ③ 결정 행 D-1080…D-1089 가 말하는 `docs/UI_POST_FLOW.md N절` 이 큰 절 번호이고 D-1080 이 그 말을 한다."""
+    problems = []
+    found = re.search(r"(?m)^## (\d+)\. 글 검토의 진행 안내[^\n]*\n", doc_text)
+    if found is None:
+        return ["문서에 '## N. 글 검토의 진행 안내' 절이 없다"]
+    number = found.group(1)
+    following = re.search(r"(?m)^## ", doc_text[found.end():])
+    section = doc_text[found.start():found.end() + following.start()] if following else doc_text[found.start():]
+    headings = re.findall(r"(?m)^### (\d+)-(\d+)\. ([^\r\n]*)", section)
+    if [(big, int(sub)) for big, sub, _title in headings] != [(number, sub) for sub in range(1, len(headings) + 1)]:
+        problems.append(f"소절 제목 번호가 {number}-1 부터 빠짐없이 이어지지 않는다: " + ", ".join(f"{big}-{sub}" for big, sub, _title in headings))
+    titles = {int(sub): title for _big, sub, title in headings}
+    for sub, word in TITLE_WORDS.items():
+        if word not in titles.get(sub, ""):
+            problems.append(f"{number}-{sub} 소절의 제목에 '{word}' 이 없다: {titles.get(sub)!r}")
+    if len(titles) != len(TITLE_WORDS):
+        problems.append(f"소절이 {len(TITLE_WORDS)}개가 아니다: {len(titles)}")
+    pattern = re.compile(r"(?<![\d.\-])" + number + r"-(\d{1,2})(?!\d|-\d)")
+    refs = []
+    for line in section.split("\n"):
+        if line.startswith("#"):
+            continue
+        for match in pattern.finditer(line):
+            refs.append((line[max(0, match.start() - 10):match.start()].replace(number + "-", "N-"), int(match.group(1))))
+    if refs != REFERENCES:
+        problems.append(f"절 안 참조가 의도한 목록과 다르다 — 더 있거나 번호·자리가 바뀌었다: {[item for item in refs if item not in REFERENCES]} / 빠진 것 {[item for item in REFERENCES if item not in refs]}")
+    for _left, sub in refs:
+        if sub not in titles:
+            problems.append(f"{number}-{sub} 를 가리키는 참조가 있는데 그 소절이 없다")
+    said = {}
+    for match in re.finditer(r"(?m)^\| D-(\d+) \|[^\n]*", log_text):
+        if int(match.group(1)) in OWN:
+            said[int(match.group(1))] = re.findall(r"UI_POST_FLOW\.md`\s*(\d+)절", match.group(0))
+    for decision, numbers in said.items():
+        for wrong in (item for item in numbers if item != number):
+            problems.append(f"D-{decision} 이 문서 {wrong}절이라고 하는데 이 갈래의 절은 {number}절이다")
+    if number not in said.get(1080, []):
+        problems.append("D-1080 이 문서의 절 번호를 말하지 않는다(`docs/UI_POST_FLOW.md` N절)")
+    return problems
+
+
+class DocNumbersTest(unittest.TestCase):
+    """문서 안의 번호가 실제 제목과 맞는다 — 소절 번호(12-5 같은)·절 안 교차 참조(12-3 같은)·결정 행의 `UI_POST_FLOW.md 12절`. 이 셋을 틀리게 바꿔도 다른 시험이 빨개지지 않던 틈을 막는다.
+    번호는 큰 절 제목(`## N. 글 검토의 진행 안내`)에서 찾으므로 다른 갈래의 절이 먼저 붙어 N 이 밀려도 그대로 돈다."""
+
+    def test_the_numbers_in_the_doc_match_the_real_titles(self):
+        self.assertEqual(number_problems(DOC.read_text(encoding="utf-8"), LOG.read_text(encoding="utf-8")), [])
+
+    def test_the_check_refuses_wrong_numbers(self):
+        """검사 함수 자체를 문서의 사본에서 고장 내 본다 — 소절 번호를 바꾸고 · 교차 참조를 엉뚱한 소절로 돌리고 · 결정 행의 절 번호를 바꾸면 각각 문제가 나온다(고장 내지 않은 사본은 문제가 없다)."""
+        doc, log = DOC.read_text(encoding="utf-8"), LOG.read_text(encoding="utf-8")
+        number = flow_number()
+        self.assertEqual(number_problems(doc, log), [])
+
+        def once(text, old, new):
+            self.assertEqual(text.count(old), 1, old)
+            return text.replace(old, new)
+
+        self.assertTrue(number_problems(once(doc, f"### {number}-5. ", f"### {number}-6. "), log), "소절 번호를 바꿈(빠지고 겹침)")
+        self.assertTrue(number_problems(once(doc, f"### {number}-5. 문구 정정", f"### {number}-5. 다른 제목"), log), "소절 제목이 자기 소절이 아님")
+        self.assertTrue(number_problems(once(doc, f"그대로** 부른다({number}-3)", f"그대로** 부른다({number}-5)"), log), "교차 참조가 엉뚱한 소절을 가리킴")
+        self.assertTrue(number_problems(once(doc, f"({number}-4·{number}-5)", f"({number}-4·{number}-9)"), log), "참조의 번호가 바뀜")
+        self.assertTrue(number_problems(doc, once(log, f"`docs/UI_POST_FLOW.md` {number}절", f"`docs/UI_POST_FLOW.md` {number - 1}절")), "결정 행의 절 번호가 바뀜")
+        self.assertTrue(number_problems(doc, once(log, f"`docs/UI_POST_FLOW.md` {number}절", "`docs/UI_POST_FLOW.md` 절")), "결정 행이 절 번호를 말하지 않음")
 
 
 if __name__ == "__main__":

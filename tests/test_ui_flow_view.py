@@ -20,6 +20,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 import ui_flow_support as s  # noqa: E402
 from chanceblog_desktop.content import status as st  # noqa: E402
 from chanceblog_desktop.ui.core import flow_rules as fr, post_rules as rules  # noqa: E402
+from chanceblog_desktop.ui.core.pages import PagesFailure  # noqa: E402
 from chanceblog_desktop.ui.core.posts import PostFailure  # noqa: E402
 from chanceblog_desktop.ui.core.text import T  # noqa: E402
 
@@ -458,6 +459,216 @@ class NoticePlumbingTest(unittest.TestCase):
             blogger.post_notice = ("ok", T["bg_review_done"])                           # 검토 중인 칸에서는 참이다
             self.assertEqual(w.see().card["notice"], {"level": "ok", "text": T["bg_review_done"]}, "참인 문장은 그대로 보인다")
 
+    def test_a_pages_failure_that_arrives_after_another_post_was_opened_never_reaches_the_other_posts_top_notice(self):
+        """실패 수준 알림은 어떤 상태에서도 윗 알림을 통과하므로(위 시험) 글을 가르는 것은 알림이 달고 온 글 번호뿐이다 — 글 A 의 병합 확인이 실패로 끝나는 결과가 글 B 를 연 뒤에 도착해도 B 의 윗 알림은 비어 있다. B 에 대한 같은 알림이면 보인다(위 비어 있음이 '실패 문장은 어디서나 가려진다' 때문이 아님을 보인다)."""
+        failure = PagesFailure(T["pg_fail_repo_invalid"], code="PAGES_LOCAL_REPO_INVALID", kind="fix_setup")
+        with s.world(*s.WORLDS["open"]):
+            w = s.Walker()
+            first, second = w.add_post("글 A"), w.add_post("글 B")
+            w.put(s.PAGES_KEY, st.MERGE_PENDING, first)
+            w.put(s.PAGES_KEY, st.MERGE_PENDING, second)
+            w.open(first)
+            w.pages_provider.fail["merge_check"] = failure
+            code, job, results = s.begin(w.state.pages.start_merge_check, w.state.posts.detail)
+            self.assertEqual(code, "started")
+            job.join(s.WAIT_LIMIT)
+            w.open(second)                                                                # 결과가 오기 전에 다른 글을 열었다
+            self.assertEqual(w.state.posts.open_id, second)
+            w.state.pages.apply_write_failed(results["failed"])                           # 이제 글 A 의 실패 결과가 도착한다
+            level, text, project = w.state.pages.notice
+            self.assertEqual((level, project), ("error", first), "알림은 글 A 의 것이다")
+            seen = w.see()
+            self.assertIsNone(seen.view["notice"], "글 B 의 윗 알림에 글 A 의 실패 문장이 새면 안 된다")
+            self.assertNotIn(text, [shown for _place, shown in s.shown_texts(seen)])
+            w.state.pages.notice = (level, text, second)                                  # 같은 알림이 글 B 의 것이면 보인다
+            self.assertEqual(w.see().view["notice"], {"level": "error", "text": text})
+
+    def test_a_pages_status_notice_of_one_post_never_reaches_another_posts_top_notice(self):
+        """상태를 말하는(실패가 아닌) 알림도 글을 가른다 — 글 A 의 병합 확인이 '아직 병합 안 됨' 으로 끝난 알림은 글 B 를 연 뒤에도 B 의 윗 알림에 오르지 않는다. 그 문장은 B 의 상태(병합 기다림)에서도 참이므로
+        가르는 것은 알림이 달고 온 글 번호뿐이다. 같은 알림이 글 B 의 것이면 보인다(위 비어 있음이 문장이 거짓이라서가 아님을 보인다)."""
+        with s.world(*s.WORLDS["open"]):
+            w = s.Walker()
+            first, second = w.add_post("글 A"), w.add_post("글 B")
+            w.put(s.PAGES_KEY, st.MERGE_PENDING, first)
+            w.put(s.PAGES_KEY, st.MERGE_PENDING, second)
+            w.open(first, platform=s.PAGES_KEY)
+            self.assertEqual(w.pages_merge_check(), "started")
+            level, text, project = w.state.pages.notice
+            self.assertEqual((text, project), (T["pg_merge_not_yet"], first), "전제 — 글 A 의 병합 확인이 '아직 병합 안 됨' 으로 끝났다")
+            self.assertEqual(w.see().view["notice"]["text"], text, "전제 — 글 A 에서는 윗 알림이다")
+            w.open(second, platform=s.PAGES_KEY)
+            self.assertEqual(w.state.posts.open_id, second)
+            self.assertEqual(w.state.pages.notice[2], first, "알림은 아직 글 A 의 것이다")
+            seen = w.see()
+            self.assertIsNone(seen.view["notice"], "글 B 의 윗 알림에 글 A 의 상태 문장이 새면 안 된다")
+            self.assertNotIn(text, [shown for _place, shown in s.shown_texts(seen)])
+            w.state.pages.notice = (level, text, second)                                    # 같은 알림이 글 B 의 것이면 보인다
+            self.assertEqual(w.see().view["notice"]["text"], text)
+
+    def test_the_pages_result_card_sentence_is_at_the_top_only_on_the_pages_chip(self):
+        """올린 직후 Pages 는 알림 대신 결과 카드를 두고, 병합 기다리는 글의 결과 카드 문장이 같은 사실로 윗 알림이 된다 — Pages 칩에서만. 네이버 칩 화면에는 Pages 구역도 결과 카드도 없으므로 그 문장은 윗 알림에 오르지 않고,
+        결과 카드를 지운 것이 아니라서 Pages 칩으로 돌아오면 다시 보인다."""
+        with s.world(*s.WORLDS["open"]):
+            w = s.Walker()
+            post = w.add_post("글 A")
+            w.put(s.PAGES_KEY, st.APPROVED, post)
+            w.put(s.NAVER_A, st.REVIEW_REQUIRED, post)
+            w.open(post, platform=s.PAGES_KEY)
+            self.assertEqual(w.pages_publish(), "started")
+            self.assertIsNone(w.state.pages.notice, "전제 — 올린 직후에는 알림이 아니라 결과 카드다")
+            self.assertEqual(w.state.pages.result["id"], post)
+            expected = {"level": "ok", "text": T["pg_result_text"]}
+            self.assertEqual(w.see().view["notice"], expected, "전제 — Pages 칩에서는 결과 카드 문장이 윗 알림이다")
+            self.assertTrue(w.state.posts.select_platform(s.NAVER_A))
+            seen = w.see()
+            self.assertIsNone(seen.view["notice"], "네이버 칩 화면의 윗 알림에 Pages 결과 카드 문장이 남았다")
+            self.assertNotIn(T["pg_result_text"], [shown for _place, shown in s.shown_texts(seen)])
+            self.assertIsNotNone(w.state.pages.result, "결과 카드를 지운 것이 아니다")
+            self.assertTrue(w.state.posts.select_platform(s.PAGES_KEY))
+            self.assertEqual(w.see().view["notice"], expected, "Pages 칩으로 돌아오면 다시 보인다")
+
+    def check_pages_notice_waits_for_the_pages_chip(self, w, post, notice):
+        """Pages 칩에서 윗 알림이 `notice` 일 때: 네이버 칩을 누르면(글을 닫았다 네이버 칩으로 다시 열어도) 윗 알림에서 빠지고(죽은 지시어·모순 0), 알림을 지운 것은 아니라서 Pages 칩으로 돌아오면 윗 알림도 구역도 그대로 말한다."""
+        def on_naver(label):
+            shown = w.see()
+            self.assertEqual(shown.view["detail"]["review"]["panel"]["platform"], s.NAVER_A, label)
+            self.assertIsNone(shown.view["notice"], f"{label}: Pages 구역이 없는 화면의 윗 알림에 Pages 알림이 남았다")
+            self.assertNotIn(notice, [text for _place, text in s.shown_texts(shown)], label)
+            self.assertEqual(s.dead_references(shown), [], label)
+            self.assertEqual(s.contradictions(shown, w.world()), [], label)
+
+        self.assertTrue(w.state.posts.select_platform(s.NAVER_A))
+        on_naver("네이버 A 칩을 누른 뒤")
+        self.assertEqual(w.state.pages.notice[1], notice, "알림을 지운 것이 아니라 화면에서만 뺐다")
+        self.assertEqual(w.state.posts.close_post(), post)
+        w.open(post, platform=s.NAVER_A)
+        on_naver("글을 닫았다가 네이버 A 칩으로 다시 열었을 때")
+        self.assertTrue(w.state.posts.select_platform(s.PAGES_KEY))
+        seen = w.see()
+        self.assertEqual(seen.view["notice"]["text"], notice, "Pages 칩으로 돌아오면 다시 보인다")
+        self.assertEqual(seen.area["notice"]["text"], notice)
+        self.assertEqual(s.dead_references(seen), [])
+
+    def test_pressing_another_platform_chip_leaves_no_pages_area_sentence_at_the_top_but_does_not_erase_it(self):
+        """윗 알림은 지금 화면에 구역이 있는 쪽의 알림만 보인다(문서의 알림의 정직 소절). Pages 칩에서 '병합 확인' 을 하면 윗 알림이 구역의 단추 '병합하지 않기로 했어요' 를 부르는데, 네이버 칩을 누르면 Pages 구역은 화면에서 사라진다 —
+        고치기 전에는 그 알림이 남아 없는 단추를 가리켰다(칩을 누른 뒤에도, 글을 닫았다 네이버 칩으로 다시 열어도). 지금은 어느 쪽이든 윗 알림에 없고(죽은 지시어 0), 알림을 지운 것은 아니라서 Pages 칩으로 돌아오면 윗 알림도 구역도 그대로 말한다."""
+        notice = T["pg_merge_not_yet"]
+        with s.world(*s.WORLDS["open"]):
+            w = s.Walker()
+            post = w.add_post("글 A")
+            w.put(s.PAGES_KEY, st.MERGE_PENDING, post)
+            w.put(s.NAVER_A, st.REVIEW_REQUIRED, post)
+            w.open(post, platform=s.PAGES_KEY)
+            self.assertEqual(w.pages_merge_check(), "started")
+            self.assertIn(T["pg_btn_abandon"], s.quoted_names(notice), "전제 — 이 알림은 Pages 구역의 단추를 부른다")
+            seen = w.see()
+            self.assertEqual(seen.view["notice"]["text"], notice, "Pages 칩에서는 윗 알림이 보인다")
+            self.assertEqual(seen.area["notice"]["text"], notice, "구역도 같은 알림을 보인다")
+            self.assertEqual(s.dead_references(seen), [])
+            self.check_pages_notice_waits_for_the_pages_chip(w, post, notice)
+
+    def test_after_the_merge_is_confirmed_pressing_another_platform_chip_leaves_no_public_address_sentence_at_the_top(self):
+        """병합 확인 뒤 길 — 병합 확인이 '합쳐짐' 으로 끝나면 윗 알림은 Pages 구역의 단추 '공개 주소 확인' 을 부른다. 네이버 칩을 누르면(글을 닫았다 네이버 칩으로 다시 열어도) 그 구역은 화면에 없으므로 윗 알림에서 빠지고(고치기 전에는
+        그 단추를 가리키는 죽은 지시어가 남았다), Pages 칩으로 돌아오면 그대로 보인다. 위 시험과 같은 뿌리의 둘째 경로다."""
+        notice = T["pg_merge_done"]
+        with s.world(*s.WORLDS["open"]):
+            w = s.Walker()
+            post = w.add_post("글 A")
+            w.put(s.PAGES_KEY, st.MERGE_PENDING, post)
+            w.put(s.NAVER_A, st.REVIEW_REQUIRED, post)
+            w.pages_provider.merged.add(post)                                             # GitHub 에서 병합됨 — 병합 확인이 '합쳐짐' 으로 끝난다
+            w.open(post, platform=s.PAGES_KEY)
+            self.assertEqual(w.pages_merge_check(), "started")
+            self.assertIn(T["pg_btn_deploy"], s.quoted_names(notice), "전제 — 이 알림은 Pages 구역의 단추 '공개 주소 확인' 을 부른다")
+            seen = w.see()
+            self.assertEqual(seen.view["flow"]["step"], "deploy", "전제 — 병합을 확인했으니 다음 일은 공개 주소 확인이다")
+            self.assertEqual(seen.view["notice"]["text"], notice, "Pages 칩에서는 윗 알림이 보인다")
+            self.assertEqual(s.dead_references(seen), [])
+            self.check_pages_notice_waits_for_the_pages_chip(w, post, notice)
+
+    def test_a_pages_result_that_arrives_after_the_chip_was_changed_waits_for_the_pages_chip(self):
+        """결과가 오기 전에 다른 칩으로 옮겨 가도 같다 — 늦게 온 실패 알림도 Pages 구역이 없는 화면의 윗 알림에는 나오지 않고(그 알림이 부르는 곳이 화면에 없다) Pages 칩에서는 보인다. 실패 알림은 상태를 말하는 문장이
+        아니라서 표의 판정으로는 가려지지 않으므로(위 시험) 가르는 것은 칩이다."""
+        failure = PagesFailure(T["pg_fail_repo_invalid"], code="PAGES_LOCAL_REPO_INVALID", kind="fix_setup")
+        with s.world(*s.WORLDS["open"]):
+            w = s.Walker()
+            post = w.add_post("글 A")
+            w.put(s.PAGES_KEY, st.MERGE_PENDING, post)
+            w.open(post, platform=s.PAGES_KEY)
+            w.pages_provider.fail["merge_check"] = failure
+            code, job, results = s.begin(w.state.pages.start_merge_check, w.state.posts.detail)
+            self.assertEqual(code, "started")
+            job.join(s.WAIT_LIMIT)
+            self.assertTrue(w.state.posts.select_platform(s.NAVER_A))                         # 결과가 오기 전에 칩을 바꿨다
+            w.state.pages.apply_write_failed(results["failed"])
+            level, text, project = w.state.pages.notice
+            self.assertEqual((level, project), ("error", post), "알림은 이 글의 Pages 일이다")
+            seen = w.see()
+            self.assertIsNone(seen.view["notice"], "네이버 칩 화면의 윗 알림에는 나오지 않는다")
+            self.assertNotIn(text, [shown for _place, shown in s.shown_texts(seen)])
+            self.assertTrue(w.state.posts.select_platform(s.PAGES_KEY))
+            self.assertEqual(w.see().view["notice"], {"level": "error", "text": text}, "Pages 칩에서는 실패 알림이 보인다")
+
+    def test_a_blogger_notice_is_at_the_top_only_while_the_bar_follows_the_blogger_card(self):
+        """Blogger 알림은 줄이 Blogger 카드를 따라갈 때만 윗 알림에 오른다 — 칩을 누르면 줄이 칩으로 돌아가고 다른 플랫폼의 일을 말하던 알림은 윗 알림에 남지 않는다(문서의 알림의 정직 소절). 카드 안의 알림은 그대로이고,
+        카드를 다시 만지면 줄이 따라가며 윗 알림도 다시 보인다."""
+        with s.world(*s.WORLDS["open"]):
+            w = s.Walker()
+            post = w.add_post("글 B")
+            w.open(post, platform=s.PAGES_KEY)
+            w.bg_slot(s.BLOG_EN)
+            self.assertEqual(w.bg_review(), "started")
+            seen = w.see()
+            self.assertEqual((seen.view["flow"]["family"], seen.view["notice"]["text"]), (st.BLOGGER, T["bg_review_done"]), "카드를 만져 줄이 따라가는 동안은 윗 알림이 보인다")
+            self.assertTrue(w.state.posts.select_platform(s.NAVER_A))
+            seen = w.see()
+            self.assertEqual(seen.view["flow"]["family"], st.NAVER, "칩을 누르면 줄은 칩으로 돌아간다")
+            self.assertIsNone(seen.view["notice"], "다른 플랫폼의 일을 말하던 Blogger 알림이 윗 알림에 남았다")
+            self.assertEqual(seen.card["notice"]["text"], T["bg_review_done"], "카드 안의 알림은 그대로다")
+            self.assertEqual(s.contradictions(seen, w.world()), [])
+            w.bg_slot(s.BLOG_EN)                                                                # 카드를 다시 만졌다
+            self.assertEqual(w.see().view["notice"]["text"], T["bg_review_done"], "줄이 다시 카드를 따라가면 윗 알림도 다시 보인다")
+
+    def test_while_the_post_is_being_edited_only_the_review_notice_can_be_at_the_top(self):
+        """글을 고치는 동안에는 Pages 구역도 Blogger 카드도 그려지지 않는다 — 그 구역들의 알림이 윗 알림에 남으면 화면에 없는 카드를 말하는 문장이 된다(고치기 전: Blogger 알림 '검토를 마쳤어요 …' 가 표의 판정으로 '모순').
+        알림은 지우지 않으므로 고치기를 마치면(취소) 다시 보인다. 같은 일은 Pages 알림에도 있다."""
+        failure = PagesFailure(T["pg_fail_repo_invalid"], code="PAGES_LOCAL_REPO_INVALID", kind="fix_setup")
+        with s.world(*s.WORLDS["open"]):
+            w = s.Walker()
+            post = w.add_post("글 B")
+            w.open(post, platform=s.PAGES_KEY)
+            self.assertEqual(w.bg_review(), "started")
+            self.assertEqual(w.see().view["notice"]["text"], T["bg_review_done"], "전제 — 고치기 전에는 Blogger 알림이 윗 알림이다")
+            self.assertEqual(w.edit_open(), "started")
+            seen = w.see()
+            self.assertEqual(seen.view["flow"]["step"], "editing")
+            self.assertIsNone(seen.view["notice"], "글을 고치는 동안 Blogger 알림이 윗 알림에 남았다")
+            self.assertEqual((s.contradictions(seen, w.world()), s.dead_references(seen)), ([], []))
+            self.assertIsNotNone(w.state.blogger.post_notice, "알림을 지운 것이 아니다")
+            self.assertEqual(w.edit_cancel(), "closed")
+            self.assertEqual(w.see().view["notice"]["text"], T["bg_review_done"], "고치기를 마치면 줄이 따라가던 카드의 알림이 다시 보인다")
+            self.assertEqual(w.bg_approve(), "started")                                          # 승인 알림도 같다
+            self.assertEqual(w.see().view["notice"]["text"], T["bg_p_approved"], "전제 — 승인 알림이 윗 알림이다")
+            self.assertEqual(w.edit_open(), "started")
+            self.assertIsNone(w.see().view["notice"], "글을 고치는 동안 Blogger 승인 알림이 윗 알림에 남았다")
+            self.assertEqual(w.edit_cancel(), "closed")
+            self.assertEqual(w.see().view["notice"]["text"], T["bg_p_approved"], "고치기를 마치면 승인 알림도 다시 보인다")
+            # Pages 알림 — 올릴 수 있는 글에서 올리기가 실패한 알림이 윗 알림에 있다가 고치는 동안 빠진다
+            other = w.add_post("글 C")
+            w.put(s.PAGES_KEY, st.APPROVED, other)
+            w.state.posts.close_post()
+            w.open(other, platform=s.PAGES_KEY)
+            w.pages_provider.fail["publish"] = failure
+            self.assertEqual(w.pages_publish(), "started")
+            level, text, project = w.state.pages.notice
+            self.assertEqual((level, project), ("error", other), "전제 — 올리기 실패 알림이 이 글의 Pages 알림이다")
+            self.assertEqual(w.see().view["notice"], {"level": "error", "text": text})
+            self.assertEqual(w.edit_open(), "started")
+            seen = w.see()
+            self.assertEqual(seen.view["flow"]["step"], "editing")
+            self.assertIsNone(seen.view["notice"], "글을 고치는 동안 Pages 알림이 윗 알림에 남았다")
+            self.assertEqual(w.state.pages.notice[1], text, "알림을 지운 것이 아니다")
+
     def test_a_blocked_review_never_says_approval_is_possible(self):
         """검토를 마친 알림은 막힘이 있는 결과에서 다른 문장이다(승인할 수 있다고 하지 않는다) — 통과한 결과의 문장은 그대로."""
         with s.world(*s.WORLDS["open"]):
@@ -468,6 +679,19 @@ class NoticePlumbingTest(unittest.TestCase):
                 self.assertEqual(w.see().view["notice"]["text"], expected)
             self.assertNotIn("승인할 수 있어요", T["flow_notice_review_blocked"])
             self.assertEqual(fr.claim_key(T["flow_notice_review_blocked"]), "flow_notice_review_blocked")
+
+
+class RandomWalkTest(unittest.TestCase):
+    """운영자가 누를 수 있는 단추를 무작위로 누르며(`ui_flow_support.random_walk` — 씨앗이 같으면 걸음도 같다) **매 걸음** 화면을 본다. 정해 둔 길과 칸 전수가 못 보는 순서의 조합(칩을 바꾼 뒤·글을 고치는 중·다른 글을 연 뒤의 알림)에서
+    윗 알림이 지금 화면에 없는 단추를 부르거나(죽은 지시어) 줄·카드·구역과 반대 말을 하는(모순) 일이 없다. 고치기 전에는 14판 × 80걸음에서 죽은 지시어 1·모순 2 가 나왔다."""
+    GAMES, STEPS = 14, 80
+
+    def test_no_game_ever_shows_a_dead_reference_or_a_contradiction(self):
+        found = []
+        for game in range(self.GAMES):
+            dead, contra = s.random_walk(game, self.STEPS)
+            found += [(game, "죽은 지시어", *item) for item in dead] + [(game, "모순", *item) for item in contra]
+        self.assertEqual(found, [], "무작위 걸음의 어느 걸음에서 윗 알림이 화면에 없는 단추를 부르거나 반대 말을 했다(판, 종류, 걸음, 걸음 이름, 내용)")
 
 
 class WorkingLinesTest(unittest.TestCase):

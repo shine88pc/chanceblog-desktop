@@ -6,6 +6,7 @@
 """
 import contextlib
 import dataclasses
+import random
 import re
 import sys
 import threading
@@ -19,6 +20,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 from chanceblog_desktop import capabilities  # noqa: E402
 from chanceblog_desktop.content import status as st  # noqa: E402
 from chanceblog_desktop.ui.core import app_state, blogger_fake, flow_rules as fr, pages_fake, pages_rules as pr, post_fake, services  # noqa: E402
+from chanceblog_desktop.ui.core.pages import PagesFailure  # noqa: E402
 from chanceblog_desktop.ui.core.pages_fake import FakePagesProvider  # noqa: E402
 from chanceblog_desktop.ui.core.posts import NAVER_PLATFORMS, PAGES  # noqa: E402
 from chanceblog_desktop.ui.core.text import T  # noqa: E402
@@ -730,5 +732,87 @@ def scenarios():
     return out
 
 
+# ---- 무작위 걸음(퍼즈) ------------------------------------------------------------------------------------------------------------------
+PAGES_TARGETS = (st.NOT_STARTED, st.REVIEW_REQUIRED, st.APPROVED, st.COMMITTED, st.MERGE_PENDING, st.PUSHED, st.PUBLISHED, st.PUBLISH_FAILED)
+NAVER_TARGETS = (st.NOT_STARTED, st.REVIEW_REQUIRED, st.READY_TO_COPY, st.COPY_COMPLETED, st.PUBLISHED_MANUAL, st.PUBLISH_FAILED)
+BLOGGER_TARGETS = (st.NOT_STARTED, st.REVIEW_REQUIRED, st.APPROVED, st.DRAFT_SAVED, st.PUBLISHED_MANUAL, st.PUBLISH_FAILED)
+CHIPS = (PAGES_KEY, NAVER_A, NAVER_B)
+WORLD_NAMES = tuple(WORLDS)
+
+
+def random_walk(game, steps):
+    """운영자가 누를 수 있는 단추를 무작위로 누른 한 판 — 씨앗은 `1000 + game`(같은 판은 늘 같은 걸음), 월드는 판 번호로 `WORLDS` 여섯을 돌아가며 쓴다(연결 안 됨·Blogger 로그인 안 됨도 판 번호로 섞는다).
+    글 둘을 여러 상태로 만들어 두고 칩·검토·승인·복사·발행 주소·글 고치기·Pages 쓰기(가끔 '이미 병합됨'·실패를 끼운다)·Blogger 쓰기·다시 읽기·글 닫고 열기를 고른다. **매 걸음 뒤** 화면을 보고
+    `(죽은 지시어 목록, 모순 목록)` 을 돌려준다 — 칸은 `(걸음 번호, 걸음 이름, 내용)`. 둘 다 비어 있어야 한다(윗 알림은 지금 화면에 없는 단추를 부르지 않고 줄·카드·구역과 반대 말을 하지 않는다)."""
+    rng = random.Random(1000 + game)
+    dead, contra = [], []
+    with world(*WORLDS[WORLD_NAMES[game % len(WORLD_NAMES)]]):
+        w = Walker(connected=game % 5 != 3, signed_in=game % 7 != 4)
+        first, second = w.add_post("글 A", health=rng.choice(("general", "stop"))), w.add_post("글 B")
+        for post in (first, second):
+            if rng.random() < 0.6:
+                w.put(PAGES_KEY, rng.choice(PAGES_TARGETS), post)
+            if rng.random() < 0.6:
+                w.put(NAVER_A, rng.choice(NAVER_TARGETS), post)
+            if rng.random() < 0.4:
+                w.put(BLOG_EN, rng.choice(BLOGGER_TARGETS), post)
+        w.open(first, platform=rng.choice(CHIPS))
+        posts = w.state.posts
+
+        def pages_luck(method):
+            if rng.random() < 0.3:
+                w.pages_provider.merged.add(w.project_id)                       # 병합 확인이 '합쳐짐' 으로 끝나는 갈래도 만든다
+            if rng.random() < 0.2:
+                w.pages_provider.fail[method] = PagesFailure(T["pg_fail_repo_invalid"], code="PAGES_LOCAL_REPO_INVALID", kind="fix_setup")
+
+        def record():
+            return w.posts_write(posts.start_record, NAVER_URL) if posts.open_record() else "refused"
+
+        def other_post():
+            other = second if w.project_id == first else first
+            if posts.close_post() is not None or posts.open_id is None:
+                w.open(other)
+
+        table = [
+            ("칩", lambda: posts.select_platform(rng.choice(CHIPS))),
+            ("칩", lambda: posts.select_platform(rng.choice(CHIPS))),
+            ("검토", lambda: w.review(rng.choice(CHIPS), RAW_BLOCK if rng.random() < 0.3 else RAW_OK)),
+            ("승인", lambda: w.approve(similarity=rng.random() < 0.2)),
+            ("승인 취소", w.revoke),
+            ("복사함", lambda: w.copied(rng.random() < 0.7)),
+            ("발행 주소", record),
+            ("글 고치기", w.edit_open),
+            ("고치기 저장", lambda: w.edit_save() if posts.edit_mode == "editing" else "skipped"),
+            ("고치기 취소", w.edit_cancel),
+            ("Pages 올리기", lambda: (pages_luck("publish"), w.pages_publish())[1]),
+            ("병합 확인", lambda: (pages_luck("merge_check"), w.pages_merge_check())[1]),
+            ("병합 확인", lambda: (pages_luck("merge_check"), w.pages_merge_check())[1]),
+            ("공개 확인", lambda: (pages_luck("check_deploy"), w.pages_deploy())[1]),
+            ("병합 포기", lambda: (pages_luck("abandon"), w.pages_abandon())[1]),
+            ("옛 기록 되돌리기", w.pages_legacy),
+            ("Blogger 칸", lambda: w.bg_slot(rng.choice((BLOG_EN, BLOG_KO)))),
+            ("Blogger 검토", w.bg_review),
+            ("Blogger 승인", w.bg_approve),
+            ("Blogger 승인 취소", w.bg_revoke),
+            ("Blogger 저장", w.bg_save),
+            ("다시 읽기", w.reload_detail),
+            ("글 닫고 다시 열기", lambda: (posts.close_post(), w.open() if posts.open_id is None else None)[1]),
+            ("다른 글 열기", other_post),
+        ]
+        for number in range(steps):
+            name, act = rng.choice(table)
+            if posts.detail is None or posts.open_id is None:
+                name, act = "글 열기", w.open
+            try:
+                act()
+            finally:
+                for method in ("publish", "merge_check", "check_deploy", "abandon"):
+                    w.pages_provider.fail.pop(method, None)
+            seen = w.see()
+            dead += [(number, name, f"{place}:{quoted}:{why}") for place, quoted, why in dead_references(seen)]
+            contra += [(number, name, f"{place}:{key}") for place, key in contradictions(seen, w.world())]
+    return dead, contra
+
+
 __all__ = ["BLOG_EN", "BLOG_KO", "Flags", "LinkedPages", "NAVER_A", "NAVER_B", "NAVER_URL", "OPEN_WORLD", "PAGES_KEY", "RAW_BLOCK", "RAW_OK", "Scenario", "Seen", "WORLDS", "Walker", "begin", "channels", "contradictions",
-           "dead_references", "exemptions", "flags_of", "held", "quoted_names", "reach", "run", "scenarios", "shown_texts", "visible_buttons", "world"]
+           "dead_references", "exemptions", "flags_of", "held", "quoted_names", "random_walk", "reach", "run", "scenarios", "shown_texts", "visible_buttons", "world"]
