@@ -2080,6 +2080,10 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, HistoryFlowMixin, PostFlo
         self.close_dialog()
         self._keys().close_register()
 
+    def key_file_path(self):
+        """'구글에서 받은 파일로 채우기' 의 파일 고르기 — 고른 파일의 **위치만** 돌려준다(고르지 않으면 빈 글). 읽는 일은 `ui/core/key_file.py` 가 한다. 진짜 윈도 대화상자는 `qt_file_picker` 한 곳뿐이고 시험은 가짜 선택기(`file_picker=`)를 넣는다."""
+        return self._file_picker(self, T["keyfile_dialog_title"], T["keyfile_dialog_filter"])
+
     def key_action(self, purpose, ref, action):
         """행 단추 — 삭제·별칭은 먼저 대화상자, 나머지는 바로 쓰기 작업을 시작한다."""
         keys = self._keys()

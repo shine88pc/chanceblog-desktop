@@ -1,5 +1,5 @@
 """Blogger 어댑터(`ui/blogger_adapter.py`)가 서비스와 맺는 모든 연결이 허용 목록과 **정확히 같음**을 못박는 소스 규칙 시험(UI1C-BLOGGER B2, 결정 D-935, 설계서 3-3-1·6-2·UT-21·UT-22) — PySide6·서비스 실행 없이 돈다.
-B3 의 검사 도우미(`ui_adapter_surface_support`)에 이 어댑터의 허용 목록을 준다: 서비스 함수 **정확히 열**(읽기 셋·쓰기 일곱) · 서비스 모듈은 함수 안에서만 가져옴 · 컨텍스트 사슬은 `ctx.reading_only` 하나 ·
+B3 의 검사 도우미(`ui_adapter_surface_support`)에 이 어댑터의 허용 목록을 준다: 서비스 함수 **정확히 열하나**(읽기 넷·쓰기 일곱 — 읽기 넷째는 INPUTS-2 B 의 `blogger_blogs.list_blogs`) · 서비스 모듈은 함수 안에서만 가져옴 · 컨텍스트 사슬은 `ctx.reading_only` 하나 ·
 `capabilities`·`external`·`gitrepo`·`keystore`·`connections`·`SecretFields`·`naver_flow`·`pages_flow` 를 가져오지 않음 · 대표 사진(`hero`)을 주지 않음 · 비밀을 받지 않음. 우회 모양은 모두 걸린다.
 """
 import ast
@@ -17,11 +17,12 @@ import ui_adapter_surface_support as support  # noqa: E402
 UI_DIR = ROOT / "src" / "chanceblog_desktop" / "ui"
 SOURCE = (UI_DIR / "blogger_adapter.py").read_text(encoding="utf-8")
 SERVICE = "chanceblog_desktop.service."
-IMPORTS = {"make_context": SERVICE + "context.make_context", "blogger_flow": SERVICE + "blogger_flow", "blogger_review": SERVICE + "blogger_review", "projects": SERVICE + "projects"}
+IMPORTS = {"make_context": SERVICE + "context.make_context", "blogger_flow": SERVICE + "blogger_flow", "blogger_review": SERVICE + "blogger_review", "projects": SERVICE + "projects", "blogger_blogs": SERVICE + "blogger_blogs"}
 USES = {"blogger_flow.status", "blogger_flow.login", "blogger_flow.check", "blogger_flow.disconnect", "blogger_flow.save_draft",
-        "blogger_review.read_review", "blogger_review.request_review", "blogger_review.grant_approval", "blogger_review.revoke_approval", "projects.show_project"}
+        "blogger_review.read_review", "blogger_review.request_review", "blogger_review.grant_approval", "blogger_review.revoke_approval", "projects.show_project",
+        "blogger_blogs.list_blogs"}                                                                  # 내 블로그 가져오기(INPUTS-2 B, D-1129) — 읽기 전용 접속 하나(서비스 관문이 스위치를 읽는다)
 CTX_USES = {"ctx.reading_only"}
-MODULES = ("blogger_flow", "blogger_review", "projects")
+MODULES = ("blogger_flow", "blogger_review", "projects", "blogger_blogs")
 LATE = tuple(SERVICE + name for name in MODULES)
 RULES = dict(service_imports=IMPORTS, service_uses=USES, ctx_uses=CTX_USES, module_names=MODULES, late_targets=LATE)
 FORBIDDEN_IMPORT_PARTS = {"capabilities", "external", "gitrepo", "keystore", "connections", "SecretFields", "naver_flow", "pages_flow", "pages_connect", "backend", "wiring", "net", "publish", "update", "socket", "subprocess", "webbrowser",
@@ -35,6 +36,9 @@ BYPASSES = {
     "허용 모듈의 다른 속성(흐름)": "\n\ndef _extra(ctx):\n    blogger_flow.forget()\n",
     "허용 모듈의 다른 속성(검토)": "\n\ndef _extra(ctx):\n    blogger_review.preview_blogger(ctx, 'x', 'en')\n",
     "허용 모듈의 다른 속성(글)": "\n\ndef _extra(ctx):\n    projects.new_project(ctx, 'x', 'y')\n",
+    "허용 모듈의 다른 속성(블로그 목록)": "\n\ndef _extra(ctx):\n    blogger_blogs.fetch_blogs(ctx, 'blogger_en')\n",
+    "블로그 목록 함수 이름으로 가져오기": "\nfrom ..service.blogger_blogs import list_blogs\n\n\ndef _extra(ctx):\n    list_blogs(ctx, 'blogger_en')\n",
+    "블로그 목록 별칭을 다른 이름에 담기": "\n\ndef _extra(ctx):\n    alias = blogger_blogs\n    alias.list_blogs(ctx, 'blogger_en')\n",
     "getattr 로 부르기": "\n\ndef _extra(ctx):\n    getattr(blogger_flow, 'forget')()\n",
     "서비스 모듈 하나 더": "\nfrom ..service import pages_flow\n",
     "별표 가져오기": "\nfrom ..service.blogger_flow import *\n",
@@ -67,14 +71,14 @@ class BloggerAdapterShapeTest(unittest.TestCase):
     def test_the_real_adapter_follows_the_allow_list_exactly(self):
         self.assertEqual(support.service_problems(SOURCE, **RULES), [])
 
-    def test_the_allow_list_is_exactly_ten_service_functions(self):
-        self.assertEqual(len(USES), 10)
+    def test_the_allow_list_is_exactly_eleven_service_functions(self):
+        self.assertEqual(len(USES), 11)
         self.assertEqual({item.split(".")[0] for item in USES}, set(MODULES))
 
     def test_every_service_module_is_imported_inside_a_function_only(self):
         self.assertEqual(support.top_level_service_imports(SOURCE, LATE), [])
         names = [node.name for node in ast.walk(ast.parse(SOURCE)) if isinstance(node, ast.FunctionDef)]
-        for helper in ("_flow", "_review", "_project"):
+        for helper in ("_flow", "_review", "_project", "_blogs"):
             self.assertIn(helper, names)
 
     def test_the_adapter_never_imports_the_switch_reader_the_secret_store_or_a_connection_part(self):
@@ -107,7 +111,7 @@ class BloggerAdapterShapeTest(unittest.TestCase):
         tree = ast.parse(SOURCE)
         cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "ServiceBloggerProvider")
         public = [item for item in cls.body if isinstance(item, ast.FunctionDef) and not item.name.startswith("_")]
-        self.assertEqual([item.name for item in public], ["load_state", "load_post_state", "login", "check_blog", "disconnect", "review", "approve", "revoke", "save_draft"])
+        self.assertEqual([item.name for item in public], ["load_state", "load_post_state", "login", "check_blog", "list_blogs", "disconnect", "review", "approve", "revoke", "save_draft"])
         for item in public:
             self.assertEqual([arg.arg for arg in item.args.args][-2:], ["progress", "cancelled"], item.name)
 
@@ -129,7 +133,7 @@ class BloggerAdapterBypassesAreCaughtTest(unittest.TestCase):
     def test_dropping_one_allowed_use_or_import_is_caught_too(self):
         smaller_uses = dict(RULES, service_uses=USES - {"blogger_review.read_review"})
         self.assertTrue([item for item in support.service_problems(SOURCE, **smaller_uses) if "속성 사용이 허용 목록과 다르다" in item])
-        fewer_imports = dict(RULES, service_imports={key: value for key, value in IMPORTS.items() if key != "projects"}, module_names=("blogger_flow", "blogger_review"))
+        fewer_imports = dict(RULES, service_imports={key: value for key, value in IMPORTS.items() if key != "projects"}, module_names=("blogger_flow", "blogger_review", "blogger_blogs"))
         self.assertTrue([item for item in support.service_problems(SOURCE, **fewer_imports) if "가져오는 이름이 허용 목록과 다르다" in item])
         no_ctx = dict(RULES, ctx_uses=set())
         self.assertTrue([item for item in support.service_problems(SOURCE, **no_ctx) if "컨텍스트의 속성 사슬이 허용 목록과 다르다" in item])
