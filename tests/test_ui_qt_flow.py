@@ -609,6 +609,35 @@ class FlowBarKeyboardTest(Base):
         self.settle(4)
         self.assertIs(window.focusWidget(), bar.back_button, "거꾸로도 같은 차례")
 
+    @both_worlds
+    def test_when_the_bar_is_drawn_again_its_buttons_are_visible_at_once_and_the_focus_stays_on_the_button_it_was_on(self):
+        """줄은 그릴 때마다 새로 만든다. 새 줄의 단추는 **그린 그 자리에서** 보이고(이벤트를 돌리기 전에 바로 본다) 같은 그리기 끝의 포커스 복원이 눌러 둔 단추의 새 것을 찾아 포커스를 준다 — `목록으로` 와 줄의 다음 할 일 단추 둘 다.
+        글 상세를 열면 읽기가 끝나는 때 한 번 더 그려지므로(글 읽는 중 → 읽음) 열린 뒤의 포커스가 `목록으로` 에 남는 것도 이 길에 달려 있다."""
+        rig = Rig()
+        rig.add_post("한 글", SHORT)
+        window = self.make(rig)
+        self.open_post(window, rig.project_id, chip=S.NAVER_A)
+        for key, pick in (("post:back", lambda bar: bar.back_button), ("flow:action", lambda bar: bar.action_button)):
+            old_bar = window.flow_bar
+            old = pick(old_bar)
+            self.assertIsNotNone(old, key)
+            self.assertEqual(old.property("focus_key"), key)
+            old.setFocus(Qt.TabFocusReason)
+            self.settle(4)
+            self.assertIs(window.focusWidget(), old, f"{key}: 전제 — 포커스가 눌러 둔 단추에 있다")
+            window.render()                                                           # 이벤트를 돌리지 않고 바로 본다
+            new_bar = window.flow_bar
+            new = pick(new_bar)
+            self.assertIsNot(new_bar, old_bar, f"{key}: 줄은 다시 만들어졌다")
+            self.assertIsNotNone(new, key)
+            self.assertTrue(new.isVisibleTo(window), f"{key}: 다시 그린 줄의 단추가 그린 그 자리에서 보인다")
+            self.assertIs(window.focusWidget(), new, f"{key}: 포커스는 눌러 둔 단추의 새 것에 있다")
+            self.idle(window)
+            self.assertIs(window.focusWidget(), new, f"{key}: 미뤄 둔 보이기·일이 끝난 뒤에도 같다")
+            self.flush()                                                              # 옛 줄의 지우기(`deleteLater`)를 끝낸다 — `bars()` 는 지우기 전의 줄도 센다
+            self.assertEqual(len(self.bars(window)), 1, f"{key}: 줄은 하나뿐이다")
+            self.assertIs(window.focusWidget(), new, f"{key}: 옛 줄이 지워진 뒤에도 같다")
+
     def test_while_the_detail_is_still_being_read_the_bar_is_the_back_button_alone(self):
         with S.world(*S.OPEN_WORLD):
             rig = Rig()

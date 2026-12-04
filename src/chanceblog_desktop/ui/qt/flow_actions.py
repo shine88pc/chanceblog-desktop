@@ -44,6 +44,7 @@ class FlowBarMixin:
             return None
         bar = FlowBar(flow, self.post_close, self.flow_action)
         self.flow_host_layout.addWidget(bar)
+        bar.show()                                                                  # 이미 보이는 자리에 배치로 넣은 위젯은 Qt 가 큐에 담은 호출로 나중에 보여 준다 — 같은 그리기 끝의 포커스 복원(`_restore_focus`)이 새 줄의 단추를 찾을 때 보이게 바로 보인다(부모에 붙은 뒤라 따로 창이 뜨지 않는다)
         self.flow_bar = bar
         self.flow_host.setVisible(True)
         return bar
