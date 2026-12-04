@@ -79,6 +79,11 @@ class RulesTest(unittest.TestCase):
         self.assertFalse(rules.same_content("같은 제목", body, "다른 제목", body))
         self.assertFalse(rules.same_content("같은 제목", body, "같은 제목", body.replace("둘째", "셋째")))
 
+    def test_an_old_mac_line_end_alone_is_a_line_end_too(self):
+        # 시험 틈 메움(독립 검증 Q 변이 Q03): `body_key` 가 CR 하나만 있는 줄 끝(옛 맥)을 맞추지 않게 바꿔도 위 시험은 빨개지지 않았다 — CRLF 만 보고 CR 하나는 안 봤다
+        self.assertTrue(rules.same_content("제목", "첫 줄\r둘째 줄", "제목", "첫 줄\n둘째 줄"), "CR 하나만 줄 끝인 글도 같은 글이다")
+        self.assertTrue(rules.same_content("제목", "첫 줄\r\n둘째 줄\r\n", "제목", "첫 줄\n둘째 줄"))
+
     def test_an_empty_title_or_body_is_never_the_same_so_two_blank_posts_do_not_match(self):
         for first, second in ((("", "본문"), ("", "본문")), (("제목", ""), ("제목", "")), (("  ", "본문"), ("", "본문")), (("제목", " \n "), ("제목", ""))):
             self.assertFalse(rules.same_content(first[0], first[1], second[0], second[1]), (first, second))
@@ -201,6 +206,15 @@ class PracticeFlowTest(unittest.TestCase):
         controller.edit_mode = ""
         controller.state = "error"
         self.assertFalse(controller.view()["practice"]["enabled"])
+
+    def test_the_practice_button_is_off_while_the_list_is_loading_even_with_an_older_list_in_hand(self):
+        # 시험 틈 메움(독립 검증 Q 변이 Q05): 위 시험은 목록을 못 읽은 `error` 만 보고 오류 뒤 다시 읽는 중(`loading`)은 안 봤다 — 11-1 은 '읽는 중에는 꺼짐' 이다
+        provider = Recording("normal")
+        controller = posts_view.PostsController(provider, pc.jobs.JobRunner())
+        reload_list(controller)
+        self.assertTrue(controller.view()["practice"]["enabled"], "목록을 읽은 뒤에는 켜진다")
+        controller.state = "loading"                                            # 낡은 목록이 손에 있는 채로 다시 읽는 중
+        self.assertFalse(controller.view()["practice"]["enabled"], "읽는 중에는 꺼진다")
 
     def test_a_refused_practice_post_is_a_notice_and_the_next_press_can_try_again_with_the_same_number(self):
         provider = Recording("empty", fail={"import_post": posts.PostFailure(T["post_fail_other"], code="X", kind="other")})
@@ -335,6 +349,19 @@ class SameContentTest(unittest.TestCase):
         self.assertEqual((ended, len(provider.projects)), ("ok", 1), "고친 글도 다시 견주므로 같은 글이면 또 알린다")
         self.assertIsNotNone(controller.import_same)
 
+    def test_the_again_choice_is_withdrawn_when_the_text_is_edited_after_a_refused_import(self):
+        # 시험 틈 메움(독립 검증 Q 변이 Q06): 위 시험은 `그래도 새 글로` 를 고르지 않은 채 고쳐서, 고쳐도 선택이 안 풀리는 틀린 코드(`import_edited` 가 `import_again` 을 안 거둠)도 통과했다
+        provider, controller, existing = self.setup_existing()
+        bridge_import(controller, "같은 제목", BODY)
+        self.assertTrue(controller.again_import(), "`그래도 새 글로 가져오기` 를 골랐다")
+        status, ended, todo = pc.drive(controller, lambda **cb: controller.start_import("같은 제목", pc.KEY + " " + BODY, **cb))
+        self.assertEqual((ended, controller.import_open), ("failed", True), "서비스가 거절해 대화는 열려 있고 선택은 남아 있다")
+        controller.import_edited(True)                                          # 글을 고쳤다
+        self.assertFalse(controller.import_again, "고치면 `그래도 새 글로` 선택은 거둔다")
+        pc.drive(controller, lambda **cb: controller.start_import("같은 제목", BODY, **cb))
+        self.assertEqual(len(provider.projects), 1, "고친 글은 다시 견주므로 같은 글이면 새 글을 만들지 않는다")
+        self.assertIsNotNone(controller.import_same)
+
     def test_a_different_body_or_a_different_title_is_a_new_post_without_any_question(self):
         provider, controller, existing = self.setup_existing()
         self.assertEqual(bridge_import(controller, "같은 제목", BODY + "\n\n덧붙인 문단이에요.")[1], "ok")
@@ -428,6 +455,26 @@ class TryWarningPagesTest(unittest.TestCase):
         self.assertEqual(shown["body"], shown["warn"] + "\n\n" + "\n".join(shown["lines"]) + "\n\n" + "\n".join(shown["notes"]))
         self.assertEqual((len(shown["lines"]), len(shown["notes"]), shown["title"], shown["ok"], shown["cancel"]), (9, 4, ordinary["title"], ordinary["ok"], ordinary["cancel"]), "확인창의 구조(줄 아홉·문장 넷·단추)는 그대로다")
         self.assertEqual(shown["body"].count(T["post_try_warn_pages"]), 1, "경고는 한 줄뿐")
+
+    def dialog_with(self, plan_title, detail_title):
+        provider, controller = pgc.make()
+        pgc.loaded(controller)
+        provider.statuses = {"p1": st.APPROVED}
+        provider.titles = {"p1": plan_title}
+        detail = pgc.detail_of(st.APPROVED, title=detail_title)
+        pgc.planned(controller, detail)
+        self.assertEqual(controller.plan.title, plan_title, "가짜 공급자가 계획 제목을 따로 싣는다")
+        return controller.publish_dialog(detail, [])
+
+    def test_the_warning_also_shows_when_only_the_plan_title_is_a_try_title(self):
+        # 시험 틈 메움(독립 검증 Q 변이 Q08): 계획 제목과 글 제목을 늘 같게만 줘서 '글 제목만 보는' 틀린 코드가 통과했다
+        shown = self.dialog_with("[시험] 연습용 글 1", "보통 글 제목")
+        self.assertEqual(shown["warn"], T["post_try_warn_pages"], "계획 제목이 `[시험]` 이면 경고")
+
+    def test_the_warning_also_shows_when_only_the_post_title_is_a_try_title(self):
+        # 시험 틈 메움(독립 검증 Q 변이 Q07): '계획 제목만 보는' 틀린 코드가 통과했다
+        shown = self.dialog_with("보통 글 제목", "[시험] 연습용 글 1")
+        self.assertEqual(shown["warn"], T["post_try_warn_pages"], "글 제목이 `[시험]` 이면 경고")
 
     def test_the_guards_of_the_upload_are_untouched_by_the_warning(self):
         controller, detail, shown = self.dialog_for("[시험] 연습용 글 1")
