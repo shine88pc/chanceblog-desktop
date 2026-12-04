@@ -8,6 +8,7 @@
 
 AI 가 준 글(요청서·답 원문)은 모두 `components.Label`(글자 그대로, 서식 읽기 없음)로만 그린다 — 링크·서식으로 읽는 부품과 새 `QLabel` 하위 클래스는 없다. 색·글꼴은 토큰(스타일시트)에서만 오고 여기서 직접 적지 않는다.
 카드는 한 번 만든 뒤 `apply(view)` 로 그 자리에서 바꾼다(글을 치는 동안 화면 전체를 다시 그리지 않는다 — 커서·한글 조합이 사라지지 않게). 모양이 바뀌어 Tab 정거장이 달라졌으면 `apply` 가 True 를 돌려준다.
+결과 단계에서는 제안 줄(`반영` 상자·제목 후보 라디오 줄)·요약·좌우 비교(`Label` 열 둘)·`이대로 사용`·`추가 보완`·`되돌리기` 가 보이고, 좌우 비교가 원래 글을 보여 주므로 본문 카드는 접힌다(`folds_body` — 화면이 그 값으로 접는다, `원래 글 펼치기` 로 다시 펼친다).
 """
 from __future__ import annotations
 
@@ -24,6 +25,8 @@ from .draft_parts import TextArea, lines_box
 
 NOTICE_LEVELS = {"ok": "ok", "info": "info", "warn": "warning", "warning": "warning", "error": "error"}      # 보드·복사 단계의 한 줄 톤 → 알림 줄 수준
 TONES = {"ok": "green", "info": "blue", "warn": "orange", "error": "red"}                                      # 한 줄 글의 톤(`components.Label.set_tone`)
+VERDICT_TONES = {"pass": "green", "review": "orange", "block": "red"}                                          # 제안 하나의 관문 결과 낱말(통과·확인 권장·막힘)의 톤 — 낱말이 늘 함께 있어 색만으로 알리지 않는다
+ROW_TONES = {"added": "green", "new": "green", "before": "orange"}                                             # 좌우 비교에서 줄 머리 꼬리표의 톤
 ASK_ROWS_HEIGHT = K.SIZE["input_h"] * 2                                                                         # 프롬프트 칸의 최소 높이(두 줄 남짓)
 PASTE_ROWS_HEIGHT = K.SIZE["input_h"] * 3                                                                       # 붙여 넣기 칸의 최소 높이
 
@@ -100,7 +103,7 @@ class AssistCard:
         column.setSpacing(K.LAYOUT["gap"])
         column.addWidget(self._build_checks())
         column.addWidget(self._build_assist())
-        self.fail_buttons, self.copy_first_buttons, self.copy_message_buttons, self.limit_buttons, self.problem_buttons = [], [], [], [], []
+        self.fail_buttons, self.copy_first_buttons, self.copy_message_buttons, self.limit_buttons, self.problem_buttons, self.result_message_buttons = [], [], [], [], [], []
         self.apply(view)
 
     # ---- 점검표 카드 -------------------------------------------------------------------------------------------------------------------
@@ -371,17 +374,69 @@ class AssistCard:
     def _build_result(self, inner):
         self.result_box, layout = _holder()
         self.result_layout = layout
+        self._pick_boxes, self._title_rows, self._pick_stops, self._choices = {}, {}, [], {}      # 제안별 `반영` 상자·제목 후보 줄(번호 → 부품) — 모양이 같으면 다시 만들지 않고 값만 바꾼다
+        row = QHBoxLayout()
+        row.setSpacing(K.SPACE["3"])
+        self.original_toggle = UI.Button("ghost", T["assist_original_open"], size="sm", accessible=T["assist_original_open"], focus_key="assist-original")
+        self.original_toggle.clicked.connect(lambda _=False: self.shell.assist_toggle_original())
+        row.addWidget(self.original_toggle, 0, Qt.AlignVCenter)
+        row.addStretch(1)
+        layout.addLayout(row)
         self.result_head = UI.label("", "body", wrap=True)
         layout.addWidget(self.result_head)
+        self.result_notes = UI.label("", "caption", wrap=True)
+        layout.addWidget(self.result_notes)
         self.result_items = lines_box()
         layout.addWidget(self.result_items)
+        self.summary_box, self.summary_layout = _holder()
+        layout.addWidget(self.summary_box)
+        self.title_after = UI.label("", "small", wrap=True)
+        self.title_after.set_tone("green")
+        layout.addWidget(self.title_after)
+        self.compare_box = QWidget()
+        compare = QHBoxLayout(self.compare_box)
+        compare.setContentsMargins(0, 0, 0, 0)
+        compare.setSpacing(K.LAYOUT["gap"])
+        self.left_column, self.left_title, self.left_rows = self._build_column(compare)
+        self.right_column, self.right_title, self.right_rows = self._build_column(compare)
+        layout.addWidget(self.compare_box)
         self.result_message = UI.label("", "small", wrap=True)
         self.result_message.set_tone("red")
         layout.addWidget(self.result_message)
-        self.result_undo = UI.Button("secondary", self.labels.get("undo", ""), size="sm", accessible=self.labels.get("undo", ""), focus_key="assist-result-undo")
+        self.result_message_actions = QHBoxLayout()
+        self.result_message_actions.setSpacing(K.SPACE["2"])
+        layout.addLayout(self.result_message_actions)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(K.SPACE["3"])
+        self.use_button = UI.Button("secondary", T["assist_use"], size="lg", accessible=T["assist_use"], focus_key="assist-use")      # 주요 단추는 화면에 하나(`전체 복사`) — 카드의 단추는 모두 보조다
+        self.use_button.clicked.connect(lambda _=False: self.shell.assist_use())
+        buttons.addWidget(self.use_button)
+        self.extra_button = UI.Button("secondary", self.labels.get("extra", ""), accessible=self.labels.get("extra", ""), focus_key="assist-extra")
+        self.extra_button.clicked.connect(lambda _=False: self.shell.assist_act("extra"))
+        buttons.addWidget(self.extra_button)
+        self.result_undo = UI.Button("secondary", self.labels.get("undo", ""), accessible=self.labels.get("undo", ""), focus_key="assist-result-undo")    # 결과 단계의 되돌리기 = 결과 버리기(글은 그대로)
         self.result_undo.clicked.connect(lambda _=False: self.shell.assist_act("undo"))
-        layout.addWidget(self.result_undo, 0, Qt.AlignLeft)
+        buttons.addWidget(self.result_undo)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+        self.use_why = UI.label("", "caption", wrap=True)
+        layout.addWidget(self.use_why)
+        self.extra_why = UI.label("", "caption", wrap=True)
+        layout.addWidget(self.extra_why)
         inner.addWidget(self.result_box)
+
+    def _build_column(self, row):
+        """좌우 비교의 한 열 — 제목 한 줄과 줄들(`lines_box`). 줄은 모두 `Label`(글자 그대로)이다."""
+        column = QWidget()
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(K.SPACE["2"])
+        title = UI.label("", "small")
+        layout.addWidget(title)
+        rows = lines_box()
+        layout.addWidget(rows)
+        row.addWidget(column, 1, Qt.AlignTop)
+        return column, title, rows
 
     # ---- 값을 그리기 ------------------------------------------------------------------------------------------------------------------
     def apply(self, view):
@@ -434,6 +489,8 @@ class AssistCard:
 
     def _apply_applied(self, view):
         undo, badge = view.get("undo"), view.get("badge")
+        if view.get("step") == "result":
+            undo = None                                                  # 결과 단계의 `되돌리기` 는 결과를 버린다 — 같은 이름의 단추가 둘이면 어느 쪽이 글을 되돌리는지 헷갈린다(칩은 남는다)
         self.applied_row.setVisible(bool(undo or badge))
         self.badge.setVisible(bool(badge))
         if badge:
@@ -576,21 +633,213 @@ class AssistCard:
             self.raw_text.set_text(failed["raw"])
 
     def _apply_result(self, result):
-        """결과 단계 — 좌우 비교·고르기·요약·`이대로 사용`·`추가 보완` 은 다음 걸음(WIP 6)에서 얹는다. 지금은 읽은 제안의 이름·관문 결과 줄과 `되돌리기`(결과 버리기)뿐이라 막다른 곳이 없다."""
+        """결과 단계 — 읽은 제안(관문 결과·이유·미리 보기)과 `반영` 상자·제목 후보·요약·좌우 비교·`이대로 사용`·`추가 보완`·`되돌리기`(결과 버리기). 줄의 모양이 같으면 다시 만들지 않고 값만 바꾼다(고르는 중인 상자의 포커스가 그대로다)."""
+        original = result["original"]
+        _set_button(self.original_toggle, original["label"])
         self.result_head.set_text(result["counts_line"])
         self.result_head.setVisible(bool(result["counts_line"]))
-        signature = tuple((item["tag"], item["label"], item["verdict_label"]) for item in result["items"])
-        if signature != self._seen.get("result"):
-            self._seen["result"] = signature
-            layout = self.result_items.layout()
-            _clear(layout)
-            for item in result["items"]:
-                layout.addWidget(UI.label(f"{item['tag']} · {item['label']} · {item['verdict_label']}", "small", wrap=True))
+        notes = " ".join(part for part in (*result["notes"], result["cleaned"]) if part)
+        self.result_notes.set_text(notes)
+        self.result_notes.setVisible(bool(notes))
+        items = result["items"]
+        shape = tuple((item["number"], item["tag"], item["label"], item["verdict"], item["verdict_label"], item["pick"], tuple(item["short"]), tuple(item["reasons"]), tuple(item["preview"]), tuple(item["titles"]),
+                       item["selectable"], item["blocked"], item["conflict"]) for item in items)
+        if shape != self._seen.get("result"):
+            self._seen["result"] = shape
+            self._fill_items(items)
+        self._sync_picks(items)
+        self._fill_summary(result["summary"])
+        title_after = result["title_after"]
+        self.title_after.setVisible(bool(title_after))
+        if title_after:
+            self.title_after.set_text(f"{T['assist_tag_new']} · {title_after}")
+        self._fill_compare(result)
         message = result["message"]
         self.result_message.setVisible(bool(message))
+        actions = message["actions"] if message else []
         if message:
             self.result_message.set_text(message["text"])
+        self._swap("result_message", (message["text"], tuple((item["key"], item["text"]) for item in actions)) if message else None, self.result_message_actions, actions, "assist-result-act", "result_message_buttons", "ghost")
+        use, extra = result["use"], result["extra"]
+        _set_button(self.use_button, use["text"])
+        self.use_button.setEnabled(bool(use["enabled"]))
+        self.use_why.set_text(use["why"])
+        self.use_why.setVisible(bool(use["why"]))
+        _set_button(self.extra_button, extra["text"])
+        self.extra_button.setEnabled(bool(extra["enabled"]))
+        self.extra_why.set_text(extra["why"])
+        self.extra_why.setVisible(bool(extra["why"]))
         _set_button(self.result_undo, result["undo"]["text"])
+
+    def _fill_items(self, items):
+        layout = self.result_items.layout()
+        _clear(layout)
+        self._pick_boxes, self._title_rows, self._pick_stops = {}, {}, []
+        for item in items:
+            layout.addWidget(self._item_widget(item))
+
+    def _item_widget(self, item):
+        """제안 하나의 줄 — `반영` 상자(제목 제안은 후보 줄)·이름·관문 결과·이유·미리 보기·막힌 이유. 글은 모두 `Label` 이다."""
+        number = item["number"]
+        box = QWidget()
+        lines = QVBoxLayout(box)
+        lines.setContentsMargins(K.SPACE["2"], 0, 0, K.SPACE["2"])
+        lines.setSpacing(K.SPACE["1"])
+        head = QHBoxLayout()
+        head.setSpacing(K.SPACE["2"])
+        if not item["titles"]:
+            check = UI.CheckBox(f"{item['pick']} · {item['tag']} · {item['label']}")
+            check.setProperty("focus_key", f"assist-pick:{number}")
+            check.setEnabled(bool(item["selectable"]))
+            check.toggled.connect(lambda flag, number=number: self.shell.assist_pick(number, bool(flag)))
+            head.addWidget(check, 0, Qt.AlignVCenter)
+            head.addWidget(UI.label(item["pick"], "small"), 0, Qt.AlignVCenter)
+            self._pick_boxes[number] = check
+            self._pick_stops.append(check)
+        head.addWidget(UI.label(f"{item['tag']} · {item['label']}", "body", wrap=True), 1, Qt.AlignVCenter)
+        verdict = UI.label(item["verdict_label"], "small")
+        verdict.set_tone(VERDICT_TONES.get(item["verdict"], "slate"))
+        head.addWidget(verdict, 0, Qt.AlignVCenter)
+        lines.addLayout(head)
+        if item["short"]:
+            lines.addWidget(UI.label(" · ".join(item["short"]), "caption", wrap=True))
+        blocked = item["blocked"] if not item["selectable"] else ""
+        for reason in item["reasons"]:
+            if reason and reason not in blocked:
+                lines.addWidget(UI.label(reason, "caption", wrap=True))
+        for line in item["preview"]:
+            lines.addWidget(UI.label(line, "small", wrap=True))
+        if item["titles"]:
+            rows = []
+            for index, text in enumerate(item["titles"]):
+                row, mark = self._title_row(item, index, text)
+                lines.addWidget(row)
+                rows.append((row, mark))
+                self._pick_stops.append(row)
+            self._title_rows[number] = rows
+        for warning in (blocked, item["conflict"]):
+            if warning:
+                line = UI.label(warning, "small", wrap=True)
+                line.set_tone("orange")
+                lines.addWidget(line)
+        return box
+
+    def _title_row(self, item, index, text):
+        """제목 후보 한 줄 — 라디오 모양(`●`/`○`)으로 하나만 고른다. 초안의 제목 후보 줄(`draftpick`)과 같은 모양이고, 색만으로 알리지 않는다."""
+        number = item["number"]
+        row = UI.Pressable(f"{item['tag']} · {text}")
+        row.setProperty("draftpick", "true")
+        row.setProperty("focus_key", f"assist-title:{number}:{index}")
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(K.SPACE["3"], K.SPACE["2"], K.SPACE["3"], K.SPACE["2"])
+        layout.setSpacing(K.SPACE["3"])
+        mark = UI.label("○", "body")
+        layout.addWidget(mark, 0, Qt.AlignVCenter)
+        layout.addWidget(UI.label(text, "body", wrap=True), 1, Qt.AlignVCenter)
+        row.setMinimumHeight(K.SIZE["hit"])
+        row.activated.connect(lambda number=number, index=index: self._title_pressed(number, index))
+        return row, mark
+
+    def _title_pressed(self, number, index):
+        if self._choices.get(number) == index:
+            self.shell.assist_pick(number, False)                       # 고른 후보를 다시 누르면 고르기를 푼다 — 라디오 모양이어도 '아무것도 안 고름' 으로 돌아갈 수 있다
+        else:
+            self.shell.assist_pick_title(number, index)
+
+    def _sync_picks(self, items):
+        """보드의 선택 값으로 상자·후보 줄의 표시만 맞춘다(신호 없이)."""
+        for item in items:
+            number = item["number"]
+            on = bool(item["checked"])
+            self._choices[number] = item["choice"] if on else None
+            check = self._pick_boxes.get(number)
+            if check is not None and check.isChecked() != on:
+                check.blockSignals(True)
+                check.setChecked(on)
+                check.blockSignals(False)
+            for index, (row, mark) in enumerate(self._title_rows.get(number, ())):
+                chosen = on and item["choice"] == index
+                if bool(row.property("selected")) != chosen:
+                    row.setProperty("selected", chosen)
+                    mark.setText("●" if chosen else "○")
+                    row.setAccessibleDescription(T["drf_pick_selected"] if chosen else "")
+                    UI.repolish(row)
+
+    def _fill_summary(self, summary):
+        """`이런 부분이 보완됐어요` — 지금 고른 제안을 합친 글을 점검표로 다시 재서 견준 문장들(점검하는 중이면 그 말만, 못 쟀으면 못 쟀다는 말만)."""
+        signature = None
+        if summary is not None:
+            signature = (summary.get("state"), summary.get("title", ""), tuple(item["text"] for item in summary.get("lines", ())), summary.get("worse_title", ""), tuple(item["text"] for item in summary.get("worse", ())),
+                         summary.get("skipped", ""))
+        if signature != self._seen.get("summary"):
+            self._seen["summary"] = signature
+            layout = self.summary_layout
+            _clear(layout)
+            if summary is not None:
+                state = summary.get("state")
+                if state == "working":
+                    layout.addWidget(UI.label(T["assist_checking"], "caption"))
+                elif state != "ready":
+                    layout.addWidget(UI.label(T["assist_check_failed"], "caption"))
+                else:
+                    layout.addWidget(UI.label(summary.get("title", ""), "body", wrap=True))
+                    for item in summary.get("lines", ()):
+                        layout.addWidget(UI.label("· " + item["text"], "small", wrap=True))
+                    if summary.get("worse_title"):
+                        worse = UI.label(summary["worse_title"], "small", wrap=True)
+                        worse.set_tone("orange")
+                        layout.addWidget(worse)
+                    for item in summary.get("worse", ()):
+                        line = UI.label("· " + item["text"], "small", wrap=True)
+                        line.set_tone("orange")
+                        layout.addWidget(line)
+                    if summary.get("skipped"):
+                        layout.addWidget(UI.label(summary["skipped"], "caption", wrap=True))
+        self.summary_box.setVisible(summary is not None)
+
+    def _fill_compare(self, result):
+        """좌우 비교 — 왼쪽 `지금 글`·오른쪽 `보완한 글`. 바뀐 곳이 없으면(아직 아무것도 안 골랐다) 그리지 않는다. 같은 모양이면 다시 만들지 않는다."""
+        shown = bool(result["changed"])
+        left, right = result["left"], result["right"]
+        signature = (result["left_title"], result["right_title"], tuple((row["kind"], row["text"], row["tag"]) for row in left), tuple((row["kind"], row["text"], row["tag"]) for row in right)) if shown else None
+        if signature != self._seen.get("compare"):
+            self._seen["compare"] = signature
+            for column, title, rows_box, name, rows in ((self.left_column, self.left_title, self.left_rows, result["left_title"], left), (self.right_column, self.right_title, self.right_rows, result["right_title"], right)):
+                title.set_text(name)
+                column.setAccessibleName(name)
+                layout = rows_box.layout()
+                _clear(layout)
+                if shown:
+                    for row in rows:
+                        layout.addWidget(self._row_widget(row))
+        self.compare_box.setVisible(shown)
+
+    def _row_widget(self, row):
+        if row["kind"] == "folded":
+            return UI.label(row["text"], "caption", wrap=True)
+        box = QWidget()
+        lines = QVBoxLayout(box)
+        lines.setContentsMargins(K.SPACE["2"], 0, 0, K.SPACE["2"])
+        lines.setSpacing(K.SPACE["1"])
+        if row["tag"]:
+            tag = UI.label(row["tag"], "caption")
+            tag.set_tone(ROW_TONES.get(row["kind"], "slate"))
+            lines.addWidget(tag)
+        lines.addWidget(UI.label(row["text"], "small", wrap=True))
+        return box
+
+    def _first_pick_key(self):
+        """결과 단계가 처음 열릴 때 포커스를 줄 곳 — 첫 번째 고를 수 있는 상자(바로 `이대로 사용` 에 닿아 Enter 한 번에 적용되지 않게)."""
+        for widget in self._pick_stops:
+            if widget.isEnabled() and widget.isVisibleTo(self.root):
+                return widget.property("focus_key") or ""
+        return ""
+
+    @staticmethod
+    def folds_body(view):
+        """결과 단계에서는 본문 카드(원래 글)가 접힌다 — 좌우 비교가 그 글을 보여 주기 때문이다. `원래 글 펼치기` 를 누르면 다시 보인다."""
+        result = view.get("result")
+        return bool(view.get("visible") and view.get("on") and view.get("step") == "result" and result is not None and not result["original"]["open"])
 
     # ---- 포커스·Tab 순서 --------------------------------------------------------------------------------------------------------------
     def _focus_key(self):
@@ -600,6 +849,11 @@ class AssistCard:
             return None
         return widget.property("focus_key") or None
 
+    def holds_focus(self):
+        """지금 포커스가 이 카드 안에 있나."""
+        widget = QApplication.focusWidget()
+        return widget is not None and self.root.isAncestorOf(widget)
+
     def _find(self, key):
         for widget in self.root.findChildren(QWidget):
             if widget.property("focus_key") == key and widget.isVisibleTo(self.root) and widget.isEnabled() and widget.focusPolicy() != Qt.NoFocus:
@@ -607,18 +861,24 @@ class AssistCard:
         return None
 
     def _restore_focus(self, had, step):
-        """포커스가 카드 안에 있었는데 그 칸이 사라지거나 꺼졌으면 — 같은 열쇠의 칸이 다시 만들어졌다면 거기로, 아니면 단계가 가리키는 다음 할 일로."""
+        """포커스가 카드 안에 있었는데 그 칸이 사라지거나 꺼지거나 다시 만들어졌으면 — 같은 열쇠의 칸으로(다시 만들어진 칸 포함), 없으면 단계가 가리키는 다음 할 일로. 같은 칸에 그대로 있으면 건드리지 않는다.
+        숨기거나 지운 칸의 포커스를 Qt 가 이웃 칸으로 던져 놓았어도 같은 열쇠의 칸이 있으면 거기로 돌려놓는다(고르는 상자를 누를 때마다 줄을 다시 만들어도 키보드 사용자가 자리를 잃지 않게)."""
         if had is None:
             return
         now = QApplication.focusWidget()
-        if now is not None and self.root.isAncestorOf(now) and now.isVisibleTo(self.root) and now.isEnabled():
+        here = now is not None and self.root.isAncestorOf(now) and now.isVisibleTo(self.root) and now.isEnabled()
+        if here and (now.property("focus_key") or None) == had:
             return
         target = self._find(had)
         if target is None:
             wanted = {"working": ("assist-cancel",), "copy": ("assist-copy", "assist-paste"), "failed": (self.fail_buttons[0].property("focus_key") if self.fail_buttons else "",),
-                      "result": ("assist-result-undo",), "ready": ("assist-run", "assist-ask", "assist-check"), "applied": ("assist-run", "assist-ask", "assist-check")}.get(step, ("assist-check",))
-            target = next((found for found in (self._find(key) for key in (*wanted, "assist-check")) if found is not None), None)
+                      "result": (self._first_pick_key(), "assist-use", "assist-extra", "assist-result-undo"), "ready": ("assist-run", "assist-ask", "assist-check"),
+                      "applied": ("assist-run", "assist-ask", "assist-check")}.get(step, ("assist-check",))
+            target = next((found for found in (self._find(key) for key in (*wanted, "assist-check") if key) if found is not None), None)
+            if target is None and here:
+                return
         if target is not None:
+            target.show()                                                # 방금 만든 칸은 아직 보이지 않을 수 있다(Qt 가 보이기를 한 박자 늦춘다)
             target.setFocus(Qt.OtherFocusReason)
 
     def focus_ask(self, select=None, end=False):
@@ -654,7 +914,8 @@ class AssistCard:
     def stops(self):
         """Tab 정거장의 읽는 순서 — 점검표 카드의 단추 둘 → 체크 → 보완 방식 → 되돌리기 → 프롬프트와 그 아래 단추들 → 보완하기 → 단계별 단추들. 숨은 칸은 Qt 가 건너뛴다(접근 이름은 모두 있다)."""
         chain = [self.recheck, self.toggle, self.check, self.mode, self.undo_button, self.ask, *self.problem_buttons, self.run, *self.limit_buttons, self.working_cancel,
-                 *self.copy_first_buttons, self.preview_toggle, self.copy_button, *self.copy_message_buttons, self.paste, self.read_button, self.copy_cancel, *self.fail_buttons, self.result_undo]
+                 *self.copy_first_buttons, self.preview_toggle, self.copy_button, *self.copy_message_buttons, self.paste, self.read_button, self.copy_cancel, *self.fail_buttons,
+                 self.original_toggle, *self._pick_stops, *self.result_message_buttons, self.use_button, self.extra_button, self.result_undo]
         return [widget for widget in chain if widget is not None]
 
     def _stops_changed(self):

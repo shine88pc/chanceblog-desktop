@@ -69,13 +69,13 @@ class StubDrafts:
 class Bench:
     """보드 + 가짜 공급자 + 진짜 JobRunner. 작업 결과는 큐에 쌓였다가 `pump`/`settle` 에서 화면 스레드(시험 스레드)가 보드에 넘긴다."""
 
-    def __init__(self, *, available=False, body=BODY, title="제목", on=True, mode=None, ask="", opened=True):
+    def __init__(self, *, available=False, body=BODY, title="제목", on=True, mode=None, ask="", opened=True, drafts=None):
         self.fake = af.FakeAssistProvider(available=available)
         self.fake.prefs.update({"on": on, "ask": ask})
         if mode:
             self.fake.prefs["mode"] = mode
         self.runner = jobs.JobRunner()
-        self.drafts = StubDrafts(title, body)
+        self.drafts = (drafts or StubDrafts)(title, body)
         self.board = av.AssistBoard(self.fake, self.runner, hosts={"draft": av.DraftHost(self.drafts)})
         self.events = queue.Queue()
         self.board.callbacks = {"on_done": lambda result, payload: self.events.put(("done", payload, result)),
@@ -827,6 +827,58 @@ class UndoModelTest(unittest.TestCase):
         self.assertEqual(bench.editor(), original)
         self.assertEqual(bench.board.step(), "ready")
         self.assertIsNone(bench.board.reading)
+
+
+class GuardDrafts(StubDrafts):
+    """초안 컨트롤러의 확인창 물음만 닮은 대역 — 글이 처음과 다르면 확인창의 글(`leave_dialog`)을 돌려준다(없으면 None)."""
+
+    def leave_dialog(self, kind="leave"):
+        if self.body == BODY:
+            return None
+        return {"title": "나갈까요?" if kind == "leave" else "닫을까요?", "body": "고친 내용이 있어요." if kind == "leave" else "고친 내용이 있는데 닫을까요?", "ok": "확인", "cancel": "취소"}
+
+
+class GuardTest(unittest.TestCase):
+    """화면 이동(`leave_guard`)·앱 닫기(`close_guard`)·같은 메뉴 다시 누르기(`root_guard`)의 확인창 본문 끝에 `SAVE_CONFIRM` 문장이 덧붙는 곳 — 되돌릴 AI 반영이 있을 때만이고 단추·흐름은 그대로다(AI-1c WIP 6)."""
+
+    def state_of(self, bench):
+        state = app_state.AppState(assist=bench.fake)
+        state.assist, state.drafts, state.page = bench.board, bench.drafts, "drafts"                  # 같은 보드·같은 초안 대역을 앱 상태에 꽂는다(문 지킴이 셋이 읽는 것은 이 셋뿐이다)
+        return state
+
+    def asked(self, state):
+        return {"leave": state.leave_guard("home"), "close": state.close_guard(), "root": state.root_guard("drafts")}
+
+    def test_the_three_questions_end_with_the_save_sentence_only_while_there_is_something_to_undo(self):
+        bench = Bench(drafts=GuardDrafts)
+        state = self.state_of(bench)
+        sentence = bench.fake.sentences["save_confirm"]["text"]
+        bench.drafts.body = BODY + "손으로 고친 문단\n"
+        plain = self.asked(state)
+        for name, dialog in plain.items():
+            self.assertIsNotNone(dialog, name)
+            self.assertNotIn(sentence, dialog["body"], f"{name}: AI 를 반영한 적이 없으면 문장은 없다")
+        bench.to_applied()
+        annotated = self.asked(state)
+        for name, dialog in annotated.items():
+            self.assertTrue(dialog["body"].endswith(" " + sentence), f"{name}: {dialog['body']}")
+            self.assertTrue(dialog["body"].startswith(plain[name]["body"]), f"{name}: 원래 물음이 앞에 그대로 있다")
+            self.assertEqual({key: value for key, value in dialog.items() if key != "body"}, {key: value for key, value in plain[name].items() if key != "body"}, f"{name}: 단추·제목·흐름은 그대로다")
+        self.assertEqual(bench.board.undo(True)["status"], "undone")
+        bench.drafts.body = BODY + "손으로 고친 문단\n"
+        self.assertEqual(self.asked(state), plain, "되돌린 뒤에는 처음과 같은 물음이다")
+
+    def test_no_question_stays_no_question_and_other_menus_are_not_touched(self):
+        bench = Bench(drafts=GuardDrafts)
+        state = self.state_of(bench)
+        bench.to_applied()
+        bench.drafts.body = BODY                                                      # 글이 처음과 같아져 확인창이 없다
+        self.assertEqual(self.asked(state), {"leave": None, "close": None, "root": None})
+        bench.drafts.body = BODY + "손으로 고친 문단\n"
+        self.assertIsNone(state.leave_guard("drafts"), "같은 메뉴로는 이동이 아니다")
+        self.assertIsNone(state.root_guard("topics"), "다른 메뉴를 다시 누른 것이 아니다")
+        state.page = "home"
+        self.assertIsNone(state.leave_guard("topics"), "초안 작성 화면이 아니면 초안 물음을 하지 않는다")
 
 
 class IdentityAndLockTest(unittest.TestCase):

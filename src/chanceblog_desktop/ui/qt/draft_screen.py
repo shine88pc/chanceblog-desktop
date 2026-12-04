@@ -26,7 +26,7 @@ class DraftsUi:
     """한 번 그린 화면의 부품들 — 글을 치는 동안 화면을 다시 그리지 않고 이 부품들만 갱신하려고 들고 있는다."""
 
     def __init__(self):
-        self.title = self.editor = self.count = self.edit = self.inspect = self.inspect_button = self.notice = None
+        self.title = self.editor = self.count = self.edit = self.inspect = self.inspect_button = self.notice = self.body_card = None
         self.picks, self.copy, self.blog_chips, self.type_chips, self.fields = [], {}, {}, {}, {}
         self.options_panel = self.options_toggle = self.pending_note = None
         self.image_state = self.image_button = None
@@ -503,8 +503,11 @@ def _normal_page(shell, vm):
     left = QVBoxLayout()
     left.setSpacing(K.LAYOUT["gap"])
     left.addWidget(_title_card(shell, normal["title_box"], ui))
-    left.addWidget(_body_card(shell, normal["editor"], ui), 1)
-    ui.assist = AssistCard(shell, shell.assist_vm(), shell.assist_paste_text(), shell.assist_labels())      # 본문 카드 바로 아래(AI-1c) — 값은 보드가 준다, 눌림은 셸의 `assist_*` 로 간다
+    ui.body_card = _body_card(shell, normal["editor"], ui)
+    left.addWidget(ui.body_card, 1)
+    assist_view = shell.assist_vm()
+    ui.assist = AssistCard(shell, assist_view, shell.assist_paste_text(), shell.assist_labels())      # 본문 카드 바로 아래(AI-1c) — 값은 보드가 준다, 눌림은 셸의 `assist_*` 로 간다
+    ui.body_card.setVisible(not AssistCard.folds_body(assist_view))                                  # 결과 단계에서 화면이 다시 그려져도 본문 카드는 접힌 채다
     left.addWidget(ui.assist.root)
     right = _right(shell, normal["side"], ui)
     if ui.side:
@@ -641,6 +644,19 @@ def refresh_assist(page, view):
         ui.stops = _stops(ui)
         for first, second in zip(ui.stops, ui.stops[1:]):
             QWidget.setTabOrder(first, second)
+    if ui.body_card is not None:
+        ui.body_card.setVisible(not AssistCard.folds_body(view))                                        # 결과 단계에서는 본문 카드가 접힌다(`원래 글 펼치기` 로 다시 편다)
+
+
+def show_text(page, title, body):
+    """AI 반영·되돌리기가 컨트롤러의 글을 바꿨을 때 제목 칸·본문 칸에 같은 글을 넣는다(`edited`·`textEdited` 신호는 나가지 않는다 — 코드로 넣은 글이라). 같은 글이면 건드리지 않는다(커서·실행 취소 내역이 그대로)."""
+    ui = _ui(page)
+    if ui is None:
+        return
+    if ui.title is not None and ui.title.text() != title:
+        ui.title.setText(title)
+    if ui.editor is not None and ui.editor.toPlainText() != body:
+        ui.editor.set_value(body)
 
 
 def refresh_options(page, options):

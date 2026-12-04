@@ -253,15 +253,16 @@ class AppState:
             if dialog is not None:
                 return dialog
         if self.page == "drafts" and key != "drafts" and key in {item[0] for item in NAV}:
-            return self.drafts.leave_dialog("leave")
+            return self.assist.annotate_leave(self.drafts.leave_dialog("leave"))                  # 되돌릴 AI 반영이 있으면 본문 끝에 한 줄(AI-1c — 단추·흐름은 그대로)
         return None
 
     def close_guard(self):
         """앱을 닫을 때 초안의 고친 내용이나 블로그 관리·Seed 관리의 저장하지 않은 입력이 사라지면 확인창의 글(없으면 None) — 초안이 먼저, 이어서 블로그 관리, 마지막이 Seed 관리다(F025, D-535).
         앞의 확인을 넘기면 셸이 남은 입력을 같은 차례로 이어서 묻는다(`_close_next`). 화면 이동(`leave_guard`)은 초안과 저장하지 않은 고친 글(글 고치기)만 묻는다 — 블로그·Seed 입력은 컨트롤러에 남아 이동에 사라지지 않는다."""
         dialog = self.drafts.leave_dialog("close")
-        if dialog is None:
-            dialog = self.blogs.close_dialog()
+        if dialog is not None:
+            return self.assist.annotate_leave(dialog)                                         # 되돌릴 AI 반영이 있으면 본문 끝에 한 줄(AI-1c)
+        dialog = self.blogs.close_dialog()
         return dialog if dialog is not None else self.seeds.close_dialog()
 
     def save_blocked(self):
@@ -328,7 +329,8 @@ class AppState:
         고치던 글은 어느 길로 떠나도 사라지므로 두 질문이 같은 세 갈래 확인창이고, 한 번의 누름에는 둘 중 하나만 묻는다(`go` 는 `leave_guard` 가 없을 때만 이것을 본다 — POSTEDIT)."""
         if self.nav_kind(key) != "same":
             return None
-        return nav_root.root_dialog(self, key)
+        dialog = nav_root.root_dialog(self, key)
+        return self.assist.annotate_leave(dialog) if key == "drafts" else dialog          # 되돌릴 AI 반영이 있으면 본문 끝에 한 줄(AI-1c)
 
     def to_root(self, key=None, force=False):
         """지금 보는 메뉴의 첫 화면으로 간다 → 갔으면 True. 가면 사라지는 입력이 있는데 `force`(확인창에서 `저장 안 하고 나가기` 를 눌렀거나 방금 저장했다)가 아니면 가지 않는다(False) — 그리고 `force` 로 가면 눈앞의 서랍·폼·초안의 입력은 버려진다.

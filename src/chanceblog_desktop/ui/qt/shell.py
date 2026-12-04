@@ -1819,6 +1819,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
 
     def drf_save(self, after=None):
         """`저장` — 지금 편집기의 글을 저장한다(작업 스레드). 키·토큰 모양이 있으면 저장하지 않고 위치·종류만 알린다. 저장이 안 돼도 복사·편집은 그대로 쓸 수 있다. `after` 는 저장이 끝난 뒤 이어서 할 일(확인창에서 `저장` 을 골랐을 때)이다."""
+        if after is None and self.assist_save_confirm():                                # 사용자가 직접 누른 저장 — AI 로 고친 글을 되돌릴 수 있는 동안엔 저장하면 되돌릴 수 없다고 먼저 묻는다(AI-1c)
+            return
         status, _job = self.state.drafts.start_save(**self.store_bridge.callbacks(), after=after)
         if status == "started":
             self._live_drafts(save=True)
@@ -1895,6 +1897,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
             return
         controller = self.state.drafts
         self._live_drafts(save=True)
+        self._assist_saved()                                                         # 저장했으니 AI 반영의 되돌리기 스냅샷과 단추를 지운다(`AI 반영함` 칩은 남는다)
         self.photos_card_refresh()                                                    # 사진 정보도 함께 저장했으면 카드의 '고쳤어요' 안내가 사라진다
         self.notify(controller.notice[1] if controller.notice else "", controller.notice[0] if controller.notice else None)          # 사진 정보는 저장하지 않았다는 안내(info)는 토스트에도 그 색 줄이 보인다(POLISH-1 PQ-25) — 평소 저장 알림(ok)은 예전 모양 그대로
         if after is not None:

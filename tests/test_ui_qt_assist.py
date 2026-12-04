@@ -8,10 +8,17 @@
   3) 복사 길: `보완하기` → 복사 단계(접힌 미리 보기·접힘 밖 약관·`복사`·붙여 넣기 칸) → `복사` 를 눌러야 클립보드에 쓰고, `답 읽기` 를 눌러야 읽는다(붙여 넣는 것·치는 것은 읽기를 시작하지 않는다).
   4) 글을 치는 동안 화면 전체를 다시 그리지 않는다(프롬프트 칸의 글·커서가 그대로) — 점검표는 '낡음' 한 줄만 켜고 다시 재지 않는다. 붙여 넣기 칸의 글은 창이 다시 그려져도 남는다.
   5) 모든 단추·칸은 접근 이름이 있고 Tab 은 이름 있는 곳만 지난다. AI 가 준 글은 `Label` 로만 그려져 서식·링크로 읽히지 않는다.
+
+이 걸음(WIP 6 — 결과 화면)이 지키는 것(`ResultTest`·`ApplyTest`·`ExtraAndUndoTest`·`SaveAndLeaveTest`):
+  6) 결과 단계: 본문 카드가 접히고(`원래 글 펼치기` 로 다시 펼친다) 좌우 비교·제안 줄(`반영` 상자·제목 후보 라디오 줄·관문 결과 낱말)·요약·`이대로 사용`·`추가 보완`·`되돌리기` 가 보인다. 상자를 누르면 카드만 다시 그리고(화면·편집기는 그대로) 합친 글을 다시 잰다(바뀐 한 번에 한 번).
+  7) `이대로 사용` 은 편집기에 합친 글을 한 번 쓰고(신호 없이) 글자 수·고친 정도 줄이 따라가며 `AI 반영함` 칩과 `되돌리기` 가 남는다. 글이 바뀌었으면(낡음) 아무것도 쓰지 않고, 합친 글 점검이 막으면 메시지만 보이고 글은 그대로다.
+  8) `추가 보완` 은 프롬프트 글을 남기고 요청서를 스스로 만들지 않으며 다음 요청서는 확정한 글에서 만든다. 마지막 라운드 뒤에는 꺼지고 이유가 보인다. 결과 단계의 `되돌리기` 는 결과를 버린다(글 그대로).
+  9) 적용 뒤 `되돌리기` — 손으로 더 고치지 않았으면 바로 처음 글로, 더 고쳤으면 먼저 묻고(`계속 쓰기` 가 처음 포커스, 닫으면 아무것도 안 바뀐다). 저장(단추·Ctrl+S) 앞에서는 되돌릴 수 없다고 먼저 묻고, 나가기·닫기 확인창은 그 문장으로 끝난다.
 """
 import html
 import importlib.util
 import sys
+import threading
 import unittest
 from pathlib import Path
 
@@ -19,8 +26,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
+from chanceblog_desktop.ui.core import assist_merge as am  # noqa: E402
+from chanceblog_desktop.ui.core import assist_view as av  # noqa: E402
 from chanceblog_desktop.ui.core import services  # noqa: E402
-from chanceblog_desktop.ui.core.assist_fake import FakeAssistProvider  # noqa: E402
+from chanceblog_desktop.ui.core.assist_fake import SENTENCES, FakeAssistProvider, make_item, make_piece, reading_of  # noqa: E402
 from chanceblog_desktop.ui.core.clock import FixedClock  # noqa: E402
 from chanceblog_desktop.ui.core.text import T  # noqa: E402
 
@@ -30,16 +39,37 @@ if HAVE:
     import ui_offscreen
     ui_offscreen.prepare_environment()
     import test_ui_qt_drafts as qd  # noqa: E402,I001
+    import test_ui_qt_drafts_save as qs  # noqa: E402,I001
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QPlainTextEdit, QWidget
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QLabel, QPlainTextEdit, QTextEdit, QWidget
     from chanceblog_desktop.ui.qt import components as UI
     from chanceblog_desktop.ui.qt import shell as shell_module
+    from chanceblog_desktop.ui.qt.blog_parts import NoticeBar
     Base = qd.Base
 else:
     Base = unittest.TestCase
 
 REQUEST_CALLS = ("prepare", "read", "ask", "recheck", "check_merged", "summarize")        # 요청서를 만들거나 읽거나 AI 를 부르는(또는 지금 글을 다시 재는) 호출 — 기록에 있으면 무언가 시작한 것이다
 ONE_PARAGRAPH = "내가 직접 확인한 사실을 한 문단으로 적어요. "
+ADDED = "AI 가 더한 문단입니다. 같은 이야기를 한 번 더 풀어 씁니다."                  # 가짜 공급자의 기본 읽기 결과가 더하는 문단
+ANSWER = "[AI 답] 문단을 더했어요."
+ATTACK = '<b>굵게</b> <a href="https://example.com/x">링크</a> <img src=x onerror=1>'          # AI 글이 서식·링크처럼 보이게 쓰인 모양 — 글자 그대로 보여야 한다
+
+
+def three_parts():
+    """제안 셋 — 통과(1)·확인 권장(2)·막힘(3). 문단을 더하는 제안이라 소제목이 없는 앱 초안에도 합쳐진다."""
+    return (
+        (make_piece(1, am.PIECE_LENGTH, "", ("첫째 제안 문단입니다.",)), make_item(1, "분량 채우기", preview=("첫째 제안 문단입니다.",))),
+        (make_piece(2, am.PIECE_LENGTH, "", ("둘째 제안 문단입니다.",)), make_item(2, "문단 더하기", verdict="review", short=("근거가 약해요",), reasons=("확인이 필요해요",), preview=("둘째 제안 문단입니다.",))),
+        (make_piece(3, am.PIECE_LENGTH, "", ("셋째 제안 문단입니다.",)), make_item(3, "막힌 제안", verdict="block", selectable=False, blocked_text="이 제안은 쓸 수 없어요", reasons=("이 제안은 쓸 수 없어요",))),
+    )
+
+
+def title_part(number=4):
+    """제목 제안 — 후보 둘(라디오 줄)."""
+    titles = ("제목 후보 가", "제목 후보 나")
+    return make_piece(number, am.PIECE_TITLE, titles=titles), make_item(number, "제목 다듬기", titles=titles)
 
 
 class AssistBase(Base):
@@ -91,6 +121,50 @@ class AssistBase(Base):
 
     def shown(self, widget, window):
         return widget.isVisibleTo(window)
+
+    def to_result(self, window, *parts, ask="", answer=ANSWER, focus=False, wait_summary=True, **reading):
+        """체크 → (프롬프트) → `보완하기` → 답 붙여 넣기 → `답 읽기` → 결과 단계(요약이 끝날 때까지). `parts` 를 주면 가짜 공급자의 `read` 가 그 제안들로 읽기 결과를 돌려준다(`reading` 은 `reading_of` 의 이름 인자)."""
+        if parts:
+            self.fake.script["read"] = lambda spec: {"reading": reading_of(*parts, **reading)}
+        card = self.turn_on(window)
+        if ask:
+            card.ask.setPlainText(ask)
+            self.settle(4)
+        card.run.click()
+        self.wait_phase(window, "copy")
+        card = self.card(window)
+        card.paste.setPlainText(answer)
+        self.settle(3)
+        if focus:
+            card.read_button.setFocus(Qt.OtherFocusReason)
+        card.read_button.click()
+        self.wait_phase(window, "result")
+        if wait_summary:
+            self.assertTrue(ui_offscreen.wait_until(self.app, lambda: self.summary_state(window) != "working", 10), "합친 글 요약이 끝나지 않았다")
+            self.settle(4)
+        return self.card(window)
+
+    def summary_state(self, window):
+        """결과 단계의 요약 상태(`None`·`working`·`ready`·`unknown`) — 결과 단계가 아니면 None."""
+        summary = (window.state.assist.view().get("result") or {}).get("summary")
+        return None if summary is None else summary.get("state")
+
+    def wait_applied(self, window):
+        """`이대로 사용` 이 끝나 편집기에 쓰이고 되돌릴 수 있는 상태가 될 때까지."""
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: window.state.assist.phase == "ready" and window.state.assist.has_snapshot(), 10), "적용되지 않았다")
+        self.settle(4)
+
+    def notice_texts(self, window):
+        card = self.card(window)
+        return [bar.text.plain_text() for bar in card.notice_box.findChildren(NoticeBar)] if card.notice_box.isVisibleTo(window) else []
+
+    def dialog_keys(self, window):
+        return {button.property("focus_key"): button for button in window.dialog.findChildren(QAbstractButton) if button.isVisibleTo(window.dialog) and button.property("focus_key")}
+
+    def wait_store(self, window):
+        ok = ui_offscreen.wait_until(self.app, lambda: not window.state.drafts.store_busy and window.state.drafts.store_pending is None, 10)
+        self.settle()
+        return ok
 
 
 @unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
@@ -223,7 +297,7 @@ class CopyPathTest(AssistBase):
         self.assertTrue(labels)
         for label in labels:
             self.assertFalse(label.openExternalLinks(), "요청서 글에는 링크로 여는 길이 없다")
-            self.assertFalse(label.textInteractionFlags() & Qt.LinksAccessibleByMouse)
+            self.assertNotIn("<a ", label.text().lower(), "요청서 글이 살아 있는 링크 태그로 읽히지 않는다")      # 서식 글 라벨의 기본 상호작용 값(`LinksAccessibleByMouse`)은 링크가 없는 글에는 아무 일도 하지 않는다 — 링크 태그가 없다는 것이 지킬 일이다
             if label.plain_text():
                 expected = html.escape(label.plain_text()).replace("\n", "<br>") if label.wordWrap() else label.plain_text()
                 self.assertIn(expected, label.text(), "요청서 글은 이스케이프되어 글자 그대로 보인다(서식·링크로 읽히지 않는다)")
@@ -322,6 +396,576 @@ class NamesAndTabTest(AssistBase):
         kinds = {button.property("focus_key"): button.property("kind") for button in self.card(window).root.findChildren(QAbstractButton) if button.property("focus_key")}
         self.assertTrue(kinds)
         self.assertEqual({key: kind for key, kind in kinds.items() if kind == "primary"}, {}, "화면의 주요 단추는 `전체 복사` 하나(test_ui_qt_drafts.MenuTest)")
+
+
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class ResultTest(AssistBase):
+    def test_the_result_folds_the_body_card_shows_the_two_columns_and_the_original_opens_and_closes_again(self):
+        window = self.drafted()
+        card = self.to_result(window)
+        ui = self.ui(window)
+        text = ui.editor.toPlainText()
+        self.assertTrue(self.shown(card.result_box, window))
+        self.assertFalse(self.shown(card.copy_box, window))
+        self.assertFalse(self.shown(ui.body_card, window), "좌우 비교가 원래 글을 보여 주므로 본문 카드는 접힌다")
+        self.assertTrue(self.shown(card.compare_box, window))
+        self.assertEqual((card.left_title.plain_text(), card.right_title.plain_text()), (T["assist_left_title"], T["assist_right_title"]))
+        self.assertIn(ADDED, self.texts(card.right_rows))
+        self.assertNotIn(ADDED, self.texts(card.left_rows), "더한 문단은 오른쪽에만 있다")
+        self.assertEqual(card.original_toggle.text(), T["assist_original_open"])
+        card.original_toggle.click()
+        self.settle(4)
+        self.assertTrue(self.shown(ui.body_card, window))
+        self.assertEqual(card.original_toggle.text(), T["assist_original_close"])
+        self.assertEqual(ui.editor.toPlainText(), text, "펼치고 접는 것은 글을 바꾸지 않는다")
+        card.original_toggle.click()
+        self.settle(4)
+        self.assertFalse(self.shown(ui.body_card, window))
+        self.assertEqual(self.calls("prepare", "read", "ask", "check_merged"), ["prepare", "read"], "펼침·접음은 아무 일도 시작하지 않는다")
+
+    def test_the_folded_body_stays_folded_when_the_screen_is_drawn_again(self):
+        window = self.drafted()
+        self.to_result(window)
+        window.resize(1300, 800)
+        self.settle(8)
+        ui = self.ui(window)
+        self.assertEqual(window.state.assist.phase, "result")
+        self.assertFalse(self.shown(ui.body_card, window), "창 크기가 바뀌어 화면을 다시 그려도 결과 단계의 본문 카드는 접힌 채다")
+        self.assertTrue(self.shown(self.card(window).result_box, window))
+        self.assertTrue(self.shown(self.card(window).compare_box, window))
+
+    def test_every_proposal_has_a_pick_box_with_its_verdict_word_and_a_blocked_one_is_off_with_its_reason(self):
+        window = self.drafted()
+        card = self.to_result(window, *three_parts(), counts_line="통과 1 · 확인 권장 1 · 막힘 1")
+        boxes = card._pick_boxes
+        self.assertEqual(sorted(boxes), [1, 2, 3])
+        self.assertEqual([boxes[number].isChecked() for number in (1, 2, 3)], [True, False, False], "통과는 처음부터 고르고 확인 권장은 직접 골라야 하며 막힌 제안은 고를 수 없다")
+        self.assertEqual([boxes[number].isEnabled() for number in (1, 2, 3)], [True, True, False])
+        texts = self.texts(card.result_items)
+        for word in ("통과", "확인 권장", "막힘", "이 제안은 쓸 수 없어요", "근거가 약해요", "확인이 필요해요", "첫째 제안 문단입니다.", "둘째 제안 문단입니다."):
+            self.assertIn(word, texts)
+        self.assertEqual(card.result_head.plain_text(), "통과 1 · 확인 권장 1 · 막힘 1")
+        for number, box in boxes.items():
+            self.assertEqual(box.property("focus_key"), f"assist-pick:{number}")
+            self.assertIn(T["assist_tag_proposal"].format(number=number), box.accessibleName())
+            self.assertTrue(box.accessibleName().startswith(T["assist_pick"] + " · "))
+        tones = {label.plain_text(): label.property("tone") for label in card.result_items.findChildren(UI.Label) if label.plain_text() in ("통과", "확인 권장", "막힘")}
+        self.assertEqual(tones, {"통과": "green", "확인 권장": "orange", "막힘": "red"}, "관문 결과는 낱말이 늘 함께 있고 색은 거들 뿐이다")
+
+    def test_ticking_boxes_redraws_only_the_card_and_measures_the_merged_text_again_once_per_change(self):
+        window = self.drafted()
+        card = self.to_result(window, *three_parts())
+        page, ui = window.screen_widget, self.ui(window)
+        editor, text = ui.editor, ui.editor.toPlainText()
+        box1, box2 = card._pick_boxes[1], card._pick_boxes[2]
+        self.assertTrue(card.use_button.isEnabled())
+        count = len(self.calls("summarize"))
+        box2.click()
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: len(self.calls("summarize")) == count + 1, 5), "고른 제안이 바뀌면 합친 글을 한 번 다시 잰다")
+        self.settle(4)
+        self.assertTrue(box2.isChecked())
+        self.assertIs(window.screen_widget, page, "화면 전체를 다시 그리지 않는다")
+        self.assertIs(self.ui(window), ui)
+        self.assertIs(self.ui(window).editor, editor)
+        self.assertIs(self.card(window)._pick_boxes[2], box2, "같은 상자가 그대로다(포커스·눌림이 그대로)")
+        self.assertIn("둘째 제안 문단입니다.", self.texts(card.right_rows))
+        box1.click()
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: len(self.calls("summarize")) == count + 2, 5))
+        self.settle(4)
+        self.assertNotIn("첫째 제안 문단입니다.", self.texts(card.right_rows))
+        box2.click()
+        self.settle(6)
+        self.assertEqual(len(self.calls("summarize")), count + 2, "고른 제안이 없으면 잴 글이 없다")
+        self.assertIsNone(self.summary_state(window))
+        self.assertFalse(card.use_button.isEnabled(), "고른 제안이 없으면 `이대로 사용` 은 꺼진다")
+        self.assertEqual(card.use_why.plain_text(), T["assist_use_none"])
+        self.assertTrue(self.shown(card.use_why, window))
+        self.assertFalse(self.shown(card.compare_box, window), "바뀐 곳이 없으면 비교를 그리지 않는다")
+        self.assertFalse(self.shown(card.summary_box, window))
+        self.assertEqual(self.calls("prepare", "read", "ask", "check_merged"), ["prepare", "read"])
+        self.assertEqual(editor.toPlainText(), text, "고르는 것은 편집기를 바꾸지 않는다")
+
+    def test_the_summary_shows_the_working_line_then_the_lines_and_the_failure_line_when_it_cannot_measure(self):
+        hold = threading.Event()
+        self.addCleanup(hold.set)
+        self.fake.holds["summarize"] = hold
+        window = self.drafted()
+        card = self.to_result(window, *three_parts(), wait_summary=False)
+        self.assertTrue(self.shown(card.summary_box, window))
+        self.assertEqual(self.texts(card.summary_box), {T["assist_checking"]}, "재는 동안은 그 말뿐이다")
+        self.fake.script["summarize"] = lambda spec: {"title": "이런 부분이 보완됐어요", "lines": [{"metric": 1, "text": "분량이 늘었어요.", "kind": "up"}, {"metric": 2, "text": "소제목이 생겼어요.", "kind": "up"}],
+                                                      "worse_title": "이런 부분은 나빠졌어요", "worse": [{"metric": 3, "text": "문장이 길어졌어요.", "kind": "down"}], "skipped": "비슷함은 재지 못했어요", "none": False}
+        hold.set()
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: self.summary_state(window) == "ready", 5))
+        self.settle(4)
+        self.assertEqual(self.texts(card.summary_box), {"이런 부분이 보완됐어요", "· 분량이 늘었어요.", "· 소제목이 생겼어요.", "이런 부분은 나빠졌어요", "· 문장이 길어졌어요.", "비슷함은 재지 못했어요"})
+        tones = {label.plain_text(): label.property("tone") for label in card.summary_box.findChildren(UI.Label)}
+        self.assertEqual((tones["이런 부분은 나빠졌어요"], tones["· 문장이 길어졌어요."]), ("orange", "orange"), "나빠진 곳은 낱말로 먼저 말하고 색은 거든다")
+        self.fake.errors["summarize"] = RuntimeError("잴 수 없음")
+        card._pick_boxes[2].click()
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: self.summary_state(window) == "unknown", 5))
+        self.settle(4)
+        self.assertEqual(self.texts(card.summary_box), {T["assist_check_failed"]}, "못 쟀으면 못 쟀다는 말뿐이다")
+        self.assertTrue(card.use_button.isEnabled(), "요약을 못 재도 `이대로 사용` 은 막지 않는다 — 합친 글 점검은 따로 한다")
+
+    def test_title_proposals_are_radio_rows_and_pressing_the_chosen_one_again_clears_the_choice(self):
+        window = self.drafted()
+        card = self.to_result(window, three_parts()[0], title_part(2))
+        rows = card._title_rows[2]
+        self.assertEqual(len(rows), 2)
+        self.assertNotIn(2, card._pick_boxes, "제목 제안에는 상자가 없고 후보 줄뿐이다")
+        names = ("제목 후보 가", "제목 후보 나")
+        for index, (row, mark) in enumerate(rows):
+            self.assertEqual(row.property("focus_key"), f"assist-title:2:{index}")
+            self.assertEqual(row.accessibleName(), f"{T['assist_tag_proposal'].format(number=2)} · {names[index]}")
+            self.assertEqual(mark.plain_text(), "○")
+            self.assertFalse(row.property("selected"))
+        self.assertFalse(self.shown(card.title_after, window), "아직 후보를 고르지 않았다")
+        QTest.keyClick(rows[1][0], Qt.Key_Space)
+        self.settle(4)
+        rows = card._title_rows[2]
+        self.assertEqual([mark.plain_text() for _row, mark in rows], ["○", "●"], "라디오 모양 — 하나만 고른다(색만으로 알리지 않는다)")
+        self.assertEqual([bool(row.property("selected")) for row, _mark in rows], [False, True])
+        self.assertEqual((rows[0][0].accessibleDescription(), rows[1][0].accessibleDescription()), ("", T["drf_pick_selected"]))
+        self.assertTrue(self.shown(card.title_after, window))
+        self.assertEqual(card.title_after.plain_text(), f"{T['assist_tag_new']} · 제목 후보 나")
+        QTest.keyClick(rows[0][0], Qt.Key_Return)
+        self.settle(4)
+        rows = card._title_rows[2]
+        self.assertEqual([mark.plain_text() for _row, mark in rows], ["●", "○"], "다른 후보를 고르면 옮겨 간다")
+        self.assertEqual(card.title_after.plain_text(), f"{T['assist_tag_new']} · 제목 후보 가")
+        QTest.keyClick(rows[0][0], Qt.Key_Space)
+        self.settle(4)
+        rows = card._title_rows[2]
+        self.assertEqual([mark.plain_text() for _row, mark in rows], ["○", "○"], "고른 후보를 다시 누르면 고르기를 푼다")
+        self.assertFalse(self.shown(card.title_after, window))
+        item = window.state.assist.view()["result"]["items"][1]
+        self.assertEqual((item["checked"], item["choice"]), (False, None))
+
+    def test_with_only_blocked_proposals_use_is_off_with_its_reason_and_extra_and_undo_stay(self):
+        window = self.drafted()
+        card = self.to_result(window, (make_piece(1, am.PIECE_LENGTH, "", ("셋째 제안 문단입니다.",)), make_item(1, "막힌 제안", verdict="block", selectable=False, blocked_text="이 제안은 쓸 수 없어요")))
+        self.assertIsNone(self.summary_state(window))
+        self.assertFalse(card.use_button.isEnabled())
+        self.assertTrue(self.shown(card.use_why, window))
+        self.assertEqual(card.use_why.plain_text(), T["assist_use_none"])
+        self.assertTrue(card.extra_button.isEnabled(), "막힌 제안만 있어도 `추가 보완` 과 `되돌리기`(결과 버리기)는 남는다")
+        self.assertTrue(card.result_undo.isEnabled())
+        self.assertFalse(self.shown(card.compare_box, window))
+        self.assertFalse(self.shown(card.summary_box, window))
+        card.use_button.click()
+        self.settle(3)
+        self.assertEqual(self.calls("check_merged"), [], "꺼진 단추는 아무것도 시작하지 않는다")
+
+    def test_html_in_the_answer_is_shown_as_characters(self):
+        window = self.drafted()
+        part = (make_piece(1, am.PIECE_LENGTH, "", ("첫째 제안 문단입니다.",)), make_item(1, "분량 채우기", short=(ATTACK,), reasons=(ATTACK + " 이유",), preview=(ATTACK,)))
+        card = self.to_result(window, part)
+        shown = [label for label in card.result_box.findChildren(QLabel) if html.escape(ATTACK) in label.text()]
+        self.assertGreaterEqual(len(shown), 3, "짧은 말·이유·미리 보기 줄이 모두 글자 그대로 보인다")
+        for label in card.result_box.findChildren(QLabel):
+            self.assertFalse(label.openExternalLinks(), "결과 화면의 글에는 링크로 여는 길이 없다")
+            for tag in ("<b>", "<a ", "<img"):
+                self.assertNotIn(tag, label.text().lower(), f"살아 있는 {tag} 태그가 있다: {label.text()[:60]}")
+        self.assertEqual(card.result_box.findChildren(QTextEdit), [], "서식 글을 읽는 칸(QTextEdit·QTextBrowser)은 결과 화면에 없다")
+        self.assertEqual(self.opened, [], "링크를 열지 않았다")
+
+    def test_every_stop_of_the_result_step_is_named_unique_and_in_the_tab_chain(self):
+        window = self.drafted()
+        card = self.to_result(window, *three_parts(), title_part(4))
+        ui = self.ui(window)
+        stops = ui.stops
+        self.assertEqual(len(stops), len({id(stop) for stop in stops}))
+        for stop in stops:
+            self.assertTrue(stop.accessibleName(), type(stop).__name__)
+        required = [card.original_toggle, card._pick_boxes[1], card._pick_boxes[2], card._pick_boxes[3], card._title_rows[4][0][0], card._title_rows[4][1][0], card.use_button, card.extra_button, card.result_undo]
+        positions = [stops.index(widget) for widget in required]
+        self.assertEqual(positions, sorted(positions), "읽는 순서 — 원래 글 펼치기 → 제안 줄 → `이대로 사용` → `추가 보완` → `되돌리기`")
+        self.assertLess(stops.index(ui.editor), positions[0])
+        self.assertLess(positions[-1], stops.index(ui.inspect_button))
+        keys = [widget.property("focus_key") for widget in card.root.findChildren(QWidget) if widget.property("focus_key") and widget.isVisibleTo(window)]
+        self.assertEqual(len(keys), len(set(keys)), "포커스 열쇠는 겹치지 않는다")
+        for widget in card.root.findChildren(QAbstractButton):
+            if widget.isVisibleTo(window):
+                self.assertTrue(widget.accessibleName(), widget.property("focus_key"))
+
+    def test_the_focus_goes_to_the_first_pick_box_when_the_result_opens_and_stays_on_a_ticked_box(self):
+        window = self.drafted()
+        self.activate(window)
+        self.assertTrue(window.isActiveWindow())
+        card = self.to_result(window, *three_parts(), focus=True)
+        box1, box2 = card._pick_boxes[1], card._pick_boxes[2]
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: QApplication.focusWidget() is box1, 3), "`답 읽기` 가 사라지면 포커스는 첫 상자로 간다(바로 `이대로 사용` 에 닿지 않게)")
+        box2.setFocus(Qt.OtherFocusReason)
+        QTest.keyClick(box2, Qt.Key_Space)
+        self.settle(6)
+        self.assertTrue(box2.isChecked())
+        self.assertIs(self.card(window)._pick_boxes[2], box2)
+        self.assertIs(QApplication.focusWidget(), box2, "고르는 동안 포커스가 그 상자에 남는다")
+
+
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class ApplyTest(AssistBase):
+    def test_use_writes_the_merged_text_into_the_editor_once_keeps_the_screen_and_shows_the_applied_row(self):
+        window = self.drafted()
+        card = self.to_result(window)
+        page, ui = window.screen_widget, self.ui(window)
+        editor, before, title_before = ui.editor, ui.editor.toPlainText(), ui.title.text()
+        card.use_button.click()
+        self.wait_applied(window)
+        self.assertEqual(self.calls("check_merged"), ["check_merged"], "합친 글 점검은 한 번")
+        after = editor.toPlainText()
+        self.assertNotEqual(after, before)
+        self.assertIn(ADDED, after)
+        self.assertEqual(after, window.state.drafts.body, "칸의 글이 컨트롤러의 글과 같다")
+        self.assertEqual(ui.title.text(), title_before)
+        self.assertIs(window.screen_widget, page, "화면 전체를 다시 그리지 않는다")
+        self.assertIs(self.ui(window).editor, editor)
+        status = window.state.drafts.editor_status()
+        self.assertEqual((ui.count.plain_text(), ui.edit.plain_text()), (status["count_text"], status["edit_text"]), "글자 수·고친 정도 줄이 따라간다")
+        card = self.card(window)
+        self.assertFalse(self.shown(card.result_box, window))
+        self.assertTrue(self.shown(ui.body_card, window), "적용하면 본문 카드가 다시 펼쳐진다")
+        self.assertTrue(self.shown(card.badge, window))
+        self.assertTrue(self.shown(card.undo_button, window))
+        self.assertEqual(self.notice_texts(window), [T["assist_applied"]])
+        self.assertNotEqual(window.state.assist.card_state, av.CARD_STALE, "코드로 쓴 글은 사용자가 친 글이 아니라 '낡음' 을 켜지 않는다")
+        self.assertEqual(self.calls("prepare", "read", "ask"), ["prepare", "read"], "적용은 AI 를 다시 부르지 않는다")
+
+    def test_after_the_apply_the_focus_goes_to_the_editor_when_it_was_in_the_card(self):
+        window = self.drafted()
+        self.activate(window)
+        self.assertTrue(window.isActiveWindow())
+        card = self.to_result(window)
+        card.use_button.setFocus(Qt.OtherFocusReason)
+        card.use_button.click()
+        self.wait_applied(window)
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: QApplication.focusWidget() is self.ui(window).editor, 3), "사라진 `이대로 사용` 자리에서 바뀐 글로 간다")
+
+    def test_a_changed_text_drops_the_result_and_writes_nothing(self):
+        window = self.drafted()
+        card = self.to_result(window)
+        ui = self.ui(window)
+        editor = self.edit_body(window, "\n\n내가 따로 쓴 문단이에요.")
+        mine = editor.toPlainText()
+        card.use_button.click()
+        self.settle(6)
+        self.assertEqual(self.calls("check_merged"), [], "낡은 결과는 점검도 하지 않는다")
+        self.assertEqual(editor.toPlainText(), mine)
+        self.assertNotIn(ADDED, window.state.drafts.body)
+        self.assertEqual(window.state.assist.phase, "ready")
+        self.assertIn(T["assist_stale"], self.notice_texts(window))
+        self.assertFalse(self.shown(self.card(window).result_box, window))
+        self.assertTrue(self.shown(ui.body_card, window))
+        self.assertFalse(window.state.assist.has_snapshot())
+
+    def test_a_refused_merge_check_shows_the_message_and_leaves_the_editor_alone_and_the_direct_edit_button_opens_the_folded_body(self):
+        text = "합친 글에 막힌 곳이 있어서 쓰지 않았어요."
+        self.fake.script["check_merged"] = lambda spec: {"ok": False, "message": {"code": "markup", "text": text, "actions": [{"key": "edit", "text": "직접 고치기"}], "where": None}}
+        window = self.drafted()
+        card = self.to_result(window)
+        ui = self.ui(window)
+        before = ui.editor.toPlainText()
+        card.use_button.click()
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: self.card(window).result_message.isVisibleTo(window), 10))
+        self.settle(4)
+        card = self.card(window)
+        self.assertEqual(card.result_message.plain_text(), text)
+        self.assertEqual([button.text() for button in card.result_message_buttons], ["직접 고치기"])
+        self.assertEqual(self.calls("check_merged"), ["check_merged"])
+        self.assertEqual(ui.editor.toPlainText(), before)
+        self.assertEqual(window.state.assist.phase, "result")
+        self.assertTrue(card.use_button.isEnabled())
+        self.assertFalse(self.shown(ui.body_card, window))
+        card.result_message_buttons[0].click()
+        self.settle(4)
+        self.assertTrue(self.shown(ui.body_card, window), "`직접 고치기` 가 아무 일도 안 하는 단추가 되지 않게 접힌 본문을 먼저 펼친다")
+        self.assertEqual(window.state.assist.phase, "result", "결과는 그대로다")
+        self.assertEqual(ui.editor.toPlainText(), before)
+
+    def test_cancelling_the_merge_check_returns_to_the_result_and_writes_nothing(self):
+        window = self.drafted()
+        card = self.to_result(window)
+        ui = self.ui(window)
+        before = ui.editor.toPlainText()
+        hold = threading.Event()
+        self.addCleanup(hold.set)
+        self.fake.holds["check_merged"] = hold
+        card.use_button.click()
+        self.wait_phase(window, "working")
+        card = self.card(window)
+        self.assertTrue(self.shown(card.working_box, window))
+        self.assertEqual(card.working_text.plain_text(), T["assist_applying"])
+        card.working_cancel.click()
+        self.wait_phase(window, "result")
+        card = self.card(window)
+        self.assertEqual(ui.editor.toPlainText(), before)
+        self.assertFalse(window.state.assist.has_snapshot())
+        self.assertTrue(self.shown(card.result_box, window))
+        self.assertTrue(card.use_button.isEnabled())
+
+    def test_a_title_proposal_changes_the_title_field_too_and_undo_restores_both(self):
+        window = self.drafted()
+        card = self.to_result(window, three_parts()[0], title_part(2))
+        ui = self.ui(window)
+        title_before, body_before = ui.title.text(), ui.editor.toPlainText()
+        QTest.keyClick(card._title_rows[2][1][0], Qt.Key_Space)
+        self.settle(4)
+        card.use_button.click()
+        self.wait_applied(window)
+        self.assertEqual((ui.title.text(), window.state.drafts.title), ("제목 후보 나", "제목 후보 나"))
+        self.assertIn("첫째 제안 문단입니다.", ui.editor.toPlainText())
+        self.card(window).undo_button.click()
+        self.settle(6)
+        self.assertEqual((ui.title.text(), ui.editor.toPlainText()), (title_before, body_before))
+        self.assertEqual((window.state.drafts.title, window.state.drafts.body), (title_before, body_before))
+        self.assertFalse(window.state.assist.has_snapshot())
+
+
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class ExtraAndUndoTest(AssistBase):
+    def test_extra_keeps_the_prompt_asks_for_nothing_by_itself_and_the_next_request_starts_from_the_confirmed_text(self):
+        window = self.drafted()
+        ask = "표를 더해 주세요"
+        card = self.to_result(window, ask=ask)
+        ui = self.ui(window)
+        before = ui.editor.toPlainText()
+        card.extra_button.click()
+        self.wait_phase(window, "ready")
+        card = self.card(window)
+        self.assertEqual(card.ask.toPlainText(), ask, "프롬프트 글이 남는다")
+        self.assertTrue(self.shown(card.run_box, window))
+        self.assertEqual(card.run.text(), self.fake.constants["label_extra"])
+        self.assertEqual(self.calls("prepare", "read", "ask", "check_merged"), ["prepare", "read"], "`추가 보완` 단추는 요청서를 만들지 않는다 — 다음 단추가 만든다")
+        self.assertEqual(ui.editor.toPlainText(), before, "편집기는 아직 안 바뀐다")
+        self.assertTrue(self.shown(ui.body_card, window))
+        card.run.click()
+        self.wait_phase(window, "copy")
+        spec = self.fake.last("prepare").spec
+        self.assertEqual((spec["ask"], spec["round"]), (ask, 2))
+        self.assertIn(ADDED, spec["snapshot"]["body"], "다음 요청서는 확정한 글에서 만든다")
+        self.assertNotIn(ADDED, ui.editor.toPlainText(), "편집기는 이 단추로도 바뀌지 않는다")
+
+    def test_extra_puts_the_focus_in_the_prompt_box_at_the_end_of_its_text(self):
+        window = self.drafted()
+        self.activate(window)
+        self.assertTrue(window.isActiveWindow())
+        ask = "표를 더해 주세요"
+        card = self.to_result(window, ask=ask)
+        card.extra_button.setFocus(Qt.OtherFocusReason)
+        card.extra_button.click()
+        self.wait_phase(window, "ready")
+        card = self.card(window)
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: QApplication.focusWidget() is card.ask, 3), "프롬프트 칸이 다시 열리면 포커스는 그 칸으로 간다")
+        self.assertEqual(card.ask.textCursor().position(), len(ask), "커서는 글 끝에 있어 바로 덧붙여 쓸 수 있다")
+
+    def test_after_the_last_round_extra_is_off_with_the_reason(self):
+        window = self.drafted()
+        card = self.to_result(window)
+        rounds = self.fake.constants["max_rounds"]
+        for _ in range(rounds - 1):
+            self.assertTrue(card.extra_button.isEnabled())
+            card.extra_button.click()
+            self.wait_phase(window, "ready")
+            card = self.card(window)
+            card.run.click()
+            self.wait_phase(window, "copy")
+            card = self.card(window)
+            card.paste.setPlainText(ANSWER)
+            self.settle(3)
+            card.read_button.click()
+            self.wait_phase(window, "result")
+            self.assertTrue(ui_offscreen.wait_until(self.app, lambda: self.summary_state(window) != "working", 10))
+            self.settle(4)
+            card = self.card(window)
+        self.assertFalse(card.extra_button.isEnabled())
+        self.assertTrue(self.shown(card.extra_why, window))
+        self.assertEqual(card.extra_why.plain_text(), SENTENCES["rounds_exhausted"]["text"])
+        self.assertTrue(card.result_undo.isEnabled())
+        self.assertEqual(self.calls("prepare"), ["prepare"] * rounds)
+
+    def test_undo_in_the_result_step_discards_the_result_and_the_applied_row_has_no_second_undo_button(self):
+        window = self.drafted()
+        card = self.to_result(window)
+        ui = self.ui(window)
+        before = ui.editor.toPlainText()
+        card.result_undo.click()
+        self.wait_phase(window, "ready")
+        card = self.card(window)
+        self.assertEqual(ui.editor.toPlainText(), before)
+        self.assertFalse(self.shown(card.result_box, window))
+        self.assertTrue(self.shown(card.run_box, window))
+        self.assertTrue(self.shown(ui.body_card, window))
+        self.assertEqual(self.calls("check_merged"), [])
+        self.assertFalse(self.shown(card.undo_button, window), "적용한 적이 없으면 글을 되돌리는 단추는 없다")
+        card.run.click()
+        self.wait_phase(window, "copy")
+        card = self.card(window)
+        card.paste.setPlainText(ANSWER)
+        self.settle(3)
+        card.read_button.click()
+        self.wait_phase(window, "result")
+        self.settle(4)
+        self.card(window).use_button.click()
+        self.wait_applied(window)
+        applied = ui.editor.toPlainText()
+        self.assertNotEqual(applied, before)
+        card = self.card(window)
+        card.run.click()
+        self.wait_phase(window, "copy")
+        card = self.card(window)
+        card.paste.setPlainText(ANSWER)
+        self.settle(3)
+        card.read_button.click()
+        self.wait_phase(window, "result")
+        self.settle(4)
+        card = self.card(window)
+        self.assertTrue(self.shown(card.badge, window), "`AI 반영함` 칩은 남는다")
+        self.assertFalse(self.shown(card.undo_button, window), "결과 단계에는 `되돌리기` 가 하나뿐이다(결과 버리기) — 같은 이름의 단추가 둘이면 어느 쪽이 글을 되돌리는지 헷갈린다")
+        self.assertTrue(self.shown(card.result_undo, window))
+        card.result_undo.click()
+        self.wait_phase(window, "ready")
+        card = self.card(window)
+        self.assertEqual(ui.editor.toPlainText(), applied, "결과를 버려도 이미 반영한 글은 그대로다")
+        self.assertTrue(self.shown(card.undo_button, window), "글을 되돌리는 단추는 결과를 버린 뒤에 다시 보인다")
+        card.undo_button.click()
+        self.settle(6)
+        self.assertEqual(ui.editor.toPlainText(), before)
+
+    def test_undo_after_an_apply_restores_the_text_at_once_when_nothing_was_typed_after(self):
+        window = self.drafted()
+        card = self.to_result(window)
+        ui = self.ui(window)
+        before = ui.editor.toPlainText()
+        card.use_button.click()
+        self.wait_applied(window)
+        self.card(window).undo_button.click()
+        self.settle(6)
+        card = self.card(window)
+        self.assertFalse(window.dialog.is_open, "손으로 더 고치지 않았으면 묻지 않는다")
+        self.assertEqual((ui.editor.toPlainText(), window.state.drafts.body), (before, before))
+        self.assertFalse(window.state.assist.has_snapshot())
+        self.assertFalse(self.shown(card.undo_button, window))
+        self.assertFalse(self.shown(card.badge, window))
+        self.assertEqual(self.notice_texts(window), [T["assist_undone"]])
+        self.assertIs(self.ui(window).editor, ui.editor)
+
+    def test_undo_after_hand_edits_asks_first_stay_keeps_them_and_undo_restores_the_text_before_the_apply(self):
+        window = self.drafted()
+        card = self.to_result(window)
+        ui = self.ui(window)
+        before = ui.editor.toPlainText()
+        card.use_button.click()
+        self.wait_applied(window)
+        editor = self.edit_body(window, "\n\n내가 더 쓴 문단이에요.")
+        mine = editor.toPlainText()
+        self.card(window).undo_button.click()
+        self.settle(4)
+        self.assertTrue(window.dialog.is_open)
+        keys = self.dialog_keys(window)
+        self.assertEqual(sorted(keys), ["dialog-stay", "dialog-undo"])
+        self.assertIs(window.dialog_default, keys["dialog-stay"], "처음 포커스는 `계속 쓰기`")
+        self.assertIn(T["assist_undo_confirm_body"], self.texts(window.dialog))
+        self.assertEqual(editor.toPlainText(), mine, "묻는 동안 글은 그대로다")
+        keys["dialog-stay"].click()
+        self.settle(3)
+        self.assertEqual((window.dialog.is_open, editor.toPlainText(), window.state.assist.has_snapshot()), (False, mine, True))
+        self.card(window).undo_button.click()
+        self.settle(3)
+        self.assertTrue(window.dialog.is_open)
+        QTest.keyClick(window, Qt.Key_Escape)
+        self.settle(3)
+        self.assertEqual((window.dialog.is_open, editor.toPlainText(), window.state.assist.has_snapshot()), (False, mine, True), "닫아도 아무것도 안 바뀐다")
+        self.card(window).undo_button.click()
+        self.settle(3)
+        self.dialog_keys(window)["dialog-undo"].click()
+        self.settle(6)
+        self.assertEqual((editor.toPlainText(), window.state.drafts.body), (before, before), "고른 뒤에는 AI 를 반영하기 전 글로 간다")
+        self.assertFalse(window.state.assist.has_snapshot())
+
+
+@unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
+class SaveAndLeaveTest(AssistBase):
+    def applied(self):
+        fake = qs.provider()
+        window = self.drafted(drafts_provider=fake)
+        card = self.to_result(window)
+        card.use_button.click()
+        self.wait_applied(window)
+        return window, fake
+
+    def ends_with_sentence(self, window):
+        sentence = SENTENCES["save_confirm"]["text"]
+        return any(text.endswith(sentence) for text in self.texts(window.dialog))
+
+    def test_saving_after_an_apply_asks_first_stay_does_not_save_and_save_saves_and_removes_the_undo(self):
+        window, fake = self.applied()
+        ui = self.ui(window)
+        self.button(window, "act:save").click()
+        self.settle(4)
+        self.assertTrue(window.dialog.is_open)
+        keys = self.dialog_keys(window)
+        self.assertEqual(sorted(keys), ["dialog-save", "dialog-stay"])
+        self.assertIs(window.dialog_default, keys["dialog-save"], "처음 포커스는 `저장`")
+        self.assertIn(SENTENCES["save_confirm"]["text"], self.texts(window.dialog), "본문은 문장 그대로다")
+        self.assertEqual(len(fake.save_calls), 0, "묻는 동안은 저장하지 않는다")
+        keys["dialog-stay"].click()
+        self.settle(4)
+        self.assertEqual((window.dialog.is_open, len(fake.save_calls), window.state.assist.has_snapshot()), (False, 0, True))
+        self.button(window, "act:save").click()
+        self.settle(4)
+        self.dialog_keys(window)["dialog-save"].click()
+        self.assertTrue(self.wait_store(window))
+        self.assertEqual(len(fake.save_calls), 1)
+        card = self.card(window)
+        self.assertFalse(window.state.assist.has_snapshot(), "저장하면 되돌릴 수 없다")
+        self.assertFalse(self.shown(card.undo_button, window))
+        self.assertTrue(self.shown(card.badge, window), "`AI 반영함` 칩은 세션이 끝날 때까지 남는다")
+        self.edit_body(window)
+        self.button(window, "act:save").click()
+        self.assertTrue(self.wait_store(window))
+        self.assertEqual((len(fake.save_calls), window.dialog.is_open), (2, False), "되돌릴 것이 없으면 묻지 않는다")
+        self.assertIs(self.ui(window), ui)
+
+    def test_ctrl_s_asks_the_same_question(self):
+        window, fake = self.applied()
+        self.activate(window)
+        QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier)
+        self.settle(4)
+        self.assertTrue(window.dialog.is_open)
+        self.assertEqual(sorted(self.dialog_keys(window)), ["dialog-save", "dialog-stay"])
+        self.assertEqual(len(fake.save_calls), 0)
+        QTest.keyClick(window, Qt.Key_Escape)
+        self.settle(3)
+        self.assertEqual((window.dialog.is_open, len(fake.save_calls), window.state.assist.has_snapshot()), (False, 0, True))
+
+    def test_the_leave_and_close_dialogs_end_with_the_save_confirm_sentence_while_an_undo_exists(self):
+        window, fake = self.applied()
+        window.go("topics")
+        self.settle(4)
+        self.assertTrue(window.dialog.is_open)
+        self.assertTrue(self.ends_with_sentence(window), self.texts(window.dialog))
+        self.assertEqual(sorted(self.dialog_keys(window)), ["dialog-discard", "dialog-save", "dialog-stay"], "단추·흐름은 그대로다")
+        self.dialog_keys(window)["dialog-stay"].click()
+        self.settle(3)
+        self.assertEqual(window.state.page, "drafts")
+        self.assertFalse(window.close())
+        self.settle(3)
+        self.assertTrue(window.dialog.is_open)
+        self.assertTrue(self.ends_with_sentence(window), self.texts(window.dialog))
+        self.assertEqual(sorted(self.dialog_keys(window)), ["dialog-discard", "dialog-save", "dialog-stay"])
+        self.dialog_keys(window)["dialog-stay"].click()
+        self.settle(3)
+        self.assertEqual(len(fake.save_calls), 0)
+
+    def test_the_leave_dialog_is_unchanged_when_only_the_user_edited_the_text(self):
+        window = self.drafted(drafts_provider=qs.provider())
+        self.edit_body(window)
+        window.go("topics")
+        self.settle(4)
+        self.assertTrue(window.dialog.is_open)
+        self.assertFalse(self.ends_with_sentence(window), "AI 를 반영한 적이 없으면 문장은 없다")
+        self.assertEqual(sorted(self.dialog_keys(window)), ["dialog-discard", "dialog-save", "dialog-stay"])
 
 
 if __name__ == "__main__":
