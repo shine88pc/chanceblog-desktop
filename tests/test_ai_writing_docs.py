@@ -113,7 +113,7 @@ STALE_SENTENCES = (
     (("AI-1a", "AI-1b", "AI-1c"), "docs/ARCHITECTURE.md", "상태: 설계 확정, 구현 전", "ARCHITECTURE 7절 다섯째 용도 상태"),
     (("AI-1b",), "docs/ARCHITECTURE.md", "이 설명은 계획이다", "ARCHITECTURE 7절 assist 문장"),
     # D-1102 ⑥·D-1108 ⑤ 의 옛 문장은 확정 행의 결정 칸이라 글자를 고치지 않는다 — 같은 행의 상태 칸이 덮는지는 아래 COVERED_DECISION_SENTENCES 가 본다(표에서 뺀 것이 아니라 더 엄격한 시험으로 옮겼다)
-    # D-1103 ④ 의 '(구현 전 — 표시 기록은 계획)' 도 확정 행의 결정 칸이라 글자를 고치지 않는다 — 화면 글자(AI-1c)가 생긴 뒤에는 같은 행의 상태 칸이 덮는지를 아래 COVERED_DECISION_SENTENCES 가 본다(표에서 뺀 것이 아니라 더 엄격한 시험으로 옮겼다 — 의도적 갱신, 결정 D-1130 ⑥)
+    # D-1103 ④ 의 '(구현 전 — 표시 기록은 계획)' 도 확정 행의 결정 칸이라 글자를 고치지 않는다 — 화면 글자(AI-1c)가 생긴 뒤에는 같은 행의 상태 칸이 덮는지를 아래 COVERED_DECISION_SENTENCES 가 본다(표에서 뺀 것이 아니라 더 엄격한 시험으로 옮겼다 — 의도적 갱신, 결정 D-1130 ⑥; 문서 전체를 보던 범위는 `test_a_covered_old_sentence_stays_only_in_its_confirmed_row_and_in_the_row_that_covers_it` 가 되살렸다 — WIP 12)
     (("AI-1c",), "docs/PLATFORM_POLICY.md", "구현 전이라 표시 기록은 계획이다", "PLATFORM_POLICY 고지 문장"),
     (("AI-1b",), "docs/SECURITY.md", "요청서는 구현 전", "SECURITY 참고 글 보관함 줄"),
     (("AI-1c",), "docs/UI_POST_FLOW.md", "'AI 글쓰기 길'(D-1100–D-1109, 구현 전)", "UI_POST_FLOW AI 없이 동작 줄"),
@@ -1169,6 +1169,17 @@ class StaleStatusSentencesTest(unittest.TestCase):
                     self.assertIn(covering, status, f"{place}: {', '.join(done)} 가 만들어졌는데({', '.join(LANE_EVIDENCE[lane] for lane in done)}) 상태 칸에 '{covering}' 이 없다 — 낡은 문장 '{sentence}' 을 같은 행의 상태 칸이 덮어야 한다")
                 else:
                     self.assertNotIn(covering, status, f"{place}: 갈래 {list(lanes)} 가 아직인데 상태 칸이 벌써 '{covering}' 이라고 말한다")
+
+    def test_a_covered_old_sentence_stays_only_in_its_confirmed_row_and_in_the_row_that_covers_it(self):
+        """WIP 12 · 독립 검증 Q 의 지적(F5·변이 D07) — 옛 문장을 `STALE_SENTENCES`(문서 **전체**에서 찾는다)에서 `COVERED_DECISION_SENTENCES`(확정 행 한 칸만 본다)로 옮기면(결정 D-1130 ⑥) 지킴 범위가 줄어든다:
+        표 머리 규칙 옆 같은 다른 자리에 옛 문장이 되살아나도 아무 시험도 못 잡았다. 범위를 되살린다 — 옛 문장이 든 줄은 **확정 행**과 그것을 덮는 새 결정의 행(덮는 말이 가리키는 `D-…`)뿐이어야 한다(덮는 행은 무엇을 덮는지 보이려고 옛 문장을 따옴표로 되풀이한다)."""
+        lines = read("docs/DECISIONS.md").splitlines()
+        for lanes, number, mark, sentence, covering in COVERED_DECISION_SENTENCES:
+            allowed = {number, re.search(r"D-\d+", covering).group(0)}
+            with self.subTest(row=number, mark=mark):
+                rows = {(re.match(r"\| (D-\d+) \|", line) or [None, None])[1] for line in lines if sentence in line}
+                self.assertTrue(rows, f"{number} {mark}: 옛 문장 '{sentence}' 이 문서 어디에도 없다 — 확정 행의 결정 칸은 글자를 고치지 않는다")
+                self.assertTrue(rows <= allowed, f"docs/DECISIONS.md: {number} {mark} 의 옛 문장 '{sentence}' 이 확정 행·덮는 행({sorted(allowed)}) 밖의 {sorted(item or '표 밖의 줄' for item in rows - allowed)} 에도 있다 — 되살아난 낡은 말이다")
 
     def test_the_fifth_use_status_clause_exists_in_the_architecture_bullet(self):
         assist = section(read("docs/ARCHITECTURE.md"), ASSIST_HEADING)

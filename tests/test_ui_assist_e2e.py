@@ -614,6 +614,7 @@ class PostRig:
         factory = lambda data_dir=None: self.ctx  # noqa: E731
         self.posts_provider = posts_adapter.ServicePostsProvider(context_factory=factory)
         self.runner = jobs.JobRunner()
+        test.addCleanup(self.runner.join_all, 30)                                   # 먼저 등록 = 나중에 돈다(후입선출) — 취소(`cancel_all`) 뒤 작업이 정말 끝난 다음에야 임시 폴더를 지운다(WIP 12·독립 검증 Q F2)
         test.addCleanup(self.runner.cancel_all)
         self.title, self.body = title, RIG.short
         self.project_id = self.posts_provider.import_post(posts.ImportRequest("markdown", self.title, self.body), SAFE, NEVER).detail.project_id

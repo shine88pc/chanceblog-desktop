@@ -755,6 +755,22 @@ class PrefsTest(unittest.TestCase):
                 self.assertTrue(0 <= where["start"] < where["end"] <= len(text))
                 self.assertNotIn(KEY_SHAPED, json.dumps(out["problem"], ensure_ascii=False), "걸린 값은 문장에 되풀이하지 않는다")
 
+    def test_the_prompt_check_knows_the_folders_of_this_pc_from_the_settings_like_the_request_check_does(self):
+        """독립 검증 Q 의 변이 Q86(WIP 12) — 프롬프트 점검(`sync_ask`)도 요청서를 만들 때처럼 **이 PC 의 폴더 목록**(`ctx.local_paths()`)을 `check_ask` 에 건넨다: 글자 모양(`C:\\Users\\…`)으로는 못 알아보는 설정 폴더가 프롬프트에 있어도 걸리고 저장되지 않는다."""
+        setup, provider = plain_ask_prefs_ctx(self)
+        folder = "D:" + chr(92) + "blogrepo" + chr(92) + "data"                    # 설정에 적힌 이 PC 의 폴더 — 글자 모양만으로는 못 알아본다
+        text = "저장은 " + folder + " 에 해 주세요"
+        self.assertEqual(list(req.check_ask(text, local_paths=())), [], "(전제) 폴더 목록을 건네지 않으면 이 글은 걸리지 않는다")
+        provider.sync_ask("먼저 저장된 부탁", SAFE, NEVER)
+        with mock.patch.object(setup.ctx, "local_paths", return_value=(folder,)) as listed:
+            out = provider.sync_ask(text, SAFE, NEVER)
+        listed.assert_called_once_with()
+        self.assertEqual(out["text"], text)
+        self.assertEqual(out["problem"]["code"], messages.PRECHECK_BLOCKED)
+        self.assertEqual(out["problem"]["where"]["kind"], "user_ask")
+        self.assertEqual(provider.load_prefs(SAFE, NEVER)["ask"], "먼저 저장된 부탁", "걸린 프롬프트는 저장하지 않는다")
+        self.assertNotIn(folder, json.dumps(out["problem"], ensure_ascii=False), "걸린 값은 문장에 되풀이하지 않는다")
+
     def test_a_refusal_at_the_save_step_blocks_with_the_sentence_of_its_kind_whatever_the_kind_strings_are(self):
         """점검을 지난 프롬프트가 저장 단계에서 거절되는 경우(점검과 저장의 판정이 갈릴 때) — 저장 쪽 거절 종류마다 화면 문장이 정해진 대로 나오고 저장은 되지 않는다.
         옮김표(`_REFUSE_KIND`)의 키는 서비스 상수라서 종류 글자 값에는 기대지 않는다(WIP 10: 서비스 안전 시험이 글자 `secret` 을 서비스 코드의 문자열에 허락하지 않아 `REFUSE_SECRET` 의 값을 바꿨다) — 네 종류가 빠짐없이·서로 다른 글자로 옮겨지는지도 못박는다."""

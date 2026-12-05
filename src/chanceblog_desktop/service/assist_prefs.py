@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..security import scan, shape
+from . import own_posts
 from .context import keep_bad_copy, write_json
 
 FILE_NAME = "assist_prefs.json"
@@ -85,12 +86,13 @@ def _loaded(path):
     try:
         if not path.exists():
             return DEFAULTS, "missing"
-        if path.stat().st_size > MAX_FILE_BYTES:                             # 큰 파일은 열지도 않는다(서비스 안전 시험은 내장 `open` 을 두 곳에만 허락한다 — 크기를 먼저 보고 통째로 읽는다)
+        info = path.stat()
+        if info.st_size > MAX_FILE_BYTES:                                   # 큰 파일은 열지도 않는다
             return DEFAULTS, "unreadable"
-        raw = path.read_bytes()
     except OSError:
         return DEFAULTS, "unreadable"
-    if len(raw) > MAX_FILE_BYTES:                                           # 크기를 본 뒤 읽는 사이에 커진 파일
+    raw, reason = own_posts._read_prefix(path, MAX_FILE_BYTES + 1, info)    # 서비스 안전 시험이 허락한 읽기 길 — 읽기 전용으로 한도 + 1 바이트까지만 읽고 검사 때와 같은 일반 파일인지 본다(크기를 본 뒤 커져도 메모리 상한이 지켜진다)
+    if reason is not None or len(raw) > MAX_FILE_BYTES:                     # 못 열었거나 다른 파일로 바뀜, 또는 한도 + 1 바이트까지 있다(크기를 본 뒤 커진 파일)
         return DEFAULTS, "unreadable"
     try:
         data = json.loads(raw.decode("utf-8"))

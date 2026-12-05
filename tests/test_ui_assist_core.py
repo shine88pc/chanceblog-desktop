@@ -1056,6 +1056,28 @@ class UncheckTest(unittest.TestCase):
         self.assertEqual(bench.editor(), original)
         self.assertEqual(bench.board.step(), "off")
 
+    def test_uncheck_drops_a_selection_that_more_confirmed_but_the_editor_never_got(self):
+        """독립 검증 Q 의 변이 Q08(WIP 12) — `추가 보완` 은 고른 제안을 다음 요청서의 바탕 글(`session.candidate`)에 확정하지만 편집기는 안 바꾼다. 체크를 끄면 그 확정은 버려져 바탕이 다시 편집기 글이 된다 —
+        버리지 않으면 편집기에 넣은 적 없는 AI 글이 켠 뒤 첫 요청서의 바탕이 된다."""
+        for world in ("copy", "direct"):
+            with self.subTest(world=world):
+                bench = Bench(available=(world == "direct"))
+                original = bench.editor()
+                bench.to_result()
+                self.assertEqual(bench.board.more()["status"], "ready")
+                self.assertIn(ADDED, bench.board.session.candidate[1], "(전제) 확정한 글에는 AI 문단이 들어 있다")
+                self.assertEqual(bench.editor(), original, "(전제) 편집기에는 아직 없다")
+                self.assertEqual(bench.board.set_on(False)["status"], "off")
+                self.assertEqual(bench.board.session.candidate, original, "해제하면 확정하지 않은 선택은 버리고 바탕 글은 편집기 글로 돌아간다")
+                self.assertEqual(bench.editor(), original, "해제는 글을 한 글자도 안 바꾼다")
+                bench.settle()
+                self.assertEqual(bench.board.set_on(True)["status"], "on")
+                self.assertEqual(bench.board.run()["status"], "started")
+                bench.settle()
+                body = bench.fake.last("prepare").spec["snapshot"]["body"]
+                self.assertEqual(body, original[1], "해제했다 켠 뒤의 요청서는 편집기 글에서 만든다")
+                self.assertNotIn(ADDED, body)
+
     def test_uncheck_drops_late_result(self):
         for world in ("copy", "direct"):
             with self.subTest(world=world):

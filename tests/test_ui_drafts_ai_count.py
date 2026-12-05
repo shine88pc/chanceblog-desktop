@@ -12,6 +12,7 @@
 알려진 한계(저장 형식을 바꾸지 않는다): 이 기억은 화면을 연 동안만 있다 — 저장했다가 다시 열면 AI 문단도 고친 양에 센다. 문단 규칙이라 AI 문단의 한 낱말만 고쳐도 그 문단 전체를 센다.
 """
 import sys
+import threading
 import unittest
 from pathlib import Path
 
@@ -104,6 +105,15 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(changed(GENERATED, title="내가 직접 쓴 제목이에요", ai=marks), len("내가 직접 쓴 제목이에요"), "사람이 쓴 제목은 센다")
         self.assertEqual(changed(GENERATED, title=TITLES[1], ai=marks), 0, "다른 제목 후보를 고르는 것은 원래 세지 않는다")
 
+    def test_a_title_candidate_with_stray_whitespace_still_matches_the_folded_title(self):
+        """독립 검증 Q 의 변이 Q57(WIP 12) — 만든 제목 후보도 지금 제목처럼 공백을 접어서 견준다(`줄바꿈·공백만 다른 것은 고친 것이 아니다`): 후보에 겹친 공백·탭·줄바꿈·앞뒤 공백이 있어도 그 제목을 그대로 두면 고친 것이 아니다."""
+        messy = ("  제목   후보\t하나 ", "제목\n후보 둘", "제목 후보  셋")
+        other = "전혀 다른 제목을 길게 적었어요"
+        for chosen in ("제목 후보 하나", "제목 후보 둘", "제목 후보 셋", "  제목  후보  둘 ", "제목\t후보\t셋"):
+            with self.subTest(title=chosen):
+                self.assertEqual(rules.changed_chars(messy[0], messy, chosen, GENERATED, GENERATED), 0)
+        self.assertEqual(rules.changed_chars(messy[0], messy, other, GENERATED, GENERATED), len(other), "(대조) 후보에 없는 제목은 그대로 센다 — 이 시험이 아무것도 안 세는 빈 시험이 아니다")
+
     def test_the_same_paragraph_twice_is_counted_by_number_wherever_the_ai_put_it(self):
         twin = "둘째 문단이에요 둘."
         first, second, third = GENERATED.split("\n\n")
@@ -176,12 +186,25 @@ class ControllerTest(unittest.TestCase):
                 self.assertEqual((controller.title, controller.body), ("새 제목", "새 본문"))
                 self.assertEqual((controller.ai_marks, controller.ai_trail), (marks, trail), "거부했으면 기억도 그대로다")
         again = self.controller()
-        again.start_make()                                            # 다시 만드는 동안(locked)에는 쓰지 않는다
-        self.assertTrue(again.locked)
-        before = (again.title, again.body, again.ai_marks, list(again.ai_trail))
-        self.assertFalse(again.assist_write("제목", "본문"))
-        self.assertEqual((again.title, again.body, again.ai_marks, again.ai_trail), before)
-        again.runner.join_all(30)
+        release, real_make = threading.Event(), again.provider.make_draft
+
+        def held(request, progress, cancelled):
+            """만들기를 시험이 문을 열어 줄 때까지 붙잡는다(WIP 12·독립 검증 S F-S5) — 가짜 공급자는 바로 끝나서, 붙잡지 않으면 `locked` 를 보기 전에 만들기가 끝나 시간 경쟁으로 빨강이 났다."""
+            if not release.wait(30):
+                raise AssertionError("시험이 문을 열어 주지 않았다")
+            return real_make(request, progress, cancelled)
+
+        again.provider.make_draft = held
+        try:
+            status, _job = again.start_make()                         # 다시 만드는 동안(locked)에는 쓰지 않는다
+            self.assertEqual(status, "started")
+            self.assertTrue(again.locked)
+            before = (again.title, again.body, again.ai_marks, list(again.ai_trail))
+            self.assertFalse(again.assist_write("제목", "본문"))
+            self.assertEqual((again.title, again.body, again.ai_marks, again.ai_trail), before)
+        finally:
+            release.set()
+            again.runner.join_all(30)
 
     def test_ai_paragraphs_do_not_make_the_nearly_unchanged_notice_go_away(self):
         controller = self.controller()
