@@ -14,6 +14,8 @@ from . import board_view as bv
 from . import channel_names
 from . import diagnostics as dg
 from . import settings_view as sv
+from .assist_fake import FakeAssistProvider
+from .assist_view import AssistBoard, DraftHost, PostHost
 from .backup_view import BackupController
 from .blogger_fake import FakeBloggerProvider
 from .blogger_view import BloggerController
@@ -145,7 +147,7 @@ def trend_vm(topic):
 
 
 class AppState:
-    def __init__(self, provider=None, *, runner=None, connections=None, version=None, blogs=None, seeds=None, candidates=None, drafts=None, backups=None, photos=None, ocr=None, posts=None, pages=None, blogger=None):
+    def __init__(self, provider=None, *, runner=None, connections=None, version=None, blogs=None, seeds=None, candidates=None, drafts=None, backups=None, photos=None, ocr=None, posts=None, pages=None, blogger=None, assist=None):
         self.provider = provider or FakeHomeProvider()
         self.runner = runner or JobRunner()
         self.version = version                                       # 앱이 이미 읽어 둔 버전(`VersionInfo`) — 설정 화면의 '정보' 묶음이 보인다. 이 순수 상태는 파일을 읽지 않는다(못 받으면 '개발 버전')
@@ -236,24 +238,31 @@ class AppState:
         self.ocr = OcrBoard(self.drafts.photos, reader) if reader is not None else None
         self.ocr_panel = OcrPanel(self.ocr) if self.ocr is not None else None
 
+        # AI 글쓰기 길(AI-1c) — 초안 화면의 점검표 카드·`AI 자동 보완` 체크·`보완하기` 를 이끄는 보드. 공급자는 **주입값 → 홈 공급자의 짝(`assist_provider()`) → 가짜** 순서로 정한다(진짜 앱은 짝이 있어 가짜가 보이지 않는다 — 시험이 지킨다).
+        # 짝을 만드는 것만으로는 아무것도 읽지 않고(파일·접속·AI 0) 요청서를 만들거나 AI 를 부르는 일은 `보완하기`·`추가 보완` 단추를 눌렀을 때뿐이다
+        paired_assist = getattr(self.provider, "assist_provider", None)
+        self.assist_provider = assist if assist is not None else (paired_assist() if paired_assist else FakeAssistProvider())
+        self.assist = AssistBoard(self.assist_provider, self.runner, hosts={"draft": DraftHost(self.drafts), "post": PostHost(self.posts)})
+
     # ---- 메뉴 ----
     def leave_guard(self, key):
         """초안 작성 화면에서 다른 메뉴로 가려 할 때 고친 내용이 사라지면 확인창의 글(없으면 None) — 화면 틀이 `nav` 보다 먼저 부른다.
         글 검토에서 글을 고치던 중이고 고친 곳이 저장되지 않았으면 그 세 갈래 확인창이다(POSTEDIT, D-1060)."""
         if self.page == "posts" and key != "posts" and key in {item[0] for item in NAV}:
-            dialog = self.posts.edit_leave_dialog("leave")
+            dialog = self.assist.annotate_leave(self.posts.edit_leave_dialog("leave"))         # 되돌릴 AI 반영이 있으면 본문 끝에 한 줄(AI-1c — 단추·흐름은 그대로)
             if dialog is not None:
                 return dialog
         if self.page == "drafts" and key != "drafts" and key in {item[0] for item in NAV}:
-            return self.drafts.leave_dialog("leave")
+            return self.assist.annotate_leave(self.drafts.leave_dialog("leave"))                  # 되돌릴 AI 반영이 있으면 본문 끝에 한 줄(AI-1c — 단추·흐름은 그대로)
         return None
 
     def close_guard(self):
         """앱을 닫을 때 초안의 고친 내용이나 블로그 관리·Seed 관리의 저장하지 않은 입력이 사라지면 확인창의 글(없으면 None) — 초안이 먼저, 이어서 블로그 관리, 마지막이 Seed 관리다(F025, D-535).
         앞의 확인을 넘기면 셸이 남은 입력을 같은 차례로 이어서 묻는다(`_close_next`). 화면 이동(`leave_guard`)은 초안과 저장하지 않은 고친 글(글 고치기)만 묻는다 — 블로그·Seed 입력은 컨트롤러에 남아 이동에 사라지지 않는다."""
         dialog = self.drafts.leave_dialog("close")
-        if dialog is None:
-            dialog = self.blogs.close_dialog()
+        if dialog is not None:
+            return self.assist.annotate_leave(dialog)                                         # 되돌릴 AI 반영이 있으면 본문 끝에 한 줄(AI-1c)
+        dialog = self.blogs.close_dialog()
         return dialog if dialog is not None else self.seeds.close_dialog()
 
     def save_blocked(self):
@@ -296,10 +305,12 @@ class AppState:
             if self.drafts.has_unsaved() and not force:
                 return False
             self.drafts.leave()
+            self.assist.leave()                                      # 보완 세션·점검표는 글과 함께 버린다(도는 일은 끊는다 — AI-1c)
         if self.page == "posts":
             if self.posts.edit_dirty and not force:
                 return False                                         # 고치던 글이 저장되지 않았다 — 묻는 것은 화면 틀(`leave_guard`)의 몫이고, 묻지 않고 부르는 길이 있어도 고친 글은 사라지지 않는다(POSTEDIT, D-1065)
             nav_root.park_post(self)                                 # 글 검토를 떠난다 — 열려 있던 글은 따로 두고 상세는 닫는다(돌아오면 목록부터 보이고 목록 위 한 줄로 이어서 본다, NAV D-1050)
+            self.assist.leave()                                      # 보완 세션·점검표는 고치던 글과 함께 버린다(도는 일은 끊는다 — AI-1c). 따로 두기 **뒤**에 둔다 — 고친 곳 확인 → 따로 두기, 두 줄의 차례는 `test_ui_posts_nav_core` 가 못박는다
         self.page = key
         self.drawer_id = None
         self.seeds.close_drawer()                                    # Seed 서랍은 다른 화면으로 가면 닫는다(고친 값·새로 쓰던 값은 지우지 않는다)
@@ -319,7 +330,8 @@ class AppState:
         고치던 글은 어느 길로 떠나도 사라지므로 두 질문이 같은 세 갈래 확인창이고, 한 번의 누름에는 둘 중 하나만 묻는다(`go` 는 `leave_guard` 가 없을 때만 이것을 본다 — POSTEDIT)."""
         if self.nav_kind(key) != "same":
             return None
-        return nav_root.root_dialog(self, key)
+        dialog = nav_root.root_dialog(self, key)
+        return self.assist.annotate_leave(dialog) if key in ("drafts", "posts") else dialog          # 되돌릴 AI 반영이 있으면 본문 끝에 한 줄(AI-1c — 글 고치기의 세 갈래 확인창도 같다)
 
     def to_root(self, key=None, force=False):
         """지금 보는 메뉴의 첫 화면으로 간다 → 갔으면 True. 가면 사라지는 입력이 있는데 `force`(확인창에서 `저장 안 하고 나가기` 를 눌렀거나 방금 저장했다)가 아니면 가지 않는다(False) — 그리고 `force` 로 가면 눈앞의 서랍·폼·초안의 입력은 버려진다.

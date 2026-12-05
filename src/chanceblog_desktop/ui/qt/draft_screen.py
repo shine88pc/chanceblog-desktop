@@ -14,6 +14,7 @@ from ..core import draft_rules as rules
 from ..core import tokens as K
 from ..core.text import T
 from . import components as UI
+from .assist_parts import AssistCard
 from .bars import ActionBar
 from .blog_parts import NoticeBar
 from .candidate_parts import CardChip
@@ -25,7 +26,7 @@ class DraftsUi:
     """한 번 그린 화면의 부품들 — 글을 치는 동안 화면을 다시 그리지 않고 이 부품들만 갱신하려고 들고 있는다."""
 
     def __init__(self):
-        self.title = self.editor = self.count = self.edit = self.inspect = self.inspect_button = self.notice = None
+        self.title = self.editor = self.count = self.edit = self.inspect = self.inspect_button = self.notice = self.body_card = None
         self.picks, self.copy, self.blog_chips, self.type_chips, self.fields = [], {}, {}, {}, {}
         self.options_panel = self.options_toggle = self.pending_note = None
         self.image_state = self.image_button = None
@@ -41,6 +42,7 @@ class DraftsUi:
         self.saved_rows = []                                                      # 저장한 초안 목록의 줄들(`SavedRowCard`)
         self.garbage = None                                                      # 글 모양 점검 카드(`draft_parts.GarbageCard`) — 항목별 무시 단추가 동적이라 Tab 순서를 다시 잇는다
         self.garbage_focus = False                                               # 검사 중 꺼 둔 `검사하기` 단추가 포커스를 쥐고 있었다 — 끝나면 돌려준다
+        self.assist = None                                                       # 점검표 카드 + `AI 자동 보완` 카드(`assist_parts.AssistCard`, AI-1c) — 단추·칸이 단계마다 바뀌어 Tab 순서를 다시 잇는다
 
 
 def _section(title):
@@ -501,7 +503,13 @@ def _normal_page(shell, vm):
     left = QVBoxLayout()
     left.setSpacing(K.LAYOUT["gap"])
     left.addWidget(_title_card(shell, normal["title_box"], ui))
-    left.addWidget(_body_card(shell, normal["editor"], ui), 1)
+    ui.body_card = _body_card(shell, normal["editor"], ui)
+    left.addWidget(ui.body_card, 1)
+    assist_view = shell.assist_vm()
+    ui.assist = AssistCard(shell, assist_view, shell.assist_paste_text(), shell.assist_labels())      # 본문 카드 바로 아래(AI-1c) — 값은 보드가 준다, 눌림은 셸의 `assist_*` 로 간다
+    if AssistCard.folds_body(assist_view):
+        ui.body_card.setVisible(False)                                                               # 결과 단계에서 화면이 다시 그려져도 본문 카드는 접힌 채다 — 아직 부모가 없으니 숨김만 한다(setVisible(True) 는 부모 없는 카드를 최상위 창으로 띄운다)
+    left.addWidget(ui.assist.root)
     right = _right(shell, normal["side"], ui)
     if ui.side:
         columns = QHBoxLayout()
@@ -524,10 +532,10 @@ def _normal_page(shell, vm):
 
 
 def _stops(ui):
-    """Tab 정거장의 읽는 순서 — 뒤로 → 만드는 방법 → (펼쳤다면 그 안 — 사진 넣기 줄 포함) → 제목 → 제목 후보 → 본문 → 오른쪽 칸(`검사하기` 다음에 글 모양 점검의 `무시` 단추들이 이어지고 이미지·사진 카드의 단추가 뒤따른다) → 아래 행동 줄."""
+    """Tab 정거장의 읽는 순서 — 뒤로 → 만드는 방법 → (펼쳤다면 그 안 — 사진 넣기 줄 포함) → 제목 → 제목 후보 → 본문 → 본문 아래 점검표·AI 자동 보완 카드 → 오른쪽 칸(`검사하기` 다음에 글 모양 점검의 `무시` 단추들이 이어지고 이미지·사진 카드의 단추가 뒤따른다) → 아래 행동 줄."""
     chain = [ui.back, ui.saved_list, ui.options_toggle]
     chain += [ui.blog_chips.get(key) for key in ("naver_a", "naver_b")] + list(ui.type_chips.values()) + list(ui.fields.values()) + [ui.photos_row_button, ui.apply]
-    chain += [ui.title, *ui.picks, ui.editor, ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_restore, ui.photos_clear]
+    chain += [ui.title, *ui.picks, ui.editor, *(ui.assist.stops() if ui.assist is not None else []), ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_restore, ui.photos_clear]
     chain += [ui.accordions[key].toggle for key in ("specific", "common")]
     chain += [ui.actions[key] for key in ("save", "title", "body", "all", "bridge", "open") if key in ui.actions]
     return [widget for widget in chain if widget is not None]
@@ -626,6 +634,30 @@ def focus_garbage(page, index):
     buttons = ui.garbage.buttons
     target = buttons[min(max(index, 0), len(buttons) - 1)] if buttons else ui.inspect_button
     target.setFocus(Qt.OtherFocusReason)
+
+
+def refresh_assist(page, view):
+    """점검표·`AI 자동 보완` 카드를 그 자리에서 바꾼다(AI-1c) — 카드가 다시 만들어지는 곳은 없고, 단추·칸이 단계마다 달라져 Tab 정거장이 바뀌었으면 순서를 다시 잇는다. 글 칸의 커서·한글 조합은 건드리지 않는다."""
+    ui = _ui(page)
+    if ui is None or ui.assist is None:
+        return
+    if ui.assist.apply(view):
+        ui.stops = _stops(ui)
+        for first, second in zip(ui.stops, ui.stops[1:]):
+            QWidget.setTabOrder(first, second)
+    if ui.body_card is not None:
+        ui.body_card.setVisible(not AssistCard.folds_body(view))                                        # 결과 단계에서는 본문 카드가 접힌다(`원래 글 펼치기` 로 다시 편다)
+
+
+def show_text(page, title, body):
+    """AI 반영·되돌리기가 컨트롤러의 글을 바꿨을 때 제목 칸·본문 칸에 같은 글을 넣는다(`edited`·`textEdited` 신호는 나가지 않는다 — 코드로 넣은 글이라). 같은 글이면 건드리지 않는다(커서·실행 취소 내역이 그대로)."""
+    ui = _ui(page)
+    if ui is None:
+        return
+    if ui.title is not None and ui.title.text() != title:
+        ui.title.setText(title)
+    if ui.editor is not None and ui.editor.toPlainText() != body:
+        ui.editor.set_value(body)
 
 
 def refresh_options(page, options):

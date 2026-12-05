@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 SRC = ROOT / "src"
 
-# 화면·어댑터 모듈 — 갈래마다 자기 모듈을 덧붙인다(UI1C-PAGES: pages_adapter·pages_view, UI1C-BLOGGER: blogger_adapter·blogger_view)
+# 화면·어댑터 모듈 — 갈래마다 자기 모듈을 덧붙인다(UI1C-PAGES: pages_adapter·pages_view, UI1C-BLOGGER: blogger_adapter·blogger_view, AI-1c: assist_view·assist_fake·assist_adapter·assist_plan)
 DEFAULT_MODULES = (
     "chanceblog_desktop.ui.core.open_state",
     "chanceblog_desktop.ui.core.open_url",
@@ -31,6 +31,10 @@ DEFAULT_MODULES = (
     "chanceblog_desktop.ui.core.blogger_view",
     "chanceblog_desktop.ui.core.blogger_fake",
     "chanceblog_desktop.ui.blogger_adapter",
+    "chanceblog_desktop.ui.core.assist_view",
+    "chanceblog_desktop.ui.core.assist_fake",
+    "chanceblog_desktop.ui.assist_adapter",
+    "chanceblog_desktop.ui.assist_plan",
 )
 WATCHED = ("ssl", "_ssl", "http.client", "chanceblog_desktop.net.client", "chanceblog_desktop.net.site", "chanceblog_desktop.net.loopback", "chanceblog_desktop.service.blogger_flow")
 

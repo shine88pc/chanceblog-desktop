@@ -44,6 +44,7 @@ from .photo_screen import PhotoSheet
 from .pages_actions import PagesActionsMixin
 from .nav_flow import NavFlowMixin
 from .flow_actions import FlowBarMixin
+from .assist_actions import AssistActionsMixin
 from .post_flow import PostFlowMixin
 from .blog_import_actions import BlogImportActionsMixin
 from .blogger_actions import BloggerActionsMixin
@@ -117,15 +118,15 @@ def _marks_follow_screen(method):
     return wrapper
 
 
-class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, HistoryFlowMixin, PostFlowMixin, NavFlowMixin, FlowBarMixin, QMainWindow):
-    def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None, folder_picker=None, pages=None, blogger=None):
+class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, HistoryFlowMixin, PostFlowMixin, NavFlowMixin, FlowBarMixin, AssistActionsMixin, QMainWindow):
+    def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None, folder_picker=None, pages=None, blogger=None, assist=None):
         super().__init__()
         self.version_info = version_info or read_version()                                # 사이드바 아래에 보일 버전(`v0.0.0` 또는 `개발 버전`)
         self.clock = clock or SystemClock()                                              # 시계는 주입한다(시험·사진은 가짜 시계) — 위젯이 `datetime.now()` 를 직접 부르지 않는다
         self._relayout_timer = QTimer(self)                                              # 다시 그린 뒤·창 크기를 바꾼 뒤 한 번, 화면의 배치를 처음부터 다시 계산한다(굳어 버린 행 높이를 푼다 — `screens.relayout_screen`)
         self._relayout_timer.setSingleShot(True)
         self._relayout_timer.timeout.connect(self._relayout)
-        self.state = AppState(provider, runner=runner, connections=connections, version=self.version_info, blogs=blogs, seeds=seeds, candidates=candidates, drafts=drafts, backups=backups, photos=photos, ocr=ocr, posts=posts, pages=pages, blogger=blogger)           # 설정 화면의 '정보' 묶음이 사이드바와 같은 버전을 보인다
+        self.state = AppState(provider, runner=runner, connections=connections, version=self.version_info, blogs=blogs, seeds=seeds, candidates=candidates, drafts=drafts, backups=backups, photos=photos, ocr=ocr, posts=posts, pages=pages, blogger=blogger, assist=assist)           # 설정 화면의 '정보' 묶음이 사이드바와 같은 버전을 보인다
         self.ocr_runner = OcrRunner(self.state.ocr_panel, parent=self, **(ocr_options or {})) if self.state.ocr_panel is not None else None      # 글자 읽기(선택 기능, D-513) — 도구가 없거나 `LOCAL_OCR` 가 꺼져 있으면 없다(사진 정리 창은 지금과 같다)
         self._clipboard = clipboard or qt_clipboard_set
         self._environment = environment or self._read_environment                        # 진단 정보 복사에 넣을 이 PC 의 값(윈도 빌드 번호·화면 배율 — `{"windows_build": 정수, "scale_percent": 정수}`)을 읽는 함수(시험은 가짜를 주입한다)
@@ -256,6 +257,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
         self._init_pages()                                                                # 'GitHub 에 글 올리기'(Pages) 화면(UI1C-PAGES B1, 결정 D-920)의 작업 다리 — 동작은 `pages_actions.py` 의 `PagesActionsMixin` 이 한다. 쓰기는 사용자가 단추를 눌렀을 때만이다
         self._init_blogger()                                                             # 설정의 Blogger 연결 구역·글 상세의 'Blogger 초안' 카드(UI1C-BLOGGER, 결정 D-935)의 작업 다리 셋과 브라우저 열기 이음 — 동작은 `blogger_actions.py` 의 `BloggerActionsMixin` 이 한다
         self._init_blog_import()                                                         # 블로그 관리 Blogger 폼의 '내 블로그 가져오기'(INPUTS-2 B, 결정 D-1129)의 작업 다리 하나 — 동작은 `blog_import_actions.py` 의 `BlogImportActionsMixin` 이 한다. 읽기는 단추를 눌렀을 때만이다
+        self._init_assist()                                                              # 초안 화면의 점검표 카드·`AI 자동 보완`(AI-1c)의 작업 다리 — 동작은 `assist_actions.py` 의 `AssistActionsMixin` 이 한다. 요청서·AI 는 `보완하기`·`추가 보완`·`복사`·`답 읽기` 단추를 눌렀을 때만 시작한다
         self._init_history()                                                             # 발행 기록 화면(글 흐름 1b, 결정 D-649)의 작업 다리 둘(목록·작업 로그) — 동작은 `post_history_flow.py` 의 `HistoryFlowMixin` 이 한다. 읽기뿐이다
         self._init_nav()                                                                 # 같은 메뉴를 다시 눌렀을 때의 첫 화면 규칙(NAV, 결정 D-1050) — 동작은 `nav_flow.py` 의 `NavFlowMixin` 이 한다(Seed·블로그 쓰기 다리가 위에서 만들어진 뒤라야 한다)
         self.setMinimumSize(*K.LAYOUT["window_min"])
@@ -1584,10 +1586,12 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
     def drf_title_edited(self, text):
         self.state.drafts.set_title(text)
         self._live_drafts(picks=True, status=True, inspect=True, garbage=True)
+        self._assist_text_changed()                                              # 점검표 카드는 '낡음' 표시만 켠다(AI-1c — 다시 재지 않고 아무것도 시작하지 않는다)
 
     def drf_body_edited(self, text):
         self.state.drafts.set_body(text)
         self._live_drafts(status=True, inspect=True, garbage=True)
+        self._assist_text_changed()
 
     def drf_option_edited(self, name, text):
         if self.state.drafts.set_option(name, text):
@@ -1815,6 +1819,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
 
     def drf_save(self, after=None):
         """`저장` — 지금 편집기의 글을 저장한다(작업 스레드). 키·토큰 모양이 있으면 저장하지 않고 위치·종류만 알린다. 저장이 안 돼도 복사·편집은 그대로 쓸 수 있다. `after` 는 저장이 끝난 뒤 이어서 할 일(확인창에서 `저장` 을 골랐을 때)이다."""
+        if after is None and self.assist_save_confirm():                                # 사용자가 직접 누른 저장 — AI 로 고친 글을 되돌릴 수 있는 동안엔 저장하면 되돌릴 수 없다고 먼저 묻는다(AI-1c)
+            return
         status, _job = self.state.drafts.start_save(**self.store_bridge.callbacks(), after=after)
         if status == "started":
             self._live_drafts(save=True)
@@ -1891,6 +1897,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
             return
         controller = self.state.drafts
         self._live_drafts(save=True)
+        self._assist_saved()                                                         # 저장했으니 AI 반영의 되돌리기 스냅샷과 단추를 지운다(`AI 반영함` 칩은 남는다)
         self.photos_card_refresh()                                                    # 사진 정보도 함께 저장했으면 카드의 '고쳤어요' 안내가 사라진다
         self.notify(controller.notice[1] if controller.notice else "", controller.notice[0] if controller.notice else None)          # 사진 정보는 저장하지 않았다는 안내(info)는 토스트에도 그 색 줄이 보인다(POLISH-1 PQ-25) — 평소 저장 알림(ok)은 예전 모양 그대로
         if after is not None:

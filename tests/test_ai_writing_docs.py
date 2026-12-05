@@ -11,10 +11,12 @@
   7) 문서가 코드에 대해 하는 말(이름이 있다·경로가 있다·폴더가 없다)이 지금 소스 나무와 맞는다 — 코드가 생기면 이 시험이 알려 문서를 함께 고치게 한다.
   8) 구현 갈래(AI-1a·AI-1b·AI-1c·관문 강화 AI-4)가 병합돼 짝 파일이 생기면, 그 갈래가 맡은 행·문서의 '구현 전·계획이다·새로 만든다' 문장이 사실대로 고쳐졌는지 파일:줄 로 알려 준다(AI-4 의 짝 파일은 `service/reply_gate.py`, AI-1a 의 짝 파일은 `content/quality.py` 이고 둘 다 이 나무에 병합돼 있다).
   9) 승인 경계 문장과 사용자에게 약속하는 문장은 글자 그대로 못 박는다 — 바꾸려면 근거(운영자 승인)와 함께 이 시험의 값도 고친다.
-  10) 관문 강화(AI-4)와 요청서·답 읽기(AI-1b)가 병합된 사실이 문서와 맞는다 — 문서가 '관문 함수 구현됨' 이라고 하는 곳에는 두 모듈과 공개 이름이 있고, '어느 화면·직접 호출에도 이어지지 않았다' 고 하는 곳(`CONNECTION_SENTENCE`)에는 관문 함수를 부르는 소스가 `assist/reply.py` 하나뿐이고 `assist/` 밖에서 이 패키지를 가져오는 소스가 없다(문법 나무로 센다).
-      화면(AI-1c)이나 직접 호출(AI-2)이 `assist/` 를 가져와 이어지면 이 시험이 빨개져 고칠 문장을 파일:줄 로 알려 준다(AI-0 시험은 AI-4 를 몰랐다 — Ai4GateFactsTest 가 그 틈을 메운다).
+  10) 관문 강화(AI-4)와 요청서·답 읽기(AI-1b)가 병합된 사실이 문서와 맞는다 — 문서가 '관문 함수 구현됨' 이라고 하는 곳에는 두 모듈과 공개 이름이 있고, 연결 문장(`CONNECTION_SENTENCE` — 'assist/ 밖에서는 어댑터 둘만 이 패키지를 가져온다')을 쓴 곳에는
+      관문 함수를 부르는 소스가 `assist/reply.py` 하나뿐이고 `assist/` 밖에서 이 패키지를 가져오는 소스가 정확히 `ASSIST_REACHERS`(AI-1c 의 어댑터 둘)뿐이다(문법 나무로 센다).
+      어댑터 밖의 소스(직접 호출 AI-2b)가 `assist/` 를 가져와 이어지면 이 시험이 빨개져 고칠 문장을 파일:줄 로 알려 준다(AI-0 시험은 AI-4 를 몰랐다 — Ai4GateFactsTest 가 그 틈을 메운다. AI-1c 이전에는 '가져오는 소스가 없다' 였고 같은 힘으로 바뀌었다).
+      같은 방식으로 점검표 계산(`content/quality.py`)을 '부르는 코드는 어댑터뿐' 이라는 문서 여섯 자리(`QUALITY_CALL_CLAIMS`)를 소스에 묶는다(QualityCallFactsTest).
   11) 확정 행은 글자를 고치지 않고 새 행이 덮는다 — D-1107 ⑤ 는 M160 의 확정 원문 그대로이고, 그 말 가운데 AI-4 가 하지 않은 일('네이버 경로에도 … 거는 일')은 D-1116 ⑦ 이 같은 글자를 따와 덮는다.
-      관문 함수를 현재형으로 말하는 곳에는 연결 문장 `CONNECTION_SENTENCE`('어느 화면·직접 호출에도 이어지지 않았다' — AI_QUALITY 4절 2·6·9·10번 줄 — 같은 칸)와 호출 조건(AI_REQUEST 8절의 `grounded_numbers` — 소스 문법 나무로 확인)이 붙어 있다.
+      관문 함수를 현재형으로 말하는 곳에는 연결 문장 `CONNECTION_SENTENCE`('assist/ 밖에서는 어댑터 둘만 이 패키지를 가져온다' — AI_QUALITY 4절 2·6·9·10번 줄 — 같은 칸)와 호출 조건(AI_REQUEST 8절의 `grounded_numbers` — 소스 문법 나무로 확인)이 붙어 있다.
       연결 주장 찾기는 '연결되어 있다·적용되어 있다' 도 안다(메타 시험이 거짓 약속·정직한 문장 표본으로 본다).
   12) 접속 틀(AI-2a)이 앱에 들어온 뒤 — M160 이 적은 '켜기 전에는 앱에 그 길이 없다·없다'(D-1100 ⑨·D-1109 ④·AI_REQUEST 두 곳·ARCHITECTURE §7)는 접속 틀까지 없다는 말로 읽혀 사실이 아니다.
       문서 세 곳은 한 문장(`FRAME_SENTENCE` — 켜기 전에는 앱이 AI 에게 부탁하는 일이 없고 접속 틀은 꺼진 채 이미 있되 부르는 코드·화면은 없다)으로 바로잡았고, 확정 행의 결정 칸은 한 글자도 고치지 않은 채(sha256)
@@ -47,7 +49,7 @@ APPROVAL = "확정(운영자 확인 071, 2026-12-03, 이슈 #322)"
 NEW_IDS = tuple(f"D-{number}" for number in range(1100, 1110))
 GRADES = {"D-1100": "T3", "D-1101": "T3", "D-1102": "T3", "D-1103": "T2", "D-1104": "T2", "D-1105": "T2", "D-1106": "T2", "D-1107": "T2", "D-1108": "T2", "D-1109": "T2"}
 ASSIST_HEADING = "## 7. 선택 보조 AI"
-CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩⑪"
+CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮"      # D-1100–D-1109 는 열한 칸까지, D-1117 은 ⑮ 까지 읽는다(의도적 갱신 — AI-1c WIP 9, D-1139 ③ 이 D-1117 ⑮ 를 덮으려고)
 
 # 운영자 정정(이슈 #324)이 폐기한 말과 옛 화면 이름 — 새로 쓴 문서 어디에도 없어야 한다
 REVOKED = (
@@ -73,17 +75,22 @@ AI_1C_LABEL = "AI 자동 보완"                        # AI-1c(화면)는 짝 �
 LANE_EVIDENCE = {"AI-1a": "content/quality.py", "AI-1b": "assist/request.py", "AI-1c": "소스에 화면 글자 `AI 자동 보완`", "AI-4": "service/reply_gate.py"}
 STALE_ENDS = "구현 전|계획이다|새로 만든다"
 
-# 요청서 만들기·답 읽기(AI-1b, `assist/`)가 병합된 나무의 연결 사실 — 문서는 '구현됐지만 어느 화면·직접 호출에도 이어지지 않았다' 를 이 한 문장으로만 말한다(모든 자리가 글자 그대로 같다).
-# 소스가 이 사실과 달라지면(화면 AI-1c·직접 호출 AI-2 가 `assist/` 를 가져오면) 이 문장을 쓴 자리 전부를 파일:줄 로 알려 준다. 앞 절은 소스에서 센 사실이고 괄호 안은 아직 안 만들어진 두 갈래와 직접 호출의 승인 범위(별도 확인 072)다.
+# 요청서 만들기·답 읽기(AI-1b, `assist/`)가 병합되고 화면을 잇는 어댑터(AI-1c)가 생긴 나무의 연결 사실 — 문서는 '`assist/` 밖에서 이 패키지를 가져오는 소스는 어댑터 둘뿐' 을 이 한 문장으로만 말한다(모든 자리가 글자 그대로 같다).
+# 소스가 이 사실과 달라지면(어댑터 밖의 소스가 `assist/` 를 가져오면 — 예: 직접 호출 AI-2b) 이 문장을 쓴 자리 전부를 파일:줄 로 알려 준다. 앞 절은 소스에서 센 사실이고 괄호 안은 직접 호출의 승인 범위(별도 확인 072)다.
+# AI-1c 이전의 문장('어느 화면·직접 호출에도 이어지지 않았다 — 화면 AI-1c·직접 호출 AI-2 구현 전')은 어댑터가 `assist/` 를 가져오는 순간 거짓이 돼 이 문장으로 바뀌었다 — 같은 힘의 시험이다(모든 자리·소스 사실·글자 그대로).
 # 끝의 '켜기 전에는 앱이 AI 에게 부탁하는 일이 없다'(`NO_ASKING` 과 같은 글자)는 접속 틀(AI-2a)이 꺼진 채 앱에 들어온 뒤 옛 말 '켜기 전에는 앱에 없다' 를 대신한 말이다 — 옛 말은 사실이 아니고 `NO_ROAD_OLD` 가 건다(쌓기 E4)
 CONNECTION_SENTENCE = (
-    "assist/(요청서 만들기·답 읽기)는 구현됐고 assist/reply.py 가 관문 함수를 부르지만 어느 화면·직접 호출에도 이어지지 않았다"
-    "(화면 AI-1c·직접 호출 AI-2 구현 전 — 직접 호출은 별도 확인 072 의 길이고 켜기 전에는 앱이 AI 에게 부탁하는 일이 없다)"
+    "assist/(요청서 만들기·답 읽기)는 구현됐고 assist/reply.py 가 관문 함수를 부르며 assist/ 밖에서는 ui/assist_adapter.py·ui/assist_plan.py 만 이 패키지를 가져와 화면 쪽 값으로 이어 준다"
+    "(앱이 AI 를 직접 부르는 길은 별도 확인 072 의 길이라 켜기 전에는 앱이 AI 에게 부탁하는 일이 없다)"
 )
+CONNECTION_PIECES = ("assist/ 밖에서는 ui/assist_adapter.py·ui/assist_plan.py 만 이 패키지를 가져와", "assist/reply.py 가 관문 함수를 부르")      # 연결 문장의 조각 — 연결 문장 밖에서 다른 말로 나오면 안 된다
 ASSIST_FILES = ("__init__.py", "messages.py", "provider.py", "reply.py", "request.py", "session.py")      # `assist/` 의 여섯 파일 — 파일이 늘면 이어지는 쪽이 생겼을 수 있어 문서를 다시 본다
 GATE_CALLERS = ("assist/reply.py",)                                                                    # 관문 함수(`check_ai_reply`)를 부르는 소스 — 이 하나뿐이다(`gate_users` 로 센다)
+ASSIST_REACHERS = ("ui/assist_adapter.py", "ui/assist_plan.py")                                       # `assist/` 밖에서 이 패키지를 가져오는 소스 — 화면을 잇는 어댑터(AI-1c)와 그 순수 접착 둘뿐이다(`assist_reachers` 로 센다)
+QUALITY_CALL_SENTENCE = "부르는 코드는 어댑터(`ui/assist_adapter.py`·`ui/assist_plan.py`)뿐이다"      # 점검표 계산(`content/quality.py`)을 '부르는 코드' 에 대한 문서 여섯 자리의 같은 말(AI-1a 의 옛 말 '어느 화면에도 어느 흐름에도 이어지지 않았다' 를 AI-1c 가 바꿨다)
+QUALITY_IMPORTERS = ("ui/assist_adapter.py", "ui/assist_plan.py", "ui/core/quality_text.py")         # `content/quality.py` 를 가져오는 소스 — 어댑터 둘이 점검표를 부르고 `quality_text.py`(화면 문구)는 지표 이름·상수만 읽는다(재지 않는다)
 RULE_TABLE_NAMES = ("AI_LEAK_RULES", "TITLE_BAN_RULES")                                                # AI_QUALITY 4절 6·10번 줄이 말하는 '이 표' — 관문 함수와 점검표 계산(`content/quality.py`)에서만 쓰인다
-RULE_MODULE_IMPORTERS = ("assist/messages.py", "assist/reply.py", "assist/request.py", "content/quality.py", "service/reply_gate.py")      # 표 모듈(content/quality_rules.py)을 가져오는 파일 — `assist/` 셋은 이유 코드·검사 모양만 쓰고 표는 건드리지 않으며 점검표 계산(`content/quality.py`, AI-1a)은 6·10번을 재려고 표를 읽는다
+RULE_MODULE_IMPORTERS = ("assist/messages.py", "assist/reply.py", "assist/request.py", "content/quality.py", "service/reply_gate.py", "ui/assist_adapter.py", "ui/assist_plan.py")      # 표 모듈(content/quality_rules.py)을 가져오는 파일 — `assist/` 셋은 이유 코드·검사 모양만 쓰고 표는 건드리지 않으며 점검표 계산(`content/quality.py`, AI-1a)은 6·10번을 재려고 표를 읽는다. 어댑터 둘(AI-1c)은 `profile_value`·판정 이름·재는 값의 이름만 읽고 표(`AI_LEAK_RULES`·`TITLE_BAN_RULES`)는 건드리지 않는다(`table_users` 가 못박는다)
 CONNECTION_DOCS = ("README.md", "docs/AI_QUALITY.md", "docs/AI_REQUEST.md", "docs/ARCHITECTURE.md", "docs/DECISIONS.md", "docs/PLATFORM_POLICY.md", "docs/SECURITY.md", "docs/UI_POST_FLOW.md")      # 연결 문장을 쓸 수 있는 문서 — 쓴 자리는 전부 NOT_CONNECTED_CLAIMS 에 있어야 한다
 
 # (갈래들, 파일, 문장, 이유) — 그 갈래 중 하나라도 만들어지면 이 문장은 낡은 말이다(없어져야 한다). 갈래가 모두 아직이면 문장이 있어야 한다(표가 정직한지 본다)
@@ -106,7 +113,7 @@ STALE_SENTENCES = (
     (("AI-1a", "AI-1b", "AI-1c"), "docs/ARCHITECTURE.md", "상태: 설계 확정, 구현 전", "ARCHITECTURE 7절 다섯째 용도 상태"),
     (("AI-1b",), "docs/ARCHITECTURE.md", "이 설명은 계획이다", "ARCHITECTURE 7절 assist 문장"),
     # D-1102 ⑥·D-1108 ⑤ 의 옛 문장은 확정 행의 결정 칸이라 글자를 고치지 않는다 — 같은 행의 상태 칸이 덮는지는 아래 COVERED_DECISION_SENTENCES 가 본다(표에서 뺀 것이 아니라 더 엄격한 시험으로 옮겼다)
-    (("AI-1c",), "docs/DECISIONS.md", "(구현 전 — 표시 기록은 계획)", "D-1103 ④"),
+    # D-1103 ④ 의 '(구현 전 — 표시 기록은 계획)' 도 확정 행의 결정 칸이라 글자를 고치지 않는다 — 화면 글자(AI-1c)가 생긴 뒤에는 같은 행의 상태 칸이 덮는지를 아래 COVERED_DECISION_SENTENCES 가 본다(표에서 뺀 것이 아니라 더 엄격한 시험으로 옮겼다 — 의도적 갱신, 결정 D-1130 ⑥)
     (("AI-1c",), "docs/PLATFORM_POLICY.md", "구현 전이라 표시 기록은 계획이다", "PLATFORM_POLICY 고지 문장"),
     (("AI-1b",), "docs/SECURITY.md", "요청서는 구현 전", "SECURITY 참고 글 보관함 줄"),
     (("AI-1c",), "docs/UI_POST_FLOW.md", "'AI 글쓰기 길'(D-1100–D-1109, 구현 전)", "UI_POST_FLOW AI 없이 동작 줄"),
@@ -122,6 +129,12 @@ STALE_SENTENCES = (
 COVERED_DECISION_SENTENCES = (
     (("AI-1b",), "D-1102", "⑥", "전화·이메일 모양을 찾는 점검은 구현 갈래 AI-1b 가 새로 만든다", "전화·이메일 모양 점검은 구현됐다(D-1118 ③ P4)"),
     (("AI-1b",), "D-1108", "⑤", "문서의 `assist/` 설명은 계획이다", "D-1118 ⑨ 가 대체한다"),
+    (("AI-1c",), "D-1103", "④", "(구현 전 — 표시 기록은 계획)", "D-1130 ⑥ 이 덮는다"),
+    # D-1103 ①·D-1109 ⑦ 의 '구현 갈래 AI-1c 가 schema_guard 를 읽고 정한다' 는 열린 물음은 AI-1c 가 읽고 닫았다(저장 형식을 바꿔야 하는 일은 T3 후속) — 결정 칸은 글자를 고치지 않고 상태 칸이 닫는다(의도적 갱신, 결정 D-1135·D-1136)
+    (("AI-1c",), "D-1103", "①", "저장 칸이 옛 판 읽기와 백업 형식에 미치는 영향은 구현 갈래 AI-1c 가 `content/schema_guard.py` 를 읽고 정한다", "D-1136 이 닫는다"),
+    (("AI-1c",), "D-1109", "⑦", "저장한 뒤에도 되돌리려면 글에 '반영 전 판' 을 남겨야 해서 저장 형식·백업·옛 판 읽기에 영향이 있는데 아직 확인하지 못했다", "D-1135 가 닫는다"),
+    # D-1117 ⑮ (다) 의 '아직 어떤 관문에도 연결돼 있지 않다(AI-1c 가 붙기 전)' 는 점검표를 화면 카드가 읽게 된 뒤 낡은 말이다 — 상태 칸이 덮는다(결정 D-1139 ③, `tests/test_content_quality_flow.py` 가 사실을 못박는다)
+    (("AI-1c",), "D-1117", "⑮", "아직 어떤 관문에도 연결돼 있지 않다(AI-1c 가 붙기 전)", "D-1139 ③ 이 덮는다"),
 )
 
 # 옛 행 — 기준(main a8001c3)의 행 한 줄(줄 끝 제외)의 sha256. 옛 기록은 새 결정이 대체하고 행 글자는 고치지 않는다
@@ -372,7 +385,7 @@ def prompt_limits(text):
 def row_segments(number):
     """{'①': '① 글…', …} — 행 내용 칸을 ①②③ 순서대로 가른다. 앞 칸에 이미 나온 번호를 가리키는 말('보기 ①'·'D-289 ①'·'D-1102 ⑤')은 순서가 달라서 건너뛴다."""
     content = row(number).split(" | ")[2]
-    first = re.search(r"\):\s*(①)\s", content)
+    first = re.search(r"\)[.*:]*\s*(①)\s", content)      # '…): ① …' 와 '…).** ① 결정: …'(굵은 첫머리가 마침표로 끝나는 행 — D-1117·D-1130 꼴) 둘 다 읽는다(의도적 갱신 — AI-1c WIP 9, D-1139 ③ 이 D-1117 ⑮ 를 덮으려고)
     if first is None:
         return {}
     marks = [("①", first.start(1))]
@@ -1573,11 +1586,11 @@ IMPLEMENTED_CLAIMS = (
     ("docs/DECISIONS.md", "구현 갈래 AI-4 의 관문 함수는 구현·시험됐다(D-1116)"),
     ("docs/PLATFORM_POLICY.md", "관문 함수는 구현·시험된 단계이고"),
 )
-# 문서가 '구현됐지만 어느 화면·직접 호출에도 이어지지 않았다' 고 말하는 자리 — 소스에 이어지는 코드가 생기면(화면 AI-1c·직접 호출 AI-2 병합) 거짓이 되는 문장들(글자 그대로).
+# 문서가 연결 문장('`assist/` 밖에서는 어댑터 둘만 이 패키지를 가져온다·앱이 AI 를 직접 부르는 길은 켜기 전에는 없다')을 말하는 자리 — 소스에서 `assist/` 를 가져오는 곳이 어댑터 밖에 생기면(직접 호출 AI-2b 병합) 거짓이 되는 문장들(글자 그대로).
 # 연결 문장(`CONNECTION_SENTENCE`)은 자리마다 앞말이 달라 같은 줄 번호로 헷갈리지 않는다(앞말 + 연결 문장). README 는 같은 사실을 쉬운 말로 하며 STALE_SENTENCES 의 갈래 줄이 지킨다
 NOT_CONNECTED_CLAIMS = (
     ("docs/AI_QUALITY.md", "관문 강화(AI-4)는 관문 함수까지 구현·시험됐다(D-1116). " + CONNECTION_SENTENCE),
-    ("docs/AI_QUALITY.md", "그러나 " + CONNECTION_SENTENCE + "."),
+    ("docs/AI_QUALITY.md", "또 " + CONNECTION_SENTENCE + "."),
     ("docs/AI_QUALITY.md", "(긴 문단은 확인 권장). " + CONNECTION_SENTENCE),
     ("docs/AI_QUALITY.md", "에서만 쓰이고, " + CONNECTION_SENTENCE),
     ("docs/AI_QUALITY.md", "같은 답 안의 되풀이만 확인 권장으로 본다. " + CONNECTION_SENTENCE),
@@ -1710,19 +1723,20 @@ class Ai4GateFactsTest(unittest.TestCase):
 
     def test_the_not_connected_sentences_hold_exactly_while_no_source_calls_the_gate(self):
         """이름은 옛 시험 그대로 둔다 — 연결 문장(`CONNECTION_SENTENCE`)과 같은 사실을 소스에서 센다: 관문 함수(`check_ai_reply`)를 부르는 소스는 `assist/reply.py` 하나뿐이고(요청서 만들기·답 읽기 — AI-1b),
-        `assist/` 밖에서 이 패키지를 가져오는 소스(화면 AI-1c·직접 호출 AI-2)는 없다. 이 사실이 그대로인 동안 문장은 모든 자리에 있어야 하고(표가 정직한지 본다), 사실이 달라지면 문장이 하나도 남아 있으면 안 된다(문서를 사실대로 고친다)."""
+        `assist/` 밖에서 이 패키지를 가져오는 소스는 화면을 잇는 어댑터 둘(`ASSIST_REACHERS` — AI-1c)뿐이다(직접 호출 AI-2b 같은 다른 소스가 가져오면 사실이 달라진다). 이 사실이 그대로인 동안 문장은 모든 자리에 있어야 하고(표가 정직한지 본다),
+        사실이 달라지면 문장이 하나도 남아 있으면 안 된다(문서를 사실대로 고친다). AI-1c 이전의 옛 시험은 '`assist/` 를 가져오는 소스가 없다' 였고 같은 힘으로 '정확히 이 둘뿐' 이 되었다."""
         callers = gate_users("reply_gate", ("check_ai_reply",))
         reachers = assist_reachers()
-        holds = sorted(callers) == list(GATE_CALLERS) and not reachers
+        holds = sorted(callers) == list(GATE_CALLERS) and sorted(reachers) == list(ASSIST_REACHERS)
         found = ", ".join([f"관문 함수를 부르는 소스 {sorted(callers)}"] + [f"{name}:{lines[0]} 이 assist 를 가져온다" for name, lines in sorted(reachers.items())])
         where = ", ".join(where_to_fix(NOT_CONNECTED_CLAIMS))
         for rel, needle in NOT_CONNECTED_CLAIMS:
             with self.subTest(file=rel, sentence=needle[:30]):
                 present = needle in claim_text(rel)
                 if holds:
-                    self.assertTrue(present, f"{rel}: 문장 '{needle}' 이 없다 — 화면·직접 호출이 이어지지 않은 동안 문서는 연결 문장을 말해야 한다(문서를 바꿨다면 NOT_CONNECTED_CLAIMS 를 함께 고친다)")
+                    self.assertTrue(present, f"{rel}: 문장 '{needle}' 이 없다 — `assist/` 를 가져오는 소스가 어댑터 둘뿐인 동안 문서는 연결 문장을 말해야 한다(문서를 바꿨다면 NOT_CONNECTED_CLAIMS 를 함께 고친다)")
                 else:
-                    self.assertFalse(present, f"{rel}:{claim_line(rel, needle)}: '어느 화면·직접 호출에도 이어지지 않았다' 고 말하는 문장인데 소스가 달라졌다({found} — AI-1c·AI-2 병합) — 문장을 사실대로 고친다. 이 문장들: {where}")
+                    self.assertFalse(present, f"{rel}:{claim_line(rel, needle)}: 연결 문장('assist/ 밖에서는 어댑터 둘만 이 패키지를 가져온다')을 말하는 문장인데 소스가 달라졌다({found} — 직접 호출 AI-2b 같은 새 연결) — 문장을 사실대로 고친다. 이 문장들: {where}")
 
     def test_every_use_of_the_connection_sentence_is_registered_and_never_worded_differently(self):
         """연결 문장을 쓴 자리는 전부 NOT_CONNECTED_CLAIMS 에 있어야 알람이 닿는다(표에 없는 자리는 소스가 바뀌어도 소리가 안 난다). 문장의 한 조각이 연결 문장 밖에서 다른 말로 나오는 일도 없어야 한다."""
@@ -1732,7 +1746,7 @@ class Ai4GateFactsTest(unittest.TestCase):
             text = read(rel)
             used = text.count(CONNECTION_SENTENCE)
             total += used
-            for piece in ("어느 화면·직접 호출에도 이어지지 않았다", "assist/reply.py 가 관문 함수를 부르"):
+            for piece in CONNECTION_PIECES:
                 with self.subTest(file=rel, piece=piece[:20]):
                     self.assertEqual(text.count(piece), used, f"{rel}:{line_of(rel, piece)}: 연결 문장의 조각 '{piece}' 이 연결 문장 밖에서 나온다 — 모든 자리가 글자 그대로 같은 연결 문장(CONNECTION_SENTENCE)을 쓴다")
         self.assertEqual(total, len(registered), f"연결 문장이 문서에 {total}곳 있는데 NOT_CONNECTED_CLAIMS 에는 {len(registered)}곳만 있다 — 쓴 자리를 모두 표에 올려야 소스가 바뀔 때 알린다")
@@ -1800,7 +1814,7 @@ class Ai4GateFactsTest(unittest.TestCase):
                 self.assertEqual(assist_reference_lines(source), [], source)
 
     def test_the_rule_tables_are_used_only_by_the_gate_function(self):
-        """(이름은 옛 문장 '관문 함수에서만 쓰인다' 에서 왔고 사라지는 시험 id 가 없게 그대로 둔다 — 지금 이 시험이 확인하는 것은 표의 이름을 쓰는 소스가 관문 함수 파일과 점검표 계산 파일 둘뿐이고 표 모듈을 가져오는 소스가 아래 `RULE_MODULE_IMPORTERS` 다섯이라는 것이다. WIP7 참고 9.)
+        """(이름은 옛 문장 '관문 함수에서만 쓰인다' 에서 왔고 사라지는 시험 id 가 없게 그대로 둔다 — 지금 이 시험이 확인하는 것은 표의 이름을 쓰는 소스가 관문 함수 파일과 점검표 계산 파일 둘뿐이고 표 모듈을 가져오는 소스가 아래 `RULE_MODULE_IMPORTERS` 일곱(AI-1c 의 어댑터 둘 포함)이라는 것이다. WIP7 참고 9.)
         AI_QUALITY 4절 6번 줄의 '이 표는 관문 함수와 점검표 계산에서만 쓰이고' — 표(`AI_LEAK_RULES`·`TITLE_BAN_RULES`)의 이름을 쓰는 소스가 관문 함수 파일과 점검표 계산 파일(AI-1a) 둘뿐이다.
         표 모듈(content/quality_rules.py)은 관문 함수 파일과 점검표 계산 파일(AI-1a)이 표를 쓰려고 가져오고, 요청서·답 읽기(`assist/` 셋)도 가져오지만 `assist/` 셋은 이유 코드·검사 모양·상한을 쓰려는 것이고 표는 건드리지 않는다 — 그래서 표를 쓰는 파일과 모듈을 가져오는 파일을 따로 못박는다(새 가져오기는 의식적인 변경이다)."""
         sentence = "이 표는 관문 함수(`check_ai_reply`)와 점검표 계산(`content/quality.py` 의 6번 — 참고 신호)에서만 쓰이고"
@@ -1889,7 +1903,7 @@ class Ai4GateFactsTest(unittest.TestCase):
                 self.assertIn(part, piece, f"{where} ⑦: '{part}' 이 없다 — ⑤ 의 '네이버 경로에도 … 거는 일' 이 하지 않은 일임을 같은 글자로 따와 적어야 한다")
 
     def test_the_quality_rows_that_say_what_the_gate_does_with_a_table_say_in_the_same_cell_that_it_is_not_connected(self):
-        """AI_QUALITY 4절 6번·10번 줄 — 표를 관문 함수가 건다고 현재형으로 말하는 '지금 어디에 있나' 칸에는 같은 칸에 '어느 화면·흐름에도 연결되지 않았다' 가 붙어 있다. 이 한정어가 빠지면 문장은 사실이어도 연결된 것처럼 읽힌다
+        """AI_QUALITY 4절 6번·10번 줄 — 표를 관문 함수가 건다고 현재형으로 말하는 '지금 어디에 있나' 칸에는 같은 칸에 연결 문장(`CONNECTION_SENTENCE` — 이름은 옛 말 '연결되지 않았다' 에서 왔다)이 붙어 있다. 이 한정어가 빠지면 문장은 사실이어도 연결된 것처럼 읽힌다
         (연결 주장을 찾는 탐지기는 한정어가 '빠진' 것을 보지 못해서 칸마다 못 박는다)."""
         for head, sentence in QUALITY_GATE_ROWS:
             with self.subTest(row=head.strip(" |")):
@@ -1925,6 +1939,104 @@ class Ai4GateFactsTest(unittest.TestCase):
         for name, source, expected in samples:
             with self.subTest(sample=name):
                 self.assertEqual(number_gate_is_conditional(source), expected, source)
+
+
+# ---- 점검표 계산(AI-1a)을 '부르는 코드' 문장 — 화면을 잇는 어댑터(AI-1c)가 생긴 뒤 AI-1a 병합 때의 옛 말('어느 화면에도 어느 흐름에도 이어지지 않았다')을 바로잡은 자리들 ----------------------
+# 문서 여섯 자리가 같은 말(`QUALITY_CALL_SENTENCE`)로 '점검표 계산을 부르는 코드는 어댑터뿐' 이라고 한다. 소스에서 `content/quality.py` 를 가져오는 곳이 달라지면 이 문장이 거짓이 되므로 알린다(AI-1a 때는 이 말을 소스에 묶는 시험이 없었다)
+QUALITY_CALL_CLAIMS = (
+    ("docs/AI_QUALITY.md", "구현·시험됐고 " + QUALITY_CALL_SENTENCE + "(D-1117)."),
+    ("docs/AI_QUALITY.md", "점검표를 " + QUALITY_CALL_SENTENCE + "."),
+    ("docs/AI_QUALITY.md", "읽고 그 점검표를 " + QUALITY_CALL_SENTENCE + "."),
+    ("docs/AI_QUALITY.md", "읽고 그 점검표를 " + QUALITY_CALL_SENTENCE + " |"),
+    ("docs/AI_QUALITY.md", "**구현됨 — " + QUALITY_CALL_SENTENCE + "(D-1117).**"),
+    ("docs/DECISIONS.md", "점검표 계산을 만들었고 " + QUALITY_CALL_SENTENCE + ")"),            # D-1106 행의 상태 칸(결정 칸이 아니다)
+)
+OLD_QUALITY_SENTENCES = (("docs/AI_QUALITY.md", "어느 화면에도 어느 흐름에도 이어지지 않았"), ("docs/AI_QUALITY.md", "부르는 코드가 없다"), ("docs/DECISIONS.md", "점검표 계산만 만들었고"))      # AI-1a 병합 때의 옛 말 — 어댑터가 점검표를 부르는 지금은 거짓이다
+
+
+def quality_claim_text(rel):
+    """문장을 찾을 글 — docs/DECISIONS.md 는 D-1106 행 안에서만 찾는다(그 행의 상태 칸이 점검표 계산의 상태를 말한다)."""
+    return row("D-1106") if rel == "docs/DECISIONS.md" else read(rel)
+
+
+def imports_quality(source):
+    """소스가 점검표 계산 모듈(`content/quality.py`)을 가져오는가 — 파이썬 문법 나무로 본다. `from … import quality`·`from .quality import …`·`import a.b.quality` 만 센다.
+    독스트링·주석·`quality_rules`·`quality_text` 같은 이름이 비슷한 모듈은 세지 않는다."""
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and ((node.module or "").split(".")[-1] == "quality" or any(alias.name == "quality" for alias in node.names)):
+            return True
+        if isinstance(node, ast.Import) and any(alias.name.split(".")[-1] == "quality" for alias in node.names):
+            return True
+    return False
+
+
+@lru_cache(maxsize=None)
+def quality_importers():
+    """점검표 계산 모듈을 가져오는 앱 소스 — 경로 목록. 모듈 파일 자신은 뺀다."""
+    found = []
+    for path in sorted(SRC.rglob("*.py")):
+        relative = path.relative_to(SRC).as_posix()
+        if relative == LANE_PAIR_FILES["AI-1a"]:
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "quality" in text and imports_quality(text):
+            found.append(relative)
+    return tuple(found)
+
+
+class QualityCallFactsTest(unittest.TestCase):
+    """점검표 계산(`content/quality.py`, AI-1a)을 '부르는 코드는 어댑터(`ui/assist_adapter.py`·`ui/assist_plan.py`)뿐이다' 고 말하는 문서 여섯 자리가 소스와 맞는다. 점검표를 가져오는 소스는 어댑터 둘과 화면 문구 표(`ui/core/quality_text.py` — 지표 이름·상수만 읽는다)뿐이고,
+    그 밖의 소스가 점검표를 가져오면 문장이 거짓이 되므로 이 시험이 빨개져 고칠 자리를 파일:줄 로 알려 준다. AI-1a 병합 때의 옛 말('어느 화면에도 어느 흐름에도 이어지지 않았다')은 어댑터가 생긴 뒤 거짓이라 문서 어디에도 없어야 한다."""
+
+    def test_the_quality_calculation_is_imported_only_by_the_two_adapters_and_the_text_table(self):
+        self.assertEqual(sorted(quality_importers()), sorted(QUALITY_IMPORTERS), f"점검표 계산(content/quality.py)을 가져오는 소스가 달라졌다({sorted(quality_importers())}) — 새 가져오기가 점검표를 부르는 것이면 문서 여섯 자리(QUALITY_CALL_CLAIMS)와 QUALITY_IMPORTERS 를 함께 고친다")
+
+    def test_the_quality_call_sentences_hold_exactly_while_the_importers_are_the_known_ones(self):
+        holds = sorted(quality_importers()) == sorted(QUALITY_IMPORTERS)
+        where = ", ".join(f"{rel}:{line_of(rel, needle)}" for rel, needle in QUALITY_CALL_CLAIMS)
+        for rel, needle in QUALITY_CALL_CLAIMS:
+            with self.subTest(file=rel, sentence=needle[:30]):
+                present = needle in quality_claim_text(rel)
+                if holds:
+                    self.assertTrue(present, f"{rel}: 문장 '{needle}' 이 없다 — 점검표 계산을 가져오는 소스가 어댑터 둘과 문구 표뿐인 동안 문서는 '부르는 코드는 어댑터뿐이다' 를 말해야 한다(문서를 바꿨다면 QUALITY_CALL_CLAIMS 를 함께 고친다)")
+                else:
+                    self.assertFalse(present, f"{rel}:{line_of(rel, needle)}: '점검표를 부르는 코드는 어댑터뿐이다' 고 말하는 문장인데 소스가 달라졌다({sorted(quality_importers())}) — 문장을 사실대로 고친다. 이 문장들: {where}")
+
+    def test_every_use_of_the_quality_call_sentence_is_registered(self):
+        registered = [needle for _, needle in QUALITY_CALL_CLAIMS if QUALITY_CALL_SENTENCE in needle]
+        total = sum(read(rel).count(QUALITY_CALL_SENTENCE) for rel in CONNECTION_DOCS)
+        self.assertEqual(total, len(registered), f"점검표 호출 문장이 문서에 {total}곳 있는데 QUALITY_CALL_CLAIMS 에는 {len(registered)}곳만 있다 — 쓴 자리를 모두 표에 올려야 소스가 바뀔 때 알린다")
+
+    def test_the_old_quality_sentences_from_the_ai_1a_merge_are_gone(self):
+        for rel, old in OLD_QUALITY_SENTENCES:
+            with self.subTest(file=rel, old=old):
+                text = quality_claim_text(rel)
+                self.assertNotIn(old, text, f"{rel}:{line_of(rel, old)}: AI-1a 병합 때의 옛 말 '{old}' 이 남아 있다 — 어댑터가 점검표를 부르는 지금은 거짓이다(QUALITY_CALL_SENTENCE 로 바로잡는다)")
+
+    def test_the_quality_import_finder_sees_imports_and_not_docstrings(self):
+        """소스 훑기가 소리 없이 죽지 않게 — 가져오기 꼴은 걸리고 독스트링·주석·이름이 비슷한 모듈은 지나가는지 본다."""
+        hits = (
+            "from ..content import quality as _q\n",
+            "from chanceblog_desktop.content import quality\n",
+            "from chanceblog_desktop.content.quality import assess\n",
+            "from .quality import assess\n",
+            "import chanceblog_desktop.content.quality as q\n",
+            "def f():\n    from ..content import quality\n    return quality\n",
+        )
+        misses = (
+            '"""content/quality.py 를 설명하는 독스트링."""\nvalue = 1\n',
+            "# from ..content import quality 주석\nvalue = 1\n",
+            "from ..content import quality_rules as rules\n",
+            "from .quality_text import summarize\n",
+            "quality = 1\nvalue = quality\n",
+            "value = 'from . import quality 가 글자로만 든 문장'\n",
+        )
+        for source in hits:
+            with self.subTest(hit=source.splitlines()[0]):
+                self.assertTrue(imports_quality(source), source)
+        for source in misses:
+            with self.subTest(miss=source.splitlines()[0]):
+                self.assertFalse(imports_quality(source), source)
 
 
 # ---- 접속 틀(AI-2a)이 앱에 들어온 뒤의 문서 사실(12f) — '켜기 전에는 앱에 그 길이 없다·없다' 를 사실로 바로잡는다 ----------------------------------------------

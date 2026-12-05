@@ -112,6 +112,23 @@ class DraftScreensPinTest(PinCheck, PhotoBase):
         self.settle(3)
         self.pin("초안 작성 › 만드는 방법 펼침", window.screen_widget, window)
 
+    def test_draft_with_the_assist_card_on(self):
+        """AI-1c(결정 D-1130) — `AI 자동 보완` 을 켜면 프롬프트 칸 하나가 생긴다(보임). 보완 방식 고르기 상자는 글을 받지 않아 세지 않는다(표에는 부품 없음 자리). 켜기 전에는 `초안 작성` 의 표 그대로다."""
+        window = self.drafted()
+        window.assist_set_on(True)
+        self.settle(4)
+        self.pin("초안 작성 › AI 자동 보완 켬", window.screen_widget, window)
+
+    def test_draft_with_the_assist_card_in_the_copy_step(self):
+        """복사 단계가 열리면 붙여 넣기 칸이 하나 더 생긴다(보임). 요청서를 만드는 것은 `보완하기` 를 눌렀을 때뿐이다."""
+        window = self.drafted()
+        window.assist_set_on(True)
+        self.settle(4)
+        window.assist_run()
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: window.state.assist.phase == "copy", 10))
+        self.settle(4)
+        self.pin("초안 작성 › AI 자동 보완 켬 › 복사 단계", window.screen_widget, window)
+
     def test_photo_sheet_with_one_photo(self):
         window, form = self.sheet()
         self.add_photos(form, fake_path(1))
@@ -269,7 +286,7 @@ class SettingsPinOpenWorldTest(OpenWorldMixin, SettingsPinTest):
 class TableCoversTheStatesTest(unittest.TestCase):
     """표의 상태 이름과 시험이 만드는 상태가 같다 — 다른 시험이 모두 돈 뒤가 아니라 이름 목록만 비교한다."""
 
-    STATES = {"주제 후보", "초안 작성", "초안 작성 › 만드는 방법 펼침", "사진 정리(사진 한 장)", "Seed 관리", "Seed 관리 › 새 Seed 등록", "Seed 관리 › Seed 고치기",
+    STATES = {"주제 후보", "초안 작성", "초안 작성 › 만드는 방법 펼침", "초안 작성 › AI 자동 보완 켬", "초안 작성 › AI 자동 보완 켬 › 복사 단계", "사진 정리(사진 한 장)", "Seed 관리", "Seed 관리 › 새 Seed 등록", "Seed 관리 › Seed 고치기",
               "블로그 관리 › 새 블로그(네이버)", "블로그 관리 › 새 블로그(Blogger)", "블로그 관리 › 새 블로그(GitHub Pages)", "설정", "설정 › 키 등록(AI 보조)", "설정 › 키 등록(이미지 공급자)",
               "설정 › 키 등록(NAVER API HUB)", "설정 › 키 등록(Blogger)", "설정 › 별칭 바꾸기(AI 보조)", "설정 › 별칭 바꾸기(Blogger)", "설정 › 내 글 문체 참고값", "설정 › 참고 글 보관함",
               "글 검토 › 글 고치기"}

@@ -212,6 +212,14 @@ from .flow_text import FLOW_T  # noqa: E402
 
 T.update(FLOW_T)                                                     # 글 검토의 진행 안내(FLOW, 결정 D-1080 이후)의 문구도 새 파일(`flow_text.py`)에 따로 두고 합친다 — 다른 갈래의 끝 덧붙임과 겹치지 않게 NAV 앞에 둔다
 
+from .quality_text import QUALITY_T  # noqa: E402
+
+T.update(QUALITY_T)                                                  # 글 점검표(AI-1a, 결정 D-1117)의 문구 — 열쇠가 모두 `quality_` 로 시작해 겹치지 않는다. 화면 갈래(AI-1c)가 처음 합친다
+
+from .assist_text import ASSIST_T  # noqa: E402
+
+T.update(ASSIST_T)                                                   # AI 글쓰기 길 화면(AI-1c, 결정 D-1130 이후)의 문구도 새 파일(`assist_text.py`)에 따로 두고 합친다 — 열쇠가 모두 `assist_` 로 시작한다
+
 from .nav_text import NAV_T  # noqa: E402
 
 T.update(NAV_T)                                                      # 공통 이동 규칙(NAV, 결정 D-1050 이후)의 문구도 새 파일(`nav_text.py`)에 따로 두고 합친다
