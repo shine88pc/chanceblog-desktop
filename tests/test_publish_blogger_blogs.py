@@ -356,7 +356,7 @@ class ErrorTest(World):
         self.google.push(bgs.MINE, bs.DISCONNECT)
         with self.assertRaises(NetError) as caught:
             blogs.list_my_blogs(self.client, self.token)
-        self.assertTrue(caught.exception.code.startswith("NET") or caught.exception.code.startswith("NETWORK"), caught.exception.code)
+        self.assertEqual(caught.exception.code, "NETWORK_OFFLINE", "끊긴 연결의 오류 이름은 하나다(앞 글자만 보는 둘 중 하나 단언은 둘째 쪽이 첫째에 포함돼 있었다)")
 
 
 class ErrorChainTest(World):
