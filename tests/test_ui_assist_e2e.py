@@ -177,7 +177,7 @@ def new_board(test, assistant, *, mode="auto", ask="", host_class=RigHost):
     gate = getattr(assistant, "gate", None)
     if gate is not None:
         test.addCleanup(gate.set)                                                  # 기다리는 공급자는 시험이 어떻게 끝나도 풀어 준다(작업 스레드가 남지 않게)
-    board.open("draft")
+    board.host_shown("draft")
     pump.settle()
     board.set_on(True)
     board.set_mode(mode)
@@ -428,7 +428,7 @@ class CopyRoadTest(unittest.TestCase):
         self.addCleanup(runner.cancel_all)
         restarted = av.AssistBoard(RIG.provider_with(None), runner, hosts={"draft": RigHost(RIG)})
         again = Pump(restarted)
-        self.assertEqual(restarted.open("draft"), ("prefs", "assess"))
+        self.assertEqual(restarted.host_shown("draft"), ("prefs", "assess"))
         again.settle()
         self.assertEqual((restarted.prefs, restarted.prefs_loaded, restarted.step()), ({"on": True, "mode": "length", "ask": ASK}, True, "ready"))
         self.assertEqual(again.effects, [], "다시 시작해도 클립보드·AI 는 건드리지 않는다")
@@ -638,7 +638,7 @@ class PostRig:
 
     def ready(self, test):
         """화면이 열렸다 — 체크를 켜고(진짜 설정 파일에 저장) 점검표를 읽어 `보완하기` 를 누를 수 있는 상태로 만든다."""
-        self.board.open("post")
+        self.board.host_shown("post")
         self.pump.settle()
         self.board.set_on(True)
         self.board.set_mode("auto")
@@ -699,7 +699,7 @@ class PostEditRoadTest(unittest.TestCase):
         self.assertEqual(assistant.calls, 1, "저장·세션 버림은 AI 를 다시 부르지 않는다")
         rig.edit()
         self.assertEqual(rig.controller.edit_revision, first + 1, "저장했으니 판이 올랐다")
-        rig.board.open("post")
+        rig.board.host_shown("post")
         rig.pump.settle()
         self.assertEqual((rig.board.step(), rig.board.rounds_made(), rig.board.identity), ("ready", 0, (rig.project_id, first + 1)), "새 글 새 세션이다")
 

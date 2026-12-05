@@ -54,7 +54,7 @@ class AssistActionsMixin:
     def assist_vm(self):
         """초안 화면이 카드를 만들 때 부른다 — 보드에 호스트가 열렸음을 알리고(설정 값은 처음 한 번·점검표는 이 글에 한 번 읽는다, 요청서·AI 는 아니다) 지금 값을 돌려준다."""
         board = self.state.assist
-        board.open("draft")
+        board.host_shown("draft")
         return board.view()
 
     def assist_labels(self):

@@ -62,7 +62,7 @@ class PostBench(Bench):
             assert kind == "edit", kind
 
     def open(self):
-        started = self.board.open("post")
+        started = self.board.host_shown("post")
         self.settle()
         return started
 

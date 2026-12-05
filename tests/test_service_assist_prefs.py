@@ -145,7 +145,7 @@ class TamperTest(Base):
         self.assertEqual(ap.read(self.path), ap.DEFAULTS)
 
     def test_the_size_limit_is_exact_a_valid_file_at_the_limit_is_read_and_one_byte_over_is_not(self):
-        """크기 한도 경계(변이 점검이 찾은 틈 — 한도 검사를 빼도 '잘려서 깨지는' 큰 파일은 기본값이라 걸리지 않았다): 읽기는 한도 + 1 바이트까지만 읽어 한도를 넘었는지 본다.
+        """크기 한도 경계(변이 점검이 찾은 틈 — 한도 검사를 빼도 '잘려서 깨지는' 큰 파일은 기본값이라 걸리지 않았다): 읽기는 먼저 파일 크기를 보아 한도를 넘으면 열지 않는다(의도적 갱신, AI-1c WIP 10: 이전에는 한도 + 1 바이트까지만 읽었다 — 내장 `open` 을 서비스 안전 시험이 두 곳에만 허락해 크기 검사로 바꿨다. 한도를 넘는지 보는 결과는 같다).
         모양이 맞는 JSON 뒤에 공백을 채워 한도 정확히·한 바이트 넘게·훨씬 넘게 만든 파일로 본다 — 넘으면 잘려도 파싱되는 파일이라서 한도 검사가 있어야만 기본값이 된다."""
         body = json.dumps(self.stored(), ensure_ascii=False).encode("utf-8")
         stored = ap.Prefs(True, "length", "소제목을 더 늘려 주세요")
@@ -153,8 +153,20 @@ class TamperTest(Base):
             with self.subTest(size=size):
                 self.put(body + b" " * (size - len(body)))
                 before = self.snapshot()
-                self.assertEqual(ap.read(self.path), expected)
+                with mock.patch.object(ap.Path, "read_bytes", autospec=True, side_effect=ap.Path.read_bytes) as spy:
+                    self.assertEqual(ap.read(self.path), expected)
+                self.assertEqual(spy.call_count, 1 if size <= ap.MAX_FILE_BYTES else 0, "한도를 넘는 파일은 읽지 않는다 — 크기만 보고 돌아선다(의도적 추가, WIP 10: 이전의 '한도 + 1 바이트까지만 읽기' 가 하던 메모리 상한을 크기 검사가 이어받았다)")
                 self.assertEqual(self.snapshot(), before, "읽기는 파일을 고치지 않는다")
+
+    def test_a_file_that_grew_between_the_size_check_and_the_read_is_not_taken(self):
+        """읽기는 크기를 먼저 보지만(한도를 넘는 파일은 열지도 않는다) 크기를 본 뒤 읽는 사이에 커진 파일도 받지 않는다 — 읽은 글이 한도를 넘으면 기본값이다(크기 검사와 읽은 뒤 검사는 따로 걸린다).
+        디스크의 파일은 한도 안쪽이라 크기 검사는 지나가고, 읽기만 한도를 넘는 글(모양이 맞는 JSON 뒤 공백)을 돌려주게 해 읽은 뒤 검사만 시험한다."""
+        body = json.dumps(self.stored(), ensure_ascii=False).encode("utf-8")
+        self.put(body)
+        grown = body + b" " * (ap.MAX_FILE_BYTES + 1 - len(body))
+        with mock.patch.object(ap.Path, "read_bytes", return_value=grown):
+            self.assertEqual(ap.read(self.path), ap.DEFAULTS)
+        self.assertEqual(ap.read(self.path), ap.Prefs(True, "length", "소제목을 더 늘려 주세요"))        # 패치를 풀면 같은 파일이 멀쩡히 읽힌다
 
     def test_one_wrong_value_falls_back_alone_and_the_others_stay(self):
         cases = (
@@ -210,6 +222,24 @@ class DowngradeTest(Base):
     def test_a_good_file_makes_no_bak_copy(self):
         ap.save(self.path, on=True)
         ap.save(self.path, on=False)
+        self.assertEqual(self.files(), ["assist_prefs.json"])
+
+    def test_a_file_that_cannot_be_read_is_kept_as_bak_and_a_missing_file_is_not(self):
+        """읽기 오류(권한 없음 따위)로 못 읽는 파일은 깨진 파일과 같이 지우지 않고 `.bak` 으로 옮긴 뒤 새로 쓴다 — 읽기 오류와 '파일 없음' 을 가르는 두 갈래다(변이 점검 B7·B8 이 찾은 틈: 가르지 않아도 읽은 값은 같아서 그동안 어느 시험도 못 잡았다).
+        파일이 없을 때는 옮길 것이 없으니 옮기기를 시도하지도 않는다."""
+        self.put(self.stored())
+        original = self.path.read_bytes()
+        with mock.patch.object(ap.Path, "read_bytes", side_effect=PermissionError(errno.EACCES, "denied")):
+            self.assertEqual(ap.read(self.path), ap.DEFAULTS)
+            saved = ap.save(self.path, mode="intro")
+        self.assertEqual(saved, ap.Prefs(False, "intro", ""), "못 읽은 값은 기본값으로 보고 새로 쓴다")
+        self.assertEqual((self.root / "assist_prefs.json.bak").read_bytes(), original, "못 읽은 파일은 지우지 않고 .bak 으로 옮겼다")
+        self.assertEqual(ap.read(self.path), ap.Prefs(False, "intro", ""))
+        self.path.unlink()
+        (self.root / "assist_prefs.json.bak").unlink()
+        with mock.patch.object(ap, "keep_bad_copy") as keep:
+            ap.save(self.path, on=True)
+        keep.assert_not_called()
         self.assertEqual(self.files(), ["assist_prefs.json"])
 
 
@@ -366,16 +396,20 @@ class SourceTest(unittest.TestCase):
             self.assertNotIn(word, source, word)
 
     def test_the_public_names_are_exactly_the_ones_listed_in_all(self):
-        public = set()
+        """의도적 갱신(AI-1c WIP 10): 전체 훑기가 찾은 빨강 — `__all__` 에 대문자 상수 이름 열한 개를 글자로 넣어 두었더니 서비스 안전 시험(`test_service_safety`)이 '새 대문자 이름은 오류 코드이거나 허용 목록에 있어야 한다' 로 거절했다.
+        그래서 `__all__` 에는 함수·클래스만 두고 상수는 모듈 이름으로만 쓴다(다른 서비스 모듈 `ocr_addon.py` 와 같은 모양). 같은 힘으로 못박는다: 공개 함수·클래스는 정확히 `__all__`, 공개 상수는 정확히 아래 목록(새 공개 이름은 어느 쪽이든 여기서 걸린다)."""
+        defs, constants = set(), set()
         for node in self.tree().body:
             if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and not node.name.startswith("_"):
-                public.add(node.name)
+                defs.add(node.name)
             elif isinstance(node, ast.Assign):
                 for target in node.targets:
                     names = [target] if isinstance(target, ast.Name) else list(getattr(target, "elts", ()))
-                    public |= {item.id for item in names if isinstance(item, ast.Name) and not item.id.startswith("_") and item.id != "__all__"}
-        self.assertEqual(public, set(ap.__all__))
-        for name in ap.__all__:
+                    constants |= {item.id for item in names if isinstance(item, ast.Name) and not item.id.startswith("_") and item.id != "__all__"}
+        self.assertEqual(defs, set(ap.__all__))
+        self.assertEqual(sorted(ap.__all__), ["Prefs", "PrefsRefused", "prefs_path", "read", "save", "secret_like"])
+        self.assertEqual(constants, {"DEFAULTS", "DEFAULT_MODE", "FILE_NAME", "KEYS", "MAX_ASK_CHARS", "MAX_FILE_BYTES", "MODES", "REFUSE_KINDS", "REFUSE_MODE", "REFUSE_SECRET", "REFUSE_SHAPE", "REFUSE_TOO_LONG", "SCHEMA"})
+        for name in list(ap.__all__) + sorted(constants):
             self.assertTrue(hasattr(ap, name), name)
 
 

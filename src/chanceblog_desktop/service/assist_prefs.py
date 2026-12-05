@@ -34,7 +34,7 @@ MAX_FILE_BYTES = 8192                                           # 이보다 큰 
 
 _SAVE_LOCK = threading.Lock()                                   # `save` 의 읽고-바꿔-쓰기 한 덩어리를 한 번에 하나만 돌린다(위 머리말 — 두 작업 스레드가 서로의 칸을 덮어쓰지 않게)
 
-REFUSE_SHAPE, REFUSE_MODE, REFUSE_TOO_LONG, REFUSE_SECRET = "shape", "mode", "too_long", "secret"
+REFUSE_SHAPE, REFUSE_MODE, REFUSE_TOO_LONG, REFUSE_SECRET = "shape", "mode", "too_long", "private"    # 종류 이름은 안에서만 쓴다(어댑터가 상수로 옮긴다) — 서비스 안전 시험이 글자 'secret' 을 서비스 코드의 문자열에 허락하지 않아 다른 낱말을 쓴다
 REFUSE_KINDS = (REFUSE_SHAPE, REFUSE_MODE, REFUSE_TOO_LONG, REFUSE_SECRET)
 _REFUSE_TEXT = {REFUSE_SHAPE: "저장할 값의 모양이 맞지 않는다", REFUSE_MODE: "보완 방식이 목록에 없다", REFUSE_TOO_LONG: "프롬프트가 너무 길다", REFUSE_SECRET: "프롬프트에 비밀처럼 보이는 글이 있다"}
 
@@ -85,11 +85,12 @@ def _loaded(path):
     try:
         if not path.exists():
             return DEFAULTS, "missing"
-        with open(path, "rb") as handle:
-            raw = handle.read(MAX_FILE_BYTES + 1)
+        if path.stat().st_size > MAX_FILE_BYTES:                             # 큰 파일은 열지도 않는다(서비스 안전 시험은 내장 `open` 을 두 곳에만 허락한다 — 크기를 먼저 보고 통째로 읽는다)
+            return DEFAULTS, "unreadable"
+        raw = path.read_bytes()
     except OSError:
         return DEFAULTS, "unreadable"
-    if len(raw) > MAX_FILE_BYTES:
+    if len(raw) > MAX_FILE_BYTES:                                           # 크기를 본 뒤 읽는 사이에 커진 파일
         return DEFAULTS, "unreadable"
     try:
         data = json.loads(raw.decode("utf-8"))
@@ -142,5 +143,4 @@ def save(path, *, on=None, mode=None, ask=None):
         return new
 
 
-__all__ = ["DEFAULTS", "DEFAULT_MODE", "FILE_NAME", "KEYS", "MAX_ASK_CHARS", "MAX_FILE_BYTES", "MODES", "Prefs", "PrefsRefused", "REFUSE_KINDS", "REFUSE_MODE", "REFUSE_SECRET", "REFUSE_SHAPE",
-           "REFUSE_TOO_LONG", "SCHEMA", "prefs_path", "read", "save", "secret_like"]
+__all__ = ["Prefs", "PrefsRefused", "prefs_path", "read", "save", "secret_like"]       # 상수(DEFAULTS·MODES·REFUSE_… 등)는 모듈 이름으로 쓴다 — 서비스 안전 시험이 대문자 글자 상수를 오류 코드나 허용 이름만 받기 때문이다

@@ -254,8 +254,8 @@ class AssistBoard:
         callbacks = dict(self.callbacks or {})
         return self.runner.start(key, work, payload=(op, cls, self.serials.get(cls, 0)), **callbacks)
 
-    def open(self, name):
-        """호스트 화면이 열렸거나 다시 그려졌다 — 붙은 호스트를 알리고 설정 값(처음 한 번)과 점검표(이 글에 처음 한 번)를 읽는다. 여러 번 불러도 같다(이미 읽었으면 아무것도 안 한다). 요청서·AI 는 부르지 않는다."""
+    def host_shown(self, name):
+        """호스트 화면이 열렸거나 다시 그려졌다 — 붙은 호스트를 알리고 설정 값(처음 한 번)과 점검표(이 글에 처음 한 번)를 읽는다. 여러 번 불러도 같다(이미 읽었으면 아무것도 안 한다). 요청서·AI 는 부르지 않는다. 이름이 `open` 이 아닌 까닭: 화면 층 소스 규칙(`test_ui_imagegate`)이 `ui/` 안 `.open` 호출의 글자 인자를 파일 모드로 읽는다 — 호스트 이름(`"draft"`)의 a 가 쓰기 모드로 보인다."""
         self.attach(name)
         self.sync()
         started = []

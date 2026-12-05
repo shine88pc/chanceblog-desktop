@@ -93,7 +93,7 @@ class Bench:
             self.open()
 
     def open(self):
-        started = self.board.open("draft")
+        started = self.board.host_shown("draft")
         self.settle()
         return started
 
@@ -239,7 +239,7 @@ class PairingTest(unittest.TestCase):
         state.drafts.state, state.drafts.result, state.drafts.title, state.drafts.body = "normal", made, "제목", BODY
         state.assist.callbacks = {}
         self.assertTrue(state.nav("drafts"))
-        state.assist.open("draft")
+        state.assist.host_shown("draft")
         state.runner.join_all(5)
         self.assertEqual(state.assist.active, "draft")
         self.assertTrue(state.nav("home", force=True))
@@ -251,11 +251,11 @@ class PairingTest(unittest.TestCase):
 class OpenAndPrefsTest(unittest.TestCase):
     def test_opening_reads_prefs_and_assesses_once_and_never_asks_ai(self):
         bench = Bench(opened=False, on=True, mode="length", ask="더 길게 써 주세요")
-        self.assertEqual(bench.board.open("draft"), ("prefs", "assess"))
+        self.assertEqual(bench.board.host_shown("draft"), ("prefs", "assess"))
         bench.settle()
         self.assertEqual(bench.calls(), ["load_prefs", "assess"] if bench.calls()[0] == "load_prefs" else ["assess", "load_prefs"])
         self.assertEqual(bench.board.prefs, {"on": True, "mode": "length", "ask": "더 길게 써 주세요"})
-        self.assertEqual(bench.board.open("draft"), (), "다시 그려도 다시 읽지 않는다")
+        self.assertEqual(bench.board.host_shown("draft"), (), "다시 그려도 다시 읽지 않는다")
         bench.settle()
         self.assertEqual(sorted(bench.calls()), ["assess", "load_prefs"])
         self.assertEqual(bench.view()["card"]["state"], "ready")
@@ -264,7 +264,7 @@ class OpenAndPrefsTest(unittest.TestCase):
     def test_without_a_draft_nothing_is_read_and_nothing_shows(self):
         bench = Bench(opened=False)
         bench.drafts.state = "empty"
-        self.assertEqual(bench.board.open("draft"), ())
+        self.assertEqual(bench.board.host_shown("draft"), ())
         bench.settle()
         self.assertEqual(bench.calls(), [])
         self.assertFalse(bench.view()["visible"])
@@ -272,7 +272,7 @@ class OpenAndPrefsTest(unittest.TestCase):
     def test_a_value_changed_before_the_prefs_arrive_is_not_overwritten(self):
         bench = Bench(opened=False, on=False)
         bench.fake.holds["load_prefs"] = threading.Event()
-        bench.board.open("draft")
+        bench.board.host_shown("draft")
         bench.wait(lambda: bench.fake.count("load_prefs") == 1)
         bench.board.set_on(True)
         bench.release()
@@ -1397,7 +1397,7 @@ class SourceRulesTest(unittest.TestCase):
         self.assertEqual(self.callers("copy_request"), {"act"})
         self.assertEqual(self.callers("read_answer"), set())
         self.assertEqual(self.callers("use_result"), set())
-        self.assertEqual(self.callers("start_assess"), {"open", "recheck", "_after", "_done_check", "undo"})
+        self.assertEqual(self.callers("start_assess"), {"host_shown", "recheck", "_after", "_done_check", "undo"})
         self.assertEqual(self.callers("_assist_before_call"), {"_done_prepare"})
 
     def test_the_board_imports_only_pure_core_modules_and_no_timers_or_screen_tools(self):

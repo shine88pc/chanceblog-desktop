@@ -701,6 +701,23 @@ class PrefsTest(unittest.TestCase):
                 self.assertTrue(0 <= where["start"] < where["end"] <= len(text))
                 self.assertNotIn(KEY_SHAPED, json.dumps(out["problem"], ensure_ascii=False), "걸린 값은 문장에 되풀이하지 않는다")
 
+    def test_a_refusal_at_the_save_step_blocks_with_the_sentence_of_its_kind_whatever_the_kind_strings_are(self):
+        """점검을 지난 프롬프트가 저장 단계에서 거절되는 경우(점검과 저장의 판정이 갈릴 때) — 저장 쪽 거절 종류마다 화면 문장이 정해진 대로 나오고 저장은 되지 않는다.
+        옮김표(`_REFUSE_KIND`)의 키는 서비스 상수라서 종류 글자 값에는 기대지 않는다(WIP 10: 서비스 안전 시험이 글자 `secret` 을 서비스 코드의 문자열에 허락하지 않아 `REFUSE_SECRET` 의 값을 바꿨다) — 네 종류가 빠짐없이·서로 다른 글자로 옮겨지는지도 못박는다."""
+        self.assertEqual(set(aa.ServiceAssistProvider._REFUSE_KIND), set(prefs.REFUSE_KINDS))
+        self.assertEqual(len(set(prefs.REFUSE_KINDS)), len(prefs.REFUSE_KINDS))
+        _setup, provider = plain_ask_prefs_ctx(self)
+        provider.sync_ask("먼저 저장된 부탁", SAFE, NEVER)
+        expected = {prefs.REFUSE_SECRET: messages.PRECHECK_BLOCKED, prefs.REFUSE_TOO_LONG: messages.ASK_TOO_LONG, prefs.REFUSE_SHAPE: messages.PRECHECK_HIDDEN, prefs.REFUSE_MODE: messages.PRECHECK_HIDDEN}
+        self.assertEqual(set(expected), set(prefs.REFUSE_KINDS))
+        for kind, code in expected.items():
+            with self.subTest(kind=kind):
+                with mock.patch.object(prefs, "save", side_effect=prefs.PrefsRefused(kind)):
+                    out = provider.sync_ask("공손하게 써 주세요", SAFE, NEVER)
+                self.assertEqual(out["problem"]["code"], code)
+                self.assertEqual(out["problem"]["where"]["kind"], "user_ask")
+                self.assertEqual(provider.load_prefs(SAFE, NEVER)["ask"], "먼저 저장된 부탁", "거절된 프롬프트는 저장하지 않는다")
+
     def test_the_where_of_a_blocked_prompt_points_at_the_blocked_span_inside_the_prompt(self):
         _setup, provider = plain_ask_prefs_ctx(self)
         phone = provider.sync_ask("연락은 " + NBSP_PHONE + " 으로", SAFE, NEVER)["problem"]["where"]
