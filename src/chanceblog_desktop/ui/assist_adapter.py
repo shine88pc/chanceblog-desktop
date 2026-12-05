@@ -516,6 +516,7 @@ class ServiceAssistProvider:
 
     def _item_of(self, proposal, piece):
         verdict = proposal.verdict
+        shown = _rules.VERDICT_BLOCK if piece.problems else verdict.verdict                  # 화면 막힘(링크·HTML·비밀 모양)은 관문이 보지 못한 막힘이다 — 낱말과 색이 '통과' 로 남지 않게 막힘으로 보인다
         issue_texts = [_messages.issue_text(issue) for issue in proposal.issues]
         blocked_text = ""
         if not proposal.selectable:
@@ -528,21 +529,25 @@ class ServiceAssistProvider:
                 blocked_text = " ".join(self._unique(issue_texts))
         lines = [line.text for section in piece.sections for line in section.lines] + list(piece.titles)
         preview = [] if verdict.blocked or piece.problems else [_drules.shown(line, 100) for line in lines[:3]]            # 막힌·위험한 제안의 글은 카드에 미리 보이지 않는다
-        return {"number": proposal.number, "label": proposal.label, "verdict": verdict.verdict, "verdict_label": _rules.VERDICT_LABELS[verdict.verdict], "selectable": proposal.selectable,
+        return {"number": proposal.number, "label": proposal.label, "verdict": shown, "verdict_label": _rules.VERDICT_LABELS[shown], "selectable": proposal.selectable,
                 "blocked_text": blocked_text, "short": self._unique(item.short for item in verdict.findings), "reasons": self._unique([item.label for item in verdict.findings] + issue_texts),
                 "preview": preview, "titles": list(piece.titles) if not verdict.blocked and not piece.problems else []}
 
     def _reading_vm(self, handle, reading, paths):
         pieces, items = [], []
+        moved = {_rules.VERDICT_PASS: 0, _rules.VERDICT_REVIEW: 0}                           # 관문은 통과·확인 권장이었지만 화면이 막은 제안 수 — 숫자 줄에서만 '막힘' 으로 옮겨 센다(읽은 개수 `reading.counts` 는 그대로 둔다)
         for proposal in reading.proposals:
             piece = self._piece_of(proposal)
             problems = _am.screen_problems("\n".join(piece.texts()), lambda text: self._risky(text, paths))
             if problems:
                 piece = dataclasses.replace(piece, problems=problems)
+                if proposal.verdict.verdict in moved:                                        # 관문이 이미 막은 제안은 막힘에 이미 들어 있다 — 두 번 세지 않는다
+                    moved[proposal.verdict.verdict] += 1
             pieces.append(piece)
             items.append(self._item_of(proposal, piece))
         counts = reading.counts
-        counts_line = " · ".join(f"{_rules.VERDICT_LABELS[kind]} {number}" for kind, number in ((_rules.VERDICT_PASS, counts.passed), (_rules.VERDICT_BLOCK, counts.blocked), (_rules.VERDICT_REVIEW, counts.review)))
+        shown = ((_rules.VERDICT_PASS, counts.passed - moved[_rules.VERDICT_PASS]), (_rules.VERDICT_BLOCK, counts.blocked + sum(moved.values())), (_rules.VERDICT_REVIEW, counts.review - moved[_rules.VERDICT_REVIEW]))
+        counts_line = " · ".join(f"{_rules.VERDICT_LABELS[kind]} {number}" for kind, number in shown)
         notes = [_messages.note_text(note) for note in reading.notes] + [_messages.missing_text(number) for number in reading.missing_numbers]
         return {"kind": handle.kind, "title_limit": handle.title_limit if handle.kind == _q.KIND_NAVER else None, "pieces": tuple(pieces), "items": items, "block_codes": tuple(reading.block_codes),
                 "counts_line": counts_line, "notes": notes, "cleaned": _messages.cleaned_text(reading.cleaned)}

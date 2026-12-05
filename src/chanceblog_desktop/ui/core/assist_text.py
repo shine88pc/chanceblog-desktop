@@ -27,7 +27,7 @@ ASSIST_T = {
     "assist_nothing_fixable": "지금 AI 가 고칠 수 있는 부족한 곳은 없어요. 다른 부족한 곳은 위 점검에서 직접 고쳐 주세요.",
     # 미리 보기(접힘이 기본)·약관·복사·붙여 넣기·직접 부탁하는 중
     "assist_preview_title": "AI 에게 이렇게 부탁해요", "assist_preview_open": "펼쳐 보기", "assist_preview_close": "접기",
-    "assist_preview_included": "넣은 것: {names}", "assist_preview_excluded": "뺀 것: {names}", "assist_preview_check": "비밀 점검: 알아볼 수 있는 모양은 없었어요",
+    "assist_preview_included": "넣은 것: {names}", "assist_preview_excluded": "뺀 것: {names}", "assist_preview_check": "비밀 점검: 이 점검이 아는 모양은 없었어요(다 아는 건 아니에요)",
     "assist_terms": "무료 AI 는 보낸 내용이 서비스 개선에 쓰이고 사람이 읽을 수 있어요. 개인 정보는 넣지 마세요.",
     "assist_copied": "복사했어요. 쓰는 AI 에 붙여 넣으세요.", "assist_copy_failed": "복사하지 못했어요. 요청서를 직접 선택해서 복사해 주세요.",
     "assist_paste_label": "AI 가 준 답을 여기에 붙여 넣으세요", "assist_paste_read": "답 읽기", "assist_calling": "AI 에게 부탁하는 중이에요… {seconds}초",

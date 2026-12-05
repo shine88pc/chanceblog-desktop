@@ -179,11 +179,14 @@ class TableTest(unittest.TestCase):
             self.assertEqual(at.ASSIST_T[key], value, key)
 
     def test_the_secret_check_line_and_the_name_refusal_sentence_say_only_what_the_check_really_sees(self):
-        """독립 검증 S 의 G6·G3 — 미리 보기의 '비밀 점검' 줄은 점검이 **알아보는 모양**(전화·이메일·주민등록번호·키 모양·`C:\\…`·`/home/…`·이 PC 설정 폴더)만 본다는 한계를 말한다. 한정어 없이 '통과' 라고 하면 '비밀이 없다' 로 읽힌다
-        (`~/…`·계좌번호·주소·말로 풀어 쓴 번호는 못 본다 — `docs/UI_INPUTS.md` T60). 이름 칸·소제목 칸도 같은 점검 모양이라 줄은 칸을 가르지 않고 모양만 말한다. 이름 칸 거절 문장은 칸 이름만 말하고 위치를 약속하지 않는다."""
+        """독립 검증 S 의 G6·G3·N1 — 미리 보기의 '비밀 점검' 줄은 점검이 **아는 모양**(전화·이메일·주민등록번호·키 모양·`C:\\…`·`/home/…`·이 PC 설정 폴더)만 본다는 한계를 말한다. 한정어 없이 '통과' 라고 하면 '비밀이 없다' 로 읽힌다
+        (`~/…`·계좌번호·주소·말로 풀어 쓴 번호는 못 본다 — `docs/UI_INPUTS.md` T60). 이름 칸·소제목 칸도 같은 점검 모양이라 줄은 칸을 가르지 않고 모양만 말한다. '알아볼 수 있는 모양은 없었어요' 만으로는 사람 눈에 보이는 비밀(`~/…`·`C:Users\\hong`·띄어 쓴 메일·계좌번호)도 없다는 말로 읽힐 수 있어(N1) 줄이 '이 점검이 아는' 모양이라는 주체와 '다 아는 건 아니에요' 라는 한계를 함께 말한다(라벨 글자 수 상한 40자 안 — 독립 검증이 낸 42자 문장을 줄였다). 이름 칸 거절 문장은 칸 이름만 말하고 위치를 약속하지 않는다."""
         line = at.ASSIST_T["assist_preview_check"]
-        self.assertEqual(line, "비밀 점검: 알아볼 수 있는 모양은 없었어요")
-        self.assertIn("알아볼 수 있는 모양", line)
+        self.assertEqual(line, "비밀 점검: 이 점검이 아는 모양은 없었어요(다 아는 건 아니에요)")
+        self.assertIn("이 점검이 아는 모양", line, "누가 아는 모양인지(점검이 아는 모양만)를 말한다")
+        self.assertTrue(line.endswith("(다 아는 건 아니에요)"), "모든 모양을 아는 것이 아니라는 한계를 줄 끝에서 밝힌다")
+        self.assertLess(line.index("이 점검이 아는 모양"), line.index("없었어요"), "한정어가 '없었어요' 보다 앞에 온다")
+        self.assertLessEqual(len(line), 40, "라벨 글자 수 상한")
         for word in ("통과", "안전", "깨끗", "문제없", "문제 없"):
             self.assertNotIn(word, line)
         refusal = at.ASSIST_T["assist_name_blocked"]

@@ -51,6 +51,8 @@ BLANK = chr(10) * 2
 KEY_SHAPED = "AK" + "IA" + "ABCDEFGHIJKLMNOP"
 NBSP_PHONE = "010" + chr(0xA0) + "1234" + chr(0x2009) + "5678"                       # 웹 표에서 복사한 번호처럼 줄바꿈 없는 공백·얇은 공백이 낀 휴대전화 번호
 WIN_PATH = "C:" + chr(92) + "Users" + chr(92) + "hong" + chr(92) + "a.txt"
+RESIDENT_SHAPED = "900101" + "-" + "1" + "234567"                                      # 주민등록번호 모양(생년월일 모양이 맞는 6+7자리 — 꾸며 낸 값, 통글자로 두지 않는다)
+CARD_SHAPED = " ".join(("4111",) + ("1111",) * 3)                                      # 카드 번호 모양(검사 숫자가 맞는 16자리 — 결제 대행사가 공개한 시험용 번호 모양, 통글자로 두지 않는다)
 CALLS = ("load_prefs", "save_prefs", "sync_ask", "assess", "prepare", "recheck", "read", "ask", "check_merged", "summarize")
 NEVER_RAN = "시험이 쓰는 데이터 폴더 밖의 파일을 건드렸다"
 
@@ -356,7 +358,8 @@ class PrepareTest(unittest.TestCase):
 
     LEAK_LINES = (("email", "문의 hong@example.com"), ("email_only", "hong@example.com"), ("windows_path", WIN_PATH), ("posix_path", "/home/hong/docs"), ("key_pair", "api_key=CANARY_Zq7Lm2Xr9Pt4Vb8Nk3Ws6"),
                   ("phone_dots", "010.1234.5678"), ("phone_plus", "+82 10 1234 5678"), ("resident_number", "9001011234567"))
-    HARMLESS_LINES = (("price", "가격은 12,000원"), ("plain_short", "오늘은 맛있었다"), ("symbols_only", "장단점 @ 비교 = 정리"))
+    HARMLESS_LINES = (("price", "가격은 12,000원"), ("plain_short", "오늘은 맛있었다"), ("symbols_only", "장단점 @ 비교 = 정리"),
+                     ("invisible_inside", "오늘은" + chr(0x200B) + " 맛있었다"))          # 보이지 않는 글자는 `_fit` 이 지우므로 점검 목록에 넣지 않는다 — 점검이 거르는 종류를 넓히면 이 줄이 거절된다(독립 검증 Q 의 N14)
     SETTINGS_FOLDER = "D:" + chr(92) + "blogrepo" + chr(92) + "data"                       # 설정에 적힌 이 PC 의 폴더 — 글자 모양(`C:\Users\…`)만으로는 못 알아보고 `local_paths` 로만 안다
 
     def _leaky_line_stops_the_request(self, line, **more):
@@ -382,6 +385,7 @@ class PrepareTest(unittest.TestCase):
                 out = RIG.prepare("auto", body=body)
                 self.assertIn("request", out, "해롭지 않은 줄은 요청서를 막지 않는다")
                 self.assertIn(aa._fit(line), out["preview"]["text"])
+                self.assertNotIn(chr(0x200B), out["preview"]["text"], "보이지 않는 글자는 요청서에 들어가지 않는다(`_fit` 이 지운다)")
 
     def test_a_folder_from_the_settings_in_a_subtitle_line_stops_the_request_too(self):
         """F-S1 — 설정에 적힌 폴더(글자 모양으로는 못 알아본다)가 소제목으로 어림된 줄에 있어도 `_fit` 앞의 원본에서 `local_paths` 로 걸린다."""
@@ -408,7 +412,8 @@ class PrepareTest(unittest.TestCase):
                 self._leaky_line_stops_the_request(email, context=plain_context(**given))
         self.assertIn("request", RIG.prepare("auto", context=plain_context()), "해롭지 않은 값이면 그대로 만들어진다")
 
-    NAME_LEAKS = (("email", "문의 hong@example.com"), ("windows_path", WIN_PATH), ("posix_path", "/home/hong"), ("key_pair", "api_key=CANARY_Zq7Lm2Xr9Pt4Vb8Nk3Ws6"), ("phone", "010.1234.5678"), ("settings_folder", SETTINGS_FOLDER))
+    NAME_LEAKS = (("email", "문의 hong@example.com"), ("windows_path", WIN_PATH), ("posix_path", "/home/hong"), ("key_pair", "api_key=CANARY_Zq7Lm2Xr9Pt4Vb8Nk3Ws6"), ("phone", "010.1234.5678"), ("settings_folder", SETTINGS_FOLDER),
+                  ("resident_number", RESIDENT_SHAPED), ("card_number", CARD_SHAPED))              # 개인번호 종류(`KIND_PERSONAL_NUMBER`)는 이 둘만 본다 — 빼면 점검 목록의 그 종류가 지워져도 시험이 모두 초록이었다(독립 검증 S 의 G7)
     NAME_FIELDS = (                                    # (칸, 거절 문장이 부르는 이름, 값 하나로 `prepare` 인자를 만드는 함수) — 요청서 이름 칸 아홉 전부(소제목은 글 종류 셋 — 네이버 평문의 짧은 줄·Pages·Blogger 의 `## ` 줄)
         ("subtitle_naver", "소제목", lambda value: {"body": RIG.short + BLANK + value}),
         ("subtitle_pages", "소제목", lambda value: {"kind": "pages", "body": "# 제목" + BLANK + RIG.short + BLANK + "## " + value + BLANK + "한 문단입니다."}),
@@ -419,18 +424,23 @@ class PrepareTest(unittest.TestCase):
         ("audience", "대상 독자", lambda value: {"context": plain_context(audience=value)}),
         ("post_type", "글 종류", lambda value: {"post_type": value}),
         ("tone", "말투", None),                          # 채널 프로필의 말투 — 프로필을 읽는 곳(`service.draft.load_profile`)이 말투만 바꾼 프로필을 주게 한다
+        ("audience_profile", "대상 독자", None),         # 글 정보의 대상 독자가 비었을 때 쓰는 채널 프로필의 대상 독자(`inputs.audience or profile.audience`) — 같은 칸의 다른 갈래다(독립 검증 Q 의 N11)
     )
+    PROFILE_FIELDS = {"tone": ("tone", False), "audience_profile": ("audience", True)}    # 프로필이 주는 칸 → (프로필의 낱말, 글 정보의 대상 독자를 비울지 — 비어야 프로필 쪽이 쓰인다)
 
     def _prepare_with_name(self, field, value, make):
         more = {"ask": "친절하게 써 주세요"}              # 마크다운 글(Pages·Blogger)은 보완 항목이 없어도 사용자 부탁이 있으면 요청서 길로 들어간다 — 모든 칸을 같은 조건으로
-        if field != "tone":
+        if field not in self.PROFILE_FIELDS:
             return RIG.prepare("auto", **dict(make(value), **more))
         real = service_draft.load_profile
+        attribute, empty_audience = self.PROFILE_FIELDS[field]
+        if empty_audience:
+            more = dict(more, context=plain_context(audience=""))
 
-        def with_tone(ctx, blog):
+        def with_value(ctx, blog):
             found = real(ctx, blog)
-            return (dataclasses.replace(found[0], tone=value),) + tuple(found[1:])
-        with mock.patch.object(service_draft, "load_profile", with_tone):
+            return (dataclasses.replace(found[0], **{attribute: value}),) + tuple(found[1:])
+        with mock.patch.object(service_draft, "load_profile", with_value):
             return RIG.prepare("auto", **more)
 
     def test_every_one_of_the_nine_name_fields_stops_the_request_on_each_private_shape_without_naming_the_value(self):
@@ -474,6 +484,18 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual(prompt["where"]["kind"], "user_ask")
         self.assertIn("위치", prompt["text"])
         self.assertIn("place", [item["key"] for item in prompt["actions"]], "자리가 있는 걸림은 문장표의 문장과 `위치로 이동` 이 그대로다")
+
+    def test_a_name_field_refusal_carries_the_card_only_when_this_call_measured_the_text(self):
+        """독립 검증 Q 의 N12 — `prepare` 는 점검표 카드를 이 호출 안에서 새로 쟀을 때만 싣는다(이미 잰 `report` 를 받았으면 싣지 않는다). 이름 칸 거절(F-S1 의 이른 반환)도 같다: 새로 쟀으면 `card` 를 함께 돌려줘
+        화면이 점검표를 갱신하고, 받은 점검표를 그대로 쓰면 `refusal` 만 돌려준다."""
+        topic = plain_context(topic="문의 hong@example.com")
+        fresh = RIG.prepare("auto", ask="친절하게 써 주세요", context=topic)
+        self.assertEqual(sorted(fresh), ["card", "refusal"], "새로 쟀으면 카드가 따라온다")
+        self.assertIn("report", fresh["card"])
+        measured = RIG.assess(context=topic)["report"]
+        reused = RIG.prepare("auto", ask="친절하게 써 주세요", context=topic, report=measured)
+        self.assertEqual(sorted(reused), ["refusal"], "이미 잰 점검표를 받았으면 새로 재지 않으니 카드를 싣지 않는다")
+        self.assertEqual(reused["refusal"], fresh["refusal"])
 
     def test_a_same_report_is_not_measured_again_and_a_changed_text_is_measured_again(self):
         first = RIG.assess()["report"]
@@ -634,8 +656,8 @@ class ReadTest(unittest.TestCase):
         self.handle = self.out["request"]
         self.answer = ap.FakeAssistant("ok").ask(self.handle.request).text
 
-    def altered(self, sentence):
-        lines = self.answer.split("\n")
+    def altered(self, sentence, answer=None):
+        lines = (self.answer if answer is None else answer).split("\n")
         index = next(index for index, line in enumerate(lines) if line.startswith("문단: "))
         lines[index] = "문단: " + sentence
         return "\n".join(lines)
@@ -678,6 +700,48 @@ class ReadTest(unittest.TestCase):
         reading = self.read(self.altered("차분하게 알아보면 선택이 쉬워져요."))["reading"]
         self.assertEqual([piece.problems for piece in reading["pieces"]], [()] * len(reading["pieces"]))
         self.assertEqual(reading["items"][0]["preview"][0], "차분하게 알아보면 선택이 쉬워져요.")
+
+    SCREEN_BLOCKED = (("link_definition_shape", "[참고]: 내용"), ("index_before_colon", "목록[0]: 값"), ("email", "문의는 hong@example.com 으로 주세요."))
+
+    def test_a_proposal_the_screen_blocks_is_shown_and_counted_as_blocked_not_as_passed(self):
+        """독립 검증 S 의 G8 — 링크·HTML·비밀 모양은 관문이 보지 못해 화면의 점검(`piece.problems`)에만 걸린다. 그런데 결과 화면의 낱말(`verdict`·`verdict_label`)과 숫자 줄은 관문의 판정만 읽어, 고를 수 없게 막힌 제안이
+        '통과' 로 보이고 '통과 2 · 막힘 0' 으로 세어졌다. 막힌 제안은 관문이 통과·확인 권장이었어도 낱말과 톤(`verdict`)이 막힘이고 숫자 줄에서도 막힘으로 센다(읽은 개수 `reading.counts` 는 그대로 — 어댑터가 보이는 쪽에서만
+        옮긴다). 관문이 이미 막은 제안은 두 번 세지 않고, 다른 제안과 정상 문장은 그대로다."""
+        names = rules.VERDICT_LABELS
+        total = len(self.handle.request.items)
+        self.assertGreaterEqual(total, 2, "시험의 앞조건 — 다른 제안이 있어야 '다른 제안은 그대로' 를 볼 수 있다")
+
+        def line(passed, blocked, review):
+            return f"{names['pass']} {passed} · {names['block']} {blocked} · {names['review']} {review}"
+
+        def words(items):
+            return {(item["verdict"], item["verdict_label"]) for item in items}
+        for label, sentence in self.SCREEN_BLOCKED:
+            with self.subTest(case=label):
+                reading = self.read(self.altered(sentence))["reading"]
+                self.assertTrue(reading["pieces"][0].problems, "시험의 앞조건 — 화면이 막는 모양이다")
+                self.assertEqual(words(reading["items"][:1]), {("block", names["block"])})
+                self.assertEqual(words(reading["items"][1:]), {("pass", names["pass"])}, "다른 제안은 그대로 통과")
+                self.assertEqual(reading["counts_line"], line(total - 1, 1, 0))
+        with self.subTest(case="clean"):
+            reading = self.read(self.altered("차분하게 알아보면 선택이 쉬워져요."))["reading"]
+            self.assertEqual(words(reading["items"]), {("pass", names["pass"])})
+            self.assertEqual(reading["counts_line"], line(total, 0, 0))
+        with self.subTest(case="review_then_blocked"):
+            fact_check = "연구에 따르면 이 방법이 효과가 있어요."
+            reading = self.read(self.altered(fact_check))["reading"]
+            self.assertEqual((words(reading["items"][:1]), reading["counts_line"]), ({("review", names["review"])}, line(total - 1, 0, 1)), "시험의 앞조건 — 관문은 확인 권장")
+            reading = self.read(self.altered(fact_check + " [참고]: 내용"))["reading"]
+            self.assertTrue(reading["pieces"][0].problems)
+            self.assertEqual(words(reading["items"][:1]), {("block", names["block"])})
+            self.assertEqual(reading["counts_line"], line(total - 1, 1, 0), "확인 권장이던 제안도 막힘으로 옮겨 센다")
+        with self.subTest(case="gate_and_screen_both_block"):
+            answer = ap.FakeAssistant("blocked").ask(self.handle.request).text
+            reading = self.read(self.altered("[참고]: 내용", answer))["reading"]
+            first = reading["items"][0]
+            self.assertEqual((first["verdict"], first["selectable"]), ("block", False), "시험의 앞조건 — 관문이 이미 막은 제안이다")
+            self.assertTrue(reading["pieces"][0].problems)
+            self.assertEqual(reading["counts_line"], line(total - 1, 1, 0), "관문과 화면이 함께 막은 제안은 한 번만 센다")
 
     def test_a_long_answer_is_scanned_in_chunks_and_a_line_too_long_to_read_is_blocked(self):
         risky = aa.ServiceAssistProvider._risky
@@ -838,6 +902,22 @@ class PrefsTest(unittest.TestCase):
         self.assertEqual(out["problem"]["where"]["kind"], "user_ask")
         self.assertEqual(provider.load_prefs(SAFE, NEVER)["ask"], "먼저 저장된 부탁", "걸린 프롬프트는 저장하지 않는다")
         self.assertNotIn(folder, json.dumps(out["problem"], ensure_ascii=False), "걸린 값은 문장에 되풀이하지 않는다")
+
+    def test_the_prompt_check_blocks_the_folder_shapes_the_input_table_lists_and_not_the_ones_it_says_it_misses(self):
+        """`docs/UI_INPUTS.md` T60 이 적은 막는 폴더 모양(드라이브 사용자 폴더·UNC·8.3 짧은 이름·`file:` 주소·WSL 경로·`/home/…`·`/Users/…`)과 못 막는 모양(`~/…`·사용자 폴더 밖 경로·`/etc/…`)이 운영 길(`sync_ask`)의
+        동작 그대로다 — 문서 문장은 운영 경로로 대조한다(독립 검증 Q: 문서가 UNC·`/Users/…` 를 못 막는다고 적었지만 실제로는 막혔다)."""
+        _setup, provider = plain_ask_prefs_ctx(self)
+        bs = chr(92)
+        blocked = {"windows_user_folder": "C:" + bs + "Users" + bs + "hong" + bs + "a.txt", "unc": bs * 2 + "server" + bs + "share" + bs + "dir", "short_name": "C:" + bs + "Users" + bs + "HONGGI~1" + bs + "a",
+                   "file_address": "file:///C:/Users/hong/a.txt", "wsl_share": bs * 2 + "wsl$" + bs + "Ubuntu" + bs + "home" + bs + "hong", "wsl_mount": "/mnt/c/Users/hong/a.txt", "posix_home": "/home/hong/docs",
+                   "mac_users": "/Users/hong/docs"}
+        missed = {"tilde": "~/docs/a.txt", "other_drive_folder": "D:" + bs + "project" + bs + "files", "system_folder": "/etc/passwd"}
+        for label, path in blocked.items():
+            with self.subTest(blocked=label):
+                self.assertEqual(provider.sync_ask("폴더는 " + path + " 입니다", SAFE, NEVER)["problem"]["code"], messages.PRECHECK_BLOCKED)
+        for label, path in missed.items():
+            with self.subTest(missed=label):
+                self.assertIsNone(provider.sync_ask("폴더는 " + path + " 입니다", SAFE, NEVER)["problem"], "문서가 '막지 못한다' 고 적은 모양 — 문서와 함께 고친다")
 
     def test_a_refusal_at_the_save_step_blocks_with_the_sentence_of_its_kind_whatever_the_kind_strings_are(self):
         """점검을 지난 프롬프트가 저장 단계에서 거절되는 경우(점검과 저장의 판정이 갈릴 때) — 저장 쪽 거절 종류마다 화면 문장이 정해진 대로 나오고 저장은 되지 않는다.

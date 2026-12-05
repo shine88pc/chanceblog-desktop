@@ -261,8 +261,10 @@ class ScreenProblemTest(unittest.TestCase):
               ("L19", "[a][1] 를 보세요\n1. [1]: //evil.com"), ("L20", "[a][1] 를 보세요\n* * [1]: //evil.com"), ("L21", "[a]\n(//evil.com)"), ("L22", "[a [b [c] d] e](//evil.com)"),
               ("L23", "[a `]` b](//evil.com)"), ("L24", "[a\\]](//evil.com)"),
               ("X01", "[a][1] 를 보세요\n+ [1]: //evil.com"), ("X02", "[a][1] 를 보세요\n>> [1]: //evil.com"), ("X03", "[a][1]\n> - 1. [1]: //evil.com"), ("X04", "[x][a\\]b]\n[a\\]b]: //evil.com"),
-              ("X05", "[a]\n\n\n(//evil.com)"), ("X06", "[a] [b] 를 보세요 [b]: //evil.com"), ("X07", "문장 중간에 [1]: //evil.com 이 낀 글"), ("X08", "[a][b]"))
-    STILL_BLOCKED = ("[여기](//evil.com) 를 보세요.", "[a][1] 를 보세요\n[1]: //evil.com", "<b>굵게</b>", "javascript:alert(1)", "data:text/html;base64,PHNjcmlwdD4=", "www.example.com", "https://example.com", "![그림](//evil.com/x.png)")
+              ("X05", "[a]\n\n\n(//evil.com)"), ("X06", "[a] [b] 를 보세요 [b]: //evil.com"), ("X07", "문장 중간에 [1]: //evil.com 이 낀 글"), ("X08", "[a][b]"),
+              ("X09", "[a][1] 를 보세요\n[1]://evil.com"), ("X10", "[a][1] 를 보세요\n[1]:/x"))                # `]:` 바로 뒤에 공백 없이 주소가 붙은 링크 정의 — CommonMark 는 이것도 정의로 읽는다(`]:` 뒤 공백을 요구하도록 좁히면 이 둘이 샌다 — 독립 검증 Q)
+    STILL_BLOCKED = ("[여기](//evil.com) 를 보세요.", "[a][1] 를 보세요\n[1]: //evil.com", "<b>굵게</b>", "javascript:alert(1)", "data:text/html;base64,PHNjcmlwdD4=", "www.example.com", "https://example.com", "![그림](//evil.com/x.png)",
+                     "[a][1] 를 보세요\n[1]://evil.com", "[a][1] 를 보세요\n[1]:/x", "[1]:/x")
     STILL_CLEAN = ("[참고] 를 보세요.", "[참고]", "(주소)", "목록:\n- 항목 하나\n- [참고] 항목 둘", "시간은 3시 [12] 쯤이에요.", "이름: 홍길동, 시간: 3시")
 
     def test_link_shapes_that_the_old_patterns_missed_are_blocked_too(self):
@@ -277,6 +279,18 @@ class ScreenProblemTest(unittest.TestCase):
         for text in self.STILL_CLEAN:
             with self.subTest(still_clean=text[:24]):
                 self.assertEqual(m.screen_problems(text), ())
+
+    FOLDED_LINKS = (("fullwidth_inline", "［참고］（필독）"), ("fullwidth_bracket_and_paren", "[참고］（필독)"), ("zero_width_between", "[참고]" + chr(0x200B) + "(필독)"), ("word_joiner_between", "[참고]" + chr(0x2060) + "(필독)"),
+                    ("hidden_between_references", "[a]" + chr(0x200B) + "[1]"), ("fullwidth_definition_colon", "[1］： x"), ("hidden_before_definition_colon", "[1]" + chr(0x200B) + ": x"))
+
+    def test_link_spots_are_looked_for_in_the_folded_text_so_fullwidth_and_hidden_letters_do_not_hide_them(self):
+        """독립 검증 Q — 링크 자리(`](`·`][`·`]:`)도 접은 글(전각→반각·숨기는 글자 걷기)에서 찾는다. 날 글에서 찾으면 전각 `］（` 나 `]` 와 `(` 사이에 낀 보이지 않는 글자가 자리를 가려 통과한다(지금까지는 `javascript:`·`<` 만 접기를 못박았다).
+        앞조건으로 날 글에서는 자리가 보이지 않고 접으면 나타나는 글만 쓴다."""
+        for label, text in self.FOLDED_LINKS:
+            with self.subTest(case=label):
+                self.assertIsNone(m._LINK.search(text), "시험의 앞조건 — 날 글에서는 링크 자리가 보이지 않는다")
+                self.assertIsNotNone(m._LINK.search(m._fold_text(text)), "시험의 앞조건 — 접으면 링크 자리가 나타난다")
+                self.assertEqual(m.screen_problems(text), (m.PROBLEM_MARKUP,))
 
     def test_a_hidden_letter_or_a_combining_mark_run_does_not_hide_a_shape(self):
         hidden = "j" + "​" * 50 + "avascript:x"
