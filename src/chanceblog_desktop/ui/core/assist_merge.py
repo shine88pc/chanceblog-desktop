@@ -346,9 +346,9 @@ def _spaced(word):
 
 
 _HTML = re.compile(r"<[a-z/!]")
-_LINK = re.compile(r"\[[^\[\]\n]*\][ \t]*\(")
-_REFDEF = re.compile(r"(?m)^ {0,3}\[[^\[\]\n]+\]:")
-_URL = re.compile(r"(?<![a-z0-9])(?:(?:https?|ftp)\s*:\s*/\s*/|www\s*\.)")
+_LINK = re.compile(r"\]\s*\(|\]\[|\]:")                                        # `](`·`] (`·`]` 줄바꿈 `(`·`][`·`]:` — 대괄호 안이 어떤 모양이든(겹쳐도·이스케이프해도·코드 조각이 끼어도) 링크나 링크 정의가 이어질 수 있는 자리를 줄 어디서든 본다
+                                                                               # (예전 `\[[^\[\]\n]*\]` 와 `^ {0,3}\[…\]:` 정규식은 안쪽 대괄호·인용/목록 표지 뒤의 정의를 놓쳤다 — 독립 검증 S 의 F-S2. 해롭지 않은 `[참고]: 내용` 도 막는다 = 알려진 한계)
+_URL =re.compile(r"(?<![a-z0-9])(?:(?:https?|ftp)\s*:\s*/\s*/|www\s*\.)")
 _SCHEME = re.compile(r"(?<![a-z0-9])(?:" + "|".join(_spaced(word) for word in ("javascript", "vbscript", "data")) + r")\s*:")
 
 
@@ -359,12 +359,12 @@ def _fold_text(text):
 
 def screen_problems(text, secret_check=None):
     """AI 가 쓴 글(제안의 모든 줄을 줄바꿈으로 이은 글)이 화면과 글에 들어가면 안 되는 종류들 → 튜플(겹치지 않게·`PROBLEM_MARKUP` 먼저). 값은 되풀이하지 않는다.
-    `markup`: 날 HTML 태그(`<` 다음 영문자·`/`·`!`)·위험 스킴(`javascript:`·`vbscript:`·`data:` — 대소문자·공백·숨기는 글자·전각을 접어서)·마크다운 링크와 그림·링크 정의 줄·주소(`http(s)://`·`ftp://`·`www.`).
+    `markup`: 날 HTML 태그(`<` 다음 영문자·`/`·`!`)·위험 스킴(`javascript:`·`vbscript:`·`data:` — 대소문자·공백·숨기는 글자·전각을 접어서)·마크다운 링크와 그림·링크 정의(대괄호 안이 겹치거나 이스케이프돼도 줄 어디서든 `](`·`] (`·`][`·`]:` 자리를 본다)·주소(`http(s)://`·`ftp://`·`www.`).
     `secret`: 어댑터가 건넨 `secret_check(text) -> bool` 이 참(비밀·경로·번호·연락처·보이지 않는 글자 모양)이거나 점검이 예외를 내면 — 실패 닫힘. 글이 아니면 ValueError."""
     _check_text(text, "글")
     found = []
     folded = _fold_text(text)
-    if _HTML.search(folded) or _SCHEME.search(folded) or _LINK.search(folded) or _REFDEF.search(folded) or _URL.search(folded):
+    if _HTML.search(folded) or _SCHEME.search(folded) or _URL.search(folded) or _LINK.search(folded):          # 링크 모양은 `](`·`][`·`]:` 자리가 글에 그대로 있어야 하므로(이스케이프한 `\]` 는 그 자리를 가리지 못한다) 이스케이프를 걷지 않고 본다
         found.append(PROBLEM_MARKUP)
     if secret_check is not None:
         try:

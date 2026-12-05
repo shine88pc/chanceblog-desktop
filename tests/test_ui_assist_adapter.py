@@ -353,6 +353,60 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual(sorted(reused), ["preview", "request"], "같은 글의 점검표를 건네면 다시 재지 않고 카드도 싣지 않는다")
         self.assertEqual(reused["preview"]["text"], out["preview"]["text"])
 
+    LEAK_LINES = (("email", "문의 hong@example.com"), ("email_only", "hong@example.com"), ("windows_path", WIN_PATH), ("posix_path", "/home/hong/docs"), ("key_pair", "api_key=CANARY_Zq7Lm2Xr9Pt4Vb8Nk3Ws6"),
+                  ("phone_dots", "010.1234.5678"), ("phone_plus", "+82 10 1234 5678"), ("resident_number", "9001011234567"))
+    HARMLESS_LINES = (("price", "가격은 12,000원"), ("plain_short", "오늘은 맛있었다"), ("symbols_only", "장단점 @ 비교 = 정리"))
+    SETTINGS_FOLDER = "D:" + chr(92) + "blogrepo" + chr(92) + "data"                       # 설정에 적힌 이 PC 의 폴더 — 글자 모양(`C:\Users\…`)만으로는 못 알아보고 `local_paths` 로만 안다
+
+    def _leaky_line_stops_the_request(self, line, **more):
+        out = RIG.prepare("auto", **more)
+        self.assertNotIn("request", out)
+        self.assertNotIn("preview", out)
+        self.assertEqual(out["refusal"]["code"], messages.PRECHECK_BLOCKED)
+        self.assertNotIn(line, repr(out["refusal"]), "거절 문장에는 값이 없다")
+
+    def test_a_short_line_taken_for_a_subtitle_is_checked_before_it_is_fitted_and_a_private_shape_stops_the_request(self):
+        """독립 검증 S 의 F-S1 — 네이버 평문 글의 짧은 줄은 소제목으로 어림되어 요청서에 실린다. 예전에는 이름을 `_fit`(`@`·`\\`·`=`·`_` 를 공백으로 바꾼다)으로 맞춘 **뒤** 에야 개인정보 점검을 받아 이메일·PC 경로·키 모양이 점검을 빠져나가
+        요청서(소제목 이름이 두 곳에 실린다)에 들어갔다. 지금은 `_fit` 앞의 원본 이름을 먼저 본다 → 걸리면 요청서를 만들지 않는다(전화·주민번호처럼 `_fit` 뒤에도 걸리던 것과 같은 거절). 표의 값은 S 의 증거(`s_materials2.out.txt`) 그대로다.
+        글 안의 줄이 정말 소제목으로 어림되는지(앞조건)·해롭지 않은 줄은 그대로 요청서가 만들어지는지도 함께 못박는다."""
+        for name, line in self.LEAK_LINES:
+            with self.subTest(line=name):
+                body = RIG.short + BLANK + line
+                self.assertIn(line, am.headings_of(body, "naver", 60), "시험의 앞조건 — 이 줄은 소제목으로 어림되는 줄이다")
+                self._leaky_line_stops_the_request(line, body=body)
+        for name, line in self.HARMLESS_LINES:
+            with self.subTest(harmless=name):
+                body = RIG.short + BLANK + line
+                self.assertIn(line, am.headings_of(body, "naver", 60), "시험의 앞조건")
+                out = RIG.prepare("auto", body=body)
+                self.assertIn("request", out, "해롭지 않은 줄은 요청서를 막지 않는다")
+                self.assertIn(aa._fit(line), out["preview"]["text"])
+
+    def test_a_folder_from_the_settings_in_a_subtitle_line_stops_the_request_too(self):
+        """F-S1 — 설정에 적힌 폴더(글자 모양으로는 못 알아본다)가 소제목으로 어림된 줄에 있어도 `_fit` 앞의 원본에서 `local_paths` 로 걸린다."""
+        body = RIG.short + BLANK + self.SETTINGS_FOLDER
+        self.assertIn(self.SETTINGS_FOLDER, am.headings_of(body, "naver", 60), "시험의 앞조건")
+        with mock.patch.object(RIG.ctx, "local_paths", return_value=(self.SETTINGS_FOLDER,)):
+            self._leaky_line_stops_the_request(self.SETTINGS_FOLDER, body=body)
+
+    def test_the_same_check_stands_before_the_fitting_of_markdown_subtitles_and_of_the_other_name_fields(self):
+        """F-S1 — 마크다운 글(Pages·Blogger)의 `## ` 소제목 줄과, `_fit` 으로 맞추는 다른 이름 칸(주제·핵심 키워드·보조 키워드·대상 독자)도 같은 점검을 `_fit` 앞의 원본에 받는다."""
+        for kind in ("pages", "blogger"):
+            for name, line in self.LEAK_LINES[:5]:
+                with self.subTest(kind=kind, heading=name):
+                    body = "# 제목" + BLANK + RIG.short + BLANK + "## " + line + BLANK + "한 문단입니다."
+                    self.assertIn(line, am.headings_of(body, kind, None), "시험의 앞조건")
+                    self._leaky_line_stops_the_request(line, kind=kind, body=body, ask="친절하게 써 주세요")
+            with self.subTest(kind=kind, heading="harmless"):
+                body = "# 제목" + BLANK + RIG.short + BLANK + "## 가격은 12,000원" + BLANK + "한 문단입니다."
+                self.assertIn("request", RIG.prepare("auto", kind=kind, body=body, ask="친절하게 써 주세요"))
+        email = "문의 hong@example.com"
+        fields = {"topic": {"topic": email}, "keyword": {"keywords": (email,)}, "sub_keyword": {"sub": (email,)}, "audience": {"audience": email}}
+        for name, given in fields.items():
+            with self.subTest(field=name):
+                self._leaky_line_stops_the_request(email, context=plain_context(**given))
+        self.assertIn("request", RIG.prepare("auto", context=plain_context()), "해롭지 않은 값이면 그대로 만들어진다")
+
     def test_a_same_report_is_not_measured_again_and_a_changed_text_is_measured_again(self):
         first = RIG.assess()["report"]
         with mock.patch.object(aa._q, "assess", wraps=aa._q.assess) as measured:

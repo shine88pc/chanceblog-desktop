@@ -257,6 +257,27 @@ class ScreenProblemTest(unittest.TestCase):
             with self.subTest(text=text[:20]):
                 self.assertEqual(m.screen_problems(text), (m.PROBLEM_MARKUP,))
 
+    BYPASS = (("L06", "[a [b] c](//evil.com) 를 보세요."), ("L07", "[a \\] b](//evil.com) 를 보세요."), ("L09", "[a][1] 를 보세요\n> [1]: //evil.com"), ("L10", "[a][1] 를 보세요\n- [1]: //evil.com"),
+              ("L19", "[a][1] 를 보세요\n1. [1]: //evil.com"), ("L20", "[a][1] 를 보세요\n* * [1]: //evil.com"), ("L21", "[a]\n(//evil.com)"), ("L22", "[a [b [c] d] e](//evil.com)"),
+              ("L23", "[a `]` b](//evil.com)"), ("L24", "[a\\]](//evil.com)"),
+              ("X01", "[a][1] 를 보세요\n+ [1]: //evil.com"), ("X02", "[a][1] 를 보세요\n>> [1]: //evil.com"), ("X03", "[a][1]\n> - 1. [1]: //evil.com"), ("X04", "[x][a\\]b]\n[a\\]b]: //evil.com"),
+              ("X05", "[a]\n\n\n(//evil.com)"), ("X06", "[a] [b] 를 보세요 [b]: //evil.com"), ("X07", "문장 중간에 [1]: //evil.com 이 낀 글"), ("X08", "[a][b]"))
+    STILL_BLOCKED = ("[여기](//evil.com) 를 보세요.", "[a][1] 를 보세요\n[1]: //evil.com", "<b>굵게</b>", "javascript:alert(1)", "data:text/html;base64,PHNjcmlwdD4=", "www.example.com", "https://example.com", "![그림](//evil.com/x.png)")
+    STILL_CLEAN = ("[참고] 를 보세요.", "[참고]", "(주소)", "목록:\n- 항목 하나\n- [참고] 항목 둘", "시간은 3시 [12] 쯤이에요.", "이름: 홍길동, 시간: 3시")
+
+    def test_link_shapes_that_the_old_patterns_missed_are_blocked_too(self):
+        """독립 검증 S 의 F-S2 — 예전 정규식은 대괄호가 겹치거나(`[a [b] c](주소)`)·이스케이프되거나(`[a \\] b](주소)`)·코드 조각이 낀 링크와, 인용·목록 표지(`>`·`-`·`*`·`+`·`1.`) 뒤의 링크 정의를 놓쳤다.
+        표는 S 의 증거(`s_screen_p2.out.txt` 의 DIFF 20행 중 링크 열 가지)와 같은 글 + 같은 종류 변형이다. 막히던 정상 모양도 그대로 막혀야 하고(`STILL_BLOCKED`) 링크가 아닌 글은 그대로 통과한다(`STILL_CLEAN`)."""
+        for label, text in self.BYPASS:
+            with self.subTest(case=label):
+                self.assertEqual(m.screen_problems(text), (m.PROBLEM_MARKUP,))
+        for text in self.STILL_BLOCKED:
+            with self.subTest(still_blocked=text[:24]):
+                self.assertEqual(m.screen_problems(text), (m.PROBLEM_MARKUP,))
+        for text in self.STILL_CLEAN:
+            with self.subTest(still_clean=text[:24]):
+                self.assertEqual(m.screen_problems(text), ())
+
     def test_a_hidden_letter_or_a_combining_mark_run_does_not_hide_a_shape(self):
         hidden = "j" + "​" * 50 + "avascript:x"
         self.assertEqual(m.screen_problems(hidden), (m.PROBLEM_MARKUP,))

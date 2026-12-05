@@ -113,6 +113,16 @@ def _fit(text, *, hint=False):
     return _LEAD.sub("", " ".join(kept.split()))
 
 
+def _unfitted_problems(pairs, paths):
+    """`_fit` 을 거치기 **전** 의 원본 이름 칸(주제·키워드·소제목·대상 독자·말투·글 종류)에 요청서와 같은 개인정보 점검을 돌려 걸린 것(키·경로·번호·연락처 모양)을 모은다. `_fit` 은 `@`·`\\`·`=`·`_` 같은 글자를
+    공백으로 바꾸므로 바뀐 글에서는 이메일·PC 경로·키 모양이 사라져 요청서 안의 점검을 빠져나간다(독립 검증 S 의 F-S1). 보이지 않는 글자·표지 종류는 `_fit` 이 지우므로 보지 않는다. 값은 돌려주지 않는다 → (Problem, …)."""
+    found = []
+    for where, value in pairs:
+        if isinstance(value, str) and value.strip():
+            found.extend(item for item in _req.check_user_text(where, value, local_paths=paths) if item.kind in _PRIVATE_KINDS)
+    return tuple(found)
+
+
 def _nfc(text):
     return unicodedata.normalize("NFC", text) if isinstance(text, str) else ""
 
@@ -383,7 +393,13 @@ class ServiceAssistProvider:
         plan = _plan.plan_for(measured.report, mode, headings=measured.headings)
         if not plan.items and not ask.strip():                                      # 보완 항목도 사용자 부탁도 없다 — 요청서를 만들지 않고 왜 없는지만 알린다
             return self._nothing(plan, card)
-        pieces = [_req.PostInfo(topic=_fit(inputs.topic), keywords=_fit_all(inputs.keywords), sub_keywords=_fit_all(inputs.sub_keywords), blog=self._blog_name(inputs.blog), audience=_fit(inputs.audience or getattr(profile, "audience", ""), hint=True),
+        names = (("topic", inputs.topic), *(("keyword", item) for item in inputs.keywords), *(("sub_keyword", item) for item in inputs.sub_keywords),
+                 ("audience", inputs.audience or getattr(profile, "audience", "")), ("tone", getattr(profile, "tone", "")), ("post_type", inputs.post_type),
+                 *(("heading", item) for item in _am.headings_of(body, inputs.kind, measured.title_limit)))
+        leaks = _unfitted_problems(names, paths)                                     # `_fit` 앞의 원본 이름이 키·경로·번호·연락처 모양이면 요청서를 만들지 않는다(F-S1 — `_fit` 이 `@`·`\`·`=`·`_` 를 공백으로 바꾸기 전의 글을 본다)
+        if leaks:
+            return dict({"refusal": refusal_vm(_req.Refusal(leaks))}, **({"card": card} if card is not None else {}))
+        pieces =[_req.PostInfo(topic=_fit(inputs.topic), keywords=_fit_all(inputs.keywords), sub_keywords=_fit_all(inputs.sub_keywords), blog=self._blog_name(inputs.blog), audience=_fit(inputs.audience or getattr(profile, "audience", ""), hint=True),
                                 tone=_fit(getattr(profile, "tone", ""), hint=True), post_type=_fit(inputs.post_type)),
                   _req.Structure(headings=measured.headings),
                   _req.Taboo(phrases=tuple(_nfc(item) for item in getattr(profile, "forbidden_phrases", ()) or ()), excluded_topics=tuple(_nfc(item) for item in getattr(profile, "excluded_topics", ()) or ()))]
