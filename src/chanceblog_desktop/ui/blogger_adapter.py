@@ -1,8 +1,9 @@
 """설정의 Blogger 연결 구역과 글 상세의 'Blogger 초안' 카드(UI1C-BLOGGER, 결정 D-935에서 D-940)의 실제 공급자 — 서비스를 화면이 아는 모양(`ui/core/blogger.py`)으로 맞추는 얇은 어댑터다.
-**화면 층이 Blogger 서비스를 부르는 곳은 이 파일 한 곳뿐**이고(글 흐름 어댑터 `posts_adapter.py` 는 한 줄도 바꾸지 않았다 — 그 파일의 규칙이 접속·스위치·`capabilities` 를 가져오지 않는다고 못박는다) 부르는 서비스 함수는 정확히 열이다:
+**화면 층이 Blogger 서비스를 부르는 곳은 이 파일 한 곳뿐**이고(글 흐름 어댑터 `posts_adapter.py` 는 한 줄도 바꾸지 않았다 — 그 파일의 규칙이 접속·스위치·`capabilities` 를 가져오지 않는다고 못박는다) 부르는 서비스 함수는 정확히 열하나다:
   · 읽기 셋 — `projects.show_project`(읽기 전용 컨텍스트)·`blogger_review.read_review`(저장된 요약 — 접속·쓰기 없음)·`blogger_flow.status`(보관소의 칸 이름만 본다 — 값을 꺼내지 않고 접속하지 않는다)
+  · 읽기 하나 더 — `blogger_blogs.list_blogs`(내 블로그 가져오기, INPUTS-2 B: 로그인한 계정의 블로그 이름·번호를 구글에 한 번 물어 목록으로 — 읽기 전용이고 스위치가 꺼졌거나 로그인 전이면 서비스 관문이 접속 없이 멈춘다)
   · 쓰기 여섯 — `blogger_flow.login`·`check`·`disconnect`·`save_draft` 와 `blogger_review.request_review`·`grant_approval`·`revoke_approval`(셋 모두 글 저장소 한 곳에만 쓰고 접속하지 않는다).
-(`preview_blogger` 는 부르지 않는다 — 검토 결과가 같은 요약을 돌려준다, DQ-25.) 읽기 셋과 쓰기 일곱을 합쳐 정확히 열이다 — 시험이 소스를 훑어 이 목록과 같음을 못박는다.
+(`preview_blogger` 는 부르지 않는다 — 검토 결과가 같은 요약을 돌려준다, DQ-25.) 읽기 넷과 쓰기 일곱을 합쳐 정확히 열하나다 — 시험이 소스를 훑어 이 목록과 같음을 못박는다.
 서비스 모듈은 **함수 안에서만** 가져온다(`_flow`·`_review`·`_project` 한 곳씩) — `blogger_flow` 가 맨 위에서 `net.loopback`(→ `socket`)을 가져오므로 앱을 시작할 때 접속 부품이 불리지 않게 한다. 이 모듈은 스위치(`capabilities`)도 비밀(`keystore`·`connections`·`SecretFields`)도 가져오지 않는다 —
 스위치는 서비스 관문이 읽고(어댑터는 오류 코드만 본다), 키는 서비스가 스스로 `ctx.get_keystore()` 로 쓴다.
 **비밀을 받지 않는다**: 클라이언트 ID·시크릿은 기존 키 등록 대화상자가 맡는다. 이 모듈의 값 어디에도 로그인 값·클라이언트 값이 없다.
@@ -20,7 +21,7 @@ from ..service.context import make_context
 from .adapters import is_folder
 from .core import blogger_rules as br
 from .core import post_rules as rules
-from .core.blogger import (LOGIN_SECONDS, SLOTS, STATE_CONNECTED, BlogInfo, BloggerData, BloggerFailure, BloggerOutcome, BloggerPost, BloggerProvider, ReviewSummary, SlotPost, SlotState)
+from .core.blogger import (LOGIN_SECONDS, SLOTS, STATE_CONNECTED, BlogChoice, BlogInfo, BlogList, BloggerData, BloggerFailure, BloggerOutcome, BloggerPost, BloggerProvider, ReviewSummary, SlotPost, SlotState)
 from .core.jobs import JobCancelled
 from .core.text import T
 
@@ -41,6 +42,7 @@ TEXT_OF_CODE = {"BLOGGER_NOT_CONNECTED": "bg_fail_not_connected", "BLOGGER_AUTH_
                 "STORE_VERSION_UNSUPPORTED": "post_fail_newer"}
 LOGIN_REASON_KEY = {"로그인 창구를 열 수 없어요": "bg_reason_no_window", "로그인을 허용하지 않았어요": "bg_reason_denied", "시간이 지났거나 취소했어요": "bg_reason_timeout", "로그인과 상관없는 요청이 너무 많이 왔어요": "bg_reason_flood",
                     "로그인 코드가 맞지 않아요": "bg_reason_bad_code", "로그인 값을 받지 못했어요": "bg_reason_no_value", "허용한 범위가 달라요": "bg_reason_scope", "다른 로그인이 아직 끝나지 않았어요": "bg_reason_busy"}      # 서비스의 이유 낱말 여덟 → 화면 낱말(시험이 열쇠가 `auth.REASONS` 와 같음을 본다)
+IMPORT_TEXT_OF_CODE = {"BLOGGER_NOT_CONNECTED": "bgi_login_needed", "BLOGGER_PERMISSION_DENIED": "bgi_fail_denied", "BLOGGER_NOT_FOUND": "bgi_fail_not_found", "BLOGGER_SERVER_ERROR": "bgi_fail_server"}      # 내 블로그 가져오기만의 쉬운 문장 — 글 쓰기 문장("이 블로그에 글을 쓸 수 없어요")이 목록 읽기에 나가지 않게(나머지 코드는 위 표 그대로)
 FIELD_BLOG_NUMBER = "블로그 번호(숫자)"                                      # 서비스가 블로그 번호 문제를 알리는 항목 이름(`blogger_flow._blog_id`)
 
 
@@ -63,6 +65,8 @@ def failure_of(error, *, action="read"):
     elif code == "API_RATE_LIMITED":
         when = rules.shown(slots.get("재시도 가능 시각"), 40)
         text = T["bg_fail_rate"].format(when=when) if when else T["bg_fail_rate_plain"]
+    elif action == "import" and code in IMPORT_TEXT_OF_CODE:
+        text = T[IMPORT_TEXT_OF_CODE[code]]
     else:
         text = T[TEXT_OF_CODE.get(code, "bg_fail_other")]
     return BloggerFailure(text, code=code, kind=kind)
@@ -100,6 +104,11 @@ def _review(action, ctx, *args, **kwargs):
 def _project(ctx, project_id):
     from ..service import projects
     return projects.show_project(ctx, project_id)
+
+
+def _blogs(ctx, slot):
+    from ..service import blogger_blogs                                                  # 늦게 가져온다 — `blogger_flow` 와 같은 이유(접속 부품을 앱 시작 때 불러오지 않는다)
+    return blogger_blogs.list_blogs(ctx, slot)
 
 
 def slot_state_of(found):
@@ -203,6 +212,22 @@ class ServiceBloggerProvider(BloggerProvider):
             raise failure_of(error, action="check") from None
         blog = BlogInfo(request.slot, str(result.blog_id), str(result.name), str(result.url), bool(result.confirmed))
         return BloggerOutcome("checked", request.slot, state=self._read_slot(ctx, request.slot), blog=blog)
+
+    def list_blogs(self, request, progress, cancelled):
+        """내 블로그 가져오기 — 로그인한 계정의 블로그 이름·번호를 구글에 한 번 묻는 **읽기 전용** 호출이다(아무것도 쓰지 않고 연결 상태도 바꾸지 않는다). 슬롯이 맞지 않으면 서비스를 부르지 않는다.
+        스위치가 꺼졌거나 로그인 전이면 서비스 관문이 접속 없이 멈춘다(어댑터는 오류 코드만 본다). 실패 문장은 목록을 읽는 일에 맞는 쉬운 말뿐이고 서버가 보낸 글은 없다."""
+        if request.slot not in SLOTS:
+            raise BloggerFailure(T["bg_fail_other"], code="CONTENT_INVALID", kind="internal")
+        if cancelled():
+            raise JobCancelled()
+        ctx = self._context("import")
+        try:
+            result = _blogs(ctx, request.slot)
+        except AppError as error:
+            raise failure_of(error, action="import") from None
+        if cancelled():
+            raise JobCancelled()
+        return BlogList(request.slot, tuple(BlogChoice(str(item.blog_id), str(item.name)) for item in result.blogs), bool(result.more))
 
     def disconnect(self, request, progress, cancelled):
         """연결 끊기 — 확인(`confirmed`)이 없으면 서비스를 부르지 않는다. 이 PC 의 값만 지우기는 `this_pc_only` 와 `understood` 가 **둘 다** 참일 때만 그대로 넘긴다(서비스도 둘을 요구한다)."""

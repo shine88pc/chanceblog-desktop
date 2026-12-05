@@ -200,6 +200,14 @@ from .blogger_text import BLOGGER_T  # noqa: E402
 
 T.update(BLOGGER_T)                                                  # 설정의 Blogger 연결 구역·글 상세의 'Blogger 초안' 카드(UI1C-BLOGGER, 결정 D-935에서 D-940)의 문구도 새 파일(`blogger_text.py`)에 따로 두고 합친다
 
+from .key_file_text import KEY_FILE_T  # noqa: E402
+
+T.update(KEY_FILE_T)                                                 # 구글에서 받은 JSON 파일로 Blogger 키 칸 채우기(INPUTS-2 B, 결정 D-1127)의 문구도 새 파일(`key_file_text.py`)에 따로 두고 합친다
+
+from .blog_input_text import BLOG_INPUT_T  # noqa: E402
+
+T.update(BLOG_INPUT_T)                                               # 블로그 관리의 새 입력 도우미 둘(GitHub Pages 주소 미리 채움·내 블로그 가져오기, INPUTS-2 B, 결정 D-1128·D-1129)의 문구도 새 파일(`blog_input_text.py`)에 따로 두고 합친다
+
 from .flow_text import FLOW_T  # noqa: E402
 
 T.update(FLOW_T)                                                     # 글 검토의 진행 안내(FLOW, 결정 D-1080 이후)의 문구도 새 파일(`flow_text.py`)에 따로 두고 합친다 — 다른 갈래의 끝 덧붙임과 겹치지 않게 NAV 앞에 둔다

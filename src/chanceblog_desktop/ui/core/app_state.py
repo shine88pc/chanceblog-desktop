@@ -18,6 +18,7 @@ from .backup_view import BackupController
 from .blogger_fake import FakeBloggerProvider
 from .blogger_view import BloggerController
 from .blogs import FakeBlogsProvider
+from .blog_import import BlogImportController
 from .blogs_view import BlogsController
 from .candidates import FakeCandidatesProvider
 from .candidates_view import CandidatesController
@@ -200,6 +201,9 @@ class AppState:
         paired_blogger = getattr(self.provider, "blogger_provider", None)
         self.blogger_provider = blogger if blogger is not None else (paired_blogger() if paired_blogger else FakeBloggerProvider())
         self.blogger = BloggerController(self.blogger_provider, self.runner)
+        self.blog_import = BlogImportController(self.blogger_provider, self.runner)                    # 블로그 폼의 '내 블로그 가져오기'(INPUTS-2 B, D-1129) — Blogger 공급자의 읽기 하나(`list_blogs`)를 쓴다. 상자는 로그인 스위치가 열리고 로그인한 슬롯에만 있다
+        self.blogs.import_view = lambda slot, ref=None: self.blog_import.view(slot, self.blogger, ref)
+        self.blogs.import_forget = self.blog_import.forget                                             # 폼의 입력이 사라지면(저장·되돌리기) 그 슬롯의 '고른 블로그' 표시도 거둔다
         # 발행 기록(글 흐름 1b, D-649·D-650) — 글 검토와 같은 공급자의 읽기 둘(목록·작업 로그)만 쓴다. 읽기뿐이라 쓰기 틈새(`save_gate`)가 필요 없다
         self.history = HistoryController(self.posts_provider, self.runner)
         # 'GitHub 에 글 올리기'(Pages, UI1C-PAGES B1, 결정 D-920–D-929) — 공급자는 **주입값 → 홈 공급자의 짝(`pages_provider()`) → 가짜** 순서로 정한다(진짜 앱은 짝이 있어 가짜가 보이지 않는다 — D-924, `PagesProductionWiringTest`).
@@ -221,6 +225,7 @@ class AppState:
         # 복원 중 저장 겹침 막기(F030, D-534) — 복원이 도는 동안은 저장 길을, 저장 길이 도는 동안은 복원을 시작하지 않는다(`save_gate.py`). 지금 백업(만들기)은 읽기만 해서 막지 않는다
         for controller in (self.blogs, self.seeds, self.candidates, self.drafts, self.posts, self.pages, self.blogger):
             controller.save_gate = self.save_blocked
+        self.blog_import.save_gate = self.save_blocked
         if self.backups is not None:
             self.backups.restore_gate = self.writers_busy
             self.backups.posts_changed = self._posts_epoch_up                       # 복원·되돌리기는 시작할 때와 끝날 때 글 쓰기 세대 번호를 올린다(Pages 쓰기는 끝날 때만 — NAV 고침 라운드 2·3, D-1054)
