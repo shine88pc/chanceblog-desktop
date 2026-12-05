@@ -217,6 +217,7 @@ class CardShapeTest(AssistBase):
         self.app.installEventFilter(watch)
         self.addCleanup(lambda: self.app.removeEventFilter(watch))
         self.assertTrue(window.isActiveWindow(), "시작할 때 앱 창은 활성이다")
+        before = [top for top in QApplication.topLevelWidgets() if top.isVisible()]                  # 이 PC 의 한 프로세스에 이웃 모듈이 먼저 돌았으면 그 앱 창도 남아 있다 — 시작할 때 보이던 것을 기억한다
         self.open_candidate(window, "분야를 알 수 없는")
         self.make_button(window).click()
         self.assertTrue(self.wait_draft(window))
@@ -230,7 +231,9 @@ class CardShapeTest(AssistBase):
         card.use_button.click()
         self.wait_applied(window)
         self.assertEqual(watch.shown, [], "`이대로 사용` 으로 적용한 뒤에도")
-        self.assertEqual([top for top in QApplication.topLevelWidgets() if top.isVisible()], [window], "보이는 최상위 창은 앱 창 하나뿐이다")
+        visible = [top for top in QApplication.topLevelWidgets() if top.isVisible()]
+        self.assertEqual([top for top in visible if top not in before], [], "새로 보이게 된 최상위 창이 없다 — 카드를 만들고 걷는 동안 늘어난 창은 0")
+        self.assertIn(window, visible, "앱 창은 그대로 보인다")
         self.assertTrue(window.isActiveWindow())
 
     def test_while_the_check_is_off_the_prompt_box_the_paste_box_and_the_buttons_of_the_steps_do_not_exist_or_are_hidden(self):

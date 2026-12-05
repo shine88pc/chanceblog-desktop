@@ -38,6 +38,7 @@ EXPECTED_KEYS = (
     "assist_undo_confirm_title", "assist_undo_confirm_body", "assist_save_confirm_title",
     "assist_block_markup", "assist_block_secret", "assist_merge_nowhere", "assist_unsupported_kind",
     "assist_merge_conflict", "assist_cancel", "assist_preparing", "assist_applying", "assist_locked",           # 보드 컨트롤러(WIP 3)가 더한 다섯 — 지시서 초안 목록에 없던 말(충돌·취소·진행 둘·잠김)
+    "assist_locked_post",                                                                                      # 글 고치기 호스트(WIP 8)가 더한 하나 — 잠김 문장의 짝(저장하는 중·제목이 칸에 들어가지 않는 경우)
 )
 
 # 이름표·단추 글·틀(마침표로 끝나지 않는다) — 나머지는 모두 문장(마침표로 끝난다)

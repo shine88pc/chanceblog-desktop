@@ -12,8 +12,10 @@
 """
 import queue
 import sys
+import tempfile
 import threading
 import time
+import types
 import unittest
 from pathlib import Path
 
@@ -21,14 +23,20 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(HERE))
+import service_support as ss  # noqa: E402
 from test_ui_assist_adapter import Rig  # noqa: E402  — 진짜 임시 데이터 폴더·프로필·엔진 후보·초안 하나
+from test_ui_posts_edit_core import begin_edit, open_post, save  # noqa: E402  — 글 고치기를 시작하고 저장하는 손잡이(진짜 공급자에도 그대로 쓴다)
 
 from chanceblog_desktop.assist import messages  # noqa: E402
 from chanceblog_desktop.assist import provider as ap  # noqa: E402
+from chanceblog_desktop.ui import assist_adapter as aa  # noqa: E402
+from chanceblog_desktop.ui import posts_adapter  # noqa: E402
 from chanceblog_desktop.ui.core import assist_view as av  # noqa: E402
-from chanceblog_desktop.ui.core import jobs  # noqa: E402
+from chanceblog_desktop.ui.core import jobs, posts, posts_view  # noqa: E402
 from chanceblog_desktop.ui.core.text import T  # noqa: E402
 
+SAFE = lambda *a: None  # noqa: E731
+NEVER = lambda: False  # noqa: E731
 RIG = None
 LADDER = {           # 모드 → (끝 단계, 문장 코드, 다음 행동 단추 열쇠 — 화면이 그리는 순서 그대로). 문장 글은 `assist/messages.py` 의 것과 글자 그대로 같아야 한다.
     "ok": ("result", None, ()),
@@ -335,6 +343,137 @@ class DirectRoadTest(unittest.TestCase):
         self.assertTrue(board.read_answer("[AI 답] 문단을 더했어요.")["status"] in ("started", "empty"))
         pump.settle()
         self.assertEqual((assistant.calls, host.text(), host.writes), (0, text, []))
+
+
+class MaterialHost(av.PostHost):
+    """재료가 생긴 **뒤**의 글 고치기 호스트를 흉내 낸 시험용 호스트 — 주제와 핵심 키워드가 `context` 로 실려 온다(지금 앱에는 이 재료의 출처가 없다 — 그 갈래가 정한다)."""
+
+    def snapshot(self):
+        snap = super().snapshot()
+        if snap is not None:
+            body = types.SimpleNamespace(topic="에너지 절약", keyword="에너지 절약", core_keywords=("에너지 절약",), sub_keywords=(), audience="")
+            snap["context"] = types.SimpleNamespace(body=body, options={}, blog=snap["blog"], post_type=None)
+        return snap
+
+
+class PostRig:
+    """글 고치기 화면 하나 — **진짜 글 서비스**(`ServicePostsProvider`, 임시 데이터 폴더·네이버 프로필)에 글 하나를 가져와 고치는 중으로 만들고, 같은 폴더를 읽는 진짜 점검표 어댑터(`ServiceAssistProvider`)에 보드를 잇는다. 보완 공급자만 시험용 `FakeAssistant`(접속 0)다."""
+
+    def __init__(self, test, assistant, host_class=av.PostHost, platform=posts.NAVER_A, title="에너지 절약 습관"):
+        tmp = tempfile.TemporaryDirectory()
+        test.addCleanup(tmp.cleanup)
+        self.ctx = ss.make_ctx(tmp.name, repo="")
+        ss.naver_profiles(self.ctx)
+        factory = lambda data_dir=None: self.ctx  # noqa: E731
+        self.posts_provider = posts_adapter.ServicePostsProvider(context_factory=factory)
+        self.runner = jobs.JobRunner()
+        test.addCleanup(self.runner.cancel_all)
+        self.title, self.body = title, RIG.short
+        self.project_id = self.posts_provider.import_post(posts.ImportRequest("markdown", self.title, self.body), SAFE, NEVER).detail.project_id
+        self.controller = posts_view.PostsController(self.posts_provider, self.runner)
+        self.controller.apply_loaded(self.posts_provider.load_posts(SAFE, NEVER))
+        open_post(self.controller, self.project_id)
+        self.controller.select_platform(platform)
+        self.edit()
+        self.assistant = assistant
+        self.board = av.AssistBoard(aa.ServiceAssistProvider(context_factory=factory, assistant=assistant), self.runner, hosts={"post": host_class(self.controller)})
+        self.pump = Pump(self.board)
+        gate = getattr(assistant, "gate", None)
+        if gate is not None:
+            test.addCleanup(gate.set)
+
+    def edit(self):
+        kind, _source = begin_edit(self.controller)
+        assert kind == "edit", kind
+
+    def text(self):
+        return self.controller.edit_title, self.controller.edit_body
+
+    def ready(self, test):
+        """화면이 열렸다 — 체크를 켜고(진짜 설정 파일에 저장) 점검표를 읽어 `보완하기` 를 누를 수 있는 상태로 만든다."""
+        self.board.open("post")
+        self.pump.settle()
+        self.board.set_on(True)
+        self.board.set_mode("auto")
+        self.board.set_ask("")
+        self.board.commit_ask()
+        self.pump.settle()
+        test.assertEqual(self.board.step(), "ready", self.board.view().get("notice"))
+        return self
+
+
+class PostEditRoadTest(unittest.TestCase):
+    """R5 — 글 고치기에서도 같은 길(지시서 §4-3): 진짜 글 서비스로 저장하고 진짜 점검표 어댑터로 잰다. 저장에 성공하면 세션이 버려진다."""
+
+    def test_the_card_is_measured_for_the_chosen_naver_blog_with_its_real_profile(self):
+        rig = PostRig(self, ap.FakeAssistant("ok")).ready(self)
+        card = rig.board.view()["card"]
+        self.assertEqual(card["state"], "ready")
+        self.assertTrue(card["summary"], "점검표 한 줄 요약이 있다")
+        self.assertEqual(rig.assistant.calls, 0, "카드를 읽는 것은 AI 를 부르지 않는다")
+        self.assertEqual(rig.board.identity, (rig.project_id, rig.controller.edit_revision))
+
+    def test_without_materials_the_real_request_is_refused_with_the_missing_materials_sentence_and_nothing_is_called(self):
+        """알려진 한계를 못박는다: 글 고치기 화면에는 주제·핵심 키워드 재료가 없어(`context` 가 None) 진짜 어댑터가 요청서를 만들지 않는다 — 재료의 출처를 정하는 갈래가 이 시험을 일부러 고친다."""
+        rig = PostRig(self, ap.FakeAssistant("ok")).ready(self)
+        original = rig.text()
+        self.assertEqual(rig.board.run()["status"], "started")
+        rig.pump.settle()
+        view = rig.board.view()
+        self.assertEqual(view["step"], "failed")
+        message = view["failed"]["message"]
+        self.assertEqual(message["code"], messages.PRECHECK_MISSING)
+        self.assertEqual(message["text"], messages.message(messages.PRECHECK_MISSING).text)
+        self.assertEqual((rig.assistant.calls, rig.text(), rig.controller.edit_dirty), (0, original, False), "AI 도 안 불렀고 글도 그대로다")
+
+    def test_with_the_materials_the_whole_real_chain_runs_on_the_edit_text_and_a_real_save_ends_the_session(self):
+        assistant = ap.FakeAssistant("ok")
+        rig = PostRig(self, assistant, MaterialHost).ready(self)
+        original = rig.text()
+        first = rig.controller.edit_revision
+        self.assertEqual(rig.board.run()["status"], "started")
+        rig.pump.settle()
+        self.assertEqual((rig.board.view()["step"], assistant.calls), ("result", 1))
+        self.assertEqual(rig.text(), original, "결과를 보는 동안 글은 그대로다")
+        self.assertEqual(rig.board.use_result()["status"], "started")
+        rig.pump.settle()
+        self.assertEqual(rig.board.view()["step"], "applied")
+        self.assertGreater(len(rig.text()[1]), len(original[1]), "AI 가 더한 문단이 고치는 칸의 글에 들어갔다")
+        self.assertTrue(rig.controller.edit_dirty, "AI 반영은 고친 곳이 되어 저장 확인이 걸린다")
+        dialog = rig.controller.edit_leave_dialog("cancel")
+        self.assertTrue(dialog["posts_edit"] and rig.board.annotate_leave(dialog)["body"].endswith(messages.message(messages.SAVE_CONFIRM).text), "나가기 물음 끝에 저장 문장이 붙는다")
+        status, kind, _action = save(rig.controller)
+        self.assertEqual((status, kind), ("started", "ok"), "진짜 글 서비스가 저장했다")
+        self.assertEqual(rig.controller.edit_mode, "")
+        self.assertTrue(rig.board.sync(), "저장에 성공하면 세션을 버린다")
+        self.assertIsNone(rig.board.session)
+        self.assertFalse(rig.board.has_snapshot())
+        self.assertTrue(rig.board.prefs["on"], "체크는 남는다")
+        self.assertEqual(assistant.calls, 1, "저장·세션 버림은 AI 를 다시 부르지 않는다")
+        rig.edit()
+        self.assertEqual(rig.controller.edit_revision, first + 1, "저장했으니 판이 올랐다")
+        rig.board.open("post")
+        rig.pump.settle()
+        self.assertEqual((rig.board.step(), rig.board.rounds_made(), rig.board.identity), ("ready", 0, (rig.project_id, first + 1)), "새 글 새 세션이다")
+
+    def test_a_save_that_the_service_refuses_keeps_the_session_and_the_text(self):
+        """저장하지 못하면(제목이 비었다) 고친 글은 칸에 그대로이고 세션도 그대로다 — AI 반영을 되돌릴 수 있다."""
+        assistant = ap.FakeAssistant("ok")
+        rig = PostRig(self, assistant, MaterialHost).ready(self)
+        original = rig.text()
+        rig.board.run()
+        rig.pump.settle()
+        rig.board.use_result()
+        rig.pump.settle()
+        applied = rig.text()
+        rig.controller.edit_text_changed("", applied[1])
+        self.assertEqual(rig.controller.start_edit_save("", applied[1], on_done=lambda *a: None, on_error=lambda *a: None)[0], "invalid")
+        self.assertEqual(rig.controller.edit_mode, "editing")
+        self.assertFalse(rig.board.sync(), "저장하지 못했으니 정체는 그대로다")
+        self.assertTrue(rig.board.has_snapshot(), "되돌릴 수 있다")
+        rig.controller.edit_text_changed(*applied)
+        self.assertEqual(rig.board.undo(confirmed=True)["status"], "undone")
+        self.assertEqual(rig.text(), original)
 
 
 if __name__ == "__main__":

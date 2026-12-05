@@ -8,6 +8,8 @@
 
 일하는 길: 작업 결과는 `(작업 이름, 종류, 세대 번호)` 꼬리표(`payload`)를 달고 오고, 화면 스레드의 슬롯이 `apply_done`·`apply_failed`·`apply_cancelled`·`apply_unexpected` 로 넘긴다. 세대 번호가 달라진 결과(취소·체크 해제·호스트 바뀜 뒤 늦게 온 것)는 버린다.
 작업이 돌 때 보드 상태를 읽는 것은 없다 — 일감은 시작할 때 값을 복사해 들고 간다. 프롬프트·요청서·붙인 답·편집기 글은 `repr`·예외 글·로그에 없다.
+
+호스트(보드가 글을 읽고 쓰는 접합 — `identity`·`snapshot`·`locked`·`write`)는 둘이다: 초안 화면의 `DraftHost` 와 글 고치기 화면의 `PostHost`(WIP 8 — 코어만 있고 화면 덮개는 후속 갈래다). 보드는 호스트 이름(`open(이름)`)으로 붙고 정체가 달라지면 세션을 버린다.
 """
 from __future__ import annotations
 
@@ -60,6 +62,7 @@ def _same(first, second):
 class DraftHost:
     """초안 화면의 글 — 호스트 정체는 `DraftsController.result` 객체(다시 만들기·새 초안·불러오기면 달라진다). 글은 컨트롤러의 `title`·`body`."""
     name = "draft"
+    locked_key = "assist_locked"                                 # 글을 넣을 수 없을 때의 문장(`text.T` 열쇠) — 초안을 새로 만드는 중
 
     def __init__(self, drafts):
         self.drafts = drafts
@@ -88,6 +91,47 @@ class DraftHost:
         return True
 
 
+class PostHost:
+    """글 고치기 화면의 글(POSTEDIT) — 호스트 정체는 `(edit_id, edit_revision)` 쌍이다: 다른 글을 열면 번호가, 저장에 성공하면 판이 달라지고(저장이 끝나면 고치기도 끝나 정체가 없어진다) 그때 세션 전체를 버린다.
+    글은 컨트롤러가 받아 둔 칸의 글(`edit_title`·`edit_body`)이고 쓰는 길은 `edit_text_changed` 하나다 — 같은 글을 **칸(위젯)** 에 넣는 일은 화면 쪽 몫이다(초안의 `_assist_write_editor` 와 같다).
+    고치는 중(`edit_mode == "editing"` 이고 읽은 원고가 있다)이 아니면 글이 없다(`snapshot` 이 None). 점검 종류는 고르는 플랫폼에서 온다 — 네이버 둘이면 `naver`(그 블로그의 채널 프로필로 잰다), Pages 면 `pages`(Blogger 는 이 흐름에 없다).
+    칸에 들어가지 못하는 글(제목이 `TITLE_MAX` 를 넘는 것)과 저장하는 중의 글은 쓰지 않는다 — 저장하는 글이 AI 반영으로 바뀌면 안 되고, 칸이 글자를 말없이 잘라 버리게 두지 않는다."""
+    name = "post"
+    locked_key = "assist_locked_post"                            # 글을 넣을 수 없을 때의 문장(`text.T` 열쇠) — 저장하는 중이거나 제목이 칸에 들어가지 않는다
+    NAVER_BLOGS = ("naver_a", "naver_b")                         # `ui/core/posts.py` 의 네이버 플랫폼 열쇠와 같은 글자(시험이 견준다 — 이 파일은 글 흐름 모듈을 가져오지 않는다)
+    TITLE_MAX = 200                                              # 제목 칸의 글자 수 상한 — `content.model.MAX_TITLE` 과 같은 값(시험이 견준다)
+
+    def __init__(self, posts):
+        self.posts = posts
+
+    def _editing(self):
+        posts = self.posts
+        return posts.edit_mode == "editing" and posts.edit_original is not None
+
+    def identity(self):
+        posts = self.posts
+        return (posts.edit_id, posts.edit_revision) if self._editing() else None
+
+    def snapshot(self):
+        if not self._editing():
+            return None
+        posts = self.posts
+        naver = posts.platform in self.NAVER_BLOGS
+        kind, blog = ("naver", posts.platform) if naver else ("pages", None)
+        return {"host": self.name, "title": posts.edit_title, "body": posts.edit_body, "kind": kind, "blog": blog, "post_type": None, "context": None,
+                "measure_key": (kind, blog)}                      # 점검표를 잰 기준 — 플랫폼 칩을 바꾸면 달라져 카드가 낡음으로 보인다(네이버 A·B 는 채널 프로필이 다르다)
+
+    def locked(self):
+        """저장이 끝나지 않았으면(일감이 도는 중이거나 일감은 끝났지만 결과를 아직 못 받은 틈) 잠긴다 — 고치는 중이 아니어도 잠긴 것으로 본다."""
+        return not self._editing() or bool(self.posts.edit_save_unfinished())
+
+    def write(self, title, body):
+        """칸의 글을 바꾼다(컨트롤러가 받아 둔다) → 바꿨으면 True. 잠겼거나 제목이 상한을 넘으면 False — 아무것도 바꾸지 않는다."""
+        if self.locked() or not isinstance(title, str) or not isinstance(body, str) or len(title) > self.TITLE_MAX:
+            return False
+        return bool(self.posts.edit_text_changed(title, body))
+
+
 class AssistBoard:
     callbacks = None                                         # 작업 결과를 화면 스레드로 넘기는 콜백 묶음(`on_done`·`on_error`·`on_cancel`·`on_progress`) — 앱 틀이 이어 준다(없으면 결과는 받지 않는다)
 
@@ -112,6 +156,7 @@ class AssistBoard:
         self._ask_pending = False
         # 점검표 카드
         self.card, self.card_state, self.card_open = None, CARD_NONE, False
+        self._assessed_key = None                            # 점검표를 잰 글의 '재는 기준' 표(호스트가 스냅샷에 싣는 `measure_key`, 없으면 None — 글 고치기에서 플랫폼 칩을 바꾸면 기준이 달라져 카드가 낡은 것이 된다)
         self._assess_again = False
         self._typed_while_checking = False
         # 단계
@@ -151,6 +196,15 @@ class AssistBoard:
         snap = host.snapshot() if host is not None else None
         return dict(snap) if snap is not None else None
 
+    def _locked_text(self):
+        """글을 넣을 수 없을 때의 문장 — 호스트가 정한 열쇠(`locked_key`: 초안은 새로 만드는 중, 글 고치기는 저장하는 중이거나 제목이 칸에 들어가지 않는 경우)이고 없으면 초안의 것이다."""
+        key = getattr(self._host(), "locked_key", "assist_locked")
+        return T[key] if key in T else T["assist_locked"]
+
+    def _live_key(self):
+        snap = self._snapshot()
+        return snap.get("measure_key") if snap is not None else None
+
     def has_text(self):
         return self._snapshot() is not None
 
@@ -182,6 +236,7 @@ class AssistBoard:
         self.serials["assess"] += 1
         self.runner.cancel(ASSESS_KEY)
         self.card, self.card_state, self.card_open = None, CARD_NONE, False
+        self._assessed_key = None
         self._assess_again = self._typed_while_checking = False
         self.session = None
         self.block_codes = ()
@@ -300,6 +355,7 @@ class AssistBoard:
             return "busy"
         spec = {"snapshot": snap}
         self._typed_while_checking = False
+        self._assessed_key = snap.get("measure_key")
         if self._start("assess", ASSESS_KEY, lambda progress, cancelled: self.provider.assess(spec, progress, cancelled), "assess") is None:
             self._assess_again = True
             return "busy"
@@ -746,7 +802,7 @@ class AssistBoard:
         if host is None or snap is None:
             return {"status": "unavailable"}
         if host.locked():
-            self.result_message = {"code": "locked", "text": T["assist_locked"], "actions": [], "where": None}
+            self.result_message = {"code": "locked", "text": self._locked_text(), "actions": [], "where": None}
             return {"status": "locked"}
         if (snap["title"], snap["body"]) != self.session.expected:
             return self._drop_stale()
@@ -785,7 +841,7 @@ class AssistBoard:
         if host is None or snap is None:
             return {"status": "unavailable"}
         if host.locked():
-            self.result_message = {"code": "locked", "text": T["assist_locked"], "actions": [], "where": None}
+            self.result_message = {"code": "locked", "text": self._locked_text(), "actions": [], "where": None}
             return {"status": "locked"}
         session = self.session
         if (snap["title"], snap["body"]) != session.expected:                                 # 확인하는 사이 글이 바뀌었다
@@ -793,7 +849,7 @@ class AssistBoard:
         if session.undo is None:
             session.undo = session.expected                                                  # 첫 적용 직전 글 하나 — 두 번째 적용은 덮지 않는다
         if not host.write(*applying):
-            self.result_message = {"code": "locked", "text": T["assist_locked"], "actions": [], "where": None}
+            self.result_message = {"code": "locked", "text": self._locked_text(), "actions": [], "where": None}
             return {"status": "locked"}
         session.applied = session.candidate = session.expected = applying
         session.applied_count += 1
@@ -830,14 +886,14 @@ class AssistBoard:
         if session is None or session.undo is None or host is None or snap is None:
             return {"status": "unavailable"}
         if host.locked():
-            self.notice = ("warn", T["assist_locked"])
+            self.notice = ("warn", self._locked_text())
             return {"status": "locked"}
         if (snap["title"], snap["body"]) != session.applied and not confirmed:
             self.undo_asked = True
             return {"status": "confirm", "dialog": self.undo_dialog()}
         text = session.undo
         if not host.write(*text):
-            self.notice = ("warn", T["assist_locked"])
+            self.notice = ("warn", self._locked_text())
             return {"status": "locked"}
         session.candidate = session.expected = text
         session.undo = session.applied = None
@@ -1018,6 +1074,8 @@ class AssistBoard:
         card = self.card or {}
         counts = card.get("counts") or {}
         state = self.card_state
+        if state == CARD_READY and self._assessed_key is not None and self._live_key() != self._assessed_key:
+            state = CARD_STALE                                                                   # 재는 기준이 달라졌다(글 고치기에서 플랫폼 칩을 바꿨다) — 잰 결과는 다른 기준의 것이다
         if state == CARD_CHECKING:
             summary = T["assist_checking"]
         elif state == CARD_FAILED:
@@ -1135,6 +1193,6 @@ class AssistBoard:
                 "undo": {"text": self.labels.get("undo", ""), "hint": T["assist_undo_hint"]}}
 
 
-__all__ = ["ACTION_KEYS", "ASK_KEY", "ASSESS_KEY", "AssistBoard", "CARD_CHECKING", "CARD_FAILED", "CARD_NONE", "CARD_READY", "CARD_STALE", "DraftHost", "PREFS_KEY", "RUN_KEY", "SHOWN_ACTIONS", "STEPS",
+__all__ = ["ACTION_KEYS", "ASK_KEY", "ASSESS_KEY", "AssistBoard", "CARD_CHECKING", "CARD_FAILED", "CARD_NONE", "CARD_READY", "CARD_STALE", "DraftHost", "PREFS_KEY", "PostHost", "RUN_KEY", "SHOWN_ACTIONS", "STEPS",
            "STEP_APPLIED", "STEP_COPY", "STEP_FAILED", "STEP_OFF", "STEP_READY", "STEP_RESULT", "STEP_WORKING", "SUMMARY_KEY", "S_CANCELLED", "S_EMPTY_PASTE", "S_NOTHING", "S_NO_CONNECTION", "S_ROUNDS",
            "S_SAVE_CONFIRM", "VERDICT_BLOCK", "VERDICT_PASS", "VERDICT_REVIEW", "WORK_ASK", "WORK_MERGE", "WORK_PREPARE", "WORK_READ"]
