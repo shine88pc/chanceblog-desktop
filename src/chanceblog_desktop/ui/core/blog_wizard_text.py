@@ -27,6 +27,7 @@ BLOG_WIZARD_T = {
     "blogwiz_why_address": "등록할 블로그의 주소를 브라우저 주소창에서 복사해서 통째로 붙여 넣어 주세요.",
     "blogwiz_why_fill": "찾은 블로그의 이름과 번호예요. 맞으면 그대로 두고, 이름만 바꾸고 싶으면 고쳐 주세요.",
     "blogwiz_why_save_blogger": "등록하면 이 PC 에 저장하고, 이어서 구글에 연결됐는지 확인해요.",
+    "blogwiz_why_check": "블로그는 저장했어요. 구글에 연결됐는지 확인하는 일만 남았어요.",
     "blogwiz_why_save": "등록하면 이 PC 에 저장해요.",
     "blogwiz_why_done": "등록이 끝났어요.",
     # ---- 끝낸 단계의 요약 한 줄 ------------------------------------------------------------------------------------------------
@@ -66,6 +67,9 @@ BLOG_WIZARD_T = {
     "blogwiz_act_go_write": "글 쓰러 가기",
     "blogwiz_act_add_another": "블로그 하나 더 추가",
     "blogwiz_act_leave": "블로그 관리로 돌아가기",
+    "blogwiz_act_cancel": "취소",
+    "blogwiz_act_keep": "그대로 쓸게요",
+    "blogwiz_act_check": "연결 확인하기",
     # ---- 입력 칸 --------------------------------------------------------------------------------------------------------------
     "blogwiz_address_label": "블로그 주소",
     "blogwiz_address_placeholder": "여기에 주소를 붙여 넣어 주세요 (예: 이름.blogspot.com)",
@@ -79,6 +83,8 @@ BLOG_WIZARD_T = {
     "blogwiz_working_blogs": "내 블로그 목록을 읽고 있어요.",
     "blogwiz_working_save": "저장하고 있어요. 끝날 때까지 창을 닫지 말아 주세요.",
     "blogwiz_working_check": "구글에 연결됐는지 확인하고 있어요.",
+    "blogwiz_working_cancel": "취소하는 중이에요. 잠시만 기다려 주세요.",
+    "blogwiz_cancelled": "취소했어요. 다시 하려면 아래 단추를 눌러 주세요.",
     # ---- 상태를 다시 읽은 결과가 앞 단계 값과 달라졌을 때 ------------------------------------------------------------------------------
     "blogwiz_back_key_missing": "구글 앱 키가 지워진 것 같아요. 키부터 다시 고르면 돼요.",
     "blogwiz_back_login_missing": "구글 로그인이 풀린 것 같아요. 다시 로그인해 주세요.",
@@ -86,6 +92,7 @@ BLOG_WIZARD_T = {
     # ---- S1 키 --------------------------------------------------------------------------------------------------------------
     "blogwiz_key_ok": "구글 앱 키를 확인했어요. 다음 단계로 가요.",
     "blogwiz_key_store_failed": "키를 이 PC 에 저장하지 못했어요. 한 번 더 파일을 골라 주세요. 계속 안 되면 설정의 키 등록에서 넣어 주세요.",
+    "blogwiz_key_input_off": "이 버전에서는 Blogger 키 등록이 아직 열리지 않았어요. 설정에서 키 등록이 열리면 다시 와 주세요.",
     # ---- S2 로그인 ------------------------------------------------------------------------------------------------------------
     "blogwiz_login_ok": "구글 로그인이 끝났어요. 다음 단계로 가요.",
     "blogwiz_login_key_wrong": "구글이 앱 키를 받아 주지 않았어요. 키 파일이 맞는지 확인하고 ‘키 다시 고르기’ 를 눌러 다른 파일을 골라 주세요.",
@@ -105,6 +112,9 @@ BLOG_WIZARD_T = {
     "blogwiz_fill_list_title": "내 블로그 목록",
     "blogwiz_fill_dup": "이미 등록한 블로그예요. 같은 블로그를 두 번 등록할 수는 없어요. 다른 블로그를 고르거나 처음부터 다시 해 주세요.",
     "blogwiz_fill_name_empty": "블로그 이름을 한 글자 이상 써 주세요.",
+    "blogwiz_fill_name_long": "이름이 너무 길어요. 줄여 주세요.",
+    "blogwiz_fill_name_markup": "이름에 쓸 수 없는 글자(꺾쇠 같은 것)가 들어 있어요. 빼 주세요.",
+    "blogwiz_number_invalid": "블로그 번호는 숫자만 쓸 수 있어요(25자까지).",
     "blogwiz_fill_github": "GitHub Pages 주소로 읽었어요. 이름을 확인하고 등록해 주세요.",
     "blogwiz_fill_naver": "네이버 블로그 아이디를 읽었어요. 이름을 확인하고 등록해 주세요.",
     "blogwiz_fill_unnamed": "이름 없는 블로그",
@@ -119,10 +129,10 @@ BLOG_WIZARD_T = {
     "blogwiz_save_disk": "저장 공간이 부족해서 저장하지 못했어요. 공간을 비운 뒤 ‘다시 시도’ 를 눌러 주세요.",
     "blogwiz_save_io": "파일에 쓰지 못했어요. 다른 프로그램이 쓰고 있을 수 있어요. 잠시 뒤 ‘다시 시도’ 를 눌러 주세요.",
     "blogwiz_save_corrupt": "저장된 블로그 정보가 깨져 있어요. 설정의 백업과 복원을 먼저 확인해 주세요.",
+    "blogwiz_save_taken": "그 사이 같은 자리에 다른 블로그가 등록됐어요. 아무것도 덮어쓰지 않았어요. ‘뒤로’ 를 눌러 다시 등록해 주세요.",
     "blogwiz_save_other": "저장하지 못했어요. ‘다시 시도’ 를 눌러 주세요.",
     "blogwiz_check_title": "이 블로그가 맞나요?",
     "blogwiz_check_desc": "구글이 알려 준 이름과 주소예요. 맞으면 ‘맞아요’ 를 눌러 주세요.",
-    "blogwiz_check_saved_note": "블로그는 이미 저장됐어요. 연결 확인만 남았어요.",
     "blogwiz_check_ok": "연결 확인이 끝났어요.",
     "blogwiz_check_auth": "구글 로그인이 풀렸어요. 로그인 단계로 돌아가 다시 로그인해 주세요.",
     "blogwiz_check_not_found": "구글이 이 번호의 블로그를 찾지 못했어요. 번호와 로그인한 계정이 맞는지 확인해 주세요.",

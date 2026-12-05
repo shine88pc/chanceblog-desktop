@@ -216,7 +216,9 @@ class FakeMatchesRealTest(AdapterCase):
             for item in found.blogs:
                 self.assertIsInstance(item, blogger.BlogChoice)
                 self.assertTrue(isinstance(item.blog_id, str) and item.blog_id.isdigit() and isinstance(item.name, str) and item.name)
-        self.assertEqual([field.name for field in dataclasses.fields(blogger.BlogChoice)], ["blog_id", "name"])
+                self.assertTrue(item.url is None or (isinstance(item.url, str) and item.url == item.url.lower() and "/" not in item.url and ":" not in item.url))      # `url` 은 정규화한 호스트 글 또는 None
+        # 의도적 갱신(UXREG-A 2-2, D-1153): `BlogChoice` 에 `url`(정규화한 호스트 글 또는 None)이 더해졌다 — 블로그 추가 단계가 '붙여 넣은 주소와 같은 블로그' 를 찾는 데만 쓰고, 이름·번호 칸과 가져오기 흐름은 그대로다.
+        self.assertEqual([field.name for field in dataclasses.fields(blogger.BlogChoice)], ["blog_id", "name", "url"])
 
     def test_the_fake_never_offers_a_list_to_a_slot_that_has_not_logged_in(self):
         fake = blogger_fake.FakeBloggerProvider(logged_in=(KO,), entries=(KO,))
