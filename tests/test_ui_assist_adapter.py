@@ -10,6 +10,7 @@
   5) **쓰기는 설정 값 셋 한 파일뿐** — 프롬프트·체크·방식. 걸린 프롬프트는 저장하지 않는다. 서비스 오류는 코드만 남긴 `JobFailure` 이고 글·경로·키는 `repr`·예외에 없다. 접속은 0 이다(`Tripwire`).
 """
 import copy
+import dataclasses
 import inspect
 import json
 import sys
@@ -406,6 +407,73 @@ class PrepareTest(unittest.TestCase):
             with self.subTest(field=name):
                 self._leaky_line_stops_the_request(email, context=plain_context(**given))
         self.assertIn("request", RIG.prepare("auto", context=plain_context()), "해롭지 않은 값이면 그대로 만들어진다")
+
+    NAME_LEAKS = (("email", "문의 hong@example.com"), ("windows_path", WIN_PATH), ("posix_path", "/home/hong"), ("key_pair", "api_key=CANARY_Zq7Lm2Xr9Pt4Vb8Nk3Ws6"), ("phone", "010.1234.5678"), ("settings_folder", SETTINGS_FOLDER))
+    NAME_FIELDS = (                                    # (칸, 거절 문장이 부르는 이름, 값 하나로 `prepare` 인자를 만드는 함수) — 요청서 이름 칸 아홉 전부(소제목은 글 종류 셋 — 네이버 평문의 짧은 줄·Pages·Blogger 의 `## ` 줄)
+        ("subtitle_naver", "소제목", lambda value: {"body": RIG.short + BLANK + value}),
+        ("subtitle_pages", "소제목", lambda value: {"kind": "pages", "body": "# 제목" + BLANK + RIG.short + BLANK + "## " + value + BLANK + "한 문단입니다."}),
+        ("subtitle_blogger", "소제목", lambda value: {"kind": "blogger", "body": "# 제목" + BLANK + RIG.short + BLANK + "## " + value + BLANK + "한 문단입니다."}),
+        ("topic", "주제", lambda value: {"context": plain_context(topic=value)}),
+        ("keyword", "핵심 키워드", lambda value: {"context": plain_context(keywords=(value,))}),
+        ("sub_keyword", "보조 키워드", lambda value: {"context": plain_context(sub=(value,))}),
+        ("audience", "대상 독자", lambda value: {"context": plain_context(audience=value)}),
+        ("post_type", "글 종류", lambda value: {"post_type": value}),
+        ("tone", "말투", None),                          # 채널 프로필의 말투 — 프로필을 읽는 곳(`service.draft.load_profile`)이 말투만 바꾼 프로필을 주게 한다
+    )
+
+    def _prepare_with_name(self, field, value, make):
+        more = {"ask": "친절하게 써 주세요"}              # 마크다운 글(Pages·Blogger)은 보완 항목이 없어도 사용자 부탁이 있으면 요청서 길로 들어간다 — 모든 칸을 같은 조건으로
+        if field != "tone":
+            return RIG.prepare("auto", **dict(make(value), **more))
+        real = service_draft.load_profile
+
+        def with_tone(ctx, blog):
+            found = real(ctx, blog)
+            return (dataclasses.replace(found[0], tone=value),) + tuple(found[1:])
+        with mock.patch.object(service_draft, "load_profile", with_tone):
+            return RIG.prepare("auto", **more)
+
+    def test_every_one_of_the_nine_name_fields_stops_the_request_on_each_private_shape_without_naming_the_value(self):
+        """독립 검증 S 의 G4(변이 M3 — 말투·글 종류 칸의 점검을 빼도 시험이 모두 초록이었다) — `prepare` 가 `_fit` 앞의 원본을 점검하는 이름 칸 아홉 전부를 칸마다 한 줄씩 못박는다: 이메일·`C:\\Users\\…` 경로·`/home/…` 경로·키 짝·전화번호·이 PC 설정 폴더 여섯 모양이
+        칸마다 요청서를 만들지 않고(`build_request` 를 부르지 않는다) 거절 문장에는 값이 없다(영문·숫자·기호 한 글자도 들어갈 틈이 없다). 값을 해롭지 않은 것으로 바꾸면 같은 칸 그대로 요청서가 만들어진다(앞조건 — 칸을 만드는 법이 맞다)."""
+        with mock.patch.object(RIG.ctx, "local_paths", return_value=(self.SETTINGS_FOLDER,)):
+            for field, label, make in self.NAME_FIELDS:
+                with self.subTest(field=field, value="harmless"):
+                    self.assertIn("request", self._prepare_with_name(field, "여름 이불 후기", make), "시험의 앞조건 — 해롭지 않은 값이면 요청서가 만들어진다")
+                for shape, value in self.NAME_LEAKS:
+                    with self.subTest(field=field, shape=shape):
+                        with mock.patch.object(aa._req, "build_request", wraps=aa._req.build_request) as built:
+                            out = self._prepare_with_name(field, value, make)
+                        built.assert_not_called()
+                        self.assertNotIn("request", out)
+                        self.assertNotIn("preview", out)
+                        refusal = out["refusal"]
+                        self.assertEqual((refusal["code"], refusal["where"]), (messages.PRECHECK_BLOCKED, None))
+                        self.assertEqual(refusal["text"], T["assist_name_blocked"].format(names=label))
+                        self.assertRegex(refusal["text"], r"^[가-힣 ·,.]+$", "문장은 한글·공백·구두점뿐이다")
+                        self.assertNotIn(value, json.dumps(refusal, ensure_ascii=False))
+
+    def test_a_name_field_refusal_names_the_fields_and_claims_no_position_while_the_prompt_refusal_keeps_its_position(self):
+        """독립 검증 S 의 G3 — 이름 칸 거절은 프롬프트 안의 자리가 없어 `where` 가 None 이고 보드는 `위치로 이동` 을 숨기는데 문장표(AI-1b, `assist/messages.py`)의 문장은 '종류와 위치만 알려 드려요' 라고 했다.
+        어댑터가 화면 문구표의 별칭 문장(`assist_name_blocked`)으로 어느 칸인지를 **이름으로** 말하고(같은 칸은 한 번만·요청서 칸 차례) 위치를 약속하지 않는다. 자리가 있는 프롬프트 걸림은 문장표의 문장·`위치로 이동` 그대로다(`where` 와 문장이 어긋나지 않는다)."""
+        email, phone = "문의 hong@example.com", "010.1234.5678"
+        both_shapes = email + " " + WIN_PATH
+        self.assertGreaterEqual(len({item.kind for item in aa._unfitted_problems((("topic", both_shapes),), ())}), 2, "시험의 앞조건 — 한 칸에서 종류가 다른 걸림이 둘 이상 나온다")
+        cases = (("한 칸", {"context": plain_context(topic=email)}, "주제"), ("한 칸에서 걸림 둘 — 칸 이름은 한 번만", {"context": plain_context(topic=both_shapes)}, "주제"),
+                 ("세 칸 — 요청서 칸 차례", {"context": plain_context(topic=email, keywords=(phone,), audience=email)}, "주제, 핵심 키워드, 대상 독자"),
+                 ("주제와 소제목", {"context": plain_context(topic=email), "body": RIG.short + BLANK + WIN_PATH}, "주제, 소제목"))
+        for label, more, names in cases:
+            with self.subTest(case=label):
+                refusal = RIG.prepare("auto", ask="친절하게 써 주세요", **more)["refusal"]
+                self.assertEqual(refusal["text"], T["assist_name_blocked"].format(names=names))
+                self.assertIsNone(refusal["where"])
+                self.assertEqual([item["key"] for item in refusal["actions"]], ["edit"], "위치가 없으니 `위치로 이동` 단추를 싣지 않는다")
+                for word in ("위치", "종류와", "곳 있어서"):
+                    self.assertNotIn(word, refusal["text"], "보이지 않는 위치를 약속하지 않는다")
+        prompt = RIG.prepare("auto", ask="예시 " + KEY_SHAPED)["refusal"]
+        self.assertEqual(prompt["where"]["kind"], "user_ask")
+        self.assertIn("위치", prompt["text"])
+        self.assertIn("place", [item["key"] for item in prompt["actions"]], "자리가 있는 걸림은 문장표의 문장과 `위치로 이동` 이 그대로다")
 
     def test_a_same_report_is_not_measured_again_and_a_changed_text_is_measured_again(self):
         first = RIG.assess()["report"]

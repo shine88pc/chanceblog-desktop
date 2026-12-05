@@ -39,6 +39,7 @@ EXPECTED_KEYS = (
     "assist_block_markup", "assist_block_secret", "assist_merge_nowhere", "assist_unsupported_kind",
     "assist_merge_conflict", "assist_cancel", "assist_preparing", "assist_applying", "assist_locked",           # 보드 컨트롤러(WIP 3)가 더한 다섯 — 지시서 초안 목록에 없던 말(충돌·취소·진행 둘·잠김)
     "assist_locked_post",                                                                                      # 글 고치기 호스트(WIP 8)가 더한 하나 — 잠김 문장의 짝(저장하는 중·제목이 칸에 들어가지 않는 경우)
+    "assist_name_blocked",                                                                                     # 어댑터(WIP 13, 독립 검증 S 의 G3)가 더한 하나 — 이름 칸 점검에 걸린 거절 문장(위치가 없는 걸림이라 문장표의 '종류와 위치만 알려 드려요' 를 대신한다)
 )
 
 # 이름표·단추 글·틀(마침표로 끝나지 않는다) — 나머지는 모두 문장(마침표로 끝난다)
@@ -49,7 +50,7 @@ LABELS = {
     "assist_use", "assist_badge", "assist_undo_confirm_title", "assist_save_confirm_title", "assist_cancel",
 }
 SLOTS = {"assist_ask_count": {"count", "limit"}, "assist_summary_some": {"count"}, "assist_summary_unknown": {"count"}, "assist_preview_included": {"names"}, "assist_preview_excluded": {"names"},
-         "assist_calling": {"seconds"}, "assist_tag_proposal": {"number"}, "assist_folded_line": {"count"}}
+         "assist_calling": {"seconds"}, "assist_tag_proposal": {"number"}, "assist_folded_line": {"count"}, "assist_name_blocked": {"names"}}
 
 
 class TableTest(unittest.TestCase):
@@ -176,6 +177,20 @@ class TableTest(unittest.TestCase):
         }
         for key, value in decided.items():
             self.assertEqual(at.ASSIST_T[key], value, key)
+
+    def test_the_secret_check_line_and_the_name_refusal_sentence_say_only_what_the_check_really_sees(self):
+        """독립 검증 S 의 G6·G3 — 미리 보기의 '비밀 점검' 줄은 점검이 **알아보는 모양**(전화·이메일·주민등록번호·키 모양·`C:\\…`·`/home/…`·이 PC 설정 폴더)만 본다는 한계를 말한다. 한정어 없이 '통과' 라고 하면 '비밀이 없다' 로 읽힌다
+        (`~/…`·계좌번호·주소·말로 풀어 쓴 번호는 못 본다 — `docs/UI_INPUTS.md` T60). 이름 칸·소제목 칸도 같은 점검 모양이라 줄은 칸을 가르지 않고 모양만 말한다. 이름 칸 거절 문장은 칸 이름만 말하고 위치를 약속하지 않는다."""
+        line = at.ASSIST_T["assist_preview_check"]
+        self.assertEqual(line, "비밀 점검: 알아볼 수 있는 모양은 없었어요")
+        self.assertIn("알아볼 수 있는 모양", line)
+        for word in ("통과", "안전", "깨끗", "문제없", "문제 없"):
+            self.assertNotIn(word, line)
+        refusal = at.ASSIST_T["assist_name_blocked"]
+        for word in ("위치", "종류와", "곳 있어서"):
+            self.assertNotIn(word, refusal, "이름 칸 걸림은 프롬프트 안의 자리가 없다 — 문장표의 위치 약속·개수 말투를 쓰지 않는다")
+        self.assertTrue(refusal.startswith("{names}에 "))
+        self.assertIn("요청서를 만들지 않았어요", refusal)
 
     def test_no_phrase_repeats_a_sentence_or_a_button_the_request_side_already_owns(self):
         """상황 문장 23개와 단추 이름은 `assist/messages.py`(AI-1b)가 가진다 — 화면 문구 표가 같은 글을 따로 만들지 않는다(어긋나 읽히는 일을 막는다)."""

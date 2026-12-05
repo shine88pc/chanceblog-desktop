@@ -7,6 +7,7 @@
 
 읽기(`read`)는 실패 닫힘이고 **파일을 고치지 않는다**: 파일 없음·읽을 수 없음·너무 큼·깨짐·모양 틀림(칸 이름·판 번호)은 셋 모두 기본값(`on` 해제·`mode` auto·`ask` 빈 글),
 칸 하나가 틀리면(`on` 이 참/거짓이 아님·`mode` 가 다섯 밖·`ask` 가 글이 아니거나 300자를 넘음·비밀 모양) **그 칸만** 기본값이다. 새 판(판 번호가 1 이 아님)이 쓴 파일도 읽지 않는다(기본값).
+읽기는 한도 + 1 바이트까지만 읽고, 크기를 본 뒤 열기 전에 같은 이름이 다른 일반 파일로 바뀌었으면(다른 프로세스의 정상 저장) 처음부터 최대 두 번 다시 본다 — 세 번 모두 바뀌면 읽지 않은 것(기본값)이다. 정상 교체를 '깨짐' 으로 읽으면 `save` 가 방금 저장된 새 파일을 `.bak` 으로 옮기기 때문이다.
 쓰기(`save`)는 먼저 읽어 다른 칸의 값을 지키고, 바뀐 칸만 갈아 끼워 원자적으로 쓴다(`context.write_json` — 임시 파일에 다 쓰고 디스크에 내려보낸 뒤 이름을 바꾼다. 쓰다 끊겨도 옛 파일이 남는다).
 새 값이 모양에 안 맞거나 `ask` 에 비밀 모양이 있으면 **저장하지 않고** `PrefsRefused`(종류뿐 — 값은 문장에도 속성에도 없다)를 낸다. 읽을 수 없거나 새 판이 쓴 옛 파일은 지우지 않고 `.bak` 이름으로 옮겨 둔 뒤 새로 쓴다.
 같은 값을 다시 저장하면 파일을 쓰지 않는다. 프롬프트 원문은 로그·예외 글·`repr` 에 없다. 이 파일은 백업에 담기지 않는다(복원하면 체크가 해제로 돌아간다 — 알려진 한계).
@@ -83,16 +84,19 @@ def secret_like(text):
 def _loaded(path):
     """(설정 값 셋, 상태) — 상태는 `missing`(파일 없음)·`ok`·`unreadable`(읽을 수 없거나 깨짐)·`foreign`(모양·판이 이 앱의 것이 아님). 파일은 건드리지 않는다."""
     path = Path(path)
-    try:
-        if not path.exists():
-            return DEFAULTS, "missing"
-        info = path.stat()
-        if info.st_size > MAX_FILE_BYTES:                                   # 큰 파일은 열지도 않는다
+    for _look in range(3):                                                  # 크기를 본 뒤 열기 전에 같은 이름이 새 일반 파일로 바뀌면(다른 프로세스의 정상 저장 — 임시 파일을 이름 위로 옮긴다) 처음부터 다시 본다: 처음 한 번에 다시 보기 최대 두 번, 그래도 계속 바뀌면 읽지 않는다
+        try:
+            if not path.exists():
+                return DEFAULTS, "missing"
+            info = path.stat()
+            if info.st_size > MAX_FILE_BYTES:                               # 큰 파일은 열지도 않는다
+                return DEFAULTS, "unreadable"
+        except OSError:
             return DEFAULTS, "unreadable"
-    except OSError:
-        return DEFAULTS, "unreadable"
-    raw, reason = own_posts._read_prefix(path, MAX_FILE_BYTES + 1, info)    # 서비스 안전 시험이 허락한 읽기 길 — 읽기 전용으로 한도 + 1 바이트까지만 읽고 검사 때와 같은 일반 파일인지 본다(크기를 본 뒤 커져도 메모리 상한이 지켜진다)
-    if reason is not None or len(raw) > MAX_FILE_BYTES:                     # 못 열었거나 다른 파일로 바뀜, 또는 한도 + 1 바이트까지 있다(크기를 본 뒤 커진 파일)
+        raw, reason = own_posts._read_prefix(path, MAX_FILE_BYTES + 1, info)    # 서비스 안전 시험이 허락한 읽기 길 — 읽기 전용으로 한도 + 1 바이트까지만 읽고 검사 때와 같은 일반 파일인지 본다(크기를 본 뒤 커져도 메모리 상한이 지켜진다)
+        if reason != own_posts._R_CHANGED:                                  # 바뀜(같은 파일이 아님)만 다시 본다 — 못 열었거나 읽었으면 그대로 간다
+            break
+    if reason is not None or len(raw) > MAX_FILE_BYTES:                     # 못 열었거나 다른 파일로 바뀜(세 번 모두), 또는 한도 + 1 바이트까지 있다(크기를 본 뒤 커진 파일)
         return DEFAULTS, "unreadable"
     try:
         data = json.loads(raw.decode("utf-8"))

@@ -189,6 +189,14 @@ def refusal_vm(refusal):
     return message_vm(message, _where_for(refusal.problems, kinds))
 
 
+def _name_refusal_vm(leaks):
+    """앱이 채우는 이름 칸(주제·키워드·소제목·대상 독자·말투·글 종류)의 원본이 키·경로·번호·연락처 모양이라 요청서를 만들지 않았을 때의 문장 사전. 이 걸림은 프롬프트 칸 안의 자리가 없어(`where` 는 None — 보드는 `위치로 이동` 을 숨긴다)
+    문장표(AI-1b)의 '(종류와 위치만 알려 드려요)' 는 보이지 않는 위치를 약속하게 된다 → 화면 문구표의 별칭 문장(`assist_name_blocked`)이 어느 칸인지를 **이름으로** 말한다. 칸 이름은 `messages.where_label` 의 닫힌 이름표에서만 오고
+    (걸린 값·글자 위치는 쓰지 않는다) 같은 칸은 한 번만 적는다. 코드는 `precheck_blocked` 그대로(문장표의 상황과 같다), 단추는 `직접 고치기` 하나다."""
+    names = tuple(dict.fromkeys(_messages.where_label(item.where) for item in leaks))
+    return {"code": _messages.PRECHECK_BLOCKED, "text": T["assist_name_blocked"].format(names=", ".join(names)), "actions": [{"key": "edit", "text": ACTIONS["edit"]}], "where": None}
+
+
 class _Inputs:
     """한 번의 일감이 읽은 글 정보 묶음 — 화면 스냅샷에서 한 번만 뽑는다(점검표·요청서가 같은 값을 보게)."""
     __slots__ = ("kind", "blog", "post_type", "topic", "keywords", "sub_keywords", "audience", "options", "must_include", "user_texts", "experience_given", "facts")
@@ -398,11 +406,11 @@ class ServiceAssistProvider:
                  *(("heading", item) for item in _am.headings_of(body, inputs.kind, measured.title_limit)))
         leaks = _unfitted_problems(names, paths)                                     # `_fit` 앞의 원본 이름이 키·경로·번호·연락처 모양이면 요청서를 만들지 않는다(F-S1 — `_fit` 이 `@`·`\`·`=`·`_` 를 공백으로 바꾸기 전의 글을 본다)
         if leaks:
-            return dict({"refusal": refusal_vm(_req.Refusal(leaks))}, **({"card": card} if card is not None else {}))
-        pieces =[_req.PostInfo(topic=_fit(inputs.topic), keywords=_fit_all(inputs.keywords), sub_keywords=_fit_all(inputs.sub_keywords), blog=self._blog_name(inputs.blog), audience=_fit(inputs.audience or getattr(profile, "audience", ""), hint=True),
-                                tone=_fit(getattr(profile, "tone", ""), hint=True), post_type=_fit(inputs.post_type)),
-                  _req.Structure(headings=measured.headings),
-                  _req.Taboo(phrases=tuple(_nfc(item) for item in getattr(profile, "forbidden_phrases", ()) or ()), excluded_topics=tuple(_nfc(item) for item in getattr(profile, "excluded_topics", ()) or ()))]
+            return dict({"refusal": _name_refusal_vm(leaks)}, **({"card": card} if card is not None else {}))
+        pieces = [_req.PostInfo(topic=_fit(inputs.topic), keywords=_fit_all(inputs.keywords), sub_keywords=_fit_all(inputs.sub_keywords), blog=self._blog_name(inputs.blog), audience=_fit(inputs.audience or getattr(profile, "audience", ""), hint=True),
+                                 tone=_fit(getattr(profile, "tone", ""), hint=True), post_type=_fit(inputs.post_type)),
+                   _req.Structure(headings=measured.headings),
+                   _req.Taboo(phrases=tuple(_nfc(item) for item in getattr(profile, "forbidden_phrases", ()) or ()), excluded_topics=tuple(_nfc(item) for item in getattr(profile, "excluded_topics", ()) or ()))]
         if inputs.facts.strip():
             pieces.append(_req.UserFacts(inputs.facts))
         if ask.strip():

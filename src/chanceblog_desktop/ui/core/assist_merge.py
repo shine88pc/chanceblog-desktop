@@ -348,7 +348,7 @@ def _spaced(word):
 _HTML = re.compile(r"<[a-z/!]")
 _LINK = re.compile(r"\]\s*\(|\]\[|\]:")                                        # `](`·`] (`·`]` 줄바꿈 `(`·`][`·`]:` — 대괄호 안이 어떤 모양이든(겹쳐도·이스케이프해도·코드 조각이 끼어도) 링크나 링크 정의가 이어질 수 있는 자리를 줄 어디서든 본다
                                                                                # (예전 `\[[^\[\]\n]*\]` 와 `^ {0,3}\[…\]:` 정규식은 안쪽 대괄호·인용/목록 표지 뒤의 정의를 놓쳤다 — 독립 검증 S 의 F-S2. 해롭지 않은 `[참고]: 내용` 도 막는다 = 알려진 한계)
-_URL =re.compile(r"(?<![a-z0-9])(?:(?:https?|ftp)\s*:\s*/\s*/|www\s*\.)")
+_URL = re.compile(r"(?<![a-z0-9])(?:(?:https?|ftp)\s*:\s*/\s*/|www\s*\.)")
 _SCHEME = re.compile(r"(?<![a-z0-9])(?:" + "|".join(_spaced(word) for word in ("javascript", "vbscript", "data")) + r")\s*:")
 
 

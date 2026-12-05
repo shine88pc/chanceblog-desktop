@@ -27,7 +27,7 @@ ASSIST_T = {
     "assist_nothing_fixable": "지금 AI 가 고칠 수 있는 부족한 곳은 없어요. 다른 부족한 곳은 위 점검에서 직접 고쳐 주세요.",
     # 미리 보기(접힘이 기본)·약관·복사·붙여 넣기·직접 부탁하는 중
     "assist_preview_title": "AI 에게 이렇게 부탁해요", "assist_preview_open": "펼쳐 보기", "assist_preview_close": "접기",
-    "assist_preview_included": "넣은 것: {names}", "assist_preview_excluded": "뺀 것: {names}", "assist_preview_check": "비밀 점검: 통과",
+    "assist_preview_included": "넣은 것: {names}", "assist_preview_excluded": "뺀 것: {names}", "assist_preview_check": "비밀 점검: 알아볼 수 있는 모양은 없었어요",
     "assist_terms": "무료 AI 는 보낸 내용이 서비스 개선에 쓰이고 사람이 읽을 수 있어요. 개인 정보는 넣지 마세요.",
     "assist_copied": "복사했어요. 쓰는 AI 에 붙여 넣으세요.", "assist_copy_failed": "복사하지 못했어요. 요청서를 직접 선택해서 복사해 주세요.",
     "assist_paste_label": "AI 가 준 답을 여기에 붙여 넣으세요", "assist_paste_read": "답 읽기", "assist_calling": "AI 에게 부탁하는 중이에요… {seconds}초",
@@ -47,6 +47,8 @@ ASSIST_T = {
     # 일하는 중(보드 컨트롤러가 단계마다 보이는 진행 문장·취소 단추)·초안을 새로 만드는 중
     "assist_cancel": "취소", "assist_preparing": "요청서를 만드는 중이에요.", "assist_applying": "합친 글을 확인하는 중이에요.", "assist_locked": "글을 새로 만드는 중이라 지금은 넣을 수 없어요.",
     "assist_locked_post": "글을 저장하는 중이거나 제목이 너무 길어서 지금은 넣을 수 없어요.",           # 글 고치기 화면의 짝(`PostHost.locked_key`) — 초안 화면의 문장은 '새로 만드는 중' 이라 저장 중인 글에는 맞지 않는다
+    # 요청서를 만들기 전 이름 칸 점검(주제·키워드·소제목·대상 독자·말투·글 종류)에 걸렸을 때 — 이 걸림은 프롬프트 안의 자리가 없어 문장표(AI-1b)의 '종류와 위치만 알려 드려요' 가 맞지 않는다. 칸 이름만 말한다
+    "assist_name_blocked": "{names}에 비밀번호·키·번호처럼 보이는 글이 있어서 요청서를 만들지 않았어요. 그 부분을 고친 뒤 다시 해 주세요.",
 }
 
 # 미리 보기 줄에만 쓰는 표시용 별칭 — 이름표에 남은 '관문' 낱말을 쉬운 말로(앞 보완이 막힌 이유를 다음 요청서에 이름으로만 넣는다는 뜻). 요청서 글자는 그대로다.

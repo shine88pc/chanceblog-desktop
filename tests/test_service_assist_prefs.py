@@ -270,6 +270,79 @@ class DowngradeTest(Base):
         self.assertEqual(self.files(), ["assist_prefs.json"])
 
 
+class ReplacedWhileReadingTest(Base):
+    """독립 검증 S 의 권고 G1(WIP 12 에서 새로 생긴 회귀) — 크기를 본 뒤 읽기 전에 같은 이름이 새 일반 파일로 바뀌는 일은 다른 프로세스의 **정상 저장**(임시 파일을 이름 위로 옮긴다)에서도 생긴다.
+    WIP 12 의 읽기 길(`own_posts._read_prefix` 의 같은 파일 확인)은 이것을 '바뀜' 으로 거절해 `read` 가 기본값을 주었고, `save` 안에서 만나면 방금 저장된 새 파일을 `.bak` 으로 옮기고 기본값 + 이번 변경만 담은 파일을 썼다(WIP 10 은 새 내용을 그대로 읽었다).
+    지금은 '바뀜' 일 때만 처음부터(재-stat → 재-읽기) 다시 본다 — 처음 한 번에 다시 보기 최대 두 번, 세 번 모두 바뀌면 읽지 않는다. 시험은 `_read_prefix` 를 감싸 부를 때마다 그 앞에서 같은 이름을 진짜 새 파일(임시 파일 + `os.replace` — 새 파일 번호)로 바꿔 '크기를 본 뒤 바뀐' 때를 만든다."""
+
+    def swapping(self, contents):
+        """`own_posts._read_prefix` 를 감싼 함수와 부른 차례 기록 — 부를 때마다 그 앞에서 `contents[차례]`(None 이면 바꾸지 않음)의 새 파일로 같은 이름을 바꾼다."""
+        real = ap.own_posts._read_prefix
+        calls = []
+
+        def wrapper(path, limit, expected):
+            number = len(calls)
+            calls.append(number)
+            if number < len(contents) and contents[number] is not None:
+                fresh = Path(path).with_name("assist_prefs.json.other")                 # 다른 프로세스의 임시 파일 — 이름 위로 옮기면 새 파일 번호가 된다
+                fresh.write_bytes(contents[number])
+                os.replace(fresh, path)
+            return real(path, limit, expected)
+        return wrapper, calls
+
+    def encoded(self, **changes):
+        return json.dumps(self.stored(**changes), ensure_ascii=False).encode("utf-8")
+
+    def test_a_normal_replacement_after_the_size_check_reads_the_new_content_in_one_more_look(self):
+        old = self.encoded(on=True, mode="length", ask="옛 부탁")
+        for label, new, expected in (("다른 내용", self.encoded(on=False, mode="structure", ask="새 부탁"), ap.Prefs(False, "structure", "새 부탁")), ("같은 내용의 새 파일", old, ap.Prefs(True, "length", "옛 부탁"))):
+            with self.subTest(label=label):
+                self.put(old)
+                wrapper, calls = self.swapping([new])
+                with mock.patch.object(ap.own_posts, "_read_prefix", wrapper):
+                    self.assertEqual(ap._loaded(self.path), (expected, "ok"))
+                self.assertEqual(len(calls), 2, "바뀐 것을 알아본 뒤 처음부터 한 번 더 본다")
+                self.assertEqual(self.files(), ["assist_prefs.json"])
+
+    def test_a_save_that_meets_a_replacement_keeps_the_values_just_saved_and_makes_no_bak_copy(self):
+        """WIP 12 의 회귀 — `save` 가 정상 교체를 '깨짐' 으로 읽으면 방금 저장된 새 파일이 `.bak` 으로 밀려나고 다른 칸이 기본값이 된다."""
+        self.put(self.stored(on=True, mode="length", ask="옛 부탁"))
+        wrapper, calls = self.swapping([self.encoded(on=False, mode="structure", ask="다른 앱이 저장한 부탁")])
+        with mock.patch.object(ap.own_posts, "_read_prefix", wrapper):
+            saved = ap.save(self.path, on=True)
+        self.assertEqual(saved, ap.Prefs(True, "structure", "다른 앱이 저장한 부탁"), "방금 저장된 새 파일의 다른 칸을 지킨다(기본값으로 덮지 않는다)")
+        self.assertEqual(ap.read(self.path), saved)
+        self.assertEqual(self.files(), ["assist_prefs.json"], "정상 교체를 깨짐으로 읽어 새 파일을 `.bak` 으로 옮기지 않는다")
+        self.assertEqual(len(calls), 2)
+
+    def test_a_file_that_keeps_changing_is_given_up_after_the_third_look(self):
+        """처음 한 번에 다시 보기 최대 두 번 — 두 번까지 바뀌는 파일은 읽히고 세 번째도 바뀌면(계속 바뀌는 파일) 읽지 않는다. 끝없이 되풀이하지 않는다."""
+        new = self.encoded(on=False)
+        stored = ap.Prefs(False, "length", "소제목을 더 늘려 주세요")
+        for swaps, expected, state, looks in ((1, stored, "ok", 2), (2, stored, "ok", 3), (3, ap.DEFAULTS, "unreadable", 3), (6, ap.DEFAULTS, "unreadable", 3)):
+            with self.subTest(swaps=swaps):
+                self.put(self.stored())
+                wrapper, calls = self.swapping([new] * swaps)
+                with mock.patch.object(ap.own_posts, "_read_prefix", wrapper):
+                    self.assertEqual(ap._loaded(self.path), (expected, state))
+                self.assertEqual(len(calls), looks, "읽기 길을 부른 횟수는 세 번을 넘지 않는다")
+        self.put(self.stored())                                                          # 계속 바뀌는 파일에 `save` — 읽지 못한 파일은 지금까지처럼 `.bak` 으로 옮기고 새로 쓴다(세 번 보고 포기한 뒤)
+        wrapper, calls = self.swapping([new] * 6)
+        with mock.patch.object(ap.own_posts, "_read_prefix", wrapper):
+            self.assertEqual(ap.save(self.path, on=True), ap.Prefs(True, "auto", ""))
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(self.files(), ["assist_prefs.json", "assist_prefs.json.bak"])
+
+    def test_a_reason_other_than_a_change_is_not_looked_at_again(self):
+        """못 열었거나(`_R_MISSING`)·너무 크거나·링크이면 다시 본다고 나아질 것이 없다 — 읽기 길을 한 번만 부르고 읽지 못한 것으로 둔다."""
+        self.put(self.stored())
+        for reason in (ap.own_posts._R_MISSING, ap.own_posts._R_BIG, ap.own_posts._R_LINK, ap.own_posts._R_NOT_FILE):
+            with self.subTest(reason=reason[:8]):
+                with mock.patch.object(ap.own_posts, "_read_prefix", return_value=(None, reason)) as spy:
+                    self.assertEqual(ap._loaded(self.path), (ap.DEFAULTS, "unreadable"))
+                self.assertEqual(spy.call_count, 1)
+
+
 class RefusalTest(Base):
     def refused(self, **values):
         with self.assertRaises(ap.PrefsRefused) as caught:
@@ -411,11 +484,12 @@ class SourceTest(unittest.TestCase):
         found = []
         for node in ast.walk(self.tree()):
             if isinstance(node, ast.ImportFrom):
-                found.append(("." * node.level) + (node.module or ""))
+                found += [("." * node.level) + (node.module or "") + ":" + item.name for item in node.names]          # (WIP 13, 독립 검증 S 의 G2) 가져오는 이름까지 적는다 — `from . import own_posts` 가 '.' 하나로만 적혀 `from . import <아무 형제 모듈>` 이 통과하던 틈을 막는다
             elif isinstance(node, ast.Import):
                 found += [item.name for item in node.names]
-        self.assertEqual(sorted(found), [".", "..security", ".context", "__future__", "dataclasses", "json", "pathlib", "threading", "unicodedata"],
-                         "의도적 갱신(AI-1c WIP 9): `threading` 하나가 더해졌다 — `save` 의 읽고-바꿔-쓰기를 한 번에 하나만 돌리는 잠금(`_SAVE_LOCK`)이다. (WIP 12, 독립 검증 S 의 F-S6): `from . import own_posts` 하나가 더해졌다 — 서비스 안전 시험이 이미 허락한 읽기 길(`own_posts._read_prefix`, `photo_manifest`·`references` 와 같다)로 한도 + 1 바이트까지만 읽으려는 것이다. 화면·어시스턴트·콘텐츠 패키지는 여전히 가져오지 않는다")
+        self.assertEqual(sorted(found), ["..security:scan", "..security:shape", ".:own_posts", ".context:keep_bad_copy", ".context:write_json", "__future__:annotations", "dataclasses:dataclass", "json", "pathlib:Path", "threading", "unicodedata"],
+                         "의도적 갱신(AI-1c WIP 9): `threading` 하나가 더해졌다 — `save` 의 읽고-바꿔-쓰기를 한 번에 하나만 돌리는 잠금(`_SAVE_LOCK`)이다. (WIP 12, 독립 검증 S 의 F-S6): `from . import own_posts` 하나가 더해졌다 — 서비스 안전 시험이 이미 허락한 읽기 길(`own_posts._read_prefix`, `photo_manifest`·`references` 와 같다)로 한도 + 1 바이트까지만 읽으려는 것이다. "
+                         "(WIP 13, G2): 목록이 모듈 이름뿐이라 `from . import own_posts` 가 '.' 로만 적혔다 — 이제 `모듈:이름` 으로 적어 형제 모듈 하나를 더 가져오면(예: `from . import keys`) 여기서 걸린다. 화면·어시스턴트·콘텐츠 패키지는 여전히 가져오지 않는다")
 
     def test_the_source_has_no_log_print_network_clock_or_closed_switch_name(self):
         source = SOURCE.read_text(encoding="utf-8")
