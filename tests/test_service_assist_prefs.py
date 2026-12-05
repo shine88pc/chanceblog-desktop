@@ -13,6 +13,7 @@ import errno
 import json
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -142,6 +143,18 @@ class TamperTest(Base):
     def test_a_directory_in_the_place_of_the_file_reads_as_the_defaults(self):
         self.path.mkdir()
         self.assertEqual(ap.read(self.path), ap.DEFAULTS)
+
+    def test_the_size_limit_is_exact_a_valid_file_at_the_limit_is_read_and_one_byte_over_is_not(self):
+        """크기 한도 경계(변이 점검이 찾은 틈 — 한도 검사를 빼도 '잘려서 깨지는' 큰 파일은 기본값이라 걸리지 않았다): 읽기는 한도 + 1 바이트까지만 읽어 한도를 넘었는지 본다.
+        모양이 맞는 JSON 뒤에 공백을 채워 한도 정확히·한 바이트 넘게·훨씬 넘게 만든 파일로 본다 — 넘으면 잘려도 파싱되는 파일이라서 한도 검사가 있어야만 기본값이 된다."""
+        body = json.dumps(self.stored(), ensure_ascii=False).encode("utf-8")
+        stored = ap.Prefs(True, "length", "소제목을 더 늘려 주세요")
+        for size, expected in ((ap.MAX_FILE_BYTES, stored), (ap.MAX_FILE_BYTES + 1, ap.DEFAULTS), (ap.MAX_FILE_BYTES + 500, ap.DEFAULTS)):
+            with self.subTest(size=size):
+                self.put(body + b" " * (size - len(body)))
+                before = self.snapshot()
+                self.assertEqual(ap.read(self.path), expected)
+                self.assertEqual(self.snapshot(), before, "읽기는 파일을 고치지 않는다")
 
     def test_one_wrong_value_falls_back_alone_and_the_others_stay(self):
         cases = (
@@ -285,6 +298,54 @@ class AtomicWriteTest(Base):
         self.assertEqual(ap.read(self.path).ask, "가" * 300)
 
 
+class ConcurrentSaveTest(Base):
+    """전 과정 시험 R1 이 찾은 사고 — 체크·방식을 저장하는 일과 프롬프트를 점검해 저장하는 일은 서로 다른 작업 스레드에서 거의 동시에 돌 수 있다(체크를 누르자마자 프롬프트 칸을 떠나는 경우).
+    '읽고 바꿔 쓰는' 덩어리가 겹치면 먼저 읽은 쪽이 나중에 써서 다른 쪽이 바꾼 칸이 옛 값으로 되돌아갔다(켠 체크가 다시 시작하면 꺼져 있었다). 첫 저장이 읽은 뒤에 쉬는 동안 둘째 저장이 들어오게 해서 겹침을 만든다 — 잠금이 없으면 둘째가 곧바로 옛 파일을 읽는다."""
+
+    def test_two_saves_that_overlap_in_time_both_keep_their_own_field(self):
+        real = ap._loaded
+        first_read, second_read = threading.Event(), threading.Event()
+
+        def slow(path):
+            result = real(path)                                               # 먼저 읽고
+            if threading.current_thread().name == "first":
+                first_read.set()
+                second_read.wait(0.5)                                         # 둘째가 읽을 때까지 쉰다 — 잠금이 있으면 둘째는 들어오지 못해 이 기다림은 시간이 다 돼 끝난다
+            else:
+                second_read.set()
+            return result
+
+        failures = []
+
+        def run(name, **change):
+            try:
+                ap.save(self.path, **change)
+            except BaseException as error:                                    # 스레드 안의 실패를 시험으로 가져온다
+                failures.append((name, type(error).__name__))
+
+        with mock.patch.object(ap, "_loaded", slow):
+            first = threading.Thread(target=run, args=("first",), kwargs={"on": True}, name="first")
+            second = threading.Thread(target=run, args=("second",), kwargs={"ask": "소제목을 더 늘려 주세요"}, name="second")
+            first.start()
+            self.assertTrue(first_read.wait(3), "첫 저장이 파일을 읽었다")
+            second.start()
+            first.join(10)
+            second.join(10)
+        self.assertEqual((first.is_alive(), second.is_alive(), failures), (False, False, []))
+        self.assertEqual(ap.read(self.path), ap.Prefs(True, "auto", "소제목을 더 늘려 주세요"), "겹쳐 저장해도 두 칸이 모두 남는다")
+        self.assertEqual(self.files(), ["assist_prefs.json"], "남는 임시 파일이 없다")
+
+    def test_the_lock_is_released_when_a_save_is_refused_or_the_write_fails(self):
+        with self.assertRaises(ap.PrefsRefused):
+            ap.save(self.path, mode="없는방식")
+        with mock.patch.object(ap, "write_json", side_effect=OSError(errno.ENOSPC, "full")):
+            with self.assertRaises(OSError):
+                ap.save(self.path, on=True)
+        self.assertTrue(ap._SAVE_LOCK.acquire(timeout=1), "실패한 저장이 잠금을 쥔 채 끝나지 않는다")
+        ap._SAVE_LOCK.release()
+        self.assertEqual(ap.save(self.path, on=True), ap.Prefs(True, "auto", ""), "그 뒤의 저장은 그대로 된다")
+
+
 class SourceTest(unittest.TestCase):
     def tree(self):
         return ast.parse(SOURCE.read_text(encoding="utf-8"))
@@ -296,7 +357,8 @@ class SourceTest(unittest.TestCase):
                 found.append(("." * node.level) + (node.module or ""))
             elif isinstance(node, ast.Import):
                 found += [item.name for item in node.names]
-        self.assertEqual(sorted(found), ["..security", ".context", "__future__", "dataclasses", "json", "pathlib", "unicodedata"])
+        self.assertEqual(sorted(found), ["..security", ".context", "__future__", "dataclasses", "json", "pathlib", "threading", "unicodedata"],
+                         "의도적 갱신(AI-1c WIP 9): `threading` 하나가 더해졌다 — `save` 의 읽고-바꿔-쓰기를 한 번에 하나만 돌리는 잠금(`_SAVE_LOCK`)이다. 화면·어시스턴트·콘텐츠 패키지는 여전히 가져오지 않는다")
 
     def test_the_source_has_no_log_print_network_clock_or_closed_switch_name(self):
         source = SOURCE.read_text(encoding="utf-8")

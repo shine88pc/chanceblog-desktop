@@ -11,6 +11,7 @@
   5) 어댑터·계산 소스는 접속·스레드·시계·파일 쓰기·출력을 만들지 않는다 — 접속은 0, 쓰기는 설정 값 셋 한 파일뿐(`service/assist_prefs.py` 가 쓴다).
   6) 재료마다 출처 표(`MATERIAL_SOURCES`·`POST_INFO_SOURCES`·`TABOO_SOURCES`)의 열쇠가 값 객체의 칸 전부와 같다 — 표에 없는 칸은 요청서·점검표에 들어가지 않는다.
   7) 어댑터는 따옴표 짝 표를 갖지 않는다(AI-1b 의 읽기가 정한다) — 글자표에 맞출 때는 지우거나 공백으로 바꾸기만 한다.
+  8) 요청서는 `assist.request.build_request` 한 곳에서만 만든다 — 화면 소스는 `Request(...)` 를 만들지도 `replace(요청서, …)` 로 고치지도 않는다(그렇게 만든 요청서는 검사를 건너뛴다 — handoffs H2).
 """
 import ast
 import dataclasses
@@ -88,6 +89,21 @@ def label(path):
         return path.name
 
 
+def request_rewrites(path):
+    """요청서를 `build_request` 밖에서 만들거나 고치는 곳 → ['파일:줄 …'] — `Request(...)` 를 직접 부르거나, 첫 인자가 요청서를 가리키는 `replace(...)`(`dataclasses.replace` 포함)를 부르는 곳.
+    `dataclasses.replace` 로 고친 요청서는 요청서를 만들 때의 검사(번호·토큰 모양)를 다시 받지 않는다(AI-1b 독립 검증 N8) — 요청서는 `assist.request.build_request` 한 곳에서만 만든다(WIP 9 가 handoffs H2 를 닫으려고 더했다)."""
+    found = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+        first = ast.unparse(node.args[0]).lower() if node.args else ""
+        if name == "Request" or (name == "replace" and "request" in first):
+            found.append(f"{label(path)}:{node.lineno} {name}({first[:40]}…)")
+    return found
+
+
 class ScanScopeTest(unittest.TestCase):
     def test_the_scan_covers_the_known_sources_and_every_file_exists(self):
         names = {path.relative_to(SRC).as_posix() for path in scanned_sources()}
@@ -155,6 +171,30 @@ class ForbiddenNamesTest(unittest.TestCase):
     def test_no_screen_source_imports_or_reads_the_quality_caps(self):
         found = hits(scanned_sources(), ("MAX_PARAGRAPHS_COMPARED", "MAX_OTHER_POSTS"))
         self.assertEqual(found, [], "점검표 상한 숫자는 점검표가 정한다")
+
+    def test_no_screen_source_builds_or_edits_a_request_outside_build_request(self):
+        found = [item for path in scanned_sources() for item in request_rewrites(path)]
+        self.assertEqual(found, [], "요청서는 `assist.request.build_request` 한 곳에서만 만든다 — `Request(...)`·`replace(요청서, …)` 는 요청서 검사를 건너뛴다")
+
+    def test_the_request_scan_catches_a_planted_rebuild_and_skips_other_replaces(self):
+        """검사가 헛돌지 않는다 — 요청서를 `replace` 로 고치거나 `Request(...)` 로 만드는 표본은 걸리고, 다른 값(조각·글)에 쓰는 `replace` 는 걸리지 않는다."""
+        import tempfile
+        planted = {
+            "dataclasses_replace": "import dataclasses\n\n\ndef f(request):\n    return dataclasses.replace(request, text='x')\n",
+            "bare_replace_of_an_item": "from dataclasses import replace\n\n\ndef f(spec):\n    return replace(spec['request'], text='x')\n",
+            "direct_construction": "from ..assist.request import Request\n\n\ndef f():\n    return Request(pieces=())\n",
+            "attribute_construction": "def f(req):\n    return req.Request(pieces=())\n",
+        }
+        harmless = "import dataclasses\n\n\ndef f(piece, text):\n    return dataclasses.replace(piece, problems=()), text.replace('a', 'b'), isinstance(piece, Request)\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, source in planted.items():
+                path = Path(tmp) / f"assist_{name}.py"
+                path.write_text(source, encoding="utf-8")
+                with self.subTest(planted=name):
+                    self.assertTrue(request_rewrites(path), name)
+            path = Path(tmp) / "assist_harmless.py"
+            path.write_text(harmless, encoding="utf-8")
+            self.assertEqual(request_rewrites(path), [])
 
     @staticmethod
     def imports_assist(word):

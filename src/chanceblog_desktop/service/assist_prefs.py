@@ -10,10 +10,13 @@
 쓰기(`save`)는 먼저 읽어 다른 칸의 값을 지키고, 바뀐 칸만 갈아 끼워 원자적으로 쓴다(`context.write_json` — 임시 파일에 다 쓰고 디스크에 내려보낸 뒤 이름을 바꾼다. 쓰다 끊겨도 옛 파일이 남는다).
 새 값이 모양에 안 맞거나 `ask` 에 비밀 모양이 있으면 **저장하지 않고** `PrefsRefused`(종류뿐 — 값은 문장에도 속성에도 없다)를 낸다. 읽을 수 없거나 새 판이 쓴 옛 파일은 지우지 않고 `.bak` 이름으로 옮겨 둔 뒤 새로 쓴다.
 같은 값을 다시 저장하면 파일을 쓰지 않는다. 프롬프트 원문은 로그·예외 글·`repr` 에 없다. 이 파일은 백업에 담기지 않는다(복원하면 체크가 해제로 돌아간다 — 알려진 한계).
+쓰는 일은 한 번에 하나만 돈다 — '읽고 바꿔 쓰는' 덩어리를 이 프로세스의 잠금 하나(`_SAVE_LOCK`)가 감싼다. 체크·방식을 저장하는 일과 프롬프트를 점검해 저장하는 일은 서로 다른 작업 스레드에서 거의 동시에 돌 수 있어서(체크를 누르자마자 프롬프트 칸을 떠나는 경우),
+잠금이 없으면 먼저 읽은 쪽이 나중에 써 다른 쪽이 바꾼 칸을 옛 값으로 되돌렸다(화면에서 켠 체크가 다시 시작하면 꺼져 있었다 — 전 과정 시험 R1 이 찾았다). 다른 프로세스(앱을 둘 띄운 경우)와의 겹침은 이 잠금이 막지 않는다 — 알려진 한계.
 """
 from __future__ import annotations
 
 import json
+import threading
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +31,8 @@ MODES = ("auto", "length", "structure", "intro", "title")        # `content/qual
 DEFAULT_MODE = "auto"
 MAX_ASK_CHARS = 300                                             # `assist/request.MAX_ASK_CHARS` 와 같은 값(시험이 견준다)
 MAX_FILE_BYTES = 8192                                           # 이보다 큰 파일은 읽지 않는다 — 정상 파일은 많아야 2KB 안쪽이다(프롬프트 300자)
+
+_SAVE_LOCK = threading.Lock()                                   # `save` 의 읽고-바꿔-쓰기 한 덩어리를 한 번에 하나만 돌린다(위 머리말 — 두 작업 스레드가 서로의 칸을 덮어쓰지 않게)
 
 REFUSE_SHAPE, REFUSE_MODE, REFUSE_TOO_LONG, REFUSE_SECRET = "shape", "mode", "too_long", "secret"
 REFUSE_KINDS = (REFUSE_SHAPE, REFUSE_MODE, REFUSE_TOO_LONG, REFUSE_SECRET)
@@ -126,14 +131,15 @@ def save(path, *, on=None, mode=None, ask=None):
     """바뀐 칸만 저장하고 저장된 설정 값 셋을 돌려준다(주지 않은 칸은 지금 값을 지킨다). 새 값이 맞지 않으면 `PrefsRefused` — 파일은 그대로다.
     같은 값이면 파일을 쓰지 않는다. 쓰기 오류는 `context.write_json` 의 `AppError`(`DISK_FULL`·`FILE_WRITE_FAILED`) 그대로다."""
     _checked(on, mode, ask)
-    current, state = _loaded(path)
-    new = Prefs(current.on if on is None else on, current.mode if mode is None else mode, current.ask if ask is None else ask)
-    if state == "ok" and new == current:
-        return current
-    if state in ("unreadable", "foreign"):
-        keep_bad_copy(path)
-    write_json(path, {"schema": SCHEMA, "on": new.on, "mode": new.mode, "ask": new.ask})
-    return new
+    with _SAVE_LOCK:                                                         # 읽은 뒤 쓰기 전에 다른 스레드가 같은 파일을 바꿔 쓰면 그 칸이 사라진다 — 한 번에 하나
+        current, state = _loaded(path)
+        new = Prefs(current.on if on is None else on, current.mode if mode is None else mode, current.ask if ask is None else ask)
+        if state == "ok" and new == current:
+            return current
+        if state in ("unreadable", "foreign"):
+            keep_bad_copy(path)
+        write_json(path, {"schema": SCHEMA, "on": new.on, "mode": new.mode, "ask": new.ask})
+        return new
 
 
 __all__ = ["DEFAULTS", "DEFAULT_MODE", "FILE_NAME", "KEYS", "MAX_ASK_CHARS", "MAX_FILE_BYTES", "MODES", "Prefs", "PrefsRefused", "REFUSE_KINDS", "REFUSE_MODE", "REFUSE_SECRET", "REFUSE_SHAPE",

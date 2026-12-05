@@ -81,6 +81,8 @@ class DraftsController:
         self.refusal = ""                                    # 거절 화면의 종류: `stopped`·`channel`
         self.title = ""
         self.body = ""
+        self.ai_marks = rules.NO_AI_MARKS                    # AI 글쓰기 길이 더하고 뺀 문단·제목의 기억(D-1104 ②) — '고친 양' 에서 AI 가 바꾼 글자를 빼려고. 새 초안·떠남·저장한 초안 열기에서 비운다
+        self.ai_trail = []                                   # AI 가 글을 바꿀 때마다 그 직전의 `(제목, 본문, 기억)` — `되돌리기` 가 같은 글로 돌아오면 그때의 기억으로 되돌린다
         self.fields = {}                                     # 선택 입력 칸에 적은 글(아직 반영하지 않은 것 포함)
         self.blog = None                                     # 화면에서 고른 블로그(None = 후보 기준)
         self.post_type = None
@@ -185,6 +187,7 @@ class DraftsController:
         again = self.result is not None
         self.result = result
         self.title, self.body = result.body.selected_title, result.body.body_text
+        self.ai_marks, self.ai_trail = rules.NO_AI_MARKS, []                       # 새 초안은 새 기준이다 — AI 가 이전 초안에서 바꾼 글자의 기억은 쓸 데가 없다
         self.blog, self.post_type = result.blog, request.post_type
         self.made_photos = tuple(getattr(request, "photos", ()))                       # 본문에 넣은 사진 — 만든 뒤 사진 정보를 바꾸면 카드가 알린다
         self.photos_baseline, self.photos_trash = None, False                # 새 초안이라 사진 정보도 아직 저장하지 않았다(저장하면 이 사진 목록이 새 초안의 것으로 저장된다)
@@ -265,6 +268,22 @@ class DraftsController:
         if self.locked:
             return False
         self.body = text if isinstance(text, str) else ""
+        return True
+
+    def assist_write(self, title, body):
+        """AI 글쓰기 길(`이대로 사용`·`되돌리기`)이 편집기 글을 바꿨다 → 바꿨으면 True. 다시 만드는 동안(`locked`)이거나 글이 아니면 바꾸지 않는다.
+        글은 `set_title`·`set_body` 와 똑같이 바꾸되, AI 가 더하고 뺀 문단·제목을 `ai_marks` 에 기억해 '거의 고치지 않음'(D-285)의 **사람이 고친 양**(`inspect`·`editor_status`)에서 뺀다(D-1104 ②).
+        AI 가 바꾸기 직전의 글로 돌아오는 쓰기(`되돌리기`)는 그때의 기억으로 되돌린다 — 적용 뒤 손으로 고친 것이 섞여 있어도 셈이 적용 전과 같다. 사람이 치는 글은 `set_title`·`set_body` 로 오고 기억을 건드리지 않는다."""
+        if self.locked or not isinstance(title, str) or not isinstance(body, str):
+            return False
+        for index, (old_title, old_body, old_marks) in enumerate(self.ai_trail):
+            if (old_title, old_body) == (title, body):
+                self.ai_marks, self.ai_trail = old_marks, self.ai_trail[:index]
+                self.title, self.body = title, body
+                return True
+        self.ai_trail.append((self.title, self.body, self.ai_marks))
+        self.ai_marks = rules.ai_marks_after(self.ai_marks, self.title, self.body, title, body)
+        self.title, self.body = title, body
         return True
 
     def audience_prefill(self):
@@ -813,7 +832,7 @@ class DraftsController:
 
     def _inspect_now(self):
         body = self.draft_body()
-        return rules.inspect_text(self.title, self.body, generated_title=body.selected_title, generated_titles=body.titles, generated_body=body.body_text, options=dict(self.result.options), health=self.health_for("all"))
+        return rules.inspect_text(self.title, self.body, generated_title=body.selected_title, generated_titles=body.titles, generated_body=body.body_text, options=dict(self.result.options), health=self.health_for("all"), ai=self.ai_marks)
 
     def inspection_fresh(self):
         return self.inspection is not None and self.inspected_for == (self.title, self.body)
@@ -1295,7 +1314,7 @@ class DraftsController:
         body = self.draft_body()
         count = rules.count_text(self.body)
         edited = self.title_edited() or self.body_edited()
-        changed = rules.changed_chars(body.selected_title, body.titles, self.title, body.body_text, self.body) if body is not None and edited else 0
+        changed = rules.changed_chars(body.selected_title, body.titles, self.title, body.body_text, self.body, self.ai_marks) if body is not None and edited else 0
         status = {"count_text": T["drf_count"].format(n=count[0], m=count[1]), "edit_text": T["drf_edit_some"].format(n=changed) if edited else T["drf_edit_none"], "edited": edited}
         if self.can_save:
             saved = self._save_vm()

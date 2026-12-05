@@ -82,13 +82,9 @@ class DraftHost:
         return bool(self.drafts.locked)
 
     def write(self, title, body):
-        """편집기 글을 바꾼다 → 바꿨으면 True(새 초안을 만드는 중이면 False — 그 사이 글은 덮이므로 쓰지 않는다)."""
-        drafts = self.drafts
-        if drafts.locked:
-            return False
-        drafts.set_title(title)
-        drafts.set_body(body)
-        return True
+        """편집기 글을 바꾼다 → 바꿨으면 True(새 초안을 만드는 중이면 False — 그 사이 글은 덮이므로 쓰지 않는다).
+        컨트롤러의 `assist_write` 로 쓴다 — 글을 바꾸는 것은 `set_title`·`set_body` 와 같고, AI 가 더하고 뺀 글자를 따로 기억해 '거의 고치지 않음' 의 사람이 고친 양에서 뺀다(D-1104 ②)."""
+        return bool(self.drafts.assist_write(title, body))
 
 
 class PostHost:

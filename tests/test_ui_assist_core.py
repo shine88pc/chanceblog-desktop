@@ -62,6 +62,13 @@ class StubDrafts:
         self.body = text
         return True
 
+    def assist_write(self, title, body):
+        """진짜 컨트롤러의 `assist_write` 와 같은 겉모양 — 글만 바꾼다(의도적 갱신 AI-1c WIP 9: `DraftHost.write` 가 `set_title`·`set_body` 대신 이 한 줄로 쓴다 — 기억은 `test_ui_drafts_ai_count` 가 진짜 컨트롤러로 본다)."""
+        if self.locked:
+            return False
+        self.title, self.body = title, body
+        return True
+
     def regenerate(self):
         self.result = object()
 
@@ -412,6 +419,21 @@ class CallsOnlyAtButtonsTest(unittest.TestCase):
         bench.board.text_changed()
         bench.settle()
         self.assertEqual(bench.calls("read", "ask"), [])
+
+    def test_a_second_copy_press_while_the_check_runs_or_just_after_it_ended_starts_nothing(self):
+        """변이 점검이 찾은 틈 — `복사` 를 거푸 눌러도 보내기 직전 점검은 한 번이다. 일이 도는 동안뿐 아니라 일은 끝났지만 결과를 화면 스레드가 아직 받지 않은 틈에도 새로 시작하지 않는다 —
+        둘 다 `copy_busy`(복사 점검 중 표지)가 막아 `unavailable` 이다(그 표지가 없으면 도는 동안은 `busy`, 틈에서는 점검이 한 번 더 시작된다)."""
+        bench = Bench()
+        bench.to_copy()
+        bench.fake.holds["recheck"] = threading.Event()
+        self.assertEqual(bench.board.copy_request()["status"], "started")
+        self.assertEqual(bench.board.copy_request()["status"], "unavailable", "점검이 도는 동안")
+        bench.release()
+        bench.runner.join_all(10)                                                   # 일은 끝났다 — 결과는 큐에 있고 보드는 아직 받지 않았다
+        self.assertEqual(bench.board.copy_request()["status"], "unavailable", "결과를 받기 전 틈에도 새로 시작하지 않는다")
+        bench.settle()
+        self.assertEqual(bench.calls("recheck"), ["recheck"])
+        self.assertEqual(bench.effect()["status"], "copy")
 
 
 class CopyPathTest(unittest.TestCase):
@@ -1147,6 +1169,21 @@ class ViewTest(unittest.TestCase):
         self.assertEqual(view["check_hint"], T["assist_check_hint"])
         self.assertEqual((view["mode"]["label"], view["ask"]["label"], view["ask"]["hint"], view["ask"]["warn"]), (T["assist_mode_label"], T["assist_ask_label"], T["assist_ask_hint"], T["assist_ask_warn"]))
 
+    def test_the_mode_hint_is_in_the_card_whenever_the_mode_dropdown_is(self):
+        """필수 9 — 드롭다운 옆 힌트(`고른 방식은 보완하기를 누를 때만 쓰여요.`)는 드롭다운이 보이는 모든 단계·두 세계에서 같은 값 안에 있다(힌트 없이 드롭다운만 있으면 '자동' 이 곧 호출처럼 읽힌다 — K-5). 꺼진 보드에는 드롭다운도 힌트도 없다."""
+        for world, states in UncheckTest.WORLDS.items():
+            for state in states:
+                with self.subTest(world=world, state=state):
+                    bench = make_state(world, state)
+                    view = bench.view()
+                    if state == "off":
+                        self.assertNotIn("mode", view)
+                    else:
+                        self.assertTrue(view["mode"]["items"], "드롭다운이 있다")
+                        self.assertEqual(view["mode"]["hint"], T["assist_mode_hint"])
+                    bench.release()
+                    bench.settle()
+
 
 def two_part_reading():
     return af.reading_of((af.make_piece(1, am.PIECE_LENGTH, "첫째 소제목", ("첫째 보완 문단입니다.",)), af.make_item(1, "분량 채우기")),
@@ -1292,6 +1329,36 @@ class ReprAndSecretTest(unittest.TestCase):
         bench.board.use_result()
         bench.settle()
         self.assertNotIn(CANARY, repr(bench.board))
+
+    def test_a_failure_in_any_call_shows_only_the_fixed_sentence_never_the_prompt(self):
+        """변이 점검이 찾은 틈(M23) — 오류·거절 문장은 정해진 글이다: 프롬프트(와 오류 글)가 문장에 섞이지 않는다. 호출마다 오류를 일으켜 그 단계의 문장 칸만 훑는다(프롬프트 칸의 글은 화면에 있어야 하므로 화면 값 전체가 아니라 문장 칸만 본다)."""
+        mark = "프롬프트표지-3K8Q"
+        cases = (("copy", "prepare", "failed"), ("direct", "prepare", "failed"), ("direct", "ask", "failed"), ("copy", "read", "failed"), ("copy", "recheck", "copy"),
+                 ("copy", "check_merged", "result"), ("direct", "check_merged", "result"))
+        for world, call, step in cases:
+            with self.subTest(world=world, call=call):
+                bench = Bench(available=(world == "direct"), ask=f"{mark} 이렇게 써 주세요")
+                if call == "check_merged":
+                    bench.to_result()
+                elif call in ("read", "recheck"):
+                    bench.to_copy()
+                bench.fake.errors[call] = RuntimeError(CANARY)
+                if call == "read":
+                    bench.board.read_answer("붙인 답")
+                elif call == "recheck":
+                    bench.board.copy_request()
+                elif call == "check_merged":
+                    bench.board.use_result()
+                else:
+                    bench.board.run()
+                bench.settle()
+                view = bench.view()
+                self.assertEqual(view["step"], step)
+                shown = json.dumps(view[step]["message"], ensure_ascii=False)
+                self.assertEqual(view[step]["message"]["text"], T["job_failed"], "정해진 문장 하나")
+                self.assertNotIn(mark, shown)
+                self.assertNotIn(CANARY, shown)
+                self.assertEqual(view["ask"]["text"], f"{mark} 이렇게 써 주세요", "프롬프트 칸의 글은 그대로다 — 문장에만 없다")
 
 
 class SourceRulesTest(unittest.TestCase):

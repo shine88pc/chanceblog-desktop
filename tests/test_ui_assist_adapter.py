@@ -743,6 +743,14 @@ class MergedAndSummaryTest(unittest.TestCase):
         same = RIG.provider.summarize({"snapshot": RIG.snapshot(), "before": (RIG.title, RIG.short), "after": (RIG.title, RIG.short)}, SAFE, NEVER)
         self.assertEqual((same["none"], same["lines"]), (True, []))
 
+    def test_a_text_that_got_worse_shows_its_worse_zone(self):
+        """변이 점검이 찾은 틈(M27) — 긴 글이 짧아지면 나빠진 곳이 '나빠진 곳' 구역(`worse_title`·`worse`)으로 간다. 구역을 숨기면 나빠졌다는 말이 사라진다."""
+        summary = RIG.provider.summarize({"snapshot": RIG.snapshot(), "before": (RIG.title, RIG.full), "after": (RIG.title, RIG.short)}, SAFE, NEVER)
+        self.assertTrue(summary["worse"], "긴 글에서 짧은 글로 바뀌면 나빠진 곳이 있다")
+        self.assertTrue(summary["worse_title"])
+        self.assertTrue(all(line["kind"] == "down" and isinstance(line["metric"], int) and line["text"] for line in summary["worse"]))
+        self.assertFalse(any(line["kind"] == "down" for line in summary["lines"]), "나아진 줄에는 나빠진 것이 섞이지 않는다")
+
     def test_the_summary_stops_when_cancelled(self):
         with self.assertRaises(jobs.JobCancelled):
             RIG.provider.summarize({"snapshot": RIG.snapshot(), "before": (RIG.title, RIG.short), "after": (RIG.title, RIG.full)}, SAFE, lambda: True)

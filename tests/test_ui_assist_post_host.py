@@ -277,6 +277,20 @@ class PostHostContractTest(unittest.TestCase):
         self.assertFalse(host.write("제목", "본문"))
         self.assertEqual(controller.edit_title, "", "읽는 중에 쓰려던 글은 받아 두지 않았다")
 
+    def test_an_edit_without_the_read_original_has_no_text_either(self):
+        """변이 점검이 찾은 틈 — `edit_mode` 가 'editing' 이어도 읽은 원고(`edit_original`)가 없으면 호스트는 글이 없다(컨트롤러의 '고치는 중' 판정과 같은 두 조건). 어긋난 상태에서도 AI 가 빈 칸에 글을 쓰지 않는다."""
+        controller, _provider, project_id = self.controller()
+        open_post(controller, project_id)
+        begin_edit(controller)
+        host = av.PostHost(controller)
+        self.assertEqual(controller.edit_mode, "editing")
+        self.assertIsNotNone(host.snapshot())
+        original = controller.edit_original
+        controller.edit_original = None
+        self.addCleanup(setattr, controller, "edit_original", original)
+        self.assertEqual((host.identity(), host.snapshot(), host.locked()), (None, None, True), "원고가 없으면 글도 정체도 없고 잠긴 것으로 본다")
+        self.assertFalse(host.write("제목", "본문"))
+
     def test_while_editing_the_identity_is_the_post_and_revision_and_the_snapshot_is_the_cards_text(self):
         controller, _provider, project_id = self.controller()
         open_post(controller, project_id)

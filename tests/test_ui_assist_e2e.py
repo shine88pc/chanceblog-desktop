@@ -10,12 +10,14 @@
   4) `_assist_before_call` 은 단추 한 번에 공급자를 부르기 **직전** 한 번만 불린다 — 거짓이면 호출 0 이고 글은 그대로다.
   5) 정상 답은 `이대로 사용` → `되돌리기` 까지 진짜 검사로 한 바퀴 돌고, 되돌리면 글이 처음과 같다. `available` 이 거짓인 공급자는 아무리 있어도 부르지 않는다(복사 길).
 """
+import json
 import queue
 import sys
 import tempfile
 import threading
 import time
 import types
+import unicodedata
 import unittest
 from pathlib import Path
 
@@ -24,7 +26,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(HERE))
 import service_support as ss  # noqa: E402
-from test_ui_assist_adapter import Rig  # noqa: E402  — 진짜 임시 데이터 폴더·프로필·엔진 후보·초안 하나
+from test_ui_assist_adapter import KEY_SHAPED, NBSP_PHONE, WIN_PATH, Rig, fullwidth  # noqa: E402  — 진짜 임시 데이터 폴더·프로필·엔진 후보·초안 하나, 비밀·번호·경로 모양 상수
 from test_ui_posts_edit_core import begin_edit, open_post, save  # noqa: E402  — 글 고치기를 시작하고 저장하는 손잡이(진짜 공급자에도 그대로 쓴다)
 
 from chanceblog_desktop.assist import messages  # noqa: E402
@@ -89,7 +91,7 @@ class Pump:
     """작업 스레드의 결과를 화면 스레드(시험 스레드)가 보드에 넘기는 일 — 앱 틀의 `AssistBridge` 와 같은 자리."""
 
     def __init__(self, board):
-        self.board, self.events = board, queue.Queue()
+        self.board, self.events, self.effects = board, queue.Queue(), []                 # `effects`: 보드가 돌려준 효과(`복사` 의 클립보드 글·`editor` …)를 받은 순서대로
         board.callbacks = {"on_done": lambda result, payload: self.events.put(("done", payload, result)), "on_error": lambda failure, payload: self.events.put(("error", payload, failure)),
                            "on_cancel": lambda payload: self.events.put(("cancel", payload, None))}
 
@@ -102,7 +104,9 @@ class Pump:
                 return count
             count += 1
             if kind == "done":
-                self.board.apply_done(payload, value)
+                effect = self.board.apply_done(payload, value)
+                if effect:
+                    self.effects.append(effect)
             elif kind == "error":
                 self.board.apply_failed(payload, value)
             else:
@@ -162,11 +166,11 @@ class Holding(ap.FakeAssistant):
         return super().ask(request, cancel)
 
 
-def new_board(test, assistant, *, mode="auto", ask=""):
+def new_board(test, assistant, *, mode="auto", ask="", host_class=RigHost):
     """진짜 어댑터 + 진짜 작업 스레드 + 시험 호스트 — 체크를 켜고(진짜 설정 파일에 저장) 점검표를 한 번 읽어 `보완하기` 를 누를 수 있는 상태로 만든다."""
     provider = RIG.provider_with(assistant)
     runner = jobs.JobRunner()
-    host = RigHost(RIG)
+    host = host_class(RIG)
     board = av.AssistBoard(provider, runner, hosts={"draft": host})
     pump = Pump(board)
     test.addCleanup(runner.cancel_all)
@@ -343,6 +347,249 @@ class DirectRoadTest(unittest.TestCase):
         self.assertTrue(board.read_answer("[AI 답] 문단을 더했어요.")["status"] in ("started", "empty"))
         pump.settle()
         self.assertEqual((assistant.calls, host.text(), host.writes), (0, text, []))
+
+
+ASK = "에너지 절약 사례를 한 문단 더해 주세요"
+
+
+class ChangingHost(RigHost):
+    """정체를 바꿀 수 있는 초안 호스트 — 초안 다시 만들기·다른 글로 바꾸기·불러오기를 흉내 낸다(`token` 을 바꾼다)."""
+
+    def __init__(self, rig):
+        super().__init__(rig)
+        self.token = rig.result
+
+    def identity(self):
+        return self.token
+
+
+def preview_lines(board, number):
+    """결과 화면에서 제안 하나의 글 미리 보기 줄들."""
+    return next(item["preview"] for item in board.view()["result"]["items"] if item["number"] == number)
+
+
+class CopyRoadTest(unittest.TestCase):
+    """R1 — 닫힌 세계(AI 연결이 없는 판 — 공급자가 없다)의 복사 길 한 바퀴를 진짜 `assist/`·`content/quality.py`·`service/`·임시 데이터 폴더로 돈다(지시서 §4-3 R1)."""
+
+    def test_the_closed_world_copy_road_goes_all_the_way_round_and_a_restart_keeps_the_three_settings(self):
+        board, pump, host = new_board(self, None, mode="length", ask=ASK)
+        self.assertFalse(board.provider.available, "닫힌 세계 — 부를 AI 가 없다")
+        text, tree = host.text(), RIG.tree()
+        self.assertEqual(pump.effects, [], "체크·방식·프롬프트·점검표 카드는 클립보드에 아무것도 넣지 않는다")
+        # 보완하기 → 복사 단계: 요청서 미리 보기는 접혀 있고 무료 AI 안내(약관)는 접힘 밖에 보인다
+        self.assertEqual(board.run()["status"], "started")
+        pump.settle()
+        view = board.view()
+        copy = view["copy"]
+        self.assertEqual((view["step"], copy["preview_open"], copy["terms"]), ("copy", False, T["assist_terms"]))
+        request_text = copy["preview"]["text"]
+        self.assertIn(ASK, request_text, "내가 쓴 부탁이 요청서에 들어 있다")
+        paragraphs = [paragraph for paragraph in RIG.short.split("\n\n") if len(paragraph) >= 30]
+        self.assertTrue(paragraphs)
+        self.assertTrue(all(paragraph not in request_text for paragraph in paragraphs), "글 원고의 문단은 요청서에 실리지 않는다")
+        self.assertEqual((board.toggle_preview()["status"], board.view()["copy"]["preview_open"]), ("open", True))
+        self.assertEqual((board.toggle_preview()["status"], board.view()["copy"]["preview_open"]), ("closed", False))
+        self.assertEqual(pump.effects, [], "복사 단추를 누르기 전에는 클립보드에 넣을 글이 없다")
+        # 복사 — 보내기 직전에 다시 점검한 뒤 요청서 글 그대로가 효과로 나온다(클립보드에 쓰는 것은 셸의 `복사` 한 곳)
+        self.assertEqual(board.copy_request()["status"], "started")
+        pump.settle()
+        clipboard = [effect["copy"] for effect in pump.effects if effect.get("status") == "copy"]
+        self.assertEqual(clipboard, [request_text], "복사 단추 한 번에 요청서 글이 그대로 한 번")
+        self.assertEqual(board.copied(True), {"status": "copied"})
+        self.assertEqual(board.view()["copy"]["note"], {"tone": "ok", "text": T["assist_copied"]})
+        # 준비된 가짜 답을 붙여 넣고 읽는다 → 결과(좌우 비교)
+        answer = ap.FakeAssistant("ok").ask(board.request.request).text
+        self.assertEqual(board.read_answer(answer)["status"], "started")
+        pump.settle()
+        view = board.view()
+        result = view["result"]
+        self.assertEqual((view["step"], board.rounds_made()), ("result", 1))
+        numbers = [item["number"] for item in result["items"]]
+        self.assertEqual(len(numbers), 2, "문단 더하기와 내 부탁 둘")
+        self.assertTrue(all(item["selectable"] and item["checked"] for item in result["items"]))
+        self.assertTrue(result["changed"] and result["left"] and result["right"], "좌우 비교가 있다")
+        self.assertEqual((host.text(), host.writes, RIG.tree()), (text, [], tree), "결과를 보는 동안 글도 디스크도 그대로다")
+        # 하나 해제 → 이대로 사용: 해제한 제안의 글은 들어가지 않고 고른 것만 들어간다
+        dropped, kept = numbers[-1], numbers[0]
+        dropped_lines, kept_lines = preview_lines(board, dropped), preview_lines(board, kept)
+        self.assertTrue(dropped_lines and kept_lines)
+        self.assertEqual(board.pick(dropped, False)["status"], "unpicked")
+        self.assertEqual(board.use_result()["status"], "started")
+        pump.settle()
+        self.assertEqual((board.view()["step"], len(host.writes)), ("applied", 1))
+        self.assertTrue(all(line in host.body for line in kept_lines) and all(line not in host.body for line in dropped_lines))
+        self.assertIsNotNone(board.view()["badge"], "`AI 반영함` 표시는 화면 안 값이다")
+        # 되돌리기 → 처음 글
+        self.assertEqual(board.undo()["status"], "undone")
+        self.assertEqual((host.text(), board.view()["step"]), (text, "ready"))
+        self.assertEqual(RIG.tree(), tree, "한 바퀴 내내 디스크에 새로 쓴 것이 없다(설정 값은 이미 저장돼 있었다)")
+        # 앱 다시 시작 — 새 보드·새 공급자가 같은 데이터 폴더를 읽는다: 체크·방식·프롬프트가 남는다
+        runner = jobs.JobRunner()
+        self.addCleanup(runner.cancel_all)
+        restarted = av.AssistBoard(RIG.provider_with(None), runner, hosts={"draft": RigHost(RIG)})
+        again = Pump(restarted)
+        self.assertEqual(restarted.open("draft"), ("prefs", "assess"))
+        again.settle()
+        self.assertEqual((restarted.prefs, restarted.prefs_loaded, restarted.step()), ({"on": True, "mode": "length", "ask": ASK}, True, "ready"))
+        self.assertEqual(again.effects, [], "다시 시작해도 클립보드·AI 는 건드리지 않는다")
+
+
+class SafetyRoadTest(unittest.TestCase):
+    """R3 — 안전: 프롬프트·붙인 답에서 비밀·번호·연락처·경로·주소·HTML 이 새 길을 진짜 어댑터로 막는다(지시서 §4-3 R3)."""
+    PROMPTS = {"secret": ("예시 " + KEY_SHAPED, messages.PRECHECK_BLOCKED, 1), "windows_path": ("파일은 " + WIN_PATH + " 에 있어요", messages.PRECHECK_BLOCKED, 1),      # (부탁 글, 막는 이유 코드, 문장 빈칸 n — 걸린 곳 수 또는 글자 수)
+               "posix_home": ("자료는 /home/hong/x 에 있어요", messages.PRECHECK_BLOCKED, 1), "fullwidth_path": ("파일은 " + fullwidth(WIN_PATH) + " 에 있어요", messages.PRECHECK_BLOCKED, 1),
+               "nbsp_phone": ("연락은 " + NBSP_PHONE + " 으로", messages.PRECHECK_BLOCKED, 1), "email": ("연락은 hong@example.com 으로", messages.PRECHECK_BLOCKED, 1),
+               "hidden_letter": ("숨은" + chr(0x200B) + "글자", messages.PRECHECK_HIDDEN, 1), "too_long": ("가" * 301, messages.ASK_TOO_LONG, 301)}
+    ANSWERS = {"posix_home": "자료는 /home/hong/docs 안에 있어요.", "fullwidth_windows_path": "자료는 " + fullwidth(WIN_PATH) + " 안에 있어요.", "nbsp_phone": "문의는 " + NBSP_PHONE + " 으로 주세요.",
+               "email": "문의는 hong@example.com 으로 주세요.", "www_address": "자세한 내용은 www.example.com 에서 볼 수 있어요.", "bare_url": "자세한 내용은 https://example.com/a 에서 볼 수 있어요.",
+               "raw_html": "<b>굵게</b> 쓰지 마세요.", "markdown_link": "[여기](http://example.com) 를 보세요.", "javascript": "javascript:alert(1) 같은 글"}
+
+    def test_a_prompt_with_a_key_a_phone_an_address_a_path_or_a_hidden_letter_is_blocked_with_a_position_only_and_is_never_saved(self):
+        board, pump, host = new_board(self, None, ask="먼저 저장된 부탁")
+        tree = RIG.tree()
+        for label, (text, code, count) in self.PROMPTS.items():
+            with self.subTest(case=label):
+                board.set_ask(text)
+                board.commit_ask()
+                pump.settle()
+                view = board.view()
+                problem = view["ask"]["problem"]
+                self.assertEqual(problem["code"], code)
+                self.assertEqual(problem["text"], messages.message(code, n=count).text, "문장은 `assist/messages.py` 의 것 그대로")
+                where = problem["where"]
+                self.assertEqual(where["kind"], "user_ask")
+                self.assertTrue(0 <= where["start"] < where["end"] <= len(text), "걸린 자리만 알려 준다")
+                self.assertNotIn(KEY_SHAPED, json.dumps(problem, ensure_ascii=False), "걸린 값은 문장에 되풀이하지 않는다")
+                self.assertEqual((view["button"]["enabled"], view["button"]["why"]), (False, problem["text"]), "걸린 부탁으로는 `보완하기` 가 눌리지 않고 이유가 보인다")
+                self.assertEqual(board.run()["status"], "blocked")
+                self.assertEqual(RIG.tree(), tree, "걸린 프롬프트는 디스크에 저장되지 않는다")
+        board.set_ask("공손하게 써 주세요")
+        pump.settle()
+        view = board.view()
+        self.assertEqual((view["ask"]["problem"], view["button"]["enabled"]), (None, True), "고치면 다시 풀린다")
+        self.assertNotEqual(RIG.tree(), tree, "고친 프롬프트는 저장된다")
+
+    def test_an_answer_with_markup_a_link_an_address_a_contact_or_a_path_is_shown_as_blocked_and_never_reaches_the_text(self):
+        for label, sentence in self.ANSWERS.items():
+            with self.subTest(case=label):
+                board, pump, host = new_board(self, None, mode="length", ask=ASK)
+                text = host.text()
+                board.run()
+                pump.settle()
+                lines = ap.FakeAssistant("ok").ask(board.request.request).text.split("\n")
+                index = next(index for index, line in enumerate(lines) if line.startswith("문단: "))
+                lines[index] = "문단: " + sentence
+                self.assertEqual(board.read_answer("\n".join(lines))["status"], "started")
+                pump.settle()
+                view = board.view()
+                self.assertEqual(view["step"], "result")
+                items = view["result"]["items"]
+                self.assertFalse(items[0]["selectable"] or items[0]["checked"], "막힌 제안은 고를 수 없다")
+                self.assertTrue(items[0]["blocked"], "고를 수 없는 이유가 보인다")
+                self.assertEqual((items[0]["preview"], items[0]["titles"]), ([], []), "막힌 제안의 글은 카드에 미리 보이지 않는다")
+                self.assertNotIn(sentence, json.dumps(view["result"], ensure_ascii=False), "막힌 글은 어떤 칸에도 되풀이하지 않는다")
+                self.assertTrue(items[1]["selectable"], "다른 제안은 막히지 않는다")
+                self.assertEqual(board.pick(items[0]["number"], True)["status"], "unavailable", "막힌 제안은 억지로도 못 고른다")
+                self.assertEqual(board.use_result()["status"], "started")
+                pump.settle()
+                self.assertEqual(board.view()["step"], "applied")
+                self.assertNotIn(sentence, host.body, "합친 글에도 들어가지 않는다")
+                self.assertEqual(board.undo()["status"], "undone")
+                self.assertEqual(host.text(), text)
+
+    def test_a_pasted_answer_in_decomposed_hangul_reads_and_merges_exactly_like_the_composed_one(self):
+        results = {}
+        for form in ("NFC", "NFD"):
+            board, pump, host = new_board(self, None, mode="length", ask=ASK)
+            board.run()
+            pump.settle()
+            answer = ap.FakeAssistant("ok").ask(board.request.request).text
+            self.assertEqual(board.read_answer(unicodedata.normalize(form, answer))["status"], "started")
+            pump.settle()
+            result = board.view()["result"]
+            self.assertEqual(board.use_result()["status"], "started")
+            pump.settle()
+            results[form] = ([(item["number"], item["label"], item["verdict"], item["selectable"]) for item in result["items"]], result["counts_line"], host.body)
+            self.assertTrue(unicodedata.is_normalized("NFC", host.body), "합친 글은 늘 한 가지 모양(NFC)이다")
+        self.assertEqual(results["NFC"], results["NFD"], "풀어 쓴 한글로 붙여도 같은 결과·같은 글이다")
+
+
+class DataRoadTest(unittest.TestCase):
+    """R4 — 데이터: 적용한 글이 사라지거나 몰래 남는 길이 없다(지시서 §4-3 R4). 켠 세계(직접 길)의 가짜 공급자 + 진짜 어댑터."""
+
+    def applied(self):
+        board, pump, host = new_board(self, ap.FakeAssistant("ok"), host_class=ChangingHost)
+        text = host.text()
+        board.run()
+        pump.settle()
+        self.assertEqual(board.use_result()["status"], "started")
+        pump.settle()
+        self.assertEqual(board.view()["step"], "applied")
+        return board, pump, host, text
+
+    def test_a_hand_edit_after_the_apply_asks_before_the_undo_throws_it_away(self):
+        board, pump, host, text = self.applied()
+        applied = host.text()
+        host.body += "손으로 고친 문단\n"
+        board.text_changed()
+        asked = board.undo()
+        self.assertEqual(asked["status"], "confirm")
+        self.assertEqual((asked["dialog"]["first"], [item["key"] for item in asked["dialog"]["choices"]]), ("stay", ["undo", "stay"]), "처음 포커스는 `계속 쓰기` 다")
+        self.assertEqual(host.text(), (applied[0], applied[1] + "손으로 고친 문단\n"), "묻는 동안 글은 그대로다")
+        board.discard_undo_dialog()
+        self.assertEqual(board.undo(confirmed=True)["status"], "undone")
+        self.assertEqual(host.text(), text, "확인하면 첫 적용 직전 글로 돌아간다")
+
+    def test_after_a_confirmed_save_there_is_nothing_to_undo_and_the_next_apply_starts_a_new_undo(self):
+        board, pump, host, text = self.applied()
+        dialog = board.save_dialog()
+        self.assertEqual((dialog["body"], [item["key"] for item in dialog["choices"]]), (messages.message(messages.SAVE_CONFIRM).text, ["save", "stay"]))
+        self.assertTrue(board.has_snapshot())
+        self.assertEqual(board.saved()["status"], "saved")
+        self.assertIsNone(board.save_dialog(), "저장한 뒤에는 되돌릴 것이 없다")
+        self.assertFalse(board.has_snapshot())
+        self.assertIsNone(board.view()["undo"])
+        self.assertEqual(board.undo()["status"], "unavailable", "저장 뒤 되돌리기는 없다")
+        saved = host.text()
+        board.run()
+        pump.settle()
+        self.assertEqual(board.view()["step"], "result", "저장한 글이 새 바탕이라 다시 보완할 수 있다")
+        self.assertEqual(board.use_result()["status"], "started")
+        pump.settle()
+        self.assertEqual(board.undo()["status"], "undone")
+        self.assertEqual(host.text(), saved, "새로 되돌릴 곳은 저장한 글이다 — 처음 글이 아니다")
+        self.assertNotEqual(saved, text)
+
+    def test_leaving_with_an_applied_text_adds_the_save_sentence_to_the_question_and_nothing_else(self):
+        board, pump, host, text = self.applied()
+        question = {"title": "나갈까요", "body": "고친 곳이 저장되지 않았어요.", "choices": [{"key": "save"}, {"key": "stay"}]}
+        annotated = board.annotate_leave(question)
+        self.assertEqual(annotated["body"], question["body"] + " " + messages.message(messages.SAVE_CONFIRM).text)
+        self.assertEqual({key: value for key, value in annotated.items() if key != "body"}, {key: value for key, value in question.items() if key != "body"})
+        self.assertIsNone(board.annotate_leave(None))
+        self.assertEqual(board.undo()["status"], "undone")
+        self.assertEqual(board.annotate_leave(question), question, "되돌릴 것이 없으면 문장도 없다")
+
+    def test_unchecking_after_the_apply_keeps_one_undo_button_and_the_chip_and_drops_the_open_round(self):
+        board, pump, host, text = self.applied()
+        applied = host.text()
+        self.assertEqual(board.set_on(False)["status"], "off")
+        view = board.view()
+        self.assertEqual(view["step"], "off")
+        self.assertIsNotNone(view["undo"], "`되돌리기` 한 단추는 남는다")
+        self.assertIsNotNone(view["badge"], "`AI 반영함` 표시도 남는다")
+        self.assertEqual(host.text(), applied, "체크를 꺼도 글은 그대로다")
+        self.assertEqual(board.undo()["status"], "undone")
+        self.assertEqual(host.text(), text)
+
+    def test_a_new_draft_or_another_text_throws_the_whole_session_away(self):
+        board, pump, host, text = self.applied()
+        self.assertEqual(board.rounds_made(), 1)
+        host.token = object()                                                      # 초안 다시 만들기·다른 글로 바꾸기·불러오기 — 호스트의 정체가 달라졌다
+        self.assertTrue(board.sync(), "정체가 달라지면 세션을 버린다")
+        self.assertEqual((board.session, board.has_snapshot(), board.rounds_made(), board.view()["undo"], board.view()["badge"]), (None, False, 0, None, None))
+        self.assertEqual(board.undo()["status"], "unavailable", "다른 글에 옛 글을 되돌려 쓰는 길은 없다")
+        self.assertTrue(board.prefs["on"], "설정 값(체크·방식·프롬프트)은 남는다")
 
 
 class MaterialHost(av.PostHost):

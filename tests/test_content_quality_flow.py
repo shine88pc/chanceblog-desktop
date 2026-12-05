@@ -2433,8 +2433,11 @@ class SourceRulesTest(unittest.TestCase):
         self.assertGreaterEqual(found, 10, "정규식을 하나도 못 찾았다 — 시험이 비어 있다")
 
     def test_only_the_screen_text_table_imports_the_sheet_so_nothing_gates_on_the_unknown_reasons_yet(self):
-        """D-1117 ⑮ (다)·머리말의 '재지 못함(TOO_LONG)은 아직 어떤 관문에도 연결돼 있지 않다(AI-1c 가 붙기 전)' 는 사실인 동안만 참인 문장이다 — `src` 에서 `content.quality` 를 가져오는 모듈의 집합을 못박는다(점검표 결과를 읽어 승인·올리기를 막는 코드는 아직 없다).
-        **의도적 못**: AI-1c 가 점검표를 관문에 붙이면 이 시험이 빨개지고, 그때 결정 행·머리말의 그 문장을 사실에 맞게 다시 쓰고 이 집합을 고친다."""
+        """D-1117 ⑮ (다)·머리말의 '재지 못함(TOO_LONG)은 아직 어떤 관문에도 연결돼 있지 않다(AI-1c 가 붙기 전)' 는 사실인 동안만 참인 문장이다 — `src` 에서 `content.quality` 를 가져오는 모듈의 집합을 못박는다(점검표 결과를 읽어 승인·올리기를 막는 코드는 없다).
+        **의도적 못**: AI-1c 가 점검표를 관문에 붙이면 이 시험이 빨개지고, 그때 결정 행·머리말의 그 문장을 사실에 맞게 다시 쓰고 이 집합을 고친다.
+        **의도적 갱신(AI-1c WIP 9)**: AI-1c 는 점검표를 화면 카드에 읽어 보이려고 어댑터 둘(`ui/assist_adapter.py` 가 재고 `ui/assist_plan.py` 가 보완 항목으로 잇는다)을 더했다 — 관문(승인·올리기·저장을 막는 곳)에 붙인 것이 아니다. 그래서 집합은 세 파일로 늘었고
+        (단언은 그대로 집합 하나를 못박는다) 같은 힘의 둘째 단언을 더했다: 모든 가져오는 곳이 화면 층(`ui/`) 안에 있다 — 서비스·글 흐름·발행 쪽 어느 소스도 점검표를 가져오지 않으니 점검표 결과(재지 못함 포함)로 막는 코드는 없다.
+        옛 문장 '(AI-1c 가 붙기 전)' 은 확정 행의 결정 칸이라 글자를 고치지 않고 같은 행의 상태 칸이 D-1139 ③ 으로 덮는다(`tests/test_ai_writing_docs.py` 의 COVERED_DECISION_SENTENCES)."""
         source_root = ROOT / "src" / "chanceblog_desktop"
         target = "chanceblog_desktop.content.quality"
         importers = set()
@@ -2455,7 +2458,9 @@ class SourceRulesTest(unittest.TestCase):
                 if target in modules:
                     importers.add(relative.as_posix())
         importers.discard("content/quality.py")
-        self.assertEqual(importers, {"ui/core/quality_text.py"})
+        self.assertEqual(importers, {"ui/assist_adapter.py", "ui/assist_plan.py", "ui/core/quality_text.py"})
+        self.assertEqual([name for name in sorted(importers) if not name.startswith("ui/")], [],
+                         "점검표를 가져오는 곳은 모두 화면 층(ui/) 안이어야 한다 — 서비스·글 흐름·발행 쪽이 가져오면 점검표 결과(재지 못함 포함)로 막는 관문이 생겼다는 뜻이라 D-1117 ⑮ (다)·머리말의 문장을 다시 쓴다")
 
     def test_importing_the_module_pulls_in_no_forbidden_layer_and_no_qt(self):
         import os
