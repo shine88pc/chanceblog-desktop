@@ -37,7 +37,7 @@ from chanceblog_desktop.ui.core.text import FORBIDDEN, T  # noqa: E402
 
 CORE = ROOT / "src" / "chanceblog_desktop" / "ui" / "core"
 ADDRESS = fake.SAMPLE_ADDRESS
-SECRET = "AIzaSyA1234567890abcdefghijklmnopqrstuv"                       # 구글 키 모양(지어낸 값) — 화면에 그대로 나가면 안 된다
+SECRET = "AIza" + "Xy" * 17 + "X"                       # 구글 키 모양(지어낸 값 — 저장소에 키 모양 문자열을 남기지 않으려고 조합한다) — 화면에 그대로 나가면 안 된다
 ONE, TWO = "1234567890", "2345678901"                                   # 예시 블로그 번호 둘
 KO, EN = "blogger_ko", "blogger_en"
 
