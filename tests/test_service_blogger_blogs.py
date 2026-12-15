@@ -34,7 +34,7 @@ from chanceblog_desktop.service import blogger_flow as flow  # noqa: E402
 SRC = ROOT / "src" / "chanceblog_desktop"
 LIST_GET = "GET www.googleapis.com/blogger/v3/users/self/blogs"
 TOKEN_POST = "POST oauth2.googleapis.com/token"
-EXPECTED = {"slot": "blogger_en", "blogs": [{"blog_id": bs.BLOG_EN, "name": "영문 블로그"}, {"blog_id": bs.BLOG_KO, "name": "한글 블로그"}], "more": False}
+EXPECTED = {"slot": "blogger_en", "blogs": [{"blog_id": bs.BLOG_EN, "name": "영문 블로그", "host": "english.example.test"}, {"blog_id": bs.BLOG_KO, "name": "한글 블로그", "host": "korean.example.test"}], "more": False}  # 의도적 갱신(UXREG-A, D-1153): 응답 `url` 의 정규화한 호스트 한 칸이 더해졌다 — 원래 주소·길·질의는 없다
 
 
 class BlogsCase(fs.FlowCase):
