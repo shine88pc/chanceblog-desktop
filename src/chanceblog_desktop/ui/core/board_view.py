@@ -226,15 +226,16 @@ def kpi_vms(data, board):
 def connection_vm(conn_data, conn_state="", loading=False):
     """연결 상태 한 줄 요약 — **설정 화면이 이미 읽은 정보를 그대로 쓴다**(새로 읽지 않는다). 아직 읽지 않았으면 그렇게 말하고, 읽은 값이 있으면 설정 묶음 머리와 같은 칩 글(`준비 중 4 · 연결 확인 필요 2`)을 한 줄로 잇는다."""
     title = T["board_conn_title"]
+    link = {"text": T["board_conn_link"], "a11y": T["board_conn_link_a11y"]}          # 어느 상태에서도 설정으로 가는 이동 단추 하나(D1-3) — 쓰기는 없다
     if conn_data is None:
         state, text, tone = ("loading", T["board_conn_loading"], "muted") if loading else ("error", T["board_conn_error"], "warning") if conn_state == "error" else ("before", T["board_conn_before"], "muted")
-        return {"title": title, "state": state, "text": text, "tone": tone, "icon": CONNECTION_ICONS[tone], "problem": False, "sample": False, "sample_tag": "", "a11y": f"{title}, {text}"}
+        return {"title": title, "state": state, "text": text, "tone": tone, "icon": CONNECTION_ICONS[tone], "problem": False, "sample": False, "sample_tag": "", "link": link, "a11y": f"{title}, {text}"}
     infos = [info for _group, items in sv.grouped(conn_data.purposes) for info in items]
     text = " · ".join(chip["text"] for chip in sv.chips_of(infos)) or T["board_conn_nothing"]
     found = {sv.effective_status(info) for info in infos}
     tone = "danger" if "auth_error" in found else "warning" if found & {"rate_limited", "needs_check"} else "ok" if "connected" in found else "muted"
     sample = bool(conn_data.sample)
-    return {"title": title, "state": "ready", "text": text, "tone": tone, "icon": CONNECTION_ICONS[tone], "problem": sv.has_problem(infos), "sample": sample, "sample_tag": T["board_sample_tag"] if sample else "",
+    return {"title": title, "state": "ready", "text": text, "tone": tone, "icon": CONNECTION_ICONS[tone], "problem": sv.has_problem(infos), "sample": sample, "sample_tag": T["board_sample_tag"] if sample else "", "link": link,
             "a11y": ", ".join(part for part in (title, text, T["board_sample_tag"] if sample else "") if part)}
 
 

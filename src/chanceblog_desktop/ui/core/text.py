@@ -46,6 +46,7 @@ T = {
     "board_before_connect": "연결 전", "board_before_count": "집계 전", "board_kpi_connect_sub": "아직 연결하지 않았어요",
     "board_conn_title": "연결 상태", "board_conn_before": "연결 상태를 아직 읽지 않았어요. 설정에서 확인할 수 있어요.", "board_conn_loading": "연결 상태를 읽고 있어요…",
     "board_conn_error": "연결 상태를 읽지 못했어요.", "board_conn_nothing": "연결된 서비스가 아직 없어요.",
+    "board_conn_link": "설정으로 가기", "board_conn_link_a11y": "설정 화면으로 가서 연결 상태 확인하기",
     "board_unavailable_title": "아직 불러오지 않았어요.", "board_unavailable_desc": "다시 불러오면 이 자리에 보여요.",
     "board_connect_title": "아직 연결하지 않았어요.", "board_connect_desc": "읽을 수 있게 연결되면 이 자리에 보여요.",
     "board_row_hint": "누르면 상세 정보가 열려요.", "board_section_a11y": "{title}, {count}",

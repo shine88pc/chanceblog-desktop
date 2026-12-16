@@ -788,6 +788,7 @@ D-1070–D-1079 는 [`DECISIONS.md`](DECISIONS.md) 큰 결정 표에 있다. 줄
 | `bg_blocked` | 승인이 막혀 있어요. 아래 카드의 안내대로 고친 뒤 '다시 검토' 해 주세요. | `bg_review` (Blogger 카드의 단추) → `bg:review` 단추로 데려간다 | Blogger 검토 중 |
 | `bg_save` | 승인했어요. 아래 카드에서 'Blogger 에 초안으로 저장' 을 눌러 주세요. 저장하기 전에 한 번 더 물어요. | `bg_save` (Blogger 카드의 단추) → `bg:save` 단추로 데려간다 | Blogger 승인됨 |
 | `bg_save_off` | 승인까지 끝났어요. 이 버전에서는 Blogger 로 글을 보내는 기능이 꺼져 있어요. | 없음 | Blogger 승인됨 |
+| `bg_save_blog_id` | 승인했어요. 블로그 번호가 아직 없어요. 블로그 관리에서 블로그 번호 칸에 번호를 넣어 주세요. | `blogs` (메뉴의 단추) → `post_go_blogs` 를 부른다 | Blogger 승인됨 |
 | `bg_save_check` | 승인했어요. 저장하려면 먼저 설정의 Blogger 카드에서 '연결 확인' 을 눌러 주세요. | 없음 | Blogger 승인됨 |
 | `bg_saved` | Blogger 에 초안으로 저장했어요. 공개는 Blogger 에서 직접 해 주세요. 이 앱은 공개하지 않아요. | 없음 | Blogger 초안 저장됨 |
 | `bg_done` | 직접 공개를 마쳤어요. 더 할 일이 없어요. | 없음 | Blogger 직접 발행함 |

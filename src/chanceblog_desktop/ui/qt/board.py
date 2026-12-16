@@ -203,8 +203,8 @@ def section_note(icon, tone, title, desc="", extra=None):
     return box
 
 
-def connection_strip(view):
-    """연결 상태 요약 — 머리 줄(아이콘 + 이름 + 예시 표시) 아래에 한 줄 글(설정 묶음 머리와 같은 칩 글 — 폭이 모자라면 줄바꿈). 색·아이콘만이 아니라 글이 늘 함께 있다. 눌러서 가는 곳이 없다.
+def connection_strip(view, on_settings=None):
+    """연결 상태 요약 — 머리 줄(아이콘 + 이름 + 예시 표시) 아래에 한 줄 글(설정 묶음 머리와 같은 칩 글 — 폭이 모자라면 줄바꿈). 색·아이콘만이 아니라 글이 늘 함께 있다. 머리 줄 오른쪽에 설정으로 가는 이동 단추 하나가 있다(D1-3 — 쓰기는 없다).
     (이름과 글을 한 줄에 놓으면 줄바꿈 글의 첫 줄이 이름보다 위에 떠 보여 머리와 글을 위아래로 나눴다.)"""
     frame, layout = UI.Card((K.SPACE["5"], K.SPACE["3"], K.SPACE["5"], K.SPACE["3"]))
     layout.setSpacing(K.SPACE["1"])
@@ -216,6 +216,12 @@ def connection_strip(view):
     if view["sample"]:
         frame.sample_badge = UI.Badge("muted", view["sample_tag"])
         head.addWidget(frame.sample_badge, 0, Qt.AlignVCenter)
+    frame.settings_button = None
+    link = view.get("link")
+    if link and on_settings is not None:
+        frame.settings_button = UI.Button("ghost", link["text"], size="sm", accessible=link["a11y"], focus_key="home-conn-settings")
+        frame.settings_button.clicked.connect(lambda _=False: on_settings())
+        head.addWidget(frame.settings_button, 0, Qt.AlignVCenter)
     layout.addLayout(head)
     text_row = QHBoxLayout()
     text_row.setContentsMargins(K.ICON["card"] + K.SPACE["3"], 0, 0, 0)                      # 아이콘 폭만큼 들여 이름과 왼쪽을 맞춘다

@@ -184,7 +184,8 @@ class FlowGuide:
         blocks = br.health_blocks(blogger.post) if review == "ready" and panel["status"] == st.REVIEW_REQUIRED else ()
         save_why = panel["save"].get("why", "") if panel["save"].get("visible") else ""
         connected = not (save_why and save_why in {T[key] for key in CONNECTION_REASONS})
-        ctx = fr.Ctx(review=review, blocks=blocks, fix=False, profile=False, push=world.pages_push, site=world.pages_site, connected=connected, reading=False, limit=False, package="ok", draft=world.blogger_draft)
+        blog_id = not (bool(panel.get("blog_missing")) and not connected)          # 번호 없음은 연결 이유일 때만 갈래를 바꾼다(바쁨·복원 중 표시 그대로)
+        ctx = fr.Ctx(review=review, blocks=blocks, fix=False, profile=False, push=world.pages_push, site=world.pages_site, connected=connected, reading=False, limit=False, package="ok", draft=world.blogger_draft, blog_id=blog_id)
         return ctx, {"panel": None, "fix": None, "package": None, "area": {}, "card": panel}
 
     @staticmethod

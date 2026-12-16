@@ -68,6 +68,10 @@ class BlogWizardActionsMixin:
                 self._render_blogs()
         self._wizard_guard(fallback)
 
+    def blog_wizard_go_settings(self):
+        """키 입력이 닫혀 막혔을 때 알림의 `설정으로 가기` — 설정으로 간다(이동 전용, D1-3). 쓴 내용이 있으면 `go` 의 떠나기 확인이 먼저다."""
+        self.go("settings")
+
     def blog_wizard_maybe_auto_open(self):
         """블로그 관리에 들어왔고 등록한 블로그가 없으면 단계 판을 연다 — 기존 방식·나가기를 고른 이번 방문에서는 열지 않는다."""
         if self.blog_wizard_open or self._wizard_fallback or self.state.page != "blogs":

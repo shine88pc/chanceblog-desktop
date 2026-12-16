@@ -528,6 +528,13 @@ class EmptyStatesTest(unittest.TestCase):
         self.assertEqual(view["banners"], [("warning", "점수를 확인할 수 없어 뺀 후보가 2개 있어요.")])
         self.assertEqual((view["grid"]["found"], view["grid"]["total"]), (1, 1))
 
+    def test_all_candidates_dropped_for_score_mismatch_offer_a_blog_management_button(self):
+        controller = new_controller(data=data_of(skipped=3))
+        empty = controller.view()["grid"]["empty"]
+        self.assertEqual(empty["kind"], "skipped")
+        self.assertEqual(empty["action"], {"key": "blogs", "text": "블로그 관리 열기", "a11y": "블로그 관리 화면으로 가서 채널 가중치 확인하기"})          # 이동 전용(D1-3)
+        self.assertFalse(empty["reset"])
+
     def test_the_empty_cards_never_offer_to_write_and_the_filtered_one_can_be_reset(self):
         controller = new_controller(cd.FakeCandidatesProvider("empty"))
         view = controller.view()
