@@ -20,6 +20,7 @@
 1. 이 문서 → [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) → [`docs/DECISIONS.md`](docs/DECISIONS.md)(**전체를 읽지 않는다** — 위 §0 '지금 상태를 읽는 곳' 대로 마지막 10행과 필요한 번호만). 코드를 만지면 [`docs/SECURITY.md`](docs/SECURITY.md), 오류·실패 처리를 만지면 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md), 배포를 만지면 [`docs/RELEASE.md`](docs/RELEASE.md), 플랫폼을 만지면 [`docs/PLATFORM_POLICY.md`](docs/PLATFORM_POLICY.md).
 2. `git fetch origin` 뒤 최신 `origin/main` 에서 시작한다. **낡은 사본에서 작업·push 하지 않는다.**
 3. 새 PC·새 세션이면 [`docs/MIGRATION.md`](docs/MIGRATION.md)(환경 만들기·push 가 되는지 `git push --dry-run` 으로 미리 점검).
+4. 개인 PC에서 직접 해야 하는 확인 작업은 [`docs/PC_CHECK_REQUESTS.md`](docs/PC_CHECK_REQUESTS.md) 를 먼저 읽는다 — Muse든 다른 AI 에이전트든, PC에 닿을 수 있는 쪽이 대기 중 요청을 순서대로 실행해 결과를 그 파일에 기록하고, 닿을 수 없는 쪽은 요청만 추가한다(결정 D-1164).
 
 ## 2. 절대 규칙 (어기면 사고)
 
