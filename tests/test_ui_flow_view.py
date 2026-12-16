@@ -29,7 +29,7 @@ STAGE = {key: T["flow_stage_" + key] for key in ("review", "approve", "upload", 
 # 갈래 → 그 갈래의 단추가 베끼는 **이미 있는 단추의 실제 글자**(검토 카드·Pages 구역·복사 패키지 카드·Blogger 카드의 글 열쇠). 갈래가 새로 생기면 `test_the_table_of_button_texts_covers_every_step_with_a_button` 이 빨개진다.
 ACTION_TEXT = {"review_start": T["post_review_start"], "review_lost": T["post_review_again"], "review_stale": T["post_review_again"], "failed": T["post_review_again"], "approve": T["post_approve"],
                "similarity": T["post_sim_button"], "blocked_fix": T["post_edit_fix"], "publish": T["pg_btn_publish"], "merge": T["pg_btn_merge_check"], "deploy": T["pg_btn_deploy"], "legacy": T["pg_btn_legacy"],
-               "connect": T["pg_go_settings"], "copy": T["post_pkg_copy_all"], "record": T["post_record"], "bg_review": T["bg_review_start"], "bg_stale": T["bg_review_again"], "bg_lost": T["bg_review_again"],
+               "connect": T["pg_go_settings"], "profile": T["flow_go_blogs"], "copy": T["post_pkg_copy_all"], "record": T["post_record"], "bg_review": T["bg_review_start"], "bg_stale": T["bg_review_again"], "bg_lost": T["bg_review_again"],
                "bg_approve": T["bg_approve"], "bg_blocked": T["bg_review_again"], "bg_save": T["bg_save"], "bg_failed": T["bg_review_again"]}
 
 

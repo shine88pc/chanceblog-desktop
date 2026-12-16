@@ -48,7 +48,6 @@ class BlogWizardPanel(QWidget):
         self.confirm_box = self.done_box = None
         self._why_label = None
         self._notice_holder = None
-        self._dirty_fields = {}                                              # 사용자가 친 칸의 글 — 다시 짜도 사라지지 않게
         self._advanced_open = False
         self.setAccessibleName(T["blogwiz_title"])
         outer = QVBoxLayout(self)
@@ -75,34 +74,17 @@ class BlogWizardPanel(QWidget):
                 bool(view.get("confirm")), bool(view.get("done")), bool(view.get("working")))
 
     def update(self, view):
-        """새 뷰모델을 그린다 — 구조가 같으면 그 자리에서, 다르면 치던 글·커서·포커스를 지키며 다시 짠다.
-        칸 값은 뷰모델이 정본이다: 목록 재선택·다시 하기처럼 상태가 칸을 갈아 끼우면 화면 글도 그 값으로 맞춘다(보이는 것과 저장될 것이 어긋나지 않게).
-        제출 전 주소 글만은 상태 기계로 가지 않으므로 같은 주소 단계 안에서는 친 글을 지킨다."""
+        """새 뷰모델을 그린다 — 구조가 같으면 그 자리에서, 다르면 커서·포커스를 지키며 다시 짠다.
+        칸 값은 뷰모델이 정본이다(제출 전 주소 글도 `edit_address` 로 상태에 있다 — 결정 D-1161): 목록 재선택·다시 하기처럼 상태가 칸을 갈아 끼우면 화면 글도 그 값으로 맞춘다(보이는 것과 저장될 것이 어긋나지 않게)."""
         previous = self.view
-        visible = {name for name, spec in (view.get("fields") or {}).items() if spec.get("visible")}
-        self._dirty_fields = {name: text for name, text in self._dirty_fields.items() if name in visible}
         if previous is not None and self._signature(view) == self._signature(previous):
             self.view = view
             self._update_live(view)
             return
         focus_key, cursor, selection = self._capture_focus()
-        typed = {}
-        if previous is not None and previous.get("current") == view.get("current") == "address" and "address" in self._dirty_fields:
-            typed["address"] = self._dirty_fields["address"]
-        else:
-            self._dirty_fields.pop("address", None)
         self.view = view
-        self._rebuild(view, typed)
+        self._rebuild(view)
         self._restore_focus(focus_key, cursor, selection)
-
-    def unsaved_address(self):
-        """제출하지 않은 주소 칸 글 — 뷰모델의 주소와 다르게 친 글이 있으면 그 글, 없으면 빈 글. 셸의 나가기 확인이 센다."""
-        box = self.fields.get("address")
-        if box is None or "address" not in self._dirty_fields:
-            return ""
-        spec = ((self.view or {}).get("fields") or {}).get("address") or {}
-        text = box.text()
-        return text if text.strip() and text != spec.get("text", "") else ""
 
     def _capture_focus(self):
         widget = QApplication.focusWidget()
@@ -136,18 +118,13 @@ class BlogWizardPanel(QWidget):
         fields = view.get("fields") or {}
         for name, box in self.fields.items():
             spec = fields.get(name) or {}
-            if name != "address" and box.text() != spec.get("text", ""):
+            if box.text() != spec.get("text", ""):                           # 상태가 칸을 갈아 끼웠다(목록 재선택·글자 수 상한 등) — 화면 글도 그 값으로
                 cursor = box.cursorPosition() if box.hasFocus() else None
                 box.blockSignals(True)
                 box.setText(spec.get("text", ""))
                 box.blockSignals(False)
                 if cursor is not None:
                     box.setCursorPosition(min(cursor, len(box.text())))
-                self._dirty_fields.pop(name, None)                           # 상태가 칸을 갈아 끼웠다(목록 재선택 등) — 옛 친 글은 거둔다
-            elif name == "address" and name not in self._dirty_fields and box.text() != spec.get("text", "") and not box.hasFocus():
-                box.blockSignals(True)
-                box.setText(spec.get("text", ""))
-                box.blockSignals(False)
             if "editable" in spec:
                 box.setEnabled(bool(spec["editable"]))
             error = self.field_errors.get(name)
@@ -193,7 +170,7 @@ class BlogWizardPanel(QWidget):
         self._notice_holder.setVisible(self.notice_bar is not None)
 
     # ---- 다시 짜기 ----
-    def _rebuild(self, view, typed):
+    def _rebuild(self, view):
         while self._column.count():
             item = self._column.takeAt(0)
             widget = item.widget()
@@ -210,11 +187,11 @@ class BlogWizardPanel(QWidget):
         steps = view.get("steps") or []
         total = len(steps)
         for step in steps:
-            self._column.addWidget(self._step_card(view, step, total, typed))
+            self._column.addWidget(self._step_card(view, step, total))
         self._column.addStretch(1)
         self._column.addLayout(self._footer(view))
 
-    def _step_card(self, view, step, total, typed):
+    def _step_card(self, view, step, total):
         frame, column = UI.Card((K.SPACE["4"], K.SPACE["3"], K.SPACE["4"], K.SPACE["3"]))
         column.setSpacing(K.SPACE["2"])
         self.step_rows[step["id"]] = frame
@@ -243,10 +220,10 @@ class BlogWizardPanel(QWidget):
             head.addWidget(UI.label(step["title"], "sub", wrap=True), 1)      # 아직 할 단계 제목은 보조 글 색(sub) — 흐린 글(muted)은 빈 값에만 쓴다(문장 색 규칙)
         column.addLayout(head)
         if step["state"] == "current":
-            self._current_body(view, column, typed)
+            self._current_body(view, column)
         return frame
 
-    def _current_body(self, view, column, typed):
+    def _current_body(self, view, column):
         self.headline = UI.label(view.get("headline") or "", "body", wrap=True)
         column.addWidget(self.headline)
         self._notice_holder = QWidget()
@@ -263,7 +240,7 @@ class BlogWizardPanel(QWidget):
         for name in ("address", "name"):
             spec = fields.get(name) or {}
             if spec.get("visible"):
-                column.addWidget(self._field(name, spec, typed))
+                column.addWidget(self._field(name, spec))
         if view.get("choices"):
             column.addWidget(UI.label(view.get("choices_title") or "", "small"))
             chips = []
@@ -285,7 +262,7 @@ class BlogWizardPanel(QWidget):
             inner = fold_box(part, opened=opened, show=T["blogwiz_advanced_show"], hide=T["blogwiz_advanced_hide"],
                              a11y=T["blogwiz_advanced_a11y"], a11y_open=T["blogwiz_advanced_a11y_open"],
                              focus_key="blogwiz:fold:number", on_flip=self._flip_advanced, spacing=K.SPACE["2"])
-            inner.addWidget(self._field("number", number, typed))
+            inner.addWidget(self._field("number", number))
             column.addLayout(part)
         if view.get("confirm"):
             self.confirm_box = self._confirm(view["confirm"])
@@ -307,7 +284,7 @@ class BlogWizardPanel(QWidget):
         chip.setChecked(chosen)                                              # 고름 표시는 뷰모델의 것으로 — 눌러서 저절로 켜지거나 꺼지지 않는다
         self._on_pick(index)
 
-    def _field(self, name, spec, typed):
+    def _field(self, name, spec):
         box = QWidget()
         column = QVBoxLayout(box)
         column.setContentsMargins(0, 0, 0, 0)
@@ -315,7 +292,7 @@ class BlogWizardPanel(QWidget):
         column.addWidget(UI.label(spec.get("label") or "", "small"))
         edit = UI.TextInput(spec.get("label") or "", spec.get("placeholder") or "")
         edit.setProperty("focus_key", "blogwiz:field:" + name)
-        text = typed.get(name, spec.get("text", ""))
+        text = spec.get("text", "")
         edit.blockSignals(True)
         edit.setText(text)
         edit.blockSignals(False)
@@ -335,9 +312,7 @@ class BlogWizardPanel(QWidget):
         return box
 
     def _edited(self, name, text):
-        self._dirty_fields[name] = text
-        if name in ("name", "number"):
-            self._on_edit(name, text)
+        self._on_edit(name, text)                                            # 주소·이름·번호 모두 즉시 상태 기계로 — 친 글은 판이 아니라 상태가 든다
 
     def _submit(self, name):
         """Enter 제출 — 주소 칸은 주소 확인, 이름·번호 칸은 등록하기(켜져 있을 때만)."""
@@ -350,7 +325,6 @@ class BlogWizardPanel(QWidget):
     def _press(self, action):
         if action.get("needs") == "text":
             box = self.fields.get("address")
-            self._dirty_fields.pop("address", None)
             self._on_press({**action, "text_value": box.text() if box is not None else ""})
         else:
             self._on_press(action)

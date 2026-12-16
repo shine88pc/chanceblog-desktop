@@ -538,6 +538,10 @@ class PostFlowMixin:
         if form is not None:
             form.refresh()
 
+    def post_go_blogs(self):
+        """`블로그 관리로 가기` — 네이버 블로그가 아직 등록되지 않았을 때 진행 줄이 부른다. 블로그 관리 화면으로만 간다(새 화면·쓰기 없음, 결정 D-1162)."""
+        self.go("blogs")
+
     # ---- 검토 시작 ----
     def post_review(self, platform):
         """`검토 시작`·`다시 검토` — Pages 는 검토 값 대화를 먼저 열고(분야·언어·대표 이미지 주소), 네이버는 바로 시작한다. 시작하면 서비스가 글을 그 플랫폼용으로 만들어 '검토 중' 으로 보내고 검사 결과를 돌려준다."""

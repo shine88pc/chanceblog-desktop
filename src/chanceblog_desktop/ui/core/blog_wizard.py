@@ -7,7 +7,7 @@
 실제로 부르는 일은 `blog_wizard_ctl.BlogWizard` 가 한다(작업 스레드에서). 그래서 이 파일은 포트를 부르지 않고 접속·파일도 모른다 — 소스 훑기 시험이 `service`·`publish`·`net`·`threading` 을 가져오지 않음을 못박는다.
 불변식(시험이 못박는다): ① 사건 하나에서 나오는 할 일은 **많아야 하나** ② 단계가 바뀔 때마다 상태를 다시 읽는다(`reread_state`) ③ `reread_state` 의 결과는 새 할 일을 만들지 않는다
 ④ 알 수 없는 사건·지금 상태에서 받을 수 없는 누름·낡은 결과는 아무것도 바꾸지 않는다 ⑤ 일하는 중이 아니면 `actions` 에 누를 수 있는 것이 늘 하나 이상 있다(막다른 곳 0) ⑥ 현재 단계는 늘 그 종류의 단계 목록 안에 있다
-⑦ 화면에 `enabled` 로 보이는 단추는 `reduce` 가 실제로 받는다(보이는 것과 받는 것이 같다) ⑧ 사용자가 친 글은 되돌아가도 사라지지 않는다(종류를 바꿀 때만 지운다).
+⑦ 화면에 `enabled` 로 보이는 단추는 `reduce` 가 실제로 받는다(보이는 것과 받는 것이 같다) ⑧ 사용자가 친 글은 제출 전 주소 글까지 되돌아가도 사라지지 않는다(종류를 바꾸거나 처음으로 돌아갈 때만 지운다 — 결정 D-1161). 풀어낸 주소(`address`)는 늘 주소 칸 글(`address_text`)을 풀어낸 값과 같고, 칸 글을 제출한 글과 다르게 고치면 풀어낸 주소와 목록 다시 시도를 거둔다(같은 글로 되돌려도 되살리지 않는다).
 
 규칙:
   · **건너뜀**: 키가 이미 있으면 키 단계를, 이미 로그인이면 로그인 단계를 건너뛴다(요약은 '이미 …'). 다시 읽은 세상이 앞 단계 조건을 깨뜨렸으면(키를 지웠다·로그인이 풀렸다) 그 단계로 돌려보내고 알린다. 저장한 뒤에는 앞 단계 조건을 다시 따지지 않는다.
@@ -54,6 +54,7 @@ PRESS_KEEP = "keep"                          # 값 없음 — 다시 하러 돌�
 PRESS_CHOOSE_KEY_CARD = "choose_key_card"    # 값: 고른 API 카드의 슬롯(영문·한글) — 카드 고르기만 하고 키 값은 지나가지 않는다
 PRESS_MAKE_KEY_CARD = "make_key_card"        # 값 없음 — 고를 카드가 없을 때 같은 API 카드 입력 창을 단계 안에서 연다(화면이 열고, 저장은 그 창의 '저장' 을 눌렀을 때만)
 PRESS_LOGIN = "login"                        # 값: 브라우저 여는 함수(화면이 담아 준다) — 없으면 포트가 로그인 실패로 끝낸다
+PRESS_EDIT_ADDRESS = "edit_address"          # 값: 주소 칸의 글(제출 전에도 상태에 담는다 — 해석·실패 표시는 제출 때만, 제출한 글과 달라지면 풀어낸 주소·목록 다시 시도를 거둔다, 결정 D-1161)
 PRESS_SUBMIT_ADDRESS = "submit_address"      # 값: 붙여 넣은 글
 PRESS_PICK_BLOG = "pick_blog"                # 값: `choices[].index`
 PRESS_EDIT_NAME = "edit_name"                # 값: 이름 칸의 글(포트를 부르지 않는다 — 같은 글이면 상태가 안 바뀐다)
@@ -67,7 +68,7 @@ PRESS_GO_WRITE = "go_write"                  # 값 없음 — 끝 화면의 '글
 PRESS_ADD_ANOTHER = "add_another"            # 값 없음 — 끝 화면의 '블로그 하나 더 추가'(처음으로)
 PRESS_LEAVE = "leave"                        # 값 없음 — 흐름을 떠나 블로그 관리 목록으로(`view["exit"] == "blogs"`)
 PRESS_CANCEL = "cancel"                      # 값 없음 — 도는 일(취소할 수 있는 것)에 취소를 알린다
-PRESSES = (PRESS_RESTART, PRESS_REREAD, PRESS_CHOOSE_KIND, PRESS_BACK, PRESS_REDO, PRESS_KEEP, PRESS_CHOOSE_KEY_CARD, PRESS_MAKE_KEY_CARD, PRESS_LOGIN, PRESS_SUBMIT_ADDRESS, PRESS_PICK_BLOG, PRESS_EDIT_NAME, PRESS_EDIT_NUMBER,
+PRESSES = (PRESS_RESTART, PRESS_REREAD, PRESS_CHOOSE_KIND, PRESS_BACK, PRESS_REDO, PRESS_KEEP, PRESS_CHOOSE_KEY_CARD, PRESS_MAKE_KEY_CARD, PRESS_LOGIN, PRESS_EDIT_ADDRESS, PRESS_SUBMIT_ADDRESS, PRESS_PICK_BLOG, PRESS_EDIT_NAME, PRESS_EDIT_NUMBER,
            PRESS_REGISTER, PRESS_CONFIRM_BLOG, PRESS_RETRY, PRESS_OTHER_ACCOUNT, PRESS_LATER_CHECK, PRESS_GO_WRITE, PRESS_ADD_ANOTHER, PRESS_LEAVE, PRESS_CANCEL)
 
 # ---- 실패 이유(고정 이름표 — 문장은 `blog_wizard_text.py`) ---------------------------------------------------------------------------
@@ -212,7 +213,7 @@ class WizardState:
     other_account: bool = False                             # 다른 구글 계정으로 로그인하는 중
     return_to: str = ""                                     # 로그인을 마치면 돌아갈 단계(저장한 뒤 연결 확인이 '로그인 풀림' 이라고 했을 때만 `save`)
     acted: frozenset = frozenset()                          # 이 흐름에서 사용자가 실제로 마친 단계(key·login) — 나머지 건너뛴 단계는 '이미 …'
-    address_text: str = field(default="", repr=False)       # 주소 칸에 사용자가 마지막으로 넣은 글(뒤로 가도 남긴다)
+    address_text: str = field(default="", repr=False)       # 주소 칸에 사용자가 마지막으로 친 글(제출 전에도 `edit_address` 로 담고 뒤로 가도 남긴다)
     address: object = None                                  # 읽은 `Address`
     blogs: tuple = field(default=(), repr=False)            # 내 블로그 목록(`BlogChoice`, 50개까지)
     more: bool = False                                      # 50개를 넘는 블로그가 더 있다
@@ -460,7 +461,7 @@ def _valid(state, press):
         return step == STEP_KEY and not _choosable_cards(state) and not _key_blocked(state)
     if name == PRESS_LOGIN:
         return step == STEP_LOGIN
-    if name == PRESS_SUBMIT_ADDRESS:
+    if name in (PRESS_EDIT_ADDRESS, PRESS_SUBMIT_ADDRESS):
         return step == STEP_ADDRESS and isinstance(value, str)
     if name == PRESS_PICK_BLOG:
         return type(value) is int and value in _pickable(state)
@@ -611,6 +612,18 @@ def _p_login(state, press):
     return _begin(state, PORT_LOGIN, WizardLoginRequest(state.slot, press.value, state.other_account))
 
 
+def _p_edit_address(state, press):
+    """제출 전 주소 글도 상태에 담는다 — 해석·실패 표시·알림은 제출 때만 정한다(뒤로·다시 하기·화면 다시 그리기에 글이 남는다).
+
+    다만 글이 제출한 글과 달라지면 그 글로 풀어낸 주소와 목록 다시 시도(`retry`)는 거둔다 — 목록 읽기가 실패한 뒤 주소를 고치고 `retry` 를 누르면 보이는 주소와 다른(옛 주소로 찾은) 블로그가 채워져 그대로 저장될 수 있기 때문이다(결정 D-1161 보완).
+    실패 문장은 다음 제출까지 남고, 같은 글로 되돌려도 거둔 값은 되살리지 않는다(다시 제출해야 한다). 같은 글을 다시 보내는 편집(화면 다시 그리기 등)은 아무것도 거두지 않는다."""
+    text = press.value[:TEXT_CAP]
+    if text == state.address_text:
+        return replace(state, address_text=text), None
+    retry_port = "" if state.retry_port == PORT_BLOGS else state.retry_port   # 목록 다시 시도만 옛 주소에 묶여 있다 — 상태 다시 읽기(`reread`) 다시 시도는 주소와 무관해 남긴다
+    return replace(state, address_text=text, address=None, retry_port=retry_port, retry_confirm=False if not retry_port else state.retry_confirm), None
+
+
 def _p_submit_address(state, press):
     found = resolve(press.value, want=state.kind)                               # 긴 글은 여기서 거절된다(`too_long`) — 자르기 전의 글로 읽어야 잘린 조각이 다른 주소로 읽히지 않는다
     base = replace(_reset_derived(state), address_text=press.value[:TEXT_CAP], note="")
@@ -679,7 +692,7 @@ def _p_cancel(state, press):
 
 
 PRESS_HANDLERS = {PRESS_RESTART: _p_restart, PRESS_REREAD: _p_reread, PRESS_CHOOSE_KIND: _p_choose_kind, PRESS_BACK: _p_back, PRESS_REDO: _p_redo, PRESS_KEEP: _p_keep, PRESS_CHOOSE_KEY_CARD: _p_choose_key_card, PRESS_MAKE_KEY_CARD: _p_make_key_card,
-                  PRESS_LOGIN: _p_login, PRESS_SUBMIT_ADDRESS: _p_submit_address, PRESS_PICK_BLOG: _p_pick_blog, PRESS_EDIT_NAME: _p_edit_name, PRESS_EDIT_NUMBER: _p_edit_number,
+                  PRESS_LOGIN: _p_login, PRESS_EDIT_ADDRESS: _p_edit_address, PRESS_SUBMIT_ADDRESS: _p_submit_address, PRESS_PICK_BLOG: _p_pick_blog, PRESS_EDIT_NAME: _p_edit_name, PRESS_EDIT_NUMBER: _p_edit_number,
                   PRESS_REGISTER: _p_register, PRESS_CONFIRM_BLOG: _p_confirm_blog, PRESS_RETRY: _p_retry, PRESS_OTHER_ACCOUNT: _p_other_account, PRESS_LATER_CHECK: _p_later_check,
                   PRESS_GO_WRITE: _p_go_write, PRESS_ADD_ANOTHER: _p_restart, PRESS_LEAVE: _p_leave, PRESS_CANCEL: _p_cancel}
 
@@ -1106,7 +1119,7 @@ def view_of(state):
 
 __all__ = ["AUTH_LOST_CODES", "BRANCHES", "CANCELLABLE_PORTS", "CHECK_FAILURES", "EXITS", "Effect", "KINDS", "LOCAL_PORTS", "LOGIN_REASONS", "LoginResult", "NEEDS", "NOTES",
            "PORTS", "PORT_BLOGS", "PORT_CHECK", "PORT_LOGIN", "PORT_REREAD", "PORT_SAVE", "PRESSES", "PRESS_ADD_ANOTHER", "PRESS_BACK", "PRESS_CANCEL", "PRESS_CHOOSE_KEY_CARD", "PRESS_CHOOSE_KIND", "PRESS_CONFIRM_BLOG",
-           "PRESS_EDIT_NAME", "PRESS_EDIT_NUMBER", "PRESS_GO_WRITE", "PRESS_KEEP", "PRESS_LATER_CHECK", "PRESS_LEAVE", "PRESS_LOGIN", "PRESS_MAKE_KEY_CARD", "PRESS_OTHER_ACCOUNT", "PRESS_PICK_BLOG",
+           "PRESS_EDIT_ADDRESS", "PRESS_EDIT_NAME", "PRESS_EDIT_NUMBER", "PRESS_GO_WRITE", "PRESS_KEEP", "PRESS_LATER_CHECK", "PRESS_LEAVE", "PRESS_LOGIN", "PRESS_MAKE_KEY_CARD", "PRESS_OTHER_ACCOUNT", "PRESS_PICK_BLOG",
            "PRESS_REDO", "PRESS_REGISTER", "PRESS_REREAD", "PRESS_RESTART", "PRESS_RETRY", "PRESS_SUBMIT_ADDRESS", "Press", "REFUSED", "ReadStateRequest", "Result", "SAVE_FAILURES", "SKIPPABLE", "STEPS",
            "STEP_ADDRESS", "STEP_DONE", "STEP_FILL", "STEP_KEY", "STEP_KIND", "STEP_LOGIN", "STEP_SAVE", "STEP_STATES", "STYLES", "SaveBlogRequest", "SaveResult", "WRITE_PORTS", "WizardCheckRequest",
            "WizardLoginRequest", "WizardProvider", "WizardState", "WizardWorld", "blank_view", "classify_press", "kind_blocker", "new_state", "reduce", "register_blocker", "stuck_recovery", "view_of",

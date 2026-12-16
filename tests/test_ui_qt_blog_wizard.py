@@ -312,8 +312,30 @@ class ShellFlowTest(unittest.TestCase):
         self.assertEqual(panel.fields["name"].text(), "예시 블로그")
         self.assertEqual(panel.fields["number"].text(), "1234567890")
         self.assertTrue(panel.action_buttons["blogwiz:act:register"].isEnabled())
-        self.assertNotIn("name", panel._dirty_fields)
-        self.assertNotIn("number", panel._dirty_fields)
+
+    def test_typed_address_survives_back_redo_and_a_full_render(self):
+        """제출 전 주소 글은 상태에 있어(결정 D-1161) 뒤로 갔다 복귀·다시 하기·화면 통째 다시 그리기에도 남는다."""
+        window = self.make()
+        panel = self.open_wizard(window)
+        self.click(panel, "blogwiz:act:choose_kind:github")
+        panel = self.wait_step(window, "address")
+        panel.fields["address"].setText("https://example.github.io/")
+        self.settle()
+        self.assertEqual(window.blog_wizard.state.address_text, "https://example.github.io/")
+        window.render()                                                                          # 화면을 통째로 다시 그려도 친 글이 남는다
+        self.settle()
+        panel = self.panel(window)
+        self.assertEqual(panel.fields["address"].text(), "https://example.github.io/")
+        self.click(panel, "blogwiz:act:back")                                                    # 뒤로 갔다가 같은 종류로 복귀해도 남는다
+        panel = self.wait_step(window, "kind")
+        self.click(panel, "blogwiz:act:choose_kind:github")
+        panel = self.wait_step(window, "address")
+        self.assertEqual(panel.fields["address"].text(), "https://example.github.io/")
+        self.click(panel, "blogwiz:act:submit_address")                                          # 제출 뒤 동작은 기존과 같다
+        panel = self.wait_step(window, "fill")
+        panel.redo_buttons["address"].click()                                                    # 다시 하기로 돌아와도 남는다
+        panel = self.wait_step(window, "address")
+        self.assertEqual(panel.fields["address"].text(), "https://example.github.io/")
 
     def test_unsubmitted_address_asks_before_leaving(self):
         window = self.make()

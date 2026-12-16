@@ -97,15 +97,8 @@ class BlogWizardActionsMixin:
 
     # ---- 사라지는 입력 확인 ----
     def _wizard_leave_check(self):
-        """나가기 확인 값 — 상태 기계의 값에 제출하지 않은 주소 칸 글(판이 들고 있다)을 더한다."""
-        if not self.blog_wizard_open:
-            return ""
-        check = self.blog_wizard.leave_check()
-        if check:
-            return check
-        ui = getattr(self.screen_widget, "blogs_ui", None)
-        panel = getattr(ui, "wizard_panel", None) if ui is not None else None
-        return "dirty" if panel is not None and panel.unsaved_address() else ""
+        """나가기 확인 값 — 상태 기계의 값 그대로다(제출 전 주소 글도 `edit_address` 로 상태에 있어 `leave_check` 가 센다 — 결정 D-1161)."""
+        return self.blog_wizard.leave_check() if self.blog_wizard_open else ""
 
     def _wizard_guard(self, then):
         """단계 판의 쓴 내용이 사라지는 일을 하기 전 — 저장 중이면 막고, 쓴 내용이 있으면 확인창을 먼저 보인다."""
@@ -150,7 +143,7 @@ class BlogWizardActionsMixin:
         self._wizard_refresh()
 
     def blog_wizard_edit(self, field, text):
-        self.blog_wizard.send("edit_name" if field == "name" else "edit_number", text)
+        self.blog_wizard.send({"address": "edit_address", "name": "edit_name"}.get(field, "edit_number"), text)
         self._wizard_refresh()
 
     def blog_wizard_redo(self, step):
