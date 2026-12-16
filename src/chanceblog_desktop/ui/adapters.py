@@ -204,6 +204,11 @@ class ServiceHomeProvider(HomeProvider):
         from .blogger_adapter import ServiceBloggerProvider
         return ServiceBloggerProvider(self._data_dir, context_factory=self._factory)
 
+    def blog_wizard_provider(self):
+        """블로그 추가 단계(UXREG-B)의 짝 공급자 — 같은 데이터 폴더를 쓰고 기존 블로그·Blogger·키 공급자에 위임한다. 객체만 만든다(접속 부품·파일 읽기 0 — `ui/blog_wizard_adapter.py`)."""
+        from .blog_wizard_adapter import ServiceWizardProvider
+        return ServiceWizardProvider(self._data_dir, context_factory=self._factory)
+
     def _projects(self, ctx):
         """(작성 완료 수, 발행 완료 수) — 집계할 수 없으면 (None, None). 글 저장소가 없으면 0 이다. 읽은 글 목록(`rows`)과 오류(`error`)도 들고 있다(`Counts`)."""
         try:
