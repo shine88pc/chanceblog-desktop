@@ -222,8 +222,13 @@ class BlogWizardPanel(QWidget):
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(K.SPACE["2"])
-        tone = {"done": "ok", "skipped": "muted", "current": "info", "todo": "muted"}.get(step["state"], "muted")
-        head.addWidget(UI.Badge(tone, str(step["number"])), 0, Qt.AlignTop)
+        if step["state"] == "done":
+            badge = UI.Badge("ok", str(step["number"]))
+        elif step["state"] == "current":
+            badge = UI.Badge("info", str(step["number"]))
+        else:
+            badge = UI.Badge("muted", str(step["number"]))
+        head.addWidget(badge, 0, Qt.AlignTop)
         if step["state"] in ("done", "skipped"):
             head.addWidget(UI.label(step.get("summary") or step["title"], "body", wrap=True), 1)
             if step.get("can_redo"):
@@ -235,9 +240,7 @@ class BlogWizardPanel(QWidget):
         elif step["state"] == "current":
             head.addWidget(UI.label(step["title"], "h3", wrap=True), 1)
         else:
-            title = UI.label(step["title"], "body", wrap=True)
-            title.set_tone("muted")
-            head.addWidget(title, 1)
+            head.addWidget(UI.label(step["title"], "sub", wrap=True), 1)      # 아직 할 단계 제목은 보조 글 색(sub) — 흐린 글(muted)은 빈 값에만 쓴다(문장 색 규칙)
         column.addLayout(head)
         if step["state"] == "current":
             self._current_body(view, column, typed)
