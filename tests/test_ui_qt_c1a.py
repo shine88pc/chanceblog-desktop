@@ -467,9 +467,11 @@ class NoRouteToUnfinishedScreensTest(QtBase):
         # 셸의 `drf_to_topics`(이미 있는 주제 후보 화면으로 가는 함수 하나)를 부른다(아래에서 자리를 확인한다).
         # 의도적 갱신(UI1C-PAGES B1, D-920 · 이 시험을 되살린 D-1040): 'GitHub 에 글 올리기'(Pages) 화면의 `설정으로 가기` 단추가 **이미 있는 설정 화면으로** 가는 길 하나가 생겼다 —
         # 화면 동작 파일 `pages_actions.py` 의 `pages_go_settings` 가 `self.go('settings')` 를 부르는 한 곳뿐이다(아래에서 이름·대상·자리를 확인한다). 사이드바·셸의 호출은 그대로다.
-        self.assertEqual(sorted(found), ["pages_actions.py", "shell.py", "sidebar.py"], found)
+        self.assertEqual(sorted(found), ["blog_wizard_actions.py", "pages_actions.py", "post_flow.py", "shell.py", "sidebar.py"], found)          # 의도적 갱신(D1-3·D-1162): 블로그 추가 알림의 설정 이동·진행 줄의 블로그 관리 이동(낡아 있던 목록을 사실대로 맞춤)
         self.assertEqual(found["sidebar.py"], ["navigate(k)"], "사이드바는 실제 메뉴의 열쇠로만 화면을 요청한다")
         self.assertEqual(found["pages_actions.py"], ["self.go('settings')"], "Pages 화면 쪽 호출은 설정 화면으로 가는 `go('settings')` 하나뿐이다")
+        self.assertEqual(found["blog_wizard_actions.py"], ["self.go('settings')", "self.go('drafts')"], "블로그 추가 쪽 호출은 알림의 설정 이동(D1-3)과 완료 뒤 초안 이동뿐이다")
+        self.assertEqual(found["post_flow.py"], ["self.go('blogs')"], "글 검토 쪽 호출은 진행 줄의 블로그 관리 이동 하나뿐이다(D-1162·D1-3)")
         actions_tree = ast.parse((QT_DIR / "pages_actions.py").read_text(encoding="utf-8"))
         settings_owners = sorted(node.name for node in ast.walk(actions_tree) if isinstance(node, ast.FunctionDef)
                                  for call in ast.walk(node) if isinstance(call, ast.Call) and ast.unparse(call) == "self.go('settings')")
@@ -485,7 +487,7 @@ class NoRouteToUnfinishedScreensTest(QtBase):
         # 확인창 콜백이 부르는 `go(key, force=True)` 는 같은 `arrive` 를 그대로 싣는다(`go(key, force=True, arrive=arrive)` — `go` 안 한 곳). 화면 부품에는 여전히 `go` 호출이 하나도 없다.
         # 의도적 갱신(FLOW U-16, D-1087): 위 앱 바의 로고·이름을 마우스로 누르면 **이미 있는 홈 화면으로** 가는 길 하나가 더해졌다 — 셸의 `home_from_logo` 가 `self.go('home')` 를 부르는 한 곳뿐이고(사이드바 `홈` 과 같은 `go`),
         # 앱 바(`topbar.py`)는 화면 이동을 직접 부르지 않고 셸이 건넨 그 함수만 받는다(위 파일 목록에 `topbar.py` 가 없는 것이 그 확인이다). 셸의 다른 호출은 그대로다 — 아래에서 목록·자리를 확인한다.
-        self.assertEqual(sorted(found["shell.py"]), sorted(["self.state.nav(key, force=force)", "self.go(key)", "self.go(key, force=True, arrive=arrive)", "self.go('drafts')", "self.go('drafts')", "self.go('topics')", "self.go('posts')", "self.go('posts', arrive=arrive)", "self.go('home')"]), "셸의 `go` 가 상태의 `nav` 를 부르는 곳과, 완성된 화면으로 가는 `go` 몇 곳뿐 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록의 빈 화면 `글 검토로 가기` 가 이미 있는 글 검토 화면으로 가는 `go('posts')` 하나가 셸의 `history_go_posts` 에 더해졌다(화면 부품에는 여전히 하나도 없다) / 의도적 갱신(FLOW U-16, D-1087): 위 앱 바의 로고·이름을 누르면 이미 있는 홈 화면으로 가는 `go('home')` 하나가 셸의 `home_from_logo` 에 더해졌다(앱 바 `topbar.py` 를 포함한 화면 부품에는 여전히 하나도 없다)")
+        self.assertEqual(sorted(found["shell.py"]), sorted(["self.state.nav(key, force=force)", "self.go(key)", "self.go(key, force=True, arrive=arrive)", "self.go(key, force=True, arrive=arrive)", "self.go('drafts')", "self.go('drafts')", "self.go('topics')", "self.go('posts')", "self.go('posts', arrive=arrive)", "self.go('home')", "self.go('settings')", "self.go('blogs')"]), "셸의 `go` 가 상태의 `nav` 를 부르는 곳과, 완성된 화면으로 가는 `go` 몇 곳뿐 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록의 빈 화면 `글 검토로 가기` 가 이미 있는 글 검토 화면으로 가는 `go('posts')` 하나가 셸의 `history_go_posts` 에 더해졌다(화면 부품에는 여전히 하나도 없다) / 의도적 갱신(FLOW U-16, D-1087): 위 앱 바의 로고·이름을 누르면 이미 있는 홈 화면으로 가는 `go('home')` 하나가 셸의 `home_from_logo` 에 더해졌다(앱 바 `topbar.py` 를 포함한 화면 부품에는 여전히 하나도 없다) / 의도적 갱신(D1-3): 홈 연결 상태→설정, 후보 점수 불일치→블로그 관리")
         shell_tree = ast.parse((QT_DIR / "shell.py").read_text(encoding="utf-8"))
         prep = [node for node in ast.walk(shell_tree) if isinstance(node, ast.FunctionDef) and node.name == "cand_prep_action"]
         self.assertEqual(len(prep), 1)
@@ -494,14 +496,14 @@ class NoRouteToUnfinishedScreensTest(QtBase):
         self.assertEqual((len(gos), len(guards)), (1, 1), "`go` 는 준비 안내 단추 처리 안에 한 번, 완성된 두 화면 가지 안에서만")
         self.assertTrue(any(inner is gos[0] for statement in guards[0].body for inner in ast.walk(statement)), "`go` 호출이 `key in ('seed', 'blogs')` 가지 밖에 있다")    # 독립 검증(P4d 수정 F4): `else` 쪽(`orelse`)은 가지 안이 아니다 — `go` 를 `else` 로 옮기는 변이도 잡는다
         self.assertEqual({"seed", "blogs"} - REAL, set(), "준비 안내가 가는 두 화면은 완성된 실제 메뉴다")
-        wanted = ("self.go('drafts')", "self.go('topics')", "self.go(key, force=True, arrive=arrive)", "self.go('posts')", "self.go('posts', arrive=arrive)", "self.go('home')")           # 의도적 갱신(글 흐름 1b, D-651): 발행 기록의 빈 화면 단추가 가는 `go('posts')` 도 자리를 확인한다 / 의도적 갱신(FLOW U-16, D-1087): 위 앱 바 로고가 가는 `go('home')` 도 자리를 확인한다(강화)
+        wanted = ("self.go('drafts')", "self.go('topics')", "self.go(key, force=True, arrive=arrive)", "self.go('posts')", "self.go('posts', arrive=arrive)", "self.go('home')", "self.go('settings')", "self.go('blogs')")          # 의도적 갱신(D1-3)           # 의도적 갱신(글 흐름 1b, D-651): 발행 기록의 빈 화면 단추가 가는 `go('posts')` 도 자리를 확인한다 / 의도적 갱신(FLOW U-16, D-1087): 위 앱 바 로고가 가는 `go('home')` 도 자리를 확인한다(강화)
         owners = {}
         for node in ast.walk(shell_tree):
             if isinstance(node, ast.FunctionDef):
                 for call in ast.walk(node):
                     if isinstance(call, ast.Call) and ast.unparse(call) in wanted:
                         owners.setdefault(ast.unparse(call), set()).add(node.name)
-        self.assertEqual(owners, {"self.go('drafts')": {"cand_make_draft", "home_saved_drafts"}, "self.go('topics')": {"drf_to_topics"}, "self.go(key, force=True, arrive=arrive)": {"go"}, "self.go('posts')": {"history_go_posts"}, "self.go('posts', arrive=arrive)": {"drf_bridge"}, "self.go('home')": {"home_from_logo"}},
+        self.assertEqual(owners, {"self.go('drafts')": {"cand_make_draft", "home_saved_drafts"}, "self.go('topics')": {"drf_to_topics"}, "self.go(key, force=True, arrive=arrive)": {"go"}, "self.go('posts')": {"history_go_posts"}, "self.go('posts', arrive=arrive)": {"drf_bridge"}, "self.go('home')": {"home_from_logo"}, "self.go('settings')": {"home_go_settings"}, "self.go('blogs')": {"cand_go_blogs"}},
                          "초안 화면을 여는 `go` 는 후보 상세의 `이 주제로 만들기` 처리 안에 하나와 홈의 `저장한 초안 보기` 처리(`home_saved_drafts`)에 하나, 되돌아가기는 `drf_to_topics` 안에 하나, `force` 이동은 `go` 안의 확인창 콜백 하나뿐이다 / 의도적 갱신(글 흐름 1b, D-651): 글 검토로 가는 `go('posts')` 는 발행 기록 빈 화면 단추를 처리하는 `history_go_posts` 안의 하나뿐이다 / 의도적 갱신(FLOW U-16, D-1087): 홈으로 가는 `go('home')` 는 위 앱 바의 로고·이름을 누르면 부르는 `home_from_logo` 안의 하나뿐이다")
         self.assertEqual({"drafts", "topics", "posts", "home"} - REAL, set(), "초안 화면과 주제 후보 화면과 글 검토 화면과 홈 화면은 완성된 실제 메뉴다")           # 의도적 갱신(글 흐름 1b, D-651): 글 검토 화면도 같은 확인에 더했다(강화) / 의도적 갱신(FLOW U-16, D-1087): 로고가 가는 홈 화면도 같은 확인에 더했다(강화)
 

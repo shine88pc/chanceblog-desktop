@@ -398,17 +398,18 @@ class CandidatesController:
                 "result": T["cand_filter_result"].format(shown=shown, found=len(found), total=len(rows)), "active": self.filters_active(), "reset": T["cand_filter_reset"]}
 
     def _empty(self, data, found):
-        """빈 화면 — 서로 다른 안내(보관함 없음·옛 구조·후보 없음·점수를 못 믿어 모두 뺌·거른 결과 없음). 쓰기 단추는 없다(만들기는 머리의 `후보 만들기` 하나)."""
+        """빈 화면 — 서로 다른 안내(보관함 없음·옛 구조·후보 없음·점수를 못 믿어 모두 뺌·거른 결과 없음). 쓰기 단추는 없고, 점수 불일치로 모두 뺀 경우에만 블로그 관리로 가는 이동 단추가 있다(D1-3)."""
         if data.store in ("missing", "empty"):
-            return {"kind": "nostore", "title": T["cand_empty_nostore_title"], "desc": T["cand_empty_nostore_desc"], "reset": False}
+            return {"kind": "nostore", "title": T["cand_empty_nostore_title"], "desc": T["cand_empty_nostore_desc"], "reset": False, "action": None}
         if data.store == "old_structure":
-            return {"kind": "old", "title": T["cand_empty_old_title"], "desc": T["cand_empty_old_desc"], "reset": False}
+            return {"kind": "old", "title": T["cand_empty_old_title"], "desc": T["cand_empty_old_desc"], "reset": False, "action": None}
         if not data.rows:
             if data.skipped:
-                return {"kind": "skipped", "title": T["cand_empty_skipped_title"], "desc": T["cand_empty_skipped_desc"], "reset": False}
-            return {"kind": "none", "title": T["cand_empty_none_title"], "desc": T["cand_empty_none_desc"], "reset": False}
+                return {"kind": "skipped", "title": T["cand_empty_skipped_title"], "desc": T["cand_empty_skipped_desc"], "reset": False,
+                        "action": {"key": "blogs", "text": T["cand_prep_blogs"], "a11y": T["cand_empty_skipped_link_a11y"]}}
+            return {"kind": "none", "title": T["cand_empty_none_title"], "desc": T["cand_empty_none_desc"], "reset": False, "action": None}
         if not found:
-            return {"kind": "filtered", "title": T["cand_none_found"], "desc": "", "reset": True}
+            return {"kind": "filtered", "title": T["cand_none_found"], "desc": "", "reset": True, "action": None}
         return None
 
     def _prep(self):

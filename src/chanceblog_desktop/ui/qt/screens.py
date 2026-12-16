@@ -119,7 +119,7 @@ NOTE_LOOK = {"empty": ("inbox", "blue"), "off": ("pause_circle", "orange"), "err
 
 
 def home_screen(shell, vm):
-    """홈(UI-C1d, D-201) — 제목·설명 / KPI 넷 / (안내 띠) / Naver A·B 추천 / 작성 중 초안·최근 발행 / 연결 상태 한 줄. 눌러서 가는 곳이 없고(미완성 화면으로 가는 길 0) 쓰기 단추도 없다 — 읽기만 한다.
+    """홈(UI-C1d, D-201) — 제목·설명 / KPI 넷 / (안내 띠) / Naver A·B 추천 / 작성 중 초안·최근 발행 / 연결 상태 한 줄. 쓰기 단추는 없고 이동 단추(저장한 초안·설정)만 있다 — 읽기만 한다.
     읽는 중에는 구역 대신 자리 표시 하나, 홈 전체를 못 읽었으면 구역 대신 오류 카드 하나(다시 시도). 구역 하나를 못 읽은 것은 그 구역만 안내하고 홈은 그대로다. 추천 줄을 누르면 기존 상세 서랍이 열린다."""
     page = QWidget()
     outer = QVBoxLayout(page)
@@ -144,7 +144,7 @@ def home_screen(shell, vm):
     else:
         outer.addWidget(FlowGrid([_recommend(shell, section) for section in data["recommend"]], part_rules.HOME_SECTION_OPTIONS, K.LAYOUT["section_min_col"], K.LAYOUT["gap"]))
         outer.addWidget(FlowGrid([_posts(data["drafts"], board.draft_row, shell), _posts(data["recent"], board.recent_row)], part_rules.HOME_SECTION_OPTIONS, K.LAYOUT["posts_min_col"], K.LAYOUT["gap"]))
-        outer.addWidget(board.connection_strip(data["connection"]))
+        outer.addWidget(board.connection_strip(data["connection"], shell.home_go_settings))
     outer.addStretch(1)
     return page
 

@@ -428,7 +428,7 @@ class NoNavigationTest(unittest.TestCase):
                 for item in value:
                     yield from keys_of(item)
 
-        self.assertEqual({key for key in keys_of(state.home_view()) if key in ("go", "route", "target", "nav", "link", "url")}, set())      # 요약 카드(KPI)·구역·연결 요약 어디에도 가는 곳이 없다
+        self.assertEqual({key for key in keys_of(state.home_view()) if key in ("go", "route", "target", "nav", "url")}, set())      # 의도적 갱신(D1-3): 가는 곳은 연결 요약의 설정 단추(`link` 글자만, 주소·목적지 값 없음)뿐이다
         self.assertEqual(state.page, "home")
 
 

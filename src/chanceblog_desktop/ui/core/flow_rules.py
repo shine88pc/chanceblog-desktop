@@ -86,7 +86,7 @@ STEPS = {
     "legacy": ("flow_next_legacy", "legacy"), "legacy_off": ("flow_next_legacy_off", ""),
     "copy": ("flow_next_copy", "copy_all"), "copy_missing": ("flow_next_copy_missing", ""), "record": ("flow_next_record", "record"), "naver_done": ("flow_next_naver_done", ""),
     "bg_review": ("flow_next_bg_review", "bg_review"), "bg_stale": ("flow_next_bg_stale", "bg_review"), "bg_lost": ("flow_next_bg_lost", "bg_review"), "bg_approve": ("flow_next_bg_approve", "bg_approve"),
-    "bg_blocked": ("flow_next_bg_blocked", "bg_review"), "bg_save": ("flow_next_bg_save", "bg_save"), "bg_save_off": ("flow_next_bg_save_off", ""), "bg_save_check": ("flow_next_bg_save_check", ""),
+    "bg_blocked": ("flow_next_bg_blocked", "bg_review"), "bg_save": ("flow_next_bg_save", "bg_save"), "bg_save_off": ("flow_next_bg_save_off", ""), "bg_save_blog_id": ("flow_next_bg_save_blog_id", "blogs"), "bg_save_check": ("flow_next_bg_save_check", ""),
     "bg_saved": ("flow_next_bg_saved", ""), "bg_done": ("flow_next_bg_done", ""), "bg_failed": ("flow_next_bg_failed", "bg_review"),
 }
 EDITING = "editing"                                                    # 글을 고치는 동안의 갈래 — 어느 상태에서든 이것 하나(단추 없음)
@@ -98,7 +98,7 @@ STEP_OF = {
     (NAVER, st.NOT_STARTED): ("profile",) + _FIRST, (NAVER, st.DRAFT_GENERATED): ("profile",) + _FIRST, (NAVER, st.REVIEW_REQUIRED): ("profile", "similarity") + _CHECKED,
     (NAVER, st.READY_TO_COPY): ("copy", "copy_missing"), (NAVER, st.COPY_COMPLETED): ("record", "copy_missing"), (NAVER, st.PUBLISHED_MANUAL): ("naver_done",), (NAVER, st.PUBLISH_FAILED): ("profile", "failed"),
     (BLOGGER, st.NOT_STARTED): ("bg_review",), (BLOGGER, st.DRAFT_GENERATED): ("bg_review",), (BLOGGER, st.REVIEW_REQUIRED): ("review_running", "bg_stale", "bg_lost", "bg_approve", "bg_blocked"),
-    (BLOGGER, st.APPROVED): ("bg_save_off", "bg_save_check", "bg_save"), (BLOGGER, st.DRAFT_SAVED): ("bg_saved",), (BLOGGER, st.PUBLISHED_MANUAL): ("bg_done",), (BLOGGER, st.PUBLISH_FAILED): ("bg_failed",),
+    (BLOGGER, st.APPROVED): ("bg_save_off", "bg_save_blog_id", "bg_save_check", "bg_save"), (BLOGGER, st.DRAFT_SAVED): ("bg_saved",), (BLOGGER, st.PUBLISHED_MANUAL): ("bg_done",), (BLOGGER, st.PUBLISH_FAILED): ("bg_failed",),
 }
 
 # 단추 이름 → 이미 있는 단추. `source` 는 화면 값에서 그 단추를 찾는 길(`panel`: 검토 카드 · `area`: Pages 구역 단추 이름 · `package`: 복사 패키지 카드 · `card`: Blogger 카드 · `fix`: 막힘 줄 아래 `이 글 고치기` · `nav`: 메뉴 이동 — 블로그 관리로 가기, 결정 D-1162),
@@ -116,10 +116,10 @@ ACTIONS = {
 CALL_TARGETS = frozenset(action.target for action in ACTIONS.values() if action.mode == "call")      # 고정 줄 단추가 부를 수 있는 셸 메서드 이름 — 화면 층은 이 목록 밖의 이름을 부르지 않는다(확정·시작 쪽 메서드는 하나도 없다)
 GOTO_KEYS = frozenset(action.target for action in ACTIONS.values() if action.mode == "goto")         # 고정 줄 단추가 데려갈 수 있는 단추의 포커스 열쇠(Blogger 카드 안의 `bg:*`)
 
-Ctx = namedtuple("Ctx", "review blocks fix profile push site connected reading limit package draft")
+Ctx = namedtuple("Ctx", "review blocks fix profile push site connected reading limit package draft blog_id", defaults=[True])
 CTX_REVIEW = ("none", "lost", "stale", "running", "ready")           # 검토 결과의 모습(검토 카드의 `result.state` 와 같은 낱말) — Blogger 카드는 `running`·`stale`·`none`·`ready` 로 줄여 쓴다
 # 맥락의 뜻: `review`=검토 결과의 모습 · `blocks`=결과가 있을 때의 막힘 이유들 · `fix`=막힘 줄 아래 `이 글 고치기` 가 실제로 있나 · `profile`=네이버 프로필이 없다 · `push`·`site`=올리기·공개 확인 스위치가 열렸나
-# `connected`=저장소(Pages)·연결 확인(Blogger)이 되어 있나 · `reading`=연결 정보를 읽는 중 · `limit`=병합 기다리는 글이 가득 · `package`=복사 패키지(`ok`·`missing`) · `draft`=Blogger 초안 저장 스위치가 열렸나
+# `connected`=저장소(Pages)·연결 확인(Blogger)이 되어 있나 · `reading`=연결 정보를 읽는 중 · `limit`=병합 기다리는 글이 가득 · `package`=복사 패키지(`ok`·`missing`) · `draft`=Blogger 초안 저장 스위치가 열렸나 · `blog_id`=Blogger 블로그 번호가 있나(없으면 블로그 관리로 가는 단추, D1-3)
 
 
 def step_for(family, status, ctx):
@@ -181,7 +181,7 @@ def _blogger_step(status, ctx):
             return "bg_lost"
         return "bg_blocked" if ctx.blocks else "bg_approve"
     if status == st.APPROVED:
-        return "bg_save_off" if not ctx.draft else "bg_save" if ctx.connected else "bg_save_check"
+        return "bg_save_off" if not ctx.draft else "bg_save_blog_id" if not ctx.blog_id else "bg_save" if ctx.connected else "bg_save_check"
     return {st.DRAFT_SAVED: "bg_saved", st.PUBLISHED_MANUAL: "bg_done", st.PUBLISH_FAILED: "bg_failed"}[status]
 
 

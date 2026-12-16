@@ -179,6 +179,8 @@ class InterestAndConnectionLookTest(unittest.TestCase):
         self.assertEqual(ready["state"], "ready")
         self.assertIn(ready["icon"], board_view.CONNECTION_ICONS.values())
         self.assertTrue(ready["text"])                                                                          # 색·아이콘만이 아니라 글이 늘 함께 있다
+        for shown in (before, error, ready, board_view.connection_vm(None, "", loading=True)):                  # 어느 상태에서도 설정으로 가는 이동 단추 하나(D1-3)
+            self.assertEqual(shown["link"], {"text": "설정으로 가기", "a11y": "설정 화면으로 가서 연결 상태 확인하기"})
 
 
 class DrawerOfARowTest(unittest.TestCase):
