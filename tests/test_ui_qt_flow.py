@@ -70,8 +70,8 @@ def both_worlds(test):
 class Rig:
     """가짜 공급자 셋(글·Pages·Blogger) — 글을 얹고 플랫폼 상태를 서비스 전이표대로 만든다(`ui_flow_support.reach`)."""
 
-    def __init__(self, *, connected=True, signed_in=True):
-        self.posts = post_fake.FakePostsProvider("empty", profiles=S.NAVER_PLATFORMS)
+    def __init__(self, *, connected=True, signed_in=True, profiles=S.NAVER_PLATFORMS):
+        self.posts = post_fake.FakePostsProvider("empty", profiles=profiles)
         self.pages = S.LinkedPages(self.posts, connected=connected)
         self.blogger = blogger_fake.FakeBloggerProvider(logged_in=(S.BLOG_EN, S.BLOG_KO) if signed_in else (), connected=(S.BLOG_EN, S.BLOG_KO) if signed_in else ())
         self.project_id = None
@@ -330,7 +330,7 @@ class FlowBarPlacementTest(Base):
 
 class FlowBarActionTest(Base):
     def test_every_name_the_bar_may_call_is_a_real_shell_method_and_none_of_them_confirms_or_starts_a_write(self):
-        expected = {"post_review", "post_approve", "post_approve_similarity", "post_edit_open", "pages_publish", "pages_merge_check", "pages_deploy", "pages_legacy", "pages_go_settings", "post_copy", "post_record"}
+        expected = {"post_review", "post_approve", "post_approve_similarity", "post_edit_open", "pages_publish", "pages_merge_check", "pages_deploy", "pages_legacy", "pages_go_settings", "post_go_blogs", "post_copy", "post_record"}
         self.assertEqual(set(fr.CALL_TARGETS), expected, "줄이 부를 수 있는 이름이 바뀌면 이 시험도 이유와 함께 바꾼다")
         for name in fr.CALL_TARGETS:
             self.assertTrue(callable(getattr(shell_module.AppShell, name, None)), name)
@@ -425,6 +425,21 @@ class FlowBarActionTest(Base):
                     finally:
                         window.close()
                         self.flush()
+
+    def test_the_profile_step_button_goes_to_blog_management(self):
+        """네이버 프로필이 없으면 진행 줄에 '블로그 관리로 가기' 단추가 있고, 누르면 블로그 관리로 간다(결정 D-1162 — 새 화면·쓰기 없음)."""
+        rig = Rig(profiles=())
+        rig.add_post("올릴 글", SHORT)
+        window = self.make(rig)
+        self.open_post(window, rig.project_id, chip=S.NAVER_A)
+        bar = window.flow_bar
+        self.assertEqual((bar.vm["step"], bar.vm["next"]), ("profile", T["flow_next_profile"]))
+        self.assertIsNotNone(bar.action_button)
+        self.assertEqual((bar.action_button.text(), bar.action_button.isEnabled()), (T["flow_go_blogs"], True))
+        self.assertEqual(bar.vm["action"]["target"], "post_go_blogs")
+        bar.action_button.click()
+        self.idle(window)
+        self.assertEqual(window.state.page, "blogs")
 
     def test_on_a_long_post_scrolled_to_the_end_the_bar_button_still_does_the_real_work_once(self):
         with S.world(*S.OPEN_WORLD):

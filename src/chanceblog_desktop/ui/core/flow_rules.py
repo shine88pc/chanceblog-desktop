@@ -80,7 +80,7 @@ def stage_items(family, status):
 STEPS = {
     "review_start": ("flow_next_review_start", "review"), "review_running": ("flow_next_review_running", ""), "review_lost": ("flow_next_review_lost", "review"), "review_stale": ("flow_next_review_stale", "review"),
     "approve": ("flow_next_approve", "approve"), "similarity": ("flow_next_similarity", "approve_similarity"), "blocked_fix": ("flow_next_blocked_fix", "edit"), "blocked": ("flow_next_blocked", ""),
-    "profile": ("flow_next_profile", ""), "failed": ("flow_next_failed", "review"), "editing": ("flow_next_editing", ""),   # `editing` 은 글 고치기 중에 표가 아니라 화면이 고른다(`EDITING`)
+    "profile": ("flow_next_profile", "blogs"), "failed": ("flow_next_failed", "review"), "editing": ("flow_next_editing", ""),   # `editing` 은 글 고치기 중에 표가 아니라 화면이 고른다(`EDITING`)
     "publish": ("flow_next_publish", "publish"), "publish_off": ("flow_next_publish_off", ""), "connect": ("flow_next_connect", "settings"), "reading": ("flow_next_reading", ""), "limit": ("flow_next_limit", ""),
     "merge": ("flow_next_merge", "merge_check"), "merge_off": ("flow_next_merge_off", ""), "deploy": ("flow_next_deploy", "deploy"), "deploy_off": ("flow_next_deploy_off", ""), "published": ("flow_next_published", ""),
     "legacy": ("flow_next_legacy", "legacy"), "legacy_off": ("flow_next_legacy_off", ""),
@@ -101,7 +101,7 @@ STEP_OF = {
     (BLOGGER, st.APPROVED): ("bg_save_off", "bg_save_check", "bg_save"), (BLOGGER, st.DRAFT_SAVED): ("bg_saved",), (BLOGGER, st.PUBLISHED_MANUAL): ("bg_done",), (BLOGGER, st.PUBLISH_FAILED): ("bg_failed",),
 }
 
-# 단추 이름 → 이미 있는 단추. `source` 는 화면 값에서 그 단추를 찾는 길(`panel`: 검토 카드 · `area`: Pages 구역 단추 이름 · `package`: 복사 패키지 카드 · `card`: Blogger 카드 · `fix`: 막힘 줄 아래 `이 글 고치기`),
+# 단추 이름 → 이미 있는 단추. `source` 는 화면 값에서 그 단추를 찾는 길(`panel`: 검토 카드 · `area`: Pages 구역 단추 이름 · `package`: 복사 패키지 카드 · `card`: Blogger 카드 · `fix`: 막힘 줄 아래 `이 글 고치기` · `nav`: 메뉴 이동 — 블로그 관리로 가기, 결정 D-1162),
 # `mode` 는 `call`(셸의 `target` 메서드를 같은 값으로 부른다) 또는 `goto`(`target` 은 단추의 포커스 열쇠 — 그 단추로 스크롤해 데려간다), `args` 의 `@…` 는 화면이 채우는 값이다.
 Action = namedtuple("Action", "source name mode target args")
 ACTIONS = {
@@ -109,6 +109,7 @@ ACTIONS = {
     "approve_similarity": Action("panel", "approve_similarity", "call", "post_approve_similarity", ()), "edit": Action("fix", "", "call", "post_edit_open", ("@focus",)),
     "publish": Action("area", "publish", "call", "pages_publish", ()), "merge_check": Action("area", "merge_check", "call", "pages_merge_check", ()), "deploy": Action("area", "deploy", "call", "pages_deploy", ()),
     "legacy": Action("area", "legacy", "call", "pages_legacy", ()), "settings": Action("area", "settings", "call", "pages_go_settings", ()),
+    "blogs": Action("nav", "blogs", "call", "post_go_blogs", ()),
     "copy_all": Action("package", "all", "call", "post_copy", ("all",)), "record": Action("package", "record", "call", "post_record", ()),
     "bg_review": Action("card", "review", "goto", "bg:review", ()), "bg_approve": Action("card", "approve", "goto", "bg:approve", ()), "bg_save": Action("card", "save", "goto", "bg:save", ()),
 }

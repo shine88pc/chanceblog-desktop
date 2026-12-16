@@ -1,7 +1,7 @@
 """블로그 추가 단계 상태 기계(UXREG-A 2-3, 결정 D-1150 이후)의 시험 — 순수 규칙(`blog_wizard`)·컨트롤러(`blog_wizard_ctl`)·가짜(`blog_wizard_fake`)·글자표(`blog_wizard_text`)·뷰모델.
 
 지키는 것(번호는 설계 `uxreg/DESIGN.md` 3절·브리프 2-3 의 항목과 같다):
-  1) 표: 종류별 단계 목록·누름 이름 스물둘·포트 다섯이 공급자 메서드와 같다. 글자표의 모든 키가 쓰이고 쓰이는 키가 모두 있다.
+  1) 표: 종류별 단계 목록·누름 이름 스물셋·포트 다섯이 공급자 메서드와 같다. 글자표의 모든 키가 쓰이고 쓰이는 키가 모두 있다.
   2) 길: Blogger 일곱 단계·GitHub Pages·네이버 다섯 단계를 끝까지 — 포트 호출 순서(단계가 바뀔 때마다 상태를 다시 읽는다)·건너뜀·돌아가기·다시 하기·그대로 쓰기.
   3) 실패 이유: 로그인·주소·목록·저장·연결 확인의 이유마다 쉬운 문장과 다음 단추가 있다. 키 단계는 API 카드 고르기만 하고 없으면 같은 카드 입력 창을 연다(확인 079 ①).
   4) 있을 법한 행동: 두 번 누르기·같은 메뉴 다시 누르기·뒤로 갔다 오기·이름 고쳤다 되돌리기·같은 블로그 두 번·화면을 닫았다 열기·세상이 중간에 바뀜(키 지움·로그인 풀림·자리 참).
@@ -113,9 +113,9 @@ class TableTest(unittest.TestCase):
         self.assertEqual(len(bw.STEPS["naver"]), 5)
         self.assertTrue(set(bw.SKIPPABLE) <= set(bw.STEPS["blogger"]))
 
-    def test_the_twenty_two_press_names_are_distinct_and_each_has_a_handler_and_an_export(self):
-        self.assertEqual(len(bw.PRESSES), 22)
-        self.assertEqual(len(set(bw.PRESSES)), 22)
+    def test_the_twenty_three_press_names_are_distinct_and_each_has_a_handler_and_an_export(self):
+        self.assertEqual(len(bw.PRESSES), 23)
+        self.assertEqual(len(set(bw.PRESSES)), 23)
         self.assertEqual(set(bw.PRESS_HANDLERS), set(bw.PRESSES))
         constants = {value for name, value in vars(bw).items() if name.startswith("PRESS_") and isinstance(value, str)}
         self.assertEqual(constants, set(bw.PRESSES))
@@ -475,6 +475,81 @@ class AddressStepTest(unittest.TestCase):
         self.assertEqual((wizard.step, wizard.state.failure, wizard.view()["fields"]["address"]["text"]), ("address", "address:ip", bad))
         self.assertEqual(notice_text(wizard), resolve(bad, want="blogger").text)
         self.assertEqual(action_ids(wizard), ["submit_address", "back"])
+
+    def test_typed_address_is_kept_before_submit_and_only_submit_reads_it(self):
+        """제출 전 주소 글도 상태에 있다(결정 D-1161) — 치는 동안은 해석·실패 표시·포트 호출이 없고, 나가기 확인이 그 글을 센다."""
+        wizard, provider = inline(keys={KO}, logins={KO})
+        fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"))
+        before = list(provider.calls)
+        self.assertEqual(wizard.leave_check(), "")
+        self.assertEqual(wizard.send(bw.PRESS_EDIT_ADDRESS, "example-one.blogspot.com"), "ok")
+        self.assertEqual((wizard.step, wizard.state.address_text, wizard.state.address, wizard.state.failure), ("address", "example-one.blogspot.com", None, ""))
+        self.assertEqual(wizard.view()["fields"]["address"]["text"], "example-one.blogspot.com")
+        self.assertIsNone(wizard.view()["notice"])                                               # 실패 표시는 제출 때만이다
+        self.assertEqual(provider.calls, before)                                                 # 치는 동안 포트를 부르지 않는다
+        self.assertEqual(wizard.leave_check(), "dirty")                                          # 제출 전 글도 나가기 확인이 센다
+        wizard.send(bw.PRESS_EDIT_ADDRESS, "   ")
+        self.assertEqual(wizard.leave_check(), "")                                               # 공백뿐이면 친 것으로 치지 않는다
+        wizard.send(bw.PRESS_EDIT_ADDRESS, "x" * (bw.TEXT_CAP + 500))
+        self.assertEqual(wizard.state.address_text, "x" * bw.TEXT_CAP)                           # 글자 수 상한(TEXT_CAP)이 편집에도 걸린다
+        for value in (None, 5, ["example-one.blogspot.com"]):
+            self.assertEqual(wizard.send(bw.PRESS_EDIT_ADDRESS, value), "ignored", value)
+        self.assertEqual(wizard.state.address_text, "x" * bw.TEXT_CAP)
+
+    def test_typed_address_survives_back_and_redo_but_not_restart_or_a_kind_change(self):
+        wizard, _provider = inline(keys={KO}, logins={KO})
+        fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_EDIT_ADDRESS, ADDRESS))
+        fake.play(wizard, bw.PRESS_BACK)                                                         # 주소 단계에서 뒤로(건너뛴 키·로그인을 넘어 종류로)
+        self.assertEqual(wizard.step, "kind")
+        fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"))                                     # 같은 종류로 복귀하면 친 글이 그대로다
+        self.assertEqual((wizard.step, wizard.view()["fields"]["address"]["text"]), ("address", ADDRESS))
+        fake.play(wizard, (bw.PRESS_SUBMIT_ADDRESS, ADDRESS))                                    # 제출 뒤 동작은 기존과 같다(채움으로)
+        self.assertEqual(wizard.step, "fill")
+        self.assertEqual(wizard.send(bw.PRESS_EDIT_ADDRESS, "https://other.blogspot.com/"), "ignored")   # 주소 단계가 아니면 받지 않는다
+        fake.play(wizard, (bw.PRESS_REDO, "address"))                                            # 다시 하기로 돌아와도 제출한 글이 남는다
+        self.assertEqual((wizard.step, wizard.view()["fields"]["address"]["text"]), ("address", ADDRESS))
+        fake.play(wizard, bw.PRESS_BACK, (bw.PRESS_CHOOSE_KIND, "naver"))                        # 종류를 바꾸면 지운다
+        self.assertEqual((wizard.step, wizard.state.address_text, wizard.view()["fields"]["address"]["text"]), ("address", "", ""))
+        fake.play(wizard, (bw.PRESS_EDIT_ADDRESS, "https://blog.naver.com/example_id"), bw.PRESS_RESTART)
+        self.assertEqual((wizard.step, wizard.state.address_text, wizard.leave_check()), ("kind", "", ""))   # 처음으로 돌아가면 지운다
+
+    def test_editing_after_a_failed_submit_keeps_the_failure_until_the_next_submit(self):
+        wizard, _provider = inline(keys={KO}, logins={KO})
+        fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_SUBMIT_ADDRESS, "http://192.168.0.1/admin"))
+        failure, notice = wizard.state.failure, notice_text(wizard)
+        wizard.send(bw.PRESS_EDIT_ADDRESS, ADDRESS)
+        self.assertEqual((wizard.state.address_text, wizard.state.failure, notice_text(wizard)), (ADDRESS, failure, notice))
+        fake.play(wizard, (bw.PRESS_SUBMIT_ADDRESS, ADDRESS))
+        self.assertEqual((wizard.step, wizard.state.failure), ("fill", ""))
+
+    def test_editing_after_a_failed_list_read_withdraws_the_resolved_address_and_retry(self):
+        """목록 읽기가 실패한 뒤 주소 글을 고치면 옛 주소로 풀어낸 값과 다시 시도를 거둔다(결정 D-1161 보완) — 보이는 주소와 다른 블로그가 채워져 저장되면 안 된다."""
+        wizard, provider = inline(keys={KO}, logins={KO})
+        provider.script("list_blogs", fake.FakeFailure("구글이 잠시 응답하지 않아요. 조금 뒤에 다시 해 주세요.", "BLOGGER_SERVER_ERROR"))
+        fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_SUBMIT_ADDRESS, ADDRESS))
+        self.assertEqual((wizard.step, wizard.state.failure, wizard.state.retry_port), ("address", "list:failed", "list_blogs"))
+        self.assertIsNotNone(wizard.state.address)
+        self.assertEqual(action_ids(wizard), ["submit_address", "back", "retry"])
+        notice = notice_text(wizard)
+        wizard.send(bw.PRESS_EDIT_ADDRESS, ADDRESS)                                              # 같은 글을 다시 보내는 편집은 아무것도 거두지 않는다
+        self.assertEqual((wizard.state.retry_port, action_ids(wizard)), ("list_blogs", ["submit_address", "back", "retry"]))
+        self.assertIsNotNone(wizard.state.address)
+        other = "https://example-two.example.org/"
+        wizard.send(bw.PRESS_EDIT_ADDRESS, other)                                                # 제출한 글과 달라지면 풀어낸 주소와 다시 시도를 거둔다
+        self.assertEqual((wizard.step, wizard.state.address_text, wizard.state.address, wizard.state.retry_port, wizard.state.chosen), ("address", other, None, "", ""))
+        self.assertEqual((wizard.state.failure, notice_text(wizard)), ("list:failed", notice))   # 실패 문장은 다음 제출까지 남는다(결정 D-1161)
+        self.assertEqual(action_ids(wizard), ["submit_address", "back"])
+        self.assertEqual(wizard.send(bw.PRESS_RETRY), "ignored")                                 # 옛 주소로 찾은 블로그가 채워지는 길이 없다
+        self.assertEqual(provider.calls.count("list_blogs"), 1)
+        wizard.send(bw.PRESS_EDIT_ADDRESS, ADDRESS)                                              # 같은 글로 되돌려도 거둔 값은 되살리지 않는다 — 다시 제출해야 한다
+        self.assertEqual((wizard.state.address, wizard.state.retry_port, action_ids(wizard)), (None, "", ["submit_address", "back"]))
+        self.assertEqual(wizard.send(bw.PRESS_RETRY), "ignored")
+        fake.play(wizard, (bw.PRESS_SUBMIT_ADDRESS, ADDRESS))
+        self.assertEqual((wizard.step, wizard.state.branch, wizard.state.chosen), ("fill", "found", ONE))
+        wizard2, provider2 = inline(keys={KO}, logins={KO})                                     # 고친 새 주소를 제출하면 그 주소의 블로그가 채워진다
+        provider2.script("list_blogs", fake.FakeFailure("구글이 잠시 응답하지 않아요.", "BLOGGER_SERVER_ERROR"))
+        fake.play(wizard2, (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_SUBMIT_ADDRESS, ADDRESS), (bw.PRESS_EDIT_ADDRESS, other), (bw.PRESS_SUBMIT_ADDRESS, other))
+        self.assertEqual((wizard2.step, wizard2.state.branch, wizard2.state.chosen, wizard2.view()["fields"]["number"]["text"]), ("fill", "found", TWO, TWO))
 
     def test_each_bad_address_stops_before_the_port_and_names_its_reason(self):
         table = ("", "   ", "http://127.0.0.1/", "http://localhost/", "https://user:pw@example.blogspot.com/", "javascript:alert(1)", "ftp://example.com/", "https://evil.com\\@a.blogspot.com",

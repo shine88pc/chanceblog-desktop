@@ -191,6 +191,8 @@ class FlowGuide:
     def _find_control(action, sources):
         """표의 단추 이름 → 이미 있는 단추의 값(없으면 None). `sources` 는 이 화면의 카드들이 만든 값들이다."""
         name = action.name
+        if action.source == "nav":                                           # 메뉴 이동 단추(블로그 관리로 가기) — 이 화면의 카드에는 없어 글자표의 값으로 만든다(설정으로 가기와 같은 이동, 새 쓰기 없음)
+            return {"text": T["flow_go_blogs"], "a11y": T["flow_go_blogs_a11y"], "enabled": True, "why": ""}
         if action.source == "panel":
             return _control(name, sources["panel"].get(name))
         if action.source == "fix":

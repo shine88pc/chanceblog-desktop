@@ -155,7 +155,7 @@ class StepTableTest(unittest.TestCase):
 
     def test_the_bar_may_call_only_the_listed_shell_methods_and_none_of_them_starts_or_confirms_a_write(self):
         """고정 줄 단추가 부를 수 있는 이름은 표(`ACTIONS`)에서 나온 것뿐이다 — 화면 층은 이 목록 밖을 부르지 않는다. 쓰기를 시작하는 메서드(`start_*`)나 확인창을 건너뛰는 메서드(`*_confirmed`)는 하나도 없다(새 쓰기 길 0)."""
-        self.assertEqual(fr.CALL_TARGETS, {"post_review", "post_approve", "post_approve_similarity", "post_edit_open", "pages_publish", "pages_merge_check", "pages_deploy", "pages_legacy", "pages_go_settings", "post_copy", "post_record"})
+        self.assertEqual(fr.CALL_TARGETS, {"post_review", "post_approve", "post_approve_similarity", "post_edit_open", "pages_publish", "pages_merge_check", "pages_deploy", "pages_legacy", "pages_go_settings", "post_go_blogs", "post_copy", "post_record"})
         self.assertEqual(fr.GOTO_KEYS, {"bg:review", "bg:approve", "bg:save"})
         for target in fr.CALL_TARGETS:
             self.assertFalse(target.startswith("start_") or target.endswith("_confirmed") or "_start" in target, target)
@@ -257,13 +257,23 @@ class ActionTableTest(unittest.TestCase):
         self.assertEqual({name: (action.source, action.mode, action.target) for name, action in fr.ACTIONS.items()}, {
             "review": ("panel", "call", "post_review"), "approve": ("panel", "call", "post_approve"), "approve_similarity": ("panel", "call", "post_approve_similarity"), "edit": ("fix", "call", "post_edit_open"),
             "publish": ("area", "call", "pages_publish"), "merge_check": ("area", "call", "pages_merge_check"), "deploy": ("area", "call", "pages_deploy"), "legacy": ("area", "call", "pages_legacy"),
-            "settings": ("area", "call", "pages_go_settings"), "copy_all": ("package", "call", "post_copy"), "record": ("package", "call", "post_record"),
+            "settings": ("area", "call", "pages_go_settings"), "blogs": ("nav", "call", "post_go_blogs"), "copy_all": ("package", "call", "post_copy"), "record": ("package", "call", "post_record"),
             "bg_review": ("card", "goto", "bg:review"), "bg_approve": ("card", "goto", "bg:approve"), "bg_save": ("card", "goto", "bg:save")})
 
     def test_the_buttons_that_write_ask_first_in_the_real_flow_and_the_bar_never_skips_that(self):
         """올리기·승인·되돌리기는 눌러도 확인창이 먼저 뜬다 — 고정 줄은 셸의 같은 메서드를 부를 뿐이라 그 확인창을 건너뛸 길이 없다(`*_confirmed` 메서드는 표에 없다)."""
         for action in fr.ACTIONS.values():
             self.assertFalse(action.target.endswith(("_confirmed", "_start", "_cancel")), action.target)
+
+
+    def test_the_profile_step_points_at_the_blog_management_button(self):
+        """'프로필 없음' 안내에도 이동 단추가 있다(결정 D-1162) — Pages 연결 안내(`connect` → `settings`)와 같은 이동 패턴이고 새 쓰기는 없다."""
+        self.assertEqual(fr.STEPS["profile"], ("flow_next_profile", "blogs"))
+        action = fr.ACTIONS["blogs"]
+        self.assertEqual((action.source, action.mode, action.target, action.args), ("nav", "call", "post_go_blogs", ()))
+        self.assertEqual(T["flow_go_blogs"], "블로그 관리로 가기")
+        for status in (st.NOT_STARTED, st.DRAFT_GENERATED, st.REVIEW_REQUIRED, st.PUBLISH_FAILED):
+            self.assertEqual(fr.step_for(NAVER, status, ctx(profile=True)), "profile", status)
 
 
 class RowPhraseTest(unittest.TestCase):
