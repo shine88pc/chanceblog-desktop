@@ -47,6 +47,7 @@ from .flow_actions import FlowBarMixin
 from .post_flow import PostFlowMixin
 from .blog_import_actions import BlogImportActionsMixin
 from .blogger_actions import BloggerActionsMixin
+from .blog_wizard_actions import BlogWizardActionsMixin
 from .post_history_flow import HistoryFlowMixin
 from .style_dialog import DIALOG_WIDTH as STYLE_DIALOG_WIDTH
 from .style_dialog import StyleDialog
@@ -117,15 +118,15 @@ def _marks_follow_screen(method):
     return wrapper
 
 
-class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, HistoryFlowMixin, PostFlowMixin, NavFlowMixin, FlowBarMixin, QMainWindow):
-    def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None, folder_picker=None, pages=None, blogger=None):
+class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, BlogWizardActionsMixin, HistoryFlowMixin, PostFlowMixin, NavFlowMixin, FlowBarMixin, QMainWindow):
+    def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None, folder_picker=None, pages=None, blogger=None, blog_wizard=None):
         super().__init__()
         self.version_info = version_info or read_version()                                # 사이드바 아래에 보일 버전(`v0.0.0` 또는 `개발 버전`)
         self.clock = clock or SystemClock()                                              # 시계는 주입한다(시험·사진은 가짜 시계) — 위젯이 `datetime.now()` 를 직접 부르지 않는다
         self._relayout_timer = QTimer(self)                                              # 다시 그린 뒤·창 크기를 바꾼 뒤 한 번, 화면의 배치를 처음부터 다시 계산한다(굳어 버린 행 높이를 푼다 — `screens.relayout_screen`)
         self._relayout_timer.setSingleShot(True)
         self._relayout_timer.timeout.connect(self._relayout)
-        self.state = AppState(provider, runner=runner, connections=connections, version=self.version_info, blogs=blogs, seeds=seeds, candidates=candidates, drafts=drafts, backups=backups, photos=photos, ocr=ocr, posts=posts, pages=pages, blogger=blogger)           # 설정 화면의 '정보' 묶음이 사이드바와 같은 버전을 보인다
+        self.state = AppState(provider, runner=runner, connections=connections, version=self.version_info, blogs=blogs, seeds=seeds, candidates=candidates, drafts=drafts, backups=backups, photos=photos, ocr=ocr, posts=posts, pages=pages, blogger=blogger, blog_wizard=blog_wizard)           # 설정 화면의 '정보' 묶음이 사이드바와 같은 버전을 보인다
         self.ocr_runner = OcrRunner(self.state.ocr_panel, parent=self, **(ocr_options or {})) if self.state.ocr_panel is not None else None      # 글자 읽기(선택 기능, D-513) — 도구가 없거나 `LOCAL_OCR` 가 꺼져 있으면 없다(사진 정리 창은 지금과 같다)
         self._clipboard = clipboard or qt_clipboard_set
         self._environment = environment or self._read_environment                        # 진단 정보 복사에 넣을 이 PC 의 값(윈도 빌드 번호·화면 배율 — `{"windows_build": 정수, "scale_percent": 정수}`)을 읽는 함수(시험은 가짜를 주입한다)
@@ -256,6 +257,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
         self._init_pages()                                                                # 'GitHub 에 글 올리기'(Pages) 화면(UI1C-PAGES B1, 결정 D-920)의 작업 다리 — 동작은 `pages_actions.py` 의 `PagesActionsMixin` 이 한다. 쓰기는 사용자가 단추를 눌렀을 때만이다
         self._init_blogger()                                                             # 설정의 Blogger 연결 구역·글 상세의 'Blogger 초안' 카드(UI1C-BLOGGER, 결정 D-935)의 작업 다리 셋과 브라우저 열기 이음 — 동작은 `blogger_actions.py` 의 `BloggerActionsMixin` 이 한다
         self._init_blog_import()                                                         # 블로그 관리 Blogger 폼의 '내 블로그 가져오기'(INPUTS-2 B, 결정 D-1129)의 작업 다리 하나 — 동작은 `blog_import_actions.py` 의 `BlogImportActionsMixin` 이 한다. 읽기는 단추를 눌렀을 때만이다
+        self._init_blog_wizard()                                                         # 블로그 추가 단계(UXREG-B)의 컨트롤러와 바뀜 알림 이음 — 동작은 `blog_wizard_actions.py` 의 `BlogWizardActionsMixin` 이 한다
         self._init_history()                                                             # 발행 기록 화면(글 흐름 1b, 결정 D-649)의 작업 다리 둘(목록·작업 로그) — 동작은 `post_history_flow.py` 의 `HistoryFlowMixin` 이 한다. 읽기뿐이다
         self._init_nav()                                                                 # 같은 메뉴를 다시 눌렀을 때의 첫 화면 규칙(NAV, 결정 D-1050) — 동작은 `nav_flow.py` 의 `NavFlowMixin` 이 한다(Seed·블로그 쓰기 다리가 위에서 만들어진 뒤라야 한다)
         self.setMinimumSize(*K.LAYOUT["window_min"])
@@ -592,6 +594,20 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
         if not force and self.state.page == "posts" and self.state.posts.pending_edit():
             self.notify(T["post_busy"])
             return                                                                    # 선택 표시는 `_marks_follow_screen` 이 이 길에서도 지금 화면에 맞춘다
+        if not force and self.state.page == "blogs" and getattr(self, "blog_wizard_open", False):
+            if key == "blogs":                                                    # 같은 메뉴 다시 누르기 — 단계 판은 첫 단계부터(쓴 내용이 사라지면 확인창이 먼저다, UXREG-B)
+                def restart_wizard():
+                    self.blog_wizard.send("restart")
+                    self.render()
+                    self._sync_nav_checks()
+                self._wizard_guard(restart_wizard)
+                self._sync_nav_checks()
+                return
+            if key != "blogs":                                                    # 블로그 관리를 떠난다 — 단계 입력이 사라지면 확인창이 먼저다
+                if not self._wizard_guard(lambda: self.go(key, force=True, arrive=arrive)):
+                    self._sync_nav_checks()
+                    return
+                return
         if not force:
             self._photos_flush()                                                  # 떠나기 질문이 사진 정리 창을 치우기 전에 치는 중인 글을 넘긴다(취소해도 글이 남게 — 검증 S U-10)
         dialog = None if force else self.state.leave_guard(key)
@@ -612,6 +628,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
                 arrive()
             self._sync_nav_checks()
             return
+        previous_page = self.state.page
         if self.state.nav(key, force=force):
             self.close_drawer_silently()
             if key == "settings":                                                     # 설정 화면은 열 때마다 읽는다(이미 읽는 중이면 그대로 둔다) — 읽기는 작업 스레드에서. 백업 목록도 따로 읽는다(읽기만 — 폴더를 만들지 않는다)
@@ -620,6 +637,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
                     self.state.backups.start_load(**self.backups_bridge.callbacks())
                 self._pages_opened()                                                      # 'GitHub 저장소' 카드의 연결 구역이 쓸 연결 정보(파일만 읽는다 — 올리기 스위치가 닫힌 판은 읽지 않는다)
             elif key == "blogs":                                                      # 블로그 관리 화면도 열 때마다 읽는다(읽기만 — 파일도 폴더도 만들지 않는다). 쓰는 중이면 읽지 않는다
+                self.blog_wizard_menu_entered()                                       # 다시 들어오면 단계 판은 첫 단계부터, 등록한 블로그가 없으면 단계 판을 연다(UXREG-B)
                 self.state.blogs.start_load(**self.blogs_bridge.callbacks())
                 self.blogger_state_wanted()                                               # Blogger 폼의 '내 블로그 가져오기' 가 로그인 여부를 알려면 연결 상태가 필요하다 — 스위치가 열려 있고 아직 읽지 않았으면 파일만 읽는다(접속 0)
             elif key == "seed":                                                       # Seed 관리 화면도 열 때마다 읽는다(읽기만). 쓰는 중이면 읽지 않는다
@@ -633,6 +651,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
                 self._history_opened()
             elif key == "drafts" and self.state.drafts.state == "empty":              # 초안 작성 화면을 후보 없이 열면 저장한 초안 목록을 읽는다(읽기만 — 저장 기능이 있는 공급자만)
                 self._start_saved_list(render=False)
+            if previous_page == "blogs" and key != "blogs":
+                self.blog_wizard_menu_left()
             self.render()
             if arrive is not None:                                                    # 도착했다 — 도착한 화면에서 할 일(가져오기 창 열기)은 화면을 그린 뒤에 한다
                 arrive()
@@ -809,12 +829,20 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
             update_blogs_live(self.screen_widget, self.state.blogs_view())
 
     def blog_select(self, key):
-        if self.state.blogs.select(key):
-            self.render()
-            self._restore_focus("slot:" + key)
+        def select():
+            self.blog_wizard_open = False
+            if self.state.blogs.select(key):
+                self.render()
+                self._restore_focus("slot:" + key)
+            else:
+                self._render_blogs()
+        self._wizard_guard(select)
 
     def blog_add_open(self):
-        """'블로그 추가' 카드 — 연결할 사이트(종류) 고르기를 연다. 고치던 내용은 그대로 남고 파일에 닿지 않는다."""
+        """기존 방식(fallback) — 연결할 사이트(종류) 고르기를 연다. 단계 판이 열려 있으면 확인을 거쳐 판을 닫고 연다(진입점은 단계 화면이다, UXREG-B)."""
+        if getattr(self, "blog_wizard_open", False):
+            self.blog_wizard_fallback()
+            return
         if self.state.blogs.open_picker():
             self.render()
             self._restore_focus("slot:add")
@@ -827,6 +855,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
 
     def blog_add_kind(self, kind):
         """종류를 골랐다 — 같은 종류의 빈 슬롯을 새 블로그 폼으로 연다(파일에 닿지 않는다). 처음 포커스는 아직 비어 있는 주소 칸이다(이름은 '종류 번호' 가 미리 들어 있다 — INPUTS-1). 좁은 창에서 폼이 목록 아래에 걸려 있어도 그 칸이 보이게 페이지를 내린다."""
+        self.blog_wizard_open = False                                             # 기존 방식의 새 블로그 폼이다 — 단계 판은 닫는다(UXREG-B)
+        self._wizard_fallback = True
         if self.state.blogs.start_adding(kind) is not None:
             self.render()
             self._restore_focus("blogs:field:blog_ref")
@@ -988,6 +1018,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
     def _show_blogs_loaded(self, data):
         self.state.blogs.apply_loaded(data)
         self._names_changed()
+        self.blog_wizard_maybe_auto_open()                                        # 등록한 블로그가 없으면 종류 고르기 대신 단계 판이 처음 화면이다(UXREG-B)
         self._render_blogs()
 
     def _show_blogs_failed(self, failure):
@@ -2824,6 +2855,11 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
         except Exception:
             self.notify(T["job_failed"])
 
+    def _close_after_wizard(self):
+        """단계 판 확인을 넘겼다 — 나머지 닫기 확인(초안·블로그·Seed)은 평소 차례대로 이어서 묻는다."""
+        self._wizard_close_confirmed = True
+        self.close()
+
     def _close_after_confirm(self):
         self._close_confirmed = True
         self.close()
@@ -2860,6 +2896,18 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
         if not self._close_confirmed and not QGuiApplication.instance().isSavingSession() and self.references_guard_quit():
             event.ignore()                                                        # 참고 글 보관함에 저장 안 한 변경이 있다 — 창 닫기(X·Alt+F4)도 같은 확인(버리고 닫기·계속 고치기)이 먼저다
             return
+        wizard_confirmed = getattr(self, "_wizard_close_confirmed", False)
+        self._wizard_close_confirmed = False                                 # 단계 확인 통과는 같은 닫기 차례에서 한 번만 유효하다 — 뒤 확인에서 취소하면 다음 닫기에서 다시 묻는다
+        if not self._close_confirmed and not QGuiApplication.instance().isSavingSession() and not wizard_confirmed:
+            wizard_check = self.blog_wizard_close_check()                         # 단계 판의 저장 안 한 입력이 사라지면 확인창이 먼저다(저장 중이면 기다린다, UXREG-B)
+            if wizard_check == "saving":
+                event.ignore()
+                self.notify(T["blogwiz_leave_saving"])
+                return
+            if wizard_check == "dirty":
+                event.ignore()
+                self.blog_wizard_close_dialog(self._close_after_wizard)
+                return
         if not self._close_confirmed and not QGuiApplication.instance().isSavingSession():
             dialog = self.state.close_guard()                                     # 초안의 고친 내용이 저장되지 않아 앱을 닫으면 사라진다 — 확인창이 먼저다(저장 기능이 있으면 세 갈래, 없으면 처음 포커스가 취소인 두 갈래)
             if dialog is not None:
@@ -2903,6 +2951,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, H
         if self.ocr_runner is not None:
             self.ocr_runner.shutdown()                                            # 글자 읽기 작업자도 끝낸다(오래 걸려도 화면을 붙잡지 않는다 — 마지막 안전망은 Job 개체)
         self.state.drafts.shutdown()                                              # 도는 글 모양 점검의 답은 버린다 — 작업자 종료를 기다리지 않는다(끝난 스레드의 답은 어디에도 보이지 않는다)
+        self.blog_wizard_shutdown()                                              # 단계 작업의 늦은 결과는 버린다(취소할 수 있는 일만 취소 신호를 받는다, UXREG-B)
         self.state.runner.cancel_all()
         self.state.runner.join_all(1.0)
         super().closeEvent(event)

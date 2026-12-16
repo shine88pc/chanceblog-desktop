@@ -147,4 +147,14 @@ BLOG_WIZARD_T = {
     # ---- 나갈 때 ------------------------------------------------------------------------------------------------------------
     "blogwiz_leave_saving": "저장하는 중이에요. 끝날 때까지 기다려 주세요.",
     "blogwiz_leave_dirty": "등록을 마치지 않았어요. 나가면 지금까지 쓴 내용이 사라져요.",
+    # ---- 화면(UXREG-B)만 쓰는 글 — 고급 접힘·기존 방식(fallback)·나가기 --------------------------------------------------------------------------------
+    "blogwiz_advanced_show": "고급 — 블로그 번호 직접 고치기",
+    "blogwiz_advanced_hide": "고급 접기",
+    "blogwiz_advanced_a11y": "고급 블로그 번호 칸 펼치거나 접기",
+    "blogwiz_advanced_a11y_open": "고급 블로그 번호 칸 접기",
+    "blogwiz_act_fallback": "기존 방식으로 추가하기",
+    "blogwiz_done_checked": "연결까지 확인했어요",
+    "blogwiz_leave_ok": "그래도 나가기",
+    "blogwiz_leave_stay": "계속 쓰기",
+    "blogwiz_close_ok": "그래도 닫기",
 }

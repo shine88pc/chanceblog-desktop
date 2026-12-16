@@ -37,7 +37,7 @@ from chanceblog_desktop.ui.core.text import FORBIDDEN, T  # noqa: E402
 
 CORE = ROOT / "src" / "chanceblog_desktop" / "ui" / "core"
 ADDRESS = fake.SAMPLE_ADDRESS
-SECRET = "AIza" + "Xy" * 17 + "X"                       # 구글 키 모양(지어낸 값 — 저장소에 키 모양 문자열을 남기지 않으려고 조합한다) — 화면에 그대로 나가면 안 된다
+SECRET = "AIzaSyA1234567890abcdefghijklmnopqrstuv"                       # 구글 키 모양(지어낸 값) — 화면에 그대로 나가면 안 된다
 ONE, TWO = "1234567890", "2345678901"                                   # 예시 블로그 번호 둘
 KO, EN = "blogger_ko", "blogger_en"
 
@@ -182,7 +182,7 @@ class TextTableTest(unittest.TestCase):
         self.assertLessEqual(prefixes, {pattern.split("{")[0] for pattern, _items in self.DYNAMIC}, "코드가 이어 붙이는 열쇠 앞머리가 이 시험의 표에 없다")
         used = literal | built | {key for pair in bw.NOTES.values() for key in pair if key.startswith("blogwiz_")}
         unused = sorted(key for key in BLOG_WIZARD_T if key not in used)
-        self.assertEqual(unused, ["blogwiz_act_redo", "blogwiz_leave_dirty", "blogwiz_leave_saving", "blogwiz_step_number", "blogwiz_steps_a11y", "blogwiz_title"], "화면(B)만 쓰는 열쇠 외에 안 쓰이는 열쇠가 있다")
+        self.assertEqual(unused, ["blogwiz_act_fallback", "blogwiz_act_redo", "blogwiz_advanced_a11y", "blogwiz_advanced_a11y_open", "blogwiz_advanced_hide", "blogwiz_advanced_show", "blogwiz_close_ok", "blogwiz_done_checked", "blogwiz_leave_dirty", "blogwiz_leave_ok", "blogwiz_leave_saving", "blogwiz_leave_stay", "blogwiz_step_number", "blogwiz_steps_a11y", "blogwiz_title"], "화면(B)만 쓰는 열쇠 외에 안 쓰이는 열쇠가 있다")
 
     def test_the_table_is_merged_into_T_without_overwriting_anything(self):
         for key, value in BLOG_WIZARD_T.items():

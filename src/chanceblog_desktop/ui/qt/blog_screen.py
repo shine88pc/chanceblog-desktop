@@ -15,6 +15,7 @@ from ..core.text import T
 from . import components as UI
 from .bars import ActionBar
 from .blog_import import ImportBox
+from .blog_wizard_screen import BlogWizardPanel
 from .blog_parts import AddCard, FieldView, FormScroll, IgnoreDoubleClick, KindCard, NoticeBar, SlotCard, fold_box
 from .screens import FlowGrid, page_head
 
@@ -30,6 +31,7 @@ class BlogsUi:
         self.bar = None
         self.unsaved = None
         self.first_error = None
+        self.wizard_panel = None                                                                 # 블로그 추가 단계 판(열려 있을 때만) — 칸 편집은 이 판이 그 자리에서 갱신한다(UXREG-B)
         self.import_slot, self.import_box, self.import_vm = None, None, None              # Blogger 폼의 '내 블로그 가져오기' 자리(위젯 하나)·그 안의 상자·상자가 그려진 뷰모델 — 상자만 그 자리에서 바꾼다(INPUTS-2 B)
 
 
@@ -82,7 +84,7 @@ def _listing(shell, vm, ui):
         ui.cards[card["key"]] = widget
         cards.append(widget)
     add = AddCard(vm["list"]["add"])
-    add.activated.connect(shell.blog_add_open)
+    add.activated.connect(getattr(shell, "blog_wizard_open_flow", shell.blog_add_open))   # 진입점은 단계 화면 — 기존 종류 고르기는 단계 판의 기존 방식 단추로 남는다(UXREG-B)
     ui.add_card = add
     cards.append(add)
     grid = FlowGrid(cards, (1,), min_col=260, gap=K.SPACE["2"])
@@ -313,6 +315,12 @@ def blogs_screen(shell, vm):
         outer.addStretch(1)
     else:
         listing, scroll, grid = _listing(shell, vm, ui)
-        right = _picker(shell, vm, ui) if vm["picker"] else _form(shell, vm, ui)
+        if getattr(shell, "blog_wizard_open", False):
+            ui.wizard_panel = BlogWizardPanel(shell.blog_wizard_view(), on_press=shell.blog_wizard_press, on_edit=shell.blog_wizard_edit,
+                                              on_redo=shell.blog_wizard_redo, on_pick=shell.blog_wizard_pick,
+                                              on_fallback=shell.blog_wizard_fallback, on_leave=shell.blog_wizard_leave)
+            right = ui.wizard_panel
+        else:
+            right = _picker(shell, vm, ui) if vm["picker"] else _form(shell, vm, ui)
         outer.addWidget(BlogsBody(listing, scroll, grid, right), 1)
     return page
