@@ -307,6 +307,10 @@ QLineEdit:focus {{ border: 2px solid {c['border_focus']}; }}
 QLineEdit:disabled {{ background: {c['disabled_bg']}; color: {c['text_disabled']}; }}
 QLineEdit[invalid="true"] {{ border: 2px solid {c['danger']}; }}
 QLineEdit[invalid="true"]:focus {{ border: 2px solid {c['border_focus']}; }}
+QComboBox {{ background: {c['surface']}; color: {c['text_primary']}; border: 1px solid {c['border_strong']}; border-radius: {r['input']}px; padding: 0 12px; }}
+QComboBox:focus {{ border: 2px solid {c['border_focus']}; }}
+QComboBox:disabled {{ background: {c['disabled_bg']}; color: {c['text_disabled']}; }}
+QComboBox QAbstractItemView {{ background: {c['surface']}; color: {c['text_primary']}; border: 1px solid {c['border_strong']}; selection-background-color: {c['primary']}; selection-color: {c['on_primary']}; }}
 QPlainTextEdit[editor="true"] {{ background: {c['surface']}; border: 1px solid {c['border_strong']}; border-radius: {r['input']}px; padding: 10px 12px; selection-background-color: {c['primary']}; selection-color: {c['on_primary']}; }}
 QPlainTextEdit[editor="true"]:focus {{ border: 2px solid {c['border_focus']}; }}
 QLabel#toast {{ background: {c['inverse_bg']}; color: {c['inverse_text']}; padding: 12px 18px; border-radius: {r['button']}px; font-weight: 600; font-size: {px('body')}px; }}
