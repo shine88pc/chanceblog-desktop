@@ -107,11 +107,13 @@ def _topics(state):
 
 def _drafts(state):
     state.drafts.leave()                                     # 초안은 메모리에서 지운다(고친 내용이 있으면 부른 쪽이 먼저 물었어야 한다) → 저장한 초안 목록(저장 기능이 없는 판은 빈 안내)
+    state.assist.leave()                                     # 보완 세션·점검표도 글과 함께 버린다(AI-1c)
 
 
 def _posts(state):
     if state.posts.open_id is not None:
         state.posts.close_post(force=True)                   # 고치던 글이 있으면 부른 쪽이 먼저 물었다(`to_root` 는 고친 곳이 있는데 force 가 아니면 가지 않는다) — 고친 곳이 없던 편집 모드는 묻지 않고 함께 닫힌다(POSTEDIT)
+        state.assist.leave()                                 # 보완 세션·점검표도 고치던 글과 함께 버린다(도는 일은 끊는다 — AI-1c)
         state.resume = None                                  # 일부러 목록으로 왔다 — 방금 그 글을 이어서 보라는 한 줄을 또 두지 않는다. 목록을 보던 중이면 한 줄은 그대로다
 
 

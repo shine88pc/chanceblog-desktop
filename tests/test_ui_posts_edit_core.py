@@ -1583,7 +1583,8 @@ class PostEditSaveGapTest(unittest.TestCase):
         controller.runner.job(posts_view.WRITE_KEY).join(10)
 
     def test_the_gap_question_is_asked_in_exactly_two_places_and_the_shell_always_gives_the_save_its_bridge_callbacks(self):
-        """한 질문·흩지 않기 — `edit_save_unfinished()` 를 부르는 곳은 컨트롤러의 `start_edit_save` 와 셸의 `post_edit_save` 둘뿐이다(정의는 컨트롤러에 하나). 일감 기준의 `pending_edit()` 를 읽는 곳은 그대로 여섯이다(막 ① 이 거기서 옮겨 갔다).
+        """한 질문·흩지 않기 — `edit_save_unfinished()` 를 부르는 곳은 컨트롤러의 `start_edit_save` 와 셸의 `post_edit_save` 둘뿐이다(정의는 컨트롤러에 하나 — 둘째 저장을 막는 곳이 둘이다). 일감 기준의 `pending_edit()` 를 읽는 곳은 그대로 여섯이다(막 ① 이 거기서 옮겨 갔다).
+        글 고치기 보완 호스트(`PostHost.locked` — AI-1c)는 저장 중에 고치는 칸에 AI 글을 쓰지 않으려고 같은 질문을 **읽기만** 한다 — `ui/` 에서 그 한 곳만 더 있고(저장을 막는 곳이 아니다) 아래에서 따로 못박는다(조건을 흩지 않는다: 호스트는 조건을 베끼지 않고 이 질문을 그대로 부른다).
         또 셸이 저장을 시작하는 곳(`_post_edit_start_save`)은 늘 다리의 콜백(`posts_write_bridge.callbacks()` — 성공·실패·취소·예상 못 한 오류의 끝을 컨트롤러로 보내는 길)을 넘긴다 — 안 넘기면 `pending` 이 멈춰 막이 저장을 계속 거절한다(위 시험)."""
         ui = ROOT / "src" / "chanceblog_desktop" / "ui"
         callers, readers, defined = [], [], []
@@ -1598,8 +1599,11 @@ class PostEditSaveGapTest(unittest.TestCase):
                     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("edit_save_unfinished", "pending_edit"):
                         (callers if node.func.attr == "edit_save_unfinished" else readers).append((path.name, function.name))
         self.assertEqual(defined, ["posts_view.py"], "정의는 컨트롤러에 하나")
-        self.assertEqual(sorted(set(callers)), [("post_flow.py", "post_edit_save"), ("posts_view.py", "start_edit_save")], "묻는 곳은 둘뿐이다")
+        hosts = [caller for caller in callers if caller[0] == "assist_view.py"]
+        callers = [caller for caller in callers if caller[0] != "assist_view.py"]
+        self.assertEqual(sorted(set(callers)), [("post_flow.py", "post_edit_save"), ("posts_view.py", "start_edit_save")], "저장을 막으려 묻는 곳은 둘뿐이다")
         self.assertEqual(len(callers), 2, "한 곳에서 두 번 묻지도 않는다")
+        self.assertEqual(hosts, [("assist_view.py", "locked")], "보완 호스트(`PostHost.locked`)만이 쓰기를 막으려 읽는다 — 정확히 한 번, 다른 곳은 더 없다")
         self.assertEqual(sorted(name for _file, name in set(readers)), sorted(["edit_reset_text", "edit_view", "request_cancel_edit", "_posts_opened", "posts_guard_quit", "go"]), "일감 기준의 `pending_edit()` 를 읽는 곳은 여섯이다")
         source = FLOW_SOURCE.read_text(encoding="utf-8")
         method = next(node for cls in ast.walk(ast.parse(source)) if isinstance(cls, ast.ClassDef) and cls.name == "PostFlowMixin" for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "_post_edit_start_save")

@@ -10,7 +10,7 @@
   4) 결정표의 모든 칸(숨김·제거 포함)은 3-2 표 어딘가에 번호가 있다 — 칸이 어디에 있는지(또는 왜 없는지) 모르는 결정은 없다.
   5) 결정표 1절의 '사용자가 보는 문장' 칸은 앱이 실제로 보이는 글의 한 토막이다(고침 라운드 1 — 칸을 ' / ' 로 나눈 토막마다 글자표 `T`·사진 예시·키 칸 모양 안내의 부분 문자열).
   6) 그 토막은 부분 문자열로 봐주지 않는다 — 앱이 **그 행의 칸에** 보이는 글과 숫자까지 똑같다(고침 라운드 2 — 문서가 짧아져도·다른 행의 글을 적어도·글자 수가 달라져도 빨강). 채울 자리({limit}·{count})가 든 안내 글은 앱이 칸 정보로 채워 그리는 그대로와 견준다.
-  7) 3-2 표 아래 문장과 결정 기록(D-1090·D-1097·D-1099)이 말로 적은 숫자(상태 26곳·부품 있는 21곳·보임 50·접힘 40·결정표 61행·3-1 34행)는 표를 센 값과 같고, D-1099 ③ 의 시험 개수(전체·코어·Qt·모듈별·id)는 서로 맞는다.
+  7) 3-2 표 아래 문장과 결정 기록(D-1090·D-1097·D-1099)이 말로 적은 숫자(상태 28곳·부품 있는 23곳·보임 57·접힘 56·결정표 64행·3-1 37행)는 표를 센 값과 같고, D-1099 ③ 의 시험 개수(전체·코어·Qt·모듈별·id)는 서로 맞는다.
 실제 블로그·키 값은 이 시험에 없다.
 """
 import ast
@@ -243,7 +243,7 @@ class DecisionTableTest(unittest.TestCase):
 
     def test_the_decision_words_are_the_six_the_doc_names_and_each_is_used(self):
         self.assertEqual(set(self.decided.values()), set(WORDS))
-        self.assertGreaterEqual(len(self.decided), 58, "범위 칸 전부가 결정표에 있다(T01–T17·T26–T59·갈라진 번호·U-14·P04·글 고치기 카드 T58·T59)")
+        self.assertGreaterEqual(len(self.decided), 58, "범위 칸 전부가 결정표에 있다(T01–T17·T26–T65·갈라진 번호·U-14·P04·글 고치기 카드 T58·T59·블로그 추가 단계 T60–T62·AI 자동 보완 카드 T63–T65)")
 
 
 # ---- 결정표 문장 ↔ 앱 글자(고침 라운드 1) --------------------------------------------------------------------------------------------------
@@ -349,7 +349,8 @@ ROW_KEYS = {
     "T44": ("bg_alias_hint",), "T45": ("conn_prep_desc",), "T52": ("keys_reg_shape", "keys_note_blogger_client_id", "keys_reg_open_hint"), "T53": ("keys_reg_shape", "keys_reg_field_hint"),
     "T54": ("bg_alias_hint", "bg_alias_taken"), "T55": ("style_paste_label",), "T56": ("ref_title_hint",), "T57": ("ref_body_hint",),
     "T58": ("post_edit_title_hint",), "T59": ("post_edit_body_hint",),
-    "T60": ("blogwiz_address_placeholder",), "T61": ("blogwiz_name_label",), "T62": ("blogwiz_number_help",),
+    "T60": ("blogwiz_address_placeholder",), "T61": ("blogwiz_name_label",), "T62": ("blogwiz_number_help",),      # 블로그 추가 단계(UXREG-B, D-1155) — 주소 칸 흐린 글·이름 칸 이름표·번호 칸 안내(출시된 1.1.0 번호를 유지한다)
+    "T63": ("assist_ask_hint", "assist_ask_warn"), "T64": ("assist_mode_hint",), "T65": ("assist_paste_label",),      # AI-1c(D-1130) — 프롬프트 칸 아래 안내와 경고(글자 수 줄 `assist_ask_count` 는 칸 값으로 채우는 틀이라 표 문장에 넣지 않는다)·보완 방식 안내·붙여 넣기 칸 이름. 병합에서 블로그 추가 단계가 T60–T62 를 차지해 T63–T65 로 옮겼다(문서 표도 같은 번호여야 한다)
 }
 
 
@@ -551,7 +552,7 @@ class DocNumbersTest(unittest.TestCase):
         self.assertEqual((mine - base, new), (total, total), "D-1099 ③ 의 시험 id 수(새 기준 − 옛 기준·새 id)가 새 시험 수와 다르다")
 
     def test_the_counted_values_are_the_ones_the_old_sentences_said_so_the_check_is_not_an_empty_one(self):
-        self.assertEqual(self.counted(), {"states": 26, "with_parts": 21, "without_parts": 5, "shown": 50, "folded": 40, "decision_rows": 61, "source_rows": 34})
+        self.assertEqual(self.counted(), {"states": 28, "with_parts": 23, "without_parts": 5, "shown": 57, "folded": 56, "decision_rows": 64, "source_rows": 37})      # 의도적 갱신(병합): 블로그 추가 단계(옛 값 24/19/5/48/39/58/33 → 26/21/5/50/40/61/34)와 AI 자동 보완 카드(→ 26/21/5/55/55/61/36, 결정 D-1130)를 모두 더한 값이다
 
 
 if __name__ == "__main__":
