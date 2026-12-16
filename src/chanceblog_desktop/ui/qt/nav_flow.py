@@ -77,6 +77,9 @@ class NavFlowMixin:
         if state.page == "posts" and state.posts.open_id is not None:
             self.post_close()
             return True
+        if state.page == "blogs" and getattr(self, "blog_wizard_open", False):       # 블로그 추가 단계 판은 Esc 로 닫기(쓴 내용이 사라지면 확인창이 먼저다, UXREG-B)
+            self.blog_wizard_leave()
+            return True
         if state.page == "blogs" and state.blogs.picking and state.blogs.listed_keys():       # 카드가 하나도 없으면 종류 고르기는 닫을 곳이 없다(처음 화면이다)
             self.blog_add_close()
             return True

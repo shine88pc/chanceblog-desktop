@@ -156,6 +156,37 @@ class BlogScreensPinTest(PinCheck, BlogsBase):
         self.add_blog(window, "github")
         self.pin("블로그 관리 › 새 블로그(GitHub Pages)", window.screen_widget, window)
 
+    def _wizard_to(self, window, step):
+        ui_offscreen.wait_until(self.app, lambda: window.blog_wizard_open
+                                and window.screen_widget.blogs_ui.wizard_panel is not None
+                                and window.screen_widget.blogs_ui.wizard_panel.view["current"] == step
+                                and not window.screen_widget.blogs_ui.wizard_panel.view["working"], 10)
+        self.settle()
+        return window.screen_widget.blogs_ui.wizard_panel
+
+    def test_blog_wizard_address_step(self):
+        window = self.make()
+        window.blog_wizard_open_flow()
+        panel = self._wizard_to(window, "kind")
+        panel.action_buttons["blogwiz:act:choose_kind:github"].click()
+        self._wizard_to(window, "address")
+        self.pin("블로그 관리 › 블로그 추가 단계(주소)", window.screen_widget, window)
+
+    def test_blog_wizard_fill_step(self):
+        window = self.make()
+        window.blog_wizard_open_flow()
+        panel = self._wizard_to(window, "kind")
+        panel.action_buttons["blogwiz:act:choose_kind:blogger"].click()
+        panel = self._wizard_to(window, "key")
+        panel.action_buttons["blogwiz:act:pick_key_file"].click()
+        panel = self._wizard_to(window, "login")
+        panel.action_buttons["blogwiz:act:login"].click()
+        panel = self._wizard_to(window, "address")
+        panel.fields["address"].setText("https://example-one.blogspot.com/")
+        panel.action_buttons["blogwiz:act:submit_address"].click()
+        self._wizard_to(window, "fill")
+        self.pin("블로그 관리 › 블로그 추가 단계(채움)", window.screen_widget, window)
+
 
 # ---- 설정 ------------------------------------------------------------------------------------------------------------------------------------
 @unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
@@ -270,7 +301,7 @@ class TableCoversTheStatesTest(unittest.TestCase):
     """표의 상태 이름과 시험이 만드는 상태가 같다 — 다른 시험이 모두 돈 뒤가 아니라 이름 목록만 비교한다."""
 
     STATES = {"주제 후보", "초안 작성", "초안 작성 › 만드는 방법 펼침", "사진 정리(사진 한 장)", "Seed 관리", "Seed 관리 › 새 Seed 등록", "Seed 관리 › Seed 고치기",
-              "블로그 관리 › 새 블로그(네이버)", "블로그 관리 › 새 블로그(Blogger)", "블로그 관리 › 새 블로그(GitHub Pages)", "설정", "설정 › 키 등록(AI 보조)", "설정 › 키 등록(이미지 공급자)",
+              "블로그 관리 › 새 블로그(네이버)", "블로그 관리 › 새 블로그(Blogger)", "블로그 관리 › 새 블로그(GitHub Pages)", "블로그 관리 › 블로그 추가 단계(주소)", "블로그 관리 › 블로그 추가 단계(채움)", "설정", "설정 › 키 등록(AI 보조)", "설정 › 키 등록(이미지 공급자)",
               "설정 › 키 등록(NAVER API HUB)", "설정 › 키 등록(Blogger)", "설정 › 별칭 바꾸기(AI 보조)", "설정 › 별칭 바꾸기(Blogger)", "설정 › 내 글 문체 참고값", "설정 › 참고 글 보관함",
               "글 검토 › 글 고치기"}
 

@@ -19,6 +19,7 @@ from .blogger_fake import FakeBloggerProvider
 from .blogger_view import BloggerController
 from .blogs import FakeBlogsProvider
 from .blog_import import BlogImportController
+from .blog_wizard_fake import FakeWizardProvider
 from .blogs_view import BlogsController
 from .candidates import FakeCandidatesProvider
 from .candidates_view import CandidatesController
@@ -145,7 +146,7 @@ def trend_vm(topic):
 
 
 class AppState:
-    def __init__(self, provider=None, *, runner=None, connections=None, version=None, blogs=None, seeds=None, candidates=None, drafts=None, backups=None, photos=None, ocr=None, posts=None, pages=None, blogger=None):
+    def __init__(self, provider=None, *, runner=None, connections=None, version=None, blogs=None, seeds=None, candidates=None, drafts=None, backups=None, photos=None, ocr=None, posts=None, pages=None, blogger=None, blog_wizard=None):
         self.provider = provider or FakeHomeProvider()
         self.runner = runner or JobRunner()
         self.version = version                                       # 앱이 이미 읽어 둔 버전(`VersionInfo`) — 설정 화면의 '정보' 묶음이 보인다. 이 순수 상태는 파일을 읽지 않는다(못 받으면 '개발 버전')
@@ -203,7 +204,10 @@ class AppState:
         self.blogger = BloggerController(self.blogger_provider, self.runner)
         self.blog_import = BlogImportController(self.blogger_provider, self.runner)                    # 블로그 폼의 '내 블로그 가져오기'(INPUTS-2 B, D-1129) — Blogger 공급자의 읽기 하나(`list_blogs`)를 쓴다. 상자는 로그인 스위치가 열리고 로그인한 슬롯에만 있다
         self.blogs.import_view = lambda slot, ref=None: self.blog_import.view(slot, self.blogger, ref)
-        self.blogs.import_forget = self.blog_import.forget                                             # 폼의 입력이 사라지면(저장·되돌리기) 그 슬롯의 '고른 블로그' 표시도 거둔다
+        self.blogs.import_forget = self.blog_import.forget                                             # 폼의 입력이 사라지면(저장·되돌리기) 그 슬롯의 고른 블로그 표시도 거둔다
+        # 블로그 추가 단계(UXREG-B) — 공급자는 주입값 → 홈 공급자의 짝(`blog_wizard_provider`) → 가짜 순서다. 컨트롤러는 셸이 들고(작업 결과 알림이 Qt 신호라서) 여기서는 공급자만 정한다. 짝을 만드는 것만으로는 아무것도 읽지 않는다
+        paired_wizard = getattr(self.provider, "blog_wizard_provider", None)
+        self.blog_wizard_provider = blog_wizard if blog_wizard is not None else (paired_wizard() if paired_wizard else FakeWizardProvider())
         # 발행 기록(글 흐름 1b, D-649·D-650) — 글 검토와 같은 공급자의 읽기 둘(목록·작업 로그)만 쓴다. 읽기뿐이라 쓰기 틈새(`save_gate`)가 필요 없다
         self.history = HistoryController(self.posts_provider, self.runner)
         # 'GitHub 에 글 올리기'(Pages, UI1C-PAGES B1, 결정 D-920–D-929) — 공급자는 **주입값 → 홈 공급자의 짝(`pages_provider()`) → 가짜** 순서로 정한다(진짜 앱은 짝이 있어 가짜가 보이지 않는다 — D-924, `PagesProductionWiringTest`).
