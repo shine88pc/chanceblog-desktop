@@ -39,7 +39,7 @@ JUNK_VALUES = (None, "", "x", "blogger", "naver", "github", "key", "login", "fil
 
 
 def world(**kw):
-    base = dict(free=dict(FREE), keys=frozenset(), logins=frozenset(), refs={}, store_ok=True, connect_open=True, input_open=True, version="1", sample=True)
+    base = dict(free=dict(FREE), free_slots=frozenset({KO, EN, "naver_a", "naver_b", "github_pages"}), keys=frozenset(), logins=frozenset(), refs={}, store_ok=True, connect_open=True, input_open=True, version="1", sample=True)
     base.update(kw)
     return bw.WizardWorld(**base)
 
@@ -50,10 +50,10 @@ WORLDS = (
     world(keys=frozenset({KO})),                                                                                                         # 키만 있다
     world(keys=frozenset({KO}), logins=frozenset({KO}), store_ok=False),                                                                 # 키 보관소를 열 수 없다
     world(keys=frozenset({KO}), logins=frozenset({KO}), connect_open=False),                                                             # Blogger 연결이 꺼졌다
-    world(keys=frozenset({KO}), logins=frozenset({KO}), free={"naver": "", "blogger": "", "github": ""}),                                # 자리가 모두 찼다
+    world(keys=frozenset({KO}), logins=frozenset({KO}), free={"naver": "", "blogger": "", "github": ""}, free_slots=frozenset()),                                # 자리가 모두 찼다
     world(input_open=False),                                                                                                             # 키 입력이 닫혔고 키도 없다
-    world(keys=frozenset({KO, EN}), logins=frozenset({KO, EN}), free={**FREE, "blogger": EN}, refs={KO: "5555555555"}, version="2"),     # 그 사이 첫 자리에 다른 블로그가 들어왔다
-    world(keys=frozenset({KO}), logins=frozenset({KO}), free={**FREE, "blogger": KO}, refs={EN: ONE, "naver_b": "example_id"}),         # 같은 블로그가 이미 있다(다른 자리에)
+    world(keys=frozenset({KO, EN}), logins=frozenset({KO, EN}), free={**FREE, "blogger": EN}, free_slots=frozenset({EN, "naver_a", "naver_b", "github_pages"}), refs={KO: "5555555555"}, version="2"),     # 그 사이 첫 자리에 다른 블로그가 들어왔다
+    world(keys=frozenset({KO}), logins=frozenset({KO}), free={**FREE, "blogger": KO}, free_slots=frozenset({KO, "naver_a", "github_pages"}), refs={EN: ONE, "naver_b": "example_id"}),         # 같은 블로그가 이미 있다(다른 자리에)
     world(keys=frozenset({KO, EN}), logins=frozenset({KO, EN}), free={**FREE, "blogger": EN}, refs={KO: ONE}, version="3"),              # 첫 자리에 같은 블로그가 들어 있다(내 저장이 닿았다)
 )
 FAILURES_SAVE = (("STORE_CONFLICT", ""), ("STORE_LOCKED", ""), ("DISK_FULL", ""), ("FILE_WRITE_FAILED", ""), ("STORE_CORRUPT", ""), ("CONTENT_INVALID", ""), ("WHATEVER", ""), ("", "taken"), ("", "conflict"), ("", "invalid"))
@@ -124,7 +124,7 @@ def sample_value(item):
     """뷰모델의 단추 하나를 누를 때 화면이 보내는 값."""
     if item["value"] is not None:
         return item["value"]
-    return {"file": "key.json", "open_url": OPENER, "text": ADDRESSES[0]}.get(item["needs"])
+    return {"open_url": OPENER, "text": ADDRESSES[0]}.get(item["needs"])
 
 
 def check_state(bad, state):
@@ -175,7 +175,7 @@ def check_state(bad, state):
         bad.check(bw.classify_press(state, bw.Press(bw.PRESS_SUBMIT_ADDRESS, "x")) == "ok", "address field is accepted", state)
 
 
-REQUEST_TYPES = {bw.PORT_REREAD: bw.ReadStateRequest, bw.PORT_KEY: bw.KeyRequest, bw.PORT_LOGIN: bw.WizardLoginRequest, bw.PORT_SAVE: bw.SaveBlogRequest, bw.PORT_CHECK: bw.WizardCheckRequest}
+REQUEST_TYPES = {bw.PORT_REREAD: bw.ReadStateRequest, bw.PORT_LOGIN: bw.WizardLoginRequest, bw.PORT_SAVE: bw.SaveBlogRequest, bw.PORT_CHECK: bw.WizardCheckRequest}
 
 
 def check_request(bad, new, effect):
@@ -189,11 +189,9 @@ def check_request(bad, new, effect):
         bad.check(request.display_name == bf.clean_line(request.display_name) and not problem and bool(request.blog_ref) and isinstance(request.version, str), "save request is clean", new, effect)
         other = new.world.refs.get(request.slot) if new.world is not None else None
         bad.check(not other or bw._same_ref(new.kind, request.blog_ref, other), "never asks to overwrite another blog's slot", new, effect)
-    if port == bw.PORT_KEY:
-        bad.check(isinstance(request.path, str) and bool(request.path), "key request has a path", new, effect)
     if port == bw.PORT_CHECK:
         bad.check(new.saved and new.kind == "blogger", "check only after saving a Blogger blog", new, effect)
-    if port in (bw.PORT_LOGIN, bw.PORT_BLOGS, bw.PORT_KEY):
+    if port in (bw.PORT_LOGIN, bw.PORT_BLOGS):
         bad.check(new.kind == "blogger", f"{port} is Blogger only", new, effect)
 
 
@@ -254,11 +252,11 @@ def check_transition(bad, old, event, new, effect):
 
 # ---- 사건 알파벳(전수 훑기) ------------------------------------------------------------------------------------------------------------
 def presses():
-    out = [bw.Press(name) for name in bw.PRESSES if name not in (bw.PRESS_CHOOSE_KIND, bw.PRESS_REDO, bw.PRESS_PICK_KEY_FILE, bw.PRESS_LOGIN, bw.PRESS_SUBMIT_ADDRESS, bw.PRESS_PICK_BLOG, bw.PRESS_EDIT_NAME,
+    out = [bw.Press(name) for name in bw.PRESSES if name not in (bw.PRESS_CHOOSE_KIND, bw.PRESS_REDO, bw.PRESS_CHOOSE_KEY_CARD, bw.PRESS_LOGIN, bw.PRESS_SUBMIT_ADDRESS, bw.PRESS_PICK_BLOG, bw.PRESS_EDIT_NAME,
                                                   bw.PRESS_EDIT_NUMBER)]
     out += [bw.Press(bw.PRESS_CHOOSE_KIND, value) for value in (*bw.KINDS, "bogus")]
     out += [bw.Press(bw.PRESS_REDO, value) for value in (*bw.STEPS["blogger"], "bogus")]
-    out += [bw.Press(bw.PRESS_PICK_KEY_FILE, value) for value in ("key.json", "")]
+    out += [bw.Press(bw.PRESS_CHOOSE_KEY_CARD, value) for value in (KO, EN, "bogus", "")]
     out += [bw.Press(bw.PRESS_LOGIN, value) for value in (OPENER, None)]
     out += [bw.Press(bw.PRESS_SUBMIT_ADDRESS, value) for value in (*ADDRESSES, "")]
     out += [bw.Press(bw.PRESS_PICK_BLOG, value) for value in (0, 1, 2, -1, 99)]
@@ -287,8 +285,6 @@ def results_for(state):
     value = lambda item: bw.Result(port, value=item, generation=generation)                                      # noqa: E731
     if port == bw.PORT_REREAD:
         out += [value(item) for item in WORLDS] + [failure(code="STORE_CORRUPT")]
-    elif port == bw.PORT_KEY:
-        out += [value(bw.KeyResult(kind)) for kind in (*bw.KEY_KINDS, "bogus")] + [failure(code="X")]
     elif port == bw.PORT_LOGIN:
         out += [value(bw.LoginResult("ok"))] + [value(bw.LoginResult("failed", reason)) for reason in (*bw.LOGIN_REASONS, "bogus")] + [value(bw.LoginResult("weird")), failure(code="KEY_AUTH_FAILED"), failure(reason="denied"),
                                                                                                                                       failure(code="NETWORK_TIMEOUT")]
@@ -434,7 +430,6 @@ class ReachabilityTest(unittest.TestCase):
     def test_every_failure_label_branch_and_special_shape_was_reached(self):
         _bad, stats, _count, _truncated = explored()
         expected = {"reread", "list:failed", "save:taken", "address:ip", "address:wrong_kind", "address:empty"}
-        expected |= {"key:" + kind for kind in bw.KEY_KINDS if kind not in ("ok", "cancelled")} | {"key:store_failed"}
         expected |= {"login:" + reason for reason in bw.LOGIN_REASONS}
         expected |= {"save:" + kind for kind in bw.SAVE_FAILURES}
         expected |= {"check:" + kind for kind in bw.CHECK_FAILURES}
@@ -547,7 +542,6 @@ class Walker:
         port = rng.choice(bw.PORTS)
         slot = state.slot or KO
         pool = {bw.PORT_REREAD: [fake.FakeFailure(code="STORE_CORRUPT"), None, "oops"],
-                bw.PORT_KEY: [bw.KeyResult(kind) for kind in bw.KEY_KINDS] + [fake.FakeFailure(), bw.KeyResult("bogus")],
                 bw.PORT_LOGIN: [bw.LoginResult("failed", reason) for reason in bw.LOGIN_REASONS] + [fake.FakeFailure(code="KEY_AUTH_FAILED"), RuntimeError("boom"), None],
                 bw.PORT_BLOGS: [BlogList(slot, ()), BlogList(slot, (BlogChoice(ONE, "예시 블로그", "example-one.blogspot.com"), BlogChoice(TWO, "둘째", "example-one.blogspot.com"))), fake.FakeFailure(code="BLOGGER_AUTH_EXPIRED"),
                                 fake.FakeFailure(), None, BlogList("other_slot", ())],
@@ -682,12 +676,16 @@ def setup_step(step):
     provider = fake.FakeWizardProvider()
     runner = fake.ManualRunner()
     wizard = fake.make_wizard(provider, runner)
-    path = {"kind": [], "key": [(bw.PRESS_CHOOSE_KIND, "blogger")], "login": [(bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "k.json")],
-            "address": [(bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "k.json"), bw.PRESS_LOGIN],
-            "fill": [(bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "k.json"), bw.PRESS_LOGIN, (bw.PRESS_SUBMIT_ADDRESS, fake.SAMPLE_ADDRESS)],
-            "save": [(bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "k.json"), bw.PRESS_LOGIN, (bw.PRESS_SUBMIT_ADDRESS, fake.SAMPLE_ADDRESS), bw.PRESS_REGISTER],
-            "done": [(bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "k.json"), bw.PRESS_LOGIN, (bw.PRESS_SUBMIT_ADDRESS, fake.SAMPLE_ADDRESS), bw.PRESS_REGISTER, bw.PRESS_CONFIRM_BLOG]}[step]
-    fake.play(wizard, *path)
+    path = {"kind": [], "key": [(bw.PRESS_CHOOSE_KIND, "blogger")], "login": [(bw.PRESS_CHOOSE_KIND, "blogger"), bw.PRESS_MAKE_KEY_CARD],
+            "address": [(bw.PRESS_CHOOSE_KIND, "blogger"), bw.PRESS_MAKE_KEY_CARD, bw.PRESS_LOGIN],
+            "fill": [(bw.PRESS_CHOOSE_KIND, "blogger"), bw.PRESS_MAKE_KEY_CARD, bw.PRESS_LOGIN, (bw.PRESS_SUBMIT_ADDRESS, fake.SAMPLE_ADDRESS)],
+            "save": [(bw.PRESS_CHOOSE_KIND, "blogger"), bw.PRESS_MAKE_KEY_CARD, bw.PRESS_LOGIN, (bw.PRESS_SUBMIT_ADDRESS, fake.SAMPLE_ADDRESS), bw.PRESS_REGISTER],
+            "done": [(bw.PRESS_CHOOSE_KIND, "blogger"), bw.PRESS_MAKE_KEY_CARD, bw.PRESS_LOGIN, (bw.PRESS_SUBMIT_ADDRESS, fake.SAMPLE_ADDRESS), bw.PRESS_REGISTER, bw.PRESS_CONFIRM_BLOG]}[step]
+    for item in path:
+        fake.play(wizard, item)
+        if item == bw.PRESS_MAKE_KEY_CARD:                                                    # 카드 입력 창에서 저장한 것으로 친다
+            provider.keys.add(wizard.state.slot)
+            fake.play(wizard, bw.PRESS_REREAD)
     assert wizard.step == step, (step, wizard.step)
     return wizard, provider, runner
 
@@ -750,7 +748,9 @@ class ProbableBehaviorTest(unittest.TestCase):
         self.assertEqual(wizard.view()["fields"]["name"]["text"], "내가 쓴 이름")
         fake.play(wizard, bw.PRESS_REGISTER, bw.PRESS_CONFIRM_BLOG, bw.PRESS_ADD_ANOTHER, (bw.PRESS_CHOOSE_KIND, "blogger"))
         self.assertEqual(provider.names[KO], "내가 쓴 이름")
-        fake.play(wizard, (bw.PRESS_PICK_KEY_FILE, "k2.json"), bw.PRESS_LOGIN, (bw.PRESS_SUBMIT_ADDRESS, fake.SAMPLE_ADDRESS))
+        fake.play(wizard, bw.PRESS_MAKE_KEY_CARD)
+        provider.keys.add(EN)                                                                 # 카드 입력 창에서 저장한 것으로 친다
+        fake.play(wizard, bw.PRESS_REREAD, bw.PRESS_LOGIN, (bw.PRESS_SUBMIT_ADDRESS, fake.SAMPLE_ADDRESS))
         register = next(item for item in wizard.view()["actions"] if item["id"] == "register")
         self.assertEqual((register["enabled"], register["why"]), (False, T["blogwiz_fill_dup"]))
 
@@ -786,7 +786,7 @@ class ProbableBehaviorTest(unittest.TestCase):
 
     def test_each_failure_of_each_port_can_be_recovered_with_the_buttons_the_screen_shows(self):
         """화면이 보여 주는 단추만 눌러서 실패에서 빠져나와 끝까지 갈 수 있다(막다른 길이 없다)."""
-        scripted = (("reread_state", fake.FakeFailure(code="STORE_CORRUPT")), ("register_key", bw.KeyResult("web_app")), ("login", bw.LoginResult("failed", "denied")), ("list_blogs", fake.FakeFailure()),
+        scripted = (("reread_state", fake.FakeFailure(code="STORE_CORRUPT")), ("login", bw.LoginResult("failed", "denied")), ("list_blogs", fake.FakeFailure()),
                     ("save_blog", fake.FakeFailure(code="DISK_FULL", kind="disk")), ("check_blog", fake.FakeFailure(code="NETWORK_OFFLINE")))
         for port, outcome in scripted:
             with self.subTest(port=port):
@@ -803,6 +803,9 @@ class ProbableBehaviorTest(unittest.TestCase):
                     if pick is None:
                         break
                     wizard.send(pick["id"], sample_value(pick))
+                    if pick["id"] == bw.PRESS_MAKE_KEY_CARD:                                  # 카드 입력 창에서 저장하고 돌아온 것으로 친다
+                        provider.keys.add(wizard.state.slot)
+                        wizard.send(bw.PRESS_REREAD)
                 self.assertEqual(wizard.step, "done", (port, short(wizard.state)))
 
     def test_leaving_at_any_step_sets_the_exit_and_a_second_leave_changes_nothing(self):

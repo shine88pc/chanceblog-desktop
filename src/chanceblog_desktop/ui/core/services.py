@@ -302,6 +302,7 @@ class EntryInfo:
     last_ok: str = ""                 # 마지막 성공 시각(UTC `YYYY-MM-DDTHH:MM:SSZ`) — 없으면 ''
     check: str = ""                   # 마지막 확인 결과: '' · ok · auth_failed · error (오류 '코드'가 아니라 문구표로만 말한다)
     order: int = 0                    # 사용 우선순위(용도 안에서 1부터) — 0 이면 모른다
+    created: str = ""                 # 등록 시각(UTC `YYYY-MM-DDTHH:MM:SSZ`, 서비스 항목의 `created_at` 그대로) — 모르면 ''(API 카드가 '등록 시각' 으로 보인다. 키 값에서 만든 값이 아니다)
 
 
 @dataclass(frozen=True)
@@ -437,7 +438,7 @@ def sample_connections(scenario="normal"):
         providers = tuple(ProviderInfo(*row) for row in _PROVIDER_TABLE.get(key, ())) if takes_keys else ()
         fields = tuple(FieldInfo(*row) for row in _FIELD_TABLE.get(key, ())) if takes_keys else ()
         blocked = "terms" if key in TERMS_PENDING else ""
-        numbered = tuple(replace(item, ref=f"sample-{key}-{number}", provider=providers[0].key if providers else "", order=number) for number, item in enumerate(entries, start=1))      # 예시 항목도 행동의 대상이 되도록 번호·제공자·순서를 단다(키 값은 없다)
+        numbered = tuple(replace(item, ref=f"sample-{key}-{number}", provider=providers[0].key if providers else "", order=number, created=item.created or "2026-11-07T05:20:00Z") for number, item in enumerate(entries, start=1))      # 예시 항목도 행동의 대상이 되도록 번호·제공자·순서·예시 등록 시각을 단다(키 값은 없다)
         purposes.append(PurposeInfo(key, label, implemented, takes_keys, max_entries, rotation, False, status if takes_keys else "", numbered, usage, key in ON_DEMAND, providers, fields,
                                     bool(implemented and takes_keys and not blocked), blocked))
     return tuple(purposes)

@@ -405,7 +405,7 @@ class AccessibilityTest(Base):
         window = self.make()
         self.open_all(window)
         frames = [w for w in window.screen_widget.findChildren(QFrame) if w.property("card") in ("true", "plain", "quiet") and w.accessibleName()]
-        self.assertEqual(len(frames), 6)
+        self.assertEqual(len(frames), 11)                                       # 의도적 갱신(확인 079 ①): 용도 카드 6 + API 카드 5(예시 키 다섯 장)
         self.assertIn("NAVER API HUB 검색어 트렌드, 준비 중, 연결 확인 필요, 예시 데이터", [w.accessibleName() for w in frames])
         self.assertIn("GitHub 저장소, 키 없음, 예시 데이터", [w.accessibleName() for w in frames])
 
@@ -899,7 +899,7 @@ class ReadOnlyAndSecretsTest(Base):
         window = self.make(Static(data))
         self.open_all(window)
         names = [w.text() for w in window.screen_widget.findChildren(UI.ElidedLabel)]
-        self.assertEqual(names, ["<b>굵게</b>"])
+        self.assertEqual(names, ["<b>굵게</b>", "<b>굵게</b>"])               # 의도적 갱신(확인 079 ①): 용도 카드와 API 카드 둘 다 평문으로 보인다
 
 
 class ThemeTest(Base):

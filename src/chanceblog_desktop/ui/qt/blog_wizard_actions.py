@@ -2,7 +2,7 @@
 
 단계 규칙은 전부 상태 기계(`ui/core/blog_wizard.py`)와 컨트롤러(`blog_wizard_ctl.BlogWizard`)에 있고 여기에는 없다. 이 묶음은:
   · `블로그 추가` 카드가 단계 판을 열고, 메뉴에 다시 들어오면 첫 단계부터(`restart`) 시작한다.
-  · 행동의 `needs` 를 채운다 — `file` 은 기존 파일 고르기(`key_file_path`), `open_url` 은 기존 브라우저 열기 이음(`blogger_opener`, 화면 스레드로 넘기고 `guarded_open` 을 지난다), `text` 는 주소 칸의 글이다.
+  · 행동의 `needs` 를 채운다 — `api_card` 는 같은 API 카드 입력 창을 단계 안에서 여는 일(`api_card_make_from_wizard`), `open_url` 은 기존 브라우저 열기 이음(`blogger_opener`, 화면 스레드로 넘기고 `guarded_open` 을 지난다), `text` 는 주소 칸의 글이다. 키 단계는 카드 고르기만 한다(확인 079 ①).
   · 작업 스레드의 결과 알림을 Qt 신호로 화면 스레드에 받아 판을 그 자리에서 갱신하거나(칸 편집 중 커서 유지) 다시 그린다. `exit`(write·blogs)가 오면 그 화면으로 옮긴다.
   · 저장 안 한 입력이 사라지는 이동(다른 메뉴·카드 고르기·기존 방식·앱 닫기)은 확인창을 먼저 보이고, 저장 중이면 옮기지 않는다 — 기존 닫기 확인 차례와 겹치지 않게 이어 붙인다.
 기존 종류 고르기·블로그 폼은 fallback 으로 그대로 있고 단계 판의 `기존 방식으로 추가하기` 로 닿는다. 이 파일은 어댑터를 가져오지 않고 네트워크·파일 도구도 없다.
@@ -14,7 +14,7 @@ from PySide6.QtCore import QObject, Signal
 from ..core.blog_wizard_ctl import BlogWizard
 from ..core.text import T
 
-WRITE_PRESSES = ("pick_key_file", "login", "submit_address", "register", "confirm_blog", "retry", "other_account")
+WRITE_PRESSES = ("make_key_card", "login", "submit_address", "register", "confirm_blog", "retry", "other_account")
 
 
 class _WizardBridge(QObject):
@@ -138,11 +138,9 @@ class BlogWizardActionsMixin:
             self._notify_restoring()
             return
         needs = action.get("needs") or ""
-        if needs == "file":
-            path = self.key_file_path()
-            if not path:
-                return                                                       # 고르지 않았다 — 단계는 그대로다
-            self.blog_wizard.send(name, path)
+        if needs == "api_card":
+            self.blog_wizard.send(name)                                      # 단계에 '카드 입력 창을 열었다' 고만 알린다(값은 지나가지 않는다)
+            self.api_card_make_from_wizard(self.blog_wizard.state.slot)
         elif needs == "open_url":
             self.blog_wizard.send(name, lambda url: self.blogger_opener.open(url))
         elif needs == "text":

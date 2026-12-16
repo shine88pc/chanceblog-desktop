@@ -174,11 +174,12 @@ class BlogScreensPinTest(PinCheck, BlogsBase):
 
     def test_blog_wizard_fill_step(self):
         window = self.make()
+        window.state.blog_wizard_provider.keys.add("blogger_en")               # 고를 수 있는 API 카드가 있는 모습
         window.blog_wizard_open_flow()
         panel = self._wizard_to(window, "kind")
         panel.action_buttons["blogwiz:act:choose_kind:blogger"].click()
         panel = self._wizard_to(window, "key")
-        panel.action_buttons["blogwiz:act:pick_key_file"].click()
+        panel.action_buttons["blogwiz:act:choose_key_card:blogger_en"].click()
         panel = self._wizard_to(window, "login")
         panel.action_buttons["blogwiz:act:login"].click()
         panel = self._wizard_to(window, "address")
