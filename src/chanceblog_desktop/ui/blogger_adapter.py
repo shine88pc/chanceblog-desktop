@@ -1,7 +1,7 @@
 """설정의 Blogger 연결 구역과 글 상세의 'Blogger 초안' 카드(UI1C-BLOGGER, 결정 D-935에서 D-940)의 실제 공급자 — 서비스를 화면이 아는 모양(`ui/core/blogger.py`)으로 맞추는 얇은 어댑터다.
 **화면 층이 Blogger 서비스를 부르는 곳은 이 파일 한 곳뿐**이고(글 흐름 어댑터 `posts_adapter.py` 는 한 줄도 바꾸지 않았다 — 그 파일의 규칙이 접속·스위치·`capabilities` 를 가져오지 않는다고 못박는다) 부르는 서비스 함수는 정확히 열하나다:
   · 읽기 셋 — `projects.show_project`(읽기 전용 컨텍스트)·`blogger_review.read_review`(저장된 요약 — 접속·쓰기 없음)·`blogger_flow.status`(보관소의 칸 이름만 본다 — 값을 꺼내지 않고 접속하지 않는다)
-  · 읽기 하나 더 — `blogger_blogs.list_blogs`(내 블로그 가져오기, INPUTS-2 B: 로그인한 계정의 블로그 이름·번호를 구글에 한 번 물어 목록으로 — 읽기 전용이고 스위치가 꺼졌거나 로그인 전이면 서비스 관문이 접속 없이 멈춘다)
+  · 읽기 하나 더 — `blogger_blogs.list_blogs`(내 블로그 가져오기, INPUTS-2 B: 로그인한 계정의 블로그 이름·번호·공개 주소 호스트를 구글에 한 번 물어 목록으로 — 읽기 전용이고 스위치가 꺼졌거나 로그인 전이면 서비스 관문이 접속 없이 멈춘다)
   · 쓰기 여섯 — `blogger_flow.login`·`check`·`disconnect`·`save_draft` 와 `blogger_review.request_review`·`grant_approval`·`revoke_approval`(셋 모두 글 저장소 한 곳에만 쓰고 접속하지 않는다).
 (`preview_blogger` 는 부르지 않는다 — 검토 결과가 같은 요약을 돌려준다, DQ-25.) 읽기 넷과 쓰기 일곱을 합쳐 정확히 열하나다 — 시험이 소스를 훑어 이 목록과 같음을 못박는다.
 서비스 모듈은 **함수 안에서만** 가져온다(`_flow`·`_review`·`_project` 한 곳씩) — `blogger_flow` 가 맨 위에서 `net.loopback`(→ `socket`)을 가져오므로 앱을 시작할 때 접속 부품이 불리지 않게 한다. 이 모듈은 스위치(`capabilities`)도 비밀(`keystore`·`connections`·`SecretFields`)도 가져오지 않는다 —
@@ -17,6 +17,7 @@ from __future__ import annotations
 import time
 
 from ..errors import AppError
+from ..safe_host import AddressError, parse as parse_host
 from ..service.context import make_context
 from .adapters import is_folder
 from .core import blogger_rules as br
@@ -104,6 +105,17 @@ def _review(action, ctx, *args, **kwargs):
 def _project(ctx, project_id):
     from ..service import projects
     return projects.show_project(ctx, project_id)
+
+
+def _host_or_none(value):
+    """서비스가 준 호스트 한 칸을 다시 본다 — 맨 호스트 모양이 아니면 None(원래 주소·자격증명이 화면 모양에 실리지 않게)."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = parse_host(value)
+    except AddressError:
+        return None
+    return parsed.host if parsed.host == value and parsed.notices == ("scheme_added",) else None
 
 
 def _blogs(ctx, slot):
@@ -214,7 +226,7 @@ class ServiceBloggerProvider(BloggerProvider):
         return BloggerOutcome("checked", request.slot, state=self._read_slot(ctx, request.slot), blog=blog)
 
     def list_blogs(self, request, progress, cancelled):
-        """내 블로그 가져오기 — 로그인한 계정의 블로그 이름·번호를 구글에 한 번 묻는 **읽기 전용** 호출이다(아무것도 쓰지 않고 연결 상태도 바꾸지 않는다). 슬롯이 맞지 않으면 서비스를 부르지 않는다.
+        """내 블로그 가져오기 — 로그인한 계정의 블로그 이름·번호·공개 주소 호스트를 구글에 한 번 묻는 **읽기 전용** 호출이다(아무것도 쓰지 않고 연결 상태도 바꾸지 않는다). 슬롯이 맞지 않으면 서비스를 부르지 않는다.
         스위치가 꺼졌거나 로그인 전이면 서비스 관문이 접속 없이 멈춘다(어댑터는 오류 코드만 본다). 실패 문장은 목록을 읽는 일에 맞는 쉬운 말뿐이고 서버가 보낸 글은 없다."""
         if request.slot not in SLOTS:
             raise BloggerFailure(T["bg_fail_other"], code="CONTENT_INVALID", kind="internal")
@@ -227,7 +239,7 @@ class ServiceBloggerProvider(BloggerProvider):
             raise failure_of(error, action="import") from None
         if cancelled():
             raise JobCancelled()
-        return BlogList(request.slot, tuple(BlogChoice(str(item.blog_id), str(item.name)) for item in result.blogs), bool(result.more))
+        return BlogList(request.slot, tuple(BlogChoice(str(item.blog_id), str(item.name), _host_or_none(item.host)) for item in result.blogs), bool(result.more))
 
     def disconnect(self, request, progress, cancelled):
         """연결 끊기 — 확인(`confirmed`)이 없으면 서비스를 부르지 않는다. 이 PC 의 값만 지우기는 `this_pc_only` 와 `understood` 가 **둘 다** 참일 때만 그대로 넘긴다(서비스도 둘을 요구한다)."""

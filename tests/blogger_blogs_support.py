@@ -22,7 +22,7 @@ KIND = "blogger#blogList"
 
 
 def blog_item(blog_id, name, **extra):
-    """구글 문서의 `blogger#blog` 항목 모양 — 앱이 읽는 것은 번호·이름뿐이고 나머지(`url`·`description`·`posts` …)는 읽지도 않는다. `extra` 로 칸을 더하거나 덮어쓴다."""
+    """구글 문서의 `blogger#blog` 항목 모양 — 앱이 읽는 것은 번호·이름과 `url` 의 호스트뿐이고 나머지(`description`·`posts` …)는 읽지도 않는다. `extra` 로 칸을 더하거나 덮어쓴다."""
     item = {"kind": "blogger#blog", "id": blog_id, "name": name, "description": "CANARY_DESCRIPTION <i>x</i>", "published": "2026-01-01T00:00:00-08:00", "updated": "2026-11-01T00:00:00-08:00",
             "url": f"https://blog-{blog_id}.example.test/", "selfLink": f"https://www.googleapis.com/blogger/v3/blogs/{blog_id}", "posts": {"totalItems": 3, "selfLink": "https://x.example.test/p"},
             "pages": {"totalItems": 0}, "locale": {"language": "ko", "country": "KR", "variant": ""}}

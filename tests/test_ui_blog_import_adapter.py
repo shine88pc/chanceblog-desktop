@@ -62,7 +62,7 @@ class SuccessTest(AdapterCase):
         self.login()
         self.google.requests.clear()
         found = self.listed()
-        self.assertEqual(found, blogger.BlogList(EN, tuple(blogger.BlogChoice(item["blog_id"], item["name"]) for item in EXPECTED["blogs"]), False))
+        self.assertEqual(found, blogger.BlogList(EN, tuple(blogger.BlogChoice(item["blog_id"], item["name"], item["host"]) for item in EXPECTED["blogs"]), False))
         self.assertEqual(self.google.summaries(), [LIST_GET], "구글에는 읽기 하나뿐이다")
         self.assertNotIn(BLOG_NAMES[0], repr(found), "이름은 `repr` 에 나오지 않는다(구글이 보낸 글)")
         self.assertClean()
@@ -191,10 +191,18 @@ class GuardTest(AdapterCase):
         self.assertEqual(blogger.ListBlogsRequest.__dataclass_fields__.keys(), {"slot"}, "요청은 슬롯 하나뿐이다 — 확인 표식도 값도 없다")
 
     def test_the_numbers_and_names_come_through_as_text(self):
-        result = types.SimpleNamespace(blogs=(types.SimpleNamespace(blog_id=123, name=456),), more=1)
+        result = types.SimpleNamespace(blogs=(types.SimpleNamespace(blog_id=123, name=456, host=None),), more=1)
         with mock.patch.object(blogger_adapter, "_blogs", return_value=result):
             found = self.listed(EN)
         self.assertEqual(found, blogger.BlogList(EN, (blogger.BlogChoice("123", "456"),), True))
+
+    def test_a_host_that_is_not_a_bare_host_becomes_none(self):
+        # 경계 재검증(UXREG-A 독립 검증 권고): 맨 호스트 모양이 아니면 화면 모양에 실리지 않는다
+        for host in (123, "https://user:pw@example-one.blogspot.com/path?x=1", "EXAMPLE-ONE.BLOGSPOT.COM", "example-one.blogspot.com/path"):
+            result = types.SimpleNamespace(blogs=(types.SimpleNamespace(blog_id="1", name="x", host=host),), more=False)
+            with mock.patch.object(blogger_adapter, "_blogs", return_value=result):
+                found = self.listed(EN)
+            self.assertIsNone(found.blogs[0].url, host)
 
 
 class FakeMatchesRealTest(AdapterCase):
@@ -216,7 +224,9 @@ class FakeMatchesRealTest(AdapterCase):
             for item in found.blogs:
                 self.assertIsInstance(item, blogger.BlogChoice)
                 self.assertTrue(isinstance(item.blog_id, str) and item.blog_id.isdigit() and isinstance(item.name, str) and item.name)
-        self.assertEqual([field.name for field in dataclasses.fields(blogger.BlogChoice)], ["blog_id", "name"])
+                self.assertTrue(item.url is None or (isinstance(item.url, str) and item.url == item.url.lower() and "/" not in item.url and ":" not in item.url))      # `url` 은 정규화한 호스트 글 또는 None
+        # 의도적 갱신(UXREG-A 2-2, D-1153): `BlogChoice` 에 `url`(정규화한 호스트 글 또는 None)이 더해졌다 — 블로그 추가 단계가 '붙여 넣은 주소와 같은 블로그' 를 찾는 데만 쓰고, 이름·번호 칸과 가져오기 흐름은 그대로다.
+        self.assertEqual([field.name for field in dataclasses.fields(blogger.BlogChoice)], ["blog_id", "name", "url"])
 
     def test_the_fake_never_offers_a_list_to_a_slot_that_has_not_logged_in(self):
         fake = blogger_fake.FakeBloggerProvider(logged_in=(KO,), entries=(KO,))

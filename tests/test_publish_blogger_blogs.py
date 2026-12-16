@@ -5,7 +5,7 @@
   1) 요청은 질의·본문이 없는 `GET` 하나(Bearer 하나)이고, 접속 틀의 표에 없는 가까운 길(질의·뒤 빗금·다른 방법·다른 호스트)은 접속하기 전에 거절된다 — 표의 새 길은 정확히 하나다.
   2) 스위치가 꺼져 있으면 관문이 먼저 막아 접속·토큰 사용이 0건이다(첫 문장이 관문, 읽기는 로그인 스위치 하나면 열린다).
   3) 응답은 외부 데이터다 — 모양이 하나라도 틀리면 **목록 전체를 거절**한다(번호는 숫자 25자 이하·이름은 태그·제어 문자를 지운 비어 있지 않은 글·같은 번호가 둘이 아니다·`kind` 가 있으면 `blogger#blogList`).
-  4) 화면에 보이는 이름은 80자·블로그는 50개까지(더 있으면 `more`)이고 앱이 쓰지 않는 필드는 읽지도 받아 두지도 않는다.
+  4) 화면에 보이는 이름은 80자·블로그는 50개까지(더 있으면 `more`)이고 앱이 쓰지 않는 필드는 읽지도 받아 두지도 않는다 — `url` 은 정규화한 호스트 한 칸만 남고 못 읽으면 그 항목만 호스트 없음이다(UXREG-A, D-1153).
   5) 오류는 카탈로그의 코드로 갈리고 서버의 오류 문장·토큰은 어디에도 없다 — 오류의 연쇄(`__cause__`·`__context__`·메모·속성, `from None` 으로 가린 것까지)에도 토큰·서버 글이 없고 앞선 오류가 달리지 않는다(A-fix3).
 """
 import ast
@@ -104,7 +104,7 @@ class RequestTest(World):
         self.assertEqual((request.method, request.host, request.path, request.query_pairs, request.body), ("GET", "www.googleapis.com", "/blogger/v3/users/self/blogs", [], b""))
         self.assertEqual(request.target, "/blogger/v3/users/self/blogs", "주소에 질의도 토큰도 없다")
         self.assertIs(self.google.shape_of(request), bgs.LIST_SHAPE, "시험 도구가 독립으로 적은 일곱째 모양과 같다")
-        self.assertEqual(found, blogs.BlogList((blogs.MyBlog(bs.BLOG_EN, "영문 블로그"), blogs.MyBlog(bs.BLOG_KO, "한글 블로그")), False))
+        self.assertEqual(found, blogs.BlogList((blogs.MyBlog(bs.BLOG_EN, "영문 블로그", "english.example.test"), blogs.MyBlog(bs.BLOG_KO, "한글 블로그", "korean.example.test")), False))
 
     def test_the_request_bytes_are_the_fixed_shape_with_the_token_only_in_the_authorization_header(self):
         blogs.list_my_blogs(self.client, self.token)
@@ -176,8 +176,8 @@ class RequestWithEverySwitchOnTest(World):
 class ResponseTest(World):
     def test_the_shape_google_documents_is_read_and_the_kind_is_optional(self):
         found = self.one(bgs.blog_item("1", "첫째"), bgs.blog_item("22", "둘째 블로그"))
-        self.assertEqual(found, blogs.BlogList((blogs.MyBlog("1", "첫째"), blogs.MyBlog("22", "둘째 블로그")), False))
-        self.assertEqual(self.one(bgs.blog_item("5", "x"), kind=None).blogs, (blogs.MyBlog("5", "x"),), "kind 는 있을 때만 본다")
+        self.assertEqual(found, blogs.BlogList((blogs.MyBlog("1", "첫째", "blog-1.example.test"), blogs.MyBlog("22", "둘째 블로그", "blog-22.example.test")), False))
+        self.assertEqual(self.one(bgs.blog_item("5", "x"), kind=None).blogs, (blogs.MyBlog("5", "x", "blog-5.example.test"),), "kind 는 있을 때만 본다")
         self.assertIsInstance(found.blogs, tuple)
         with self.assertRaises(dataclasses.FrozenInstanceError):
             found.more = True
@@ -216,7 +216,7 @@ class ResponseTest(World):
         odd = bgs.blog_item("7", "일곱", url=5, selfLink=["x"], posts="not an object", pages=None, description={"a": 1}, locale=7, published=12, updated=[], kind=9, extra={"deep": [1, 2, 3]})
         found = self.one(odd)
         self.assertEqual(found.blogs, (blogs.MyBlog("7", "일곱"),))
-        self.assertEqual([field.name for field in dataclasses.fields(blogs.MyBlog)], ["blog_id", "name"], "주소·설명 같은 것은 받아 두지도 않는다")
+        self.assertEqual([field.name for field in dataclasses.fields(blogs.MyBlog)], ["blog_id", "name", "host"], "호스트 한 칸 말고 주소·설명 같은 것은 받아 두지도 않는다(UXREG-A, D-1153)")
         self.assertEqual([field.name for field in dataclasses.fields(blogs.BlogList)], ["blogs", "more"])
 
     def test_names_are_plain_one_line_text(self):
@@ -251,7 +251,7 @@ class ResponseTest(World):
         """경계의 받는 쪽(A-fix2, 시험 Q 검증자 Q42b) — 거절하는 쪽(26자리·501자)만 있으면 한도를 한 칸 줄여도 시험이 모른다."""
         for number in ("1", "9" * 24, "9" * 25, "1234567890123456789012345"):
             with self.subTest(number=number):
-                self.assertEqual(self.one(bgs.blog_item(number, "x")).blogs, (blogs.MyBlog(number, "x"),))
+                self.assertEqual(self.one(bgs.blog_item(number, "x")).blogs, (blogs.MyBlog(number, "x", f"blog-{number}.example.test"),))
         found = self.one(bgs.blog_item("1", "가" * 500)).blogs[0].name
         self.assertEqual((len(found), found[-1]), (80, "…"), "500자 이름은 받는다(화면에는 80자까지)")
 
@@ -534,6 +534,40 @@ class GateTest(World):
 
 
 # ---- 소스 ----------------------------------------------------------------------------------------------------------------------------------
+class UrlHostTest(World):
+    """응답 `url` 한 칸의 표(UXREG-A WIP4, 결정 D-1153) — 정규화한 호스트만 남고, 못 읽으면 그 항목만 호스트 없음이며 목록은 산다.
+    원래 주소·길·질의·사용자 정보는 결과·`repr` 어디에도 없다."""
+
+    def test_the_url_table(self):
+        cases = (
+            ("https://example-one.blogspot.com/", "example-one.blogspot.com"),
+            ("https://www.example.org/some/post?x=1#y", "www.example.org"),
+            ("http://example-one.blogspot.kr/", "example-one.blogspot.kr"),
+            ("https://EXAMPLE-ONE.BLOGSPOT.COM./", "example-one.blogspot.com"),
+            ("https://example-one.blogspot.com:443/", "example-one.blogspot.com"),
+            (None, None), (5, None), ("", None), ("example-one.blogspot.com", None),
+            ("https://user:pw@example-one.blogspot.com/", None), ("https://example-one.blogspot.com:8080/", None),
+            ("http://127.0.0.1/", None), ("https://printer.local/", None), ("https://한글.blogspot.com/", None),
+            ("https://a.blogspot.com.evil.example/", None), (" https://example-one.blogspot.com/", None),
+        )
+        for url, want in cases:
+            with self.subTest(url=repr(url)[:60]):
+                item = bgs.blog_item("7", "일곱", url=url)
+                found = self.one(item)
+                self.assertEqual(found.blogs[0].host, want)
+                self.assertNotIn("example-one.blogspot.com/", repr(found), "원래 주소 글은 남지 않는다")
+
+    def test_a_missing_url_field_is_only_a_missing_host(self):
+        item = bgs.blog_item("7", "일곱")
+        del item["url"]
+        self.assertEqual(self.one(item).blogs, (blogs.MyBlog("7", "일곱", None),))
+
+    def test_a_bad_core_field_still_refuses_the_whole_list_even_with_a_good_url(self):
+        good = bgs.blog_item("1", "첫째")
+        bad = bgs.blog_item("abc", "둘째", url="https://example-two.blogspot.com/")
+        self.refused(bs.Reply(200, bgs.blog_list(good, bad)))
+
+
 class DocsFactTest(unittest.TestCase):
     """문서의 사실이 소스와 같다(A-fix2, 안전 S 검증자 S43) — 보안 문서의 접속 표에 넷째 읽기 길이 정확히 한 줄 적혀 있고, 그 줄은 새 호스트·새 권한이 없다고 말한다."""
 
@@ -577,7 +611,7 @@ class SourceTest(unittest.TestCase):
 
     def test_the_module_only_reads_and_imports_nothing_that_connects_or_writes(self):
         imported = {(node.level, node.module) for node in ast.walk(self.TREE) if isinstance(node, ast.ImportFrom)} | {(0, alias.name) for node in ast.walk(self.TREE) if isinstance(node, ast.Import) for alias in node.names}
-        self.assertEqual(imported, {(0, "__future__"), (0, "dataclasses"), (2, None), (2, "net.endpoints"), (2, "net.errors"), (1, None)})
+        self.assertEqual(imported, {(0, "__future__"), (0, "dataclasses"), (2, None), (2, "net.endpoints"), (2, "net.errors"), (2, "safe_host"), (1, None)})  # 의도적 갱신(UXREG-A, D-1153): 호스트 정규화는 중립 부품 `safe_host` 한 벌을 쓴다
         banned = {"publish", "revert", "delete", "update", "patch", "unpublish", "remove", "put", "post", "insert", "write", "save", "create", "send", "set"}
         defined = {node.name.lower().strip("_") for node in ast.walk(self.TREE) if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
         self.assertEqual(defined & banned, set())

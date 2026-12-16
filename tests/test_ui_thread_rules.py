@@ -26,7 +26,7 @@ from chanceblog_desktop.ui.core import jobs, post_fake, posts, posts_view  # noq
 
 UI = ROOT / "src" / "chanceblog_desktop" / "ui"
 CORE, QT = UI / "core", UI / "qt"
-CONTROLLER_FILES = ("posts_view.py", "post_history_view.py", "pages_view.py", "blogger_view.py")                   # 갈래마다 자기 컨트롤러 파일을 덧붙인다(글 흐름의 두 파일이 선례다)
+CONTROLLER_FILES = ("posts_view.py", "post_history_view.py", "pages_view.py", "blogger_view.py", "blog_wizard_ctl.py")                   # 갈래마다 자기 컨트롤러 파일을 덧붙인다(글 흐름의 두 파일이 선례다)
 HAND_OFF = ("start", "_start")                                                # 일감을 작업 스레드에 넘기는 호출 이름
 ADAPTER_MODULE = re.compile(r"(^|\.)(\w+_adapter|adapters)$")
 LEGACY_QT_ADAPTER_IMPORTS = {("shell.py", "style_adapter")}                    # 예전부터 있던 하나 — 읽기뿐인 '문체 참고값' 어댑터(접속 없음)
