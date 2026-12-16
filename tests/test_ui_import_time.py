@@ -31,6 +31,13 @@ DEFAULT_MODULES = (
     "chanceblog_desktop.ui.core.blogger_view",
     "chanceblog_desktop.ui.core.blogger_fake",
     "chanceblog_desktop.ui.blogger_adapter",
+    "chanceblog_desktop.safe_host",                                           # UXREG-A: 블로그 추가 단계 — 주소 읽기(순수 문자열 규칙)·상태 기계(순수 규칙·컨트롤러·가짜·문구)
+    "chanceblog_desktop.ui.core.blog_address",
+    "chanceblog_desktop.ui.core.blog_address_text",
+    "chanceblog_desktop.ui.core.blog_wizard",
+    "chanceblog_desktop.ui.core.blog_wizard_ctl",
+    "chanceblog_desktop.ui.core.blog_wizard_fake",
+    "chanceblog_desktop.ui.core.blog_wizard_text",
 )
 WATCHED = ("ssl", "_ssl", "http.client", "chanceblog_desktop.net.client", "chanceblog_desktop.net.site", "chanceblog_desktop.net.loopback", "chanceblog_desktop.service.blogger_flow")
 

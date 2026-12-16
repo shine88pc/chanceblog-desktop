@@ -169,9 +169,11 @@ class BlogInfo:
 
 @dataclass(frozen=True)
 class BlogChoice:
-    """'내 블로그 가져오기' 가 찾은 블로그 하나 — 번호와 이름. 이름은 구글이 보낸 글이라 `repr` 에 나오지 않고 화면은 가린 뒤 줄여 글자로만 그린다."""
+    """'내 블로그 가져오기' 가 찾은 블로그 하나 — 번호와 이름(+ 덤으로 주소의 호스트). 이름은 구글이 보낸 글이라 `repr` 에 나오지 않고 화면은 가린 뒤 줄여 글자로만 그린다.
+    `url` 은 **정규화한 호스트 글 또는 None**(UXREG-A 2-2 — 구글이 보낸 원래 주소는 어디에도 없다. 없거나 못 읽는 항목은 None 이고 그래도 목록은 그대로다). 블로그 추가 단계가 '붙여 넣은 주소와 같은 블로그' 를 찾는 데만 쓴다."""
     blog_id: str
     name: str = field(default="", repr=False)
+    url: object = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
