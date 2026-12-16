@@ -25,7 +25,7 @@ from chanceblog_desktop.ui.core.blogger import ApproveRequest, CheckRequest, Lis
 from chanceblog_desktop.ui.core.blogger import DisconnectRequest as BloggerDisconnectRequest  # noqa: E402
 from chanceblog_desktop.ui.core.blogger import SaveRequest as SaveRequest_  # noqa: E402
 from chanceblog_desktop.ui.core.drafts import SaveRequest  # noqa: E402
-from chanceblog_desktop.ui.core.blog_wizard import KeyRequest, ReadStateRequest, SaveBlogRequest, WizardCheckRequest, WizardLoginRequest  # noqa: E402
+from chanceblog_desktop.ui.core.blog_wizard import ReadStateRequest, SaveBlogRequest, WizardCheckRequest, WizardLoginRequest  # noqa: E402
 from chanceblog_desktop.ui.core.pages import (AbandonRequest, ConnectRequest, DeployRequest, DisconnectRequest, LegacyCancelRequest, MergeCheckRequest, PlanRequest, PublishRequest)  # noqa: E402
 
 MISSING_DRAFT = "dd-" + "0" * 20
@@ -182,7 +182,6 @@ class EveryScreenActionTest(unittest.TestCase):
                 ("blogger.approve", lambda: blogger.approve(ApproveRequest("0" * 8, "blogger_en", 1, True), progress, cancelled)), ("blogger.revoke", lambda: blogger.revoke(RevokeRequest("0" * 8, "blogger_en"), progress, cancelled)),
                 ("blogger.save_draft", lambda: blogger.save_draft(SaveRequest_("0" * 8, "blogger_en", 1, True), progress, cancelled)),
                 ("blogwiz.reread_state", lambda: blogwiz.reread_state(ReadStateRequest("blogger", "blogger_en"), progress, cancelled)),
-                ("blogwiz.register_key", lambda: blogwiz.register_key(KeyRequest("blogger_en", str(Path(tmp) / "없는 키.json")), progress, cancelled)),
                 ("blogwiz.login", lambda: blogwiz.login(WizardLoginRequest("blogger_en", lambda url: True, True), progress, cancelled)),
                 ("blogwiz.list_blogs", lambda: blogwiz.list_blogs(ReadStateRequest("blogger", "blogger_en"), progress, cancelled)),
                 ("blogwiz.check_blog", lambda: blogwiz.check_blog(WizardCheckRequest("blogger_en", True), progress, cancelled)),
@@ -218,7 +217,7 @@ class EveryScreenActionTest(unittest.TestCase):
                     "backups.load_backups", "backups.create_backup", "backups.restore_backup", "backups.revert_interrupted",
                     "pages.load_connection", "pages.connect", "pages.disconnect", "pages.check_access", "pages.plan_publish", "pages.publish", "pages.merge_check", "pages.abandon", "pages.check_deploy", "pages.cancel_legacy",
                     "blogger.load_state", "blogger.load_post_state", "blogger.login", "blogger.check_blog", "blogger.list_blogs", "blogger.disconnect", "blogger.review", "blogger.approve", "blogger.revoke", "blogger.save_draft",
-                    "blogwiz.reread_state", "blogwiz.register_key", "blogwiz.login", "blogwiz.list_blogs", "blogwiz.check_blog", "blogwiz.save_blog"}
+                    "blogwiz.reread_state", "blogwiz.login", "blogwiz.list_blogs", "blogwiz.check_blog", "blogwiz.save_blog"}
         self.assertEqual(found, expected, "화면 어댑터의 공개 동작과 이 시험의 표가 달라졌다 — 새 동작을 표에 더한다")
 
 

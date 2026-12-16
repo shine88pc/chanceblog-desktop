@@ -1983,6 +1983,8 @@ FRAME_FILES = {
     "src/chanceblog_desktop/ui/core/open_state.py": "'열린 스위치' 카드가 스위치 상태를 읽어 보여 준다(읽기만 한다)",
     "src/chanceblog_desktop/ui/core/services.py": "키 연결 화면의 용도·제공자 표(키를 보관·표시하는 등록부)",
     "src/chanceblog_desktop/ui/core/text.py": "화면 글(용도 설명·열린 스위치 이름)",
+    "src/chanceblog_desktop/ui/core/api_cards.py": "API 카드 제공처 표의 용도 이름 한 줄(키 보관·표시만, AI 직접 호출은 켜지 않는다 — 결정 D-1158)",
+    "src/chanceblog_desktop/ui/core/api_card_text.py": "API 카드 화면 글의 제공처 이름표 키(표시만)",
     "packaging/pkgcommon.py": "릴리스 검사가 스위치 이름 열 개를 아는 목록(`GATE_CONSTANTS`)",
     "scripts/ui_capture.py": "화면 사진 찍기 스크립트의 가짜 키·가짜 사용량(화면에 보이는 모양)",
 }

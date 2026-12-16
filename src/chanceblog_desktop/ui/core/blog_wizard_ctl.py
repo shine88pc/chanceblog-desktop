@@ -73,6 +73,15 @@ class BlogWizard:
         self._publish()
         return "ok"
 
+    def withdraw_key_card_note(self):
+        """카드 입력 창을 열지 못했다(연결 읽기 실패·그 사이 단계 이동 등) — '입력 창을 열었어요' 안내만 거둔다. 다른 안내는 건드리지 않는다."""
+        with self._lock:
+            if self._closed or self._state.note != "key_card_open":
+                return False
+            self._state = bw.without_key_card_note(self._state)
+        self._publish()
+        return True
+
     def leave_check(self):
         """나가도 되나 → `LEAVE_RESULTS` 중 하나 — 쓰는 일이 도는 중이면 `saving`(나가지 못하게), 아직 저장하지 않았고 친 것이 있으면 `dirty`(사라진다고 한 번 확인), 아니면 빈 글."""
         with self._lock:
@@ -115,8 +124,6 @@ class BlogWizard:
         def work(progress, cancelled):                       # 작업 스레드에서 도는 일감 — 공급자는 여기서만 부른다
             if port == bw.PORT_REREAD:
                 return self.provider.reread_state(request, progress, cancelled)
-            if port == bw.PORT_KEY:
-                return self.provider.register_key(request, progress, cancelled)
             if port == bw.PORT_LOGIN:
                 return self.provider.login(request, progress, cancelled)
             if port == bw.PORT_BLOGS:

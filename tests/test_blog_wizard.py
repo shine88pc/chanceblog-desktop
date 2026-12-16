@@ -1,9 +1,9 @@
 """블로그 추가 단계 상태 기계(UXREG-A 2-3, 결정 D-1150 이후)의 시험 — 순수 규칙(`blog_wizard`)·컨트롤러(`blog_wizard_ctl`)·가짜(`blog_wizard_fake`)·글자표(`blog_wizard_text`)·뷰모델.
 
 지키는 것(번호는 설계 `uxreg/DESIGN.md` 3절·브리프 2-3 의 항목과 같다):
-  1) 표: 종류별 단계 목록·누름 이름 스물하나·포트 여섯이 공급자 메서드와 같다. 글자표의 모든 키가 쓰이고 쓰이는 키가 모두 있다.
+  1) 표: 종류별 단계 목록·누름 이름 스물둘·포트 다섯이 공급자 메서드와 같다. 글자표의 모든 키가 쓰이고 쓰이는 키가 모두 있다.
   2) 길: Blogger 일곱 단계·GitHub Pages·네이버 다섯 단계를 끝까지 — 포트 호출 순서(단계가 바뀔 때마다 상태를 다시 읽는다)·건너뜀·돌아가기·다시 하기·그대로 쓰기.
-  3) 실패 이유: 키 파일·로그인·주소·목록·저장·연결 확인의 이유마다 쉬운 문장과 다음 단추가 있다.
+  3) 실패 이유: 로그인·주소·목록·저장·연결 확인의 이유마다 쉬운 문장과 다음 단추가 있다. 키 단계는 API 카드 고르기만 하고 없으면 같은 카드 입력 창을 연다(확인 079 ①).
   4) 있을 법한 행동: 두 번 누르기·같은 메뉴 다시 누르기·뒤로 갔다 오기·이름 고쳤다 되돌리기·같은 블로그 두 번·화면을 닫았다 열기·세상이 중간에 바뀜(키 지움·로그인 풀림·자리 참).
   5) 컨트롤러: 일하는 중에는 받지 않고(포트는 한 번만 불린다)·취소·처음으로·나가기·낡은 결과 버리기·알림은 바뀔 때만·닫은 뒤에는 상태가 안 바뀜·진짜 스레드에서도 공급자는 작업 스레드에서만 불린다.
   6) 뷰모델: 어느 상태에서도 같은 칸·JSON 으로 직렬화 가능·사용자 글은 가린 뒤에 줄여 나감.
@@ -72,8 +72,16 @@ def step_states(wizard):
     return {item["id"]: item["state"] for item in wizard.view()["steps"]}
 
 
+def make_card(wizard):
+    """카드 입력 창에서 저장한 것으로 친다 — 만들기 누름 뒤 공급자에 카드가 생기고 다시 읽는다."""
+    fake.play(wizard, bw.PRESS_MAKE_KEY_CARD)
+    wizard.provider.keys.add(wizard.state.slot)
+    fake.play(wizard, bw.PRESS_REREAD)
+
+
 def to_login(wizard):
-    fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "key.json"))
+    fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"))
+    make_card(wizard)
 
 
 def to_address(wizard):
@@ -105,9 +113,9 @@ class TableTest(unittest.TestCase):
         self.assertEqual(len(bw.STEPS["naver"]), 5)
         self.assertTrue(set(bw.SKIPPABLE) <= set(bw.STEPS["blogger"]))
 
-    def test_the_twenty_one_press_names_are_distinct_and_each_has_a_handler_and_an_export(self):
-        self.assertEqual(len(bw.PRESSES), 21)
-        self.assertEqual(len(set(bw.PRESSES)), 21)
+    def test_the_twenty_two_press_names_are_distinct_and_each_has_a_handler_and_an_export(self):
+        self.assertEqual(len(bw.PRESSES), 22)
+        self.assertEqual(len(set(bw.PRESSES)), 22)
         self.assertEqual(set(bw.PRESS_HANDLERS), set(bw.PRESSES))
         constants = {value for name, value in vars(bw).items() if name.startswith("PRESS_") and isinstance(value, str)}
         self.assertEqual(constants, set(bw.PRESSES))
@@ -116,10 +124,10 @@ class TableTest(unittest.TestCase):
         for name in bw.__all__:
             self.assertTrue(hasattr(bw, name), name)
 
-    def test_the_six_ports_are_the_provider_methods_and_the_fake_has_them_all(self):
+    def test_the_five_ports_are_the_provider_methods_and_the_fake_has_them_all(self):
         methods = {name for name in vars(bw.WizardProvider) if not name.startswith("_") and callable(getattr(bw.WizardProvider, name))}
         self.assertEqual(methods, set(bw.PORTS))
-        self.assertEqual(len(bw.PORTS), 6)
+        self.assertEqual(len(bw.PORTS), 5)
         for name in bw.PORTS:
             self.assertIn(name, vars(fake.FakeWizardProvider), name)
         self.assertTrue(set(bw.LOCAL_PORTS) | set(bw.WRITE_PORTS) | set(bw.CANCELLABLE_PORTS) <= set(bw.PORTS))
@@ -131,9 +139,8 @@ class TableTest(unittest.TestCase):
             with self.assertRaises(NotImplementedError):
                 getattr(provider, name)(None, None, None)
 
-    def test_the_two_request_types_with_secrets_keep_them_out_of_repr(self):
+    def test_the_request_types_keep_values_out_of_repr(self):
         opener = object()
-        self.assertNotIn("secret-name.json", repr(bw.KeyRequest(KO, "secret-name.json")))
         self.assertNotIn(repr(opener), repr(bw.WizardLoginRequest(KO, opener)))
         self.assertNotIn("내 블로그 이름", repr(bw.SaveBlogRequest(KO, "내 블로그 이름", ONE, "1")))
         self.assertNotIn("값", repr(bw.Press("edit_name", "값")))
@@ -161,7 +168,7 @@ class TableTest(unittest.TestCase):
 class TextTableTest(unittest.TestCase):
     DYNAMIC = (("blogwiz_kind_{}", bw.KINDS), ("blogwiz_kind_{}_a11y", bw.KINDS), ("blogwiz_step_{}", (bw.STEP_KIND, bw.STEP_KEY, bw.STEP_LOGIN, bw.STEP_ADDRESS, bw.STEP_FILL, bw.STEP_SAVE, bw.STEP_DONE)),
                ("blogwiz_why_{}", ("kind", "key", "login", "address", "fill", "save_blogger", "check", "save", "done")), ("blogwiz_login_{}", bw.LOGIN_REASONS), ("blogwiz_save_{}", bw.SAVE_FAILURES),
-               ("blogwiz_check_{}", bw.CHECK_FAILURES), ("blogwiz_fill_{}", ("github", "naver")), ("blogwiz_working_{}", ("reread", "key", "login", "blogs", "save", "check")))
+               ("blogwiz_check_{}", bw.CHECK_FAILURES), ("blogwiz_fill_{}", ("github", "naver")), ("blogwiz_working_{}", ("reread", "login", "blogs", "save", "check")))
 
     def used_keys(self):
         """코드가 글자 그대로 쓰는 `blogwiz_` 열쇠(문자열 상수)·이름 조각(`blogwiz_kind_` + 종류 …)의 앞머리·이름 조각으로 만드는 열쇠들."""
@@ -191,7 +198,7 @@ class TextTableTest(unittest.TestCase):
         self.assertEqual(len(BLOG_WIZARD_T), len(set(BLOG_WIZARD_T)))
 
     def test_sentences_are_plain_korean_without_codes_promises_or_stray_slots(self):
-        slots = {"n", "total", "kind", "host", "name", "blog_id"}
+        slots = {"n", "total", "kind", "host", "name", "blog_id", "alias"}
         for key, value in BLOG_WIZARD_T.items():
             self.assertTrue(value.strip() and value == value.strip(), key)
             for word in FORBIDDEN:
@@ -270,59 +277,46 @@ class KindStepTest(unittest.TestCase):
 
 
 class KeyStepTest(unittest.TestCase):
-    def test_choosing_blogger_without_a_key_stops_at_the_key_step_with_the_file_button_first(self):
+    def test_choosing_blogger_without_a_card_stops_at_the_key_step_with_the_make_button_first(self):
         wizard, provider = inline()
         fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"))
         self.assertEqual(wizard.step, "key")
-        self.assertEqual(action_ids(wizard), ["pick_key_file", "back"])
-        pick = action(wizard, "pick_key_file")
-        self.assertEqual((pick["needs"], pick["style"], pick["text"]), ("file", "primary", T["blogwiz_act_pick_key_file"]))
+        self.assertEqual(action_ids(wizard), ["make_key_card", "back"])
+        make = action(wizard, "make_key_card")
+        self.assertEqual((make["needs"], make["style"], make["text"]), ("api_card", "primary", T["blogwiz_act_make_key_card"]))
         self.assertEqual(wizard.view()["headline"], T["blogwiz_why_key"])
         self.assertEqual(step_states(wizard), {"kind": "done", "key": "current", "login": "todo", "address": "todo", "fill": "todo", "save": "todo", "done": "todo"})
         self.assertEqual(provider.requests[-1][1], bw.ReadStateRequest("blogger", ""))
 
-    def test_the_file_press_needs_a_path_and_sends_it_only_to_the_port(self):
+    def test_making_a_card_only_opens_the_window_and_saving_moves_on_after_reread(self):
         wizard, provider = inline()
         fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"))
         before = list(provider.calls)
-        for value in ("", None, 5, b"x"):
-            self.assertEqual(wizard.send(bw.PRESS_PICK_KEY_FILE, value), "ignored", value)
-        self.assertEqual(provider.calls, before)
-        fake.play(wizard, (bw.PRESS_PICK_KEY_FILE, "C:/keys/secret-name.json"))
-        request = next(request for port, request in provider.requests if port == "register_key")
-        self.assertEqual((request.slot, request.path), (KO, "C:/keys/secret-name.json"))
-        self.assertNotIn("secret-name", json.dumps(wizard.view(), ensure_ascii=False))
-        self.assertNotIn("secret-name", repr(wizard.state))
-
-    def test_each_file_failure_has_its_own_sentence_and_keeps_the_way_to_try_again(self):
-        for kind in (name for name in bw.KEY_KINDS if name not in ("ok", "cancelled")):
-            with self.subTest(kind=kind):
-                wizard, provider = inline()
-                provider.script("register_key", bw.KeyResult(kind))
-                fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "key.json"))
-                self.assertEqual((wizard.step, wizard.state.failure), ("key", "key:" + kind))
-                self.assertEqual(notice_text(wizard), T.get("keyfile_" + kind, T["blogwiz_key_store_failed"]))
-                self.assertEqual(wizard.view()["notice"]["tone"], "error")
-                self.assertEqual(action_ids(wizard), ["pick_key_file", "back"])
-                self.assertNotIn(KO, provider.keys)
-
-    def test_a_cancelled_file_choice_changes_nothing_and_an_unknown_result_kind_reads_as_a_store_failure(self):
-        wizard, provider = inline()
-        provider.script("register_key", bw.KeyResult("cancelled"), bw.KeyResult("bogus"))
-        fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "key.json"))
-        self.assertEqual((wizard.step, wizard.state.failure, notice_text(wizard)), ("key", "", ""))
-        fake.play(wizard, (bw.PRESS_PICK_KEY_FILE, "key.json"))
-        self.assertEqual(wizard.state.failure, "key:store_failed")
-
-    def test_an_exception_from_the_key_port_reads_as_a_store_failure_and_the_next_try_goes_on(self):
-        wizard, provider = inline()
-        provider.script("register_key", RuntimeError("boom"))
-        fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "key.json"))
-        self.assertEqual(wizard.state.failure, "key:store_failed")
-        self.assertNotIn("boom", json.dumps(wizard.view(), ensure_ascii=False))
-        fake.play(wizard, (bw.PRESS_PICK_KEY_FILE, "key.json"))
-        self.assertEqual((wizard.step, wizard.state.failure), ("login", ""))
+        fake.play(wizard, bw.PRESS_MAKE_KEY_CARD)
+        self.assertEqual((wizard.step, notice_text(wizard)), ("key", T["blogwiz_key_card_open"]))
+        self.assertEqual(provider.calls, before)                                     # 상태 기계는 키를 저장하지 않는다 — 저장은 카드 입력 창의 '저장' 만 한다
+        provider.keys.add(KO)                                                        # 입력 창에서 저장한 것으로 친다
+        fake.play(wizard, bw.PRESS_REREAD)
+        self.assertEqual(wizard.step, "login")
         self.assertEqual(notice_text(wizard), T["blogwiz_key_ok"])
+
+    def test_choosing_an_existing_card_moves_to_its_slot_and_on(self):
+        wizard, provider = inline(keys={EN})                                         # 영문 카드만 있다 — 첫 빈 슬롯은 한글이라 키 단계에 멈춘다
+        fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"))
+        self.assertEqual((wizard.step, wizard.state.slot), ("key", KO))
+        self.assertEqual(action_ids(wizard), ["choose_key_card", "back"])            # 고를 카드가 있으면 만들기 단추는 없다
+        choose = action(wizard, "choose_key_card")
+        self.assertEqual((choose["value"], choose["text"]), (EN, T["blogwiz_act_choose_key_card"].format(alias="영문")))
+        fake.play(wizard, (bw.PRESS_CHOOSE_KEY_CARD, EN))
+        self.assertEqual((wizard.step, wizard.state.slot, notice_text(wizard)), ("login", EN, T["blogwiz_key_ok"]))
+
+    def test_a_card_for_an_occupied_slot_is_not_choosable(self):
+        wizard, provider = inline(keys={KO, EN}, refs={EN: "7777777777"})
+        fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_REDO, "key"))
+        self.assertEqual([item["value"] for item in wizard.view()["actions"] if item["id"] == "choose_key_card"], [KO])
+        self.assertEqual(wizard.send(bw.PRESS_CHOOSE_KEY_CARD, EN), "ignored")
+        self.assertEqual(wizard.send(bw.PRESS_CHOOSE_KEY_CARD, "blogger_xx"), "ignored")
+        self.assertEqual(wizard.send(bw.PRESS_MAKE_KEY_CARD), "ignored")             # 고를 카드가 있으면 만들기를 받지 않는다
 
     def test_back_from_the_key_step_goes_to_the_kind_step_and_choosing_the_same_kind_comes_back(self):
         wizard, _provider = inline()
@@ -332,7 +326,7 @@ class KeyStepTest(unittest.TestCase):
         fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"))
         self.assertEqual((wizard.step, wizard.kind, wizard.state.prev_kind), ("key", "blogger", ""))
 
-    def test_a_key_that_closes_while_the_key_step_is_open_stops_the_file_button_and_says_why(self):
+    def test_input_closing_while_the_key_step_is_open_stops_the_make_button_and_says_why(self):
         wizard, provider = inline()
         fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"))
         provider.input_open = False
@@ -340,7 +334,14 @@ class KeyStepTest(unittest.TestCase):
         self.assertEqual(wizard.step, "key")
         self.assertEqual(action_ids(wizard), ["back", "restart"])
         self.assertEqual(notice_text(wizard), T["blogwiz_key_input_off"])
-        self.assertEqual(wizard.send(bw.PRESS_PICK_KEY_FILE, "key.json"), "ignored")
+        self.assertEqual(wizard.send(bw.PRESS_MAKE_KEY_CARD), "ignored")
+
+    def test_input_closed_but_a_card_exists_still_lets_the_user_choose_it(self):
+        wizard, _provider = inline(keys={EN}, input_open=False)
+        fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"))
+        self.assertEqual(action_ids(wizard), ["choose_key_card", "back"])
+        fake.play(wizard, (bw.PRESS_CHOOSE_KEY_CARD, EN))
+        self.assertEqual((wizard.step, wizard.state.slot), ("login", EN))
 
 
 class LoginStepTest(unittest.TestCase):
@@ -376,10 +377,10 @@ class LoginStepTest(unittest.TestCase):
         provider.script("login", bw.LoginResult("failed", "key_wrong"))
         to_address(wizard)
         first = wizard.view()["actions"][0]
-        self.assertEqual((first["id"], first["value"], first["style"], first["text"]), ("redo", "key", "primary", T["blogwiz_act_pick_key_again"]))
+        self.assertEqual((first["id"], first["value"], first["style"], first["text"]), ("redo", "key", "primary", T["blogwiz_act_pick_key_again_card"]))
         fake.play(wizard, (bw.PRESS_REDO, "key"))
         self.assertEqual((wizard.step, wizard.state.forced), ("key", "key"))
-        fake.play(wizard, (bw.PRESS_PICK_KEY_FILE, "other.json"), bw.PRESS_LOGIN)
+        fake.play(wizard, (bw.PRESS_CHOOSE_KEY_CARD, KO), bw.PRESS_LOGIN)
         self.assertEqual((wizard.step, wizard.state.failure), ("address", ""))
 
     def test_failures_given_as_exceptions_are_sorted_by_reason_then_code(self):
@@ -417,7 +418,7 @@ class SkipTest(unittest.TestCase):
         self.assertEqual(wizard.step, "address")
         self.assertEqual({key: state for key, state in step_states(wizard).items() if key in ("key", "login")}, {"key": "skipped", "login": "skipped"})
         self.assertEqual([item["summary"] for item in wizard.view()["steps"][1:3]], [T["blogwiz_sum_key_skipped"], T["blogwiz_sum_login_skipped"]])
-        self.assertNotIn("register_key", provider.calls)
+        self.assertNotIn("save_blog", provider.calls)
         self.assertNotIn("login", provider.calls)
 
     def test_back_from_the_address_step_jumps_over_skipped_steps_to_the_kind_step(self):
@@ -438,18 +439,15 @@ class SkipTest(unittest.TestCase):
         self.assertEqual(step_states(wizard)["login"], "skipped")                                  # 다시 하지 않고 그대로 쓰기로 했으니 '이미 되어 있어요' 로 접힌다
         self.assertEqual(wizard.view()["steps"][2]["summary"], T["blogwiz_sum_login_skipped"])
 
-    def test_redo_key_with_a_stored_key_stays_on_the_key_step_until_keep_or_a_new_file(self):
+    def test_redo_key_with_a_stored_card_stays_on_the_key_step_until_the_card_is_chosen(self):
         wizard, provider = inline(keys={KO}, logins={KO})
         fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_REDO, "key"))
         self.assertEqual((wizard.step, wizard.state.forced), ("key", "key"))
-        self.assertEqual(action_ids(wizard), ["pick_key_file", "keep", "back"])
+        self.assertEqual(action_ids(wizard), ["choose_key_card", "back"])
         fake.play(wizard, bw.PRESS_REREAD)
         self.assertEqual(wizard.step, "key")                                                   # 다시 읽어도 일부러 돌아온 단계에 머문다
-        fake.play(wizard, bw.PRESS_KEEP)
-        self.assertEqual(wizard.step, "address")
-        fake.play(wizard, (bw.PRESS_REDO, "key"), (bw.PRESS_PICK_KEY_FILE, "new.json"))
-        self.assertEqual(wizard.step, "address")
-        self.assertEqual(provider.calls.count("register_key"), 1)
+        fake.play(wizard, (bw.PRESS_CHOOSE_KEY_CARD, KO))
+        self.assertEqual(wizard.step, "address")                                               # 로그인도 이미 돼 있어 주소 단계로 간다
 
     def test_keep_is_only_valid_on_a_forced_step_whose_condition_is_already_true(self):
         wizard, _provider = inline(keys={KO}, logins={KO})
@@ -459,7 +457,7 @@ class SkipTest(unittest.TestCase):
         wizard.provider.keys.clear()
         fake.play(wizard, bw.PRESS_REREAD)
         self.assertEqual(wizard.send(bw.PRESS_KEEP), "ignored")                                # 키가 없어졌으면 그대로 쓸 수 없다
-        self.assertNotIn("keep", action_ids(wizard))
+        self.assertNotIn("choose_key_card", action_ids(wizard))
 
 
 # ================================================================================================================================
@@ -931,7 +929,7 @@ class SaveStepTest(unittest.TestCase):
         self.assertEqual(provider.refs, {KO: "5555555555", EN: ONE})
 
     def test_every_slot_bound_press_is_refused_and_its_button_is_off_while_the_slot_is_unknown(self):
-        for target, press, value, button in (("key", bw.PRESS_PICK_KEY_FILE, "k.json", "pick_key_file"), ("login", bw.PRESS_LOGIN, None, "login"), ("address", bw.PRESS_SUBMIT_ADDRESS, ADDRESS, "submit_address")):
+        for target, press, value, button in (("key", bw.PRESS_CHOOSE_KEY_CARD, EN, "choose_key_card"), ("login", bw.PRESS_LOGIN, None, "login"), ("address", bw.PRESS_SUBMIT_ADDRESS, ADDRESS, "submit_address")):
             with self.subTest(target=target):
                 wizard, provider = inline(keys={KO, EN}, logins={KO, EN})
                 to_fill(wizard)
@@ -959,9 +957,9 @@ class SaveStepTest(unittest.TestCase):
         provider.keys.clear()                                                                    # 그 사이 키도 지워졌다
         fake.play(wizard, bw.PRESS_REREAD)
         self.assertEqual((wizard.step, wizard.state.saved, notice_text(wizard)), ("key", True, T["blogwiz_back_key_missing"]))
-        self.assertEqual((action_ids(wizard), wizard.send(bw.PRESS_BACK)), (["pick_key_file", "restart"], "ignored"))     # 저장한 뒤에는 '뒤로' 가 없다
+        self.assertEqual((action_ids(wizard), wizard.send(bw.PRESS_BACK)), (["make_key_card", "restart"], "ignored"))     # 저장한 뒤에는 '뒤로' 가 없다
         self.assertEqual((wizard.state.ref, wizard.state.chosen, wizard.state.slot), (ONE, ONE, KO))                          # 저장한 블로그의 번호·자리는 그대로다
-        fake.play(wizard, (bw.PRESS_PICK_KEY_FILE, "k.json"))
+        make_card(wizard)
         self.assertEqual(wizard.step, "login")
         fake.play(wizard, bw.PRESS_LOGIN)
         self.assertEqual((wizard.step, action_ids(wizard)), ("save", ["retry", "later_check"]))
@@ -1145,7 +1143,8 @@ class OtherKindsTest(unittest.TestCase):
         self.assertEqual(provider.refs, {KO: ONE})
         fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"))
         self.assertEqual((wizard.step, wizard.state.slot), ("key", EN))                       # 둘째 슬롯은 키가 없다
-        to_fill(wizard) if False else fake.play(wizard, (bw.PRESS_PICK_KEY_FILE, "k2.json"), bw.PRESS_LOGIN, (bw.PRESS_SUBMIT_ADDRESS, "https://example-two.example.org/"))
+        make_card(wizard)
+        fake.play(wizard, bw.PRESS_LOGIN, (bw.PRESS_SUBMIT_ADDRESS, "https://example-two.example.org/"))
         self.assertEqual((wizard.step, wizard.state.chosen), ("fill", TWO))
         fake.play(wizard, bw.PRESS_REGISTER)
         self.assertEqual(provider.refs, {KO: ONE, EN: TWO})
@@ -1173,7 +1172,8 @@ class WorldChangeTest(unittest.TestCase):
         self.assertEqual((wizard.step, notice_text(wizard)), ("key", T["blogwiz_back_key_missing"]))
         self.assertEqual((wizard.state.chosen, wizard.state.blogs, wizard.state.address_text), ("", (), ADDRESS))
         self.assertEqual(step_states(wizard)["login"], "todo")
-        fake.play(wizard, (bw.PRESS_PICK_KEY_FILE, "key.json"), bw.PRESS_LOGIN, (bw.PRESS_SUBMIT_ADDRESS, ADDRESS))
+        make_card(wizard)
+        fake.play(wizard, bw.PRESS_LOGIN, (bw.PRESS_SUBMIT_ADDRESS, ADDRESS))
         self.assertEqual((wizard.step, wizard.state.branch), ("fill", "found"))
 
     def test_a_login_lost_in_the_middle_sends_the_user_back_to_the_login_step_only(self):
@@ -1212,7 +1212,7 @@ class WorldChangeTest(unittest.TestCase):
     def test_reopening_the_screen_reads_the_state_again_at_any_step_without_losing_the_place(self):
         wizard, provider = inline()
         fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"))
-        checkpoints = [("key", lambda: None), ("login", lambda: fake.play(wizard, (bw.PRESS_PICK_KEY_FILE, "k.json"))), ("address", lambda: fake.play(wizard, bw.PRESS_LOGIN)),
+        checkpoints = [("key", lambda: None), ("login", lambda: make_card(wizard)), ("address", lambda: fake.play(wizard, bw.PRESS_LOGIN)),
                        ("fill", lambda: fake.play(wizard, (bw.PRESS_SUBMIT_ADDRESS, ADDRESS))), ("save", lambda: fake.play(wizard, bw.PRESS_REGISTER)), ("done", lambda: fake.play(wizard, bw.PRESS_CONFIRM_BLOG))]
         for step, advance in checkpoints:
             advance()
@@ -1234,7 +1234,7 @@ class WorldChangeTest(unittest.TestCase):
         self.assertEqual((wizard.step, wizard.state.failure), ("address", ""))
 
     def test_a_bad_world_value_is_a_failure_not_a_crash(self):
-        for outcome in (None, {}, "world", bw.KeyResult("ok")):
+        for outcome in (None, {}, "world", bw.LoginResult("ok")):
             with self.subTest(outcome=repr(outcome)):
                 wizard, provider = inline()
                 provider.script("reread_state", outcome)
@@ -1364,17 +1364,14 @@ class CancelAndBusyTest(unittest.TestCase):
         runner.finish_all()
         self.assertEqual(wizard.state, before)
 
-    def test_a_write_in_progress_refuses_cancel_restart_leave_and_everything_else(self):
+    def test_making_a_card_is_not_a_write_and_starts_no_job(self):
         wizard, provider, runner = rig()
         fake.play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"))
-        wizard.send(bw.PRESS_PICK_KEY_FILE, "key.json")
-        self.assertEqual((wizard.state.working, action_ids(wizard), wizard.leave_check()), ("register_key", [], "saving"))
-        for press in (bw.PRESS_CANCEL, bw.PRESS_RESTART, bw.PRESS_LEAVE, bw.PRESS_BACK, bw.PRESS_REREAD, bw.PRESS_PICK_KEY_FILE):
-            self.assertEqual(wizard.send(press, "key.json"), "busy", press)
-        self.assertEqual(runner.cancelled, [])
-        runner.finish_all()
-        self.assertEqual(provider.calls.count("register_key"), 1)
-        self.assertEqual(wizard.step, "login")
+        before = list(provider.calls)
+        self.assertEqual(wizard.send(bw.PRESS_MAKE_KEY_CARD), "ok")
+        self.assertEqual((wizard.state.working, wizard.leave_check()), ("", ""))
+        self.assertEqual(provider.calls, before)                                     # 저장은 카드 입력 창의 '저장' 만 한다
+        self.assertEqual(action_ids(wizard), ["make_key_card", "back"])
 
     def test_a_save_in_progress_cannot_be_left_or_cancelled(self):
         wizard, provider, runner = rig()
@@ -1568,12 +1565,12 @@ class RealThreadTest(unittest.TestCase):
         return False
 
     def test_the_provider_is_only_called_from_job_threads_and_the_chain_finishes_by_itself(self):
-        provider = self.Recording()
+        provider = self.Recording(keys={KO})
         runner = JobRunner()
         seen = []
         wizard = ctl.BlogWizard(provider, runner, notify=lambda: seen.append(threading.get_ident()))
         main = threading.get_ident()
-        for name, value in ((bw.PRESS_REREAD, None), (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "k.json"), (bw.PRESS_LOGIN, None), (bw.PRESS_SUBMIT_ADDRESS, ADDRESS), (bw.PRESS_REGISTER, None),
+        for name, value in ((bw.PRESS_REREAD, None), (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_LOGIN, None), (bw.PRESS_SUBMIT_ADDRESS, ADDRESS), (bw.PRESS_REGISTER, None),
                             (bw.PRESS_CONFIRM_BLOG, None)):
             self.assertEqual(wizard.send(name, value), "ok", name)
             self.assertTrue(self.wait_idle(wizard), name)
@@ -1592,10 +1589,10 @@ class RealThreadTest(unittest.TestCase):
                 gate.wait(5)
                 return super().login(request, progress, cancelled)
 
-        provider = Slow()
+        provider = Slow(keys={KO})
         runner = JobRunner()
         wizard = ctl.BlogWizard(provider, runner)
-        for name, value in ((bw.PRESS_REREAD, None), (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "k.json")):
+        for name, value in ((bw.PRESS_REREAD, None), (bw.PRESS_CHOOSE_KIND, "blogger")):
             wizard.send(name, value)
             self.assertTrue(self.wait_idle(wizard))
         self.assertEqual(wizard.send(bw.PRESS_LOGIN), "ok")
@@ -1620,9 +1617,9 @@ class RealThreadTest(unittest.TestCase):
                     time.sleep(0.005)
                 return bw.LoginResult("ok")
 
-        provider = Polling()
+        provider = Polling(keys={KO})
         wizard = ctl.BlogWizard(provider, JobRunner())
-        for name, value in ((bw.PRESS_REREAD, None), (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "k.json")):
+        for name, value in ((bw.PRESS_REREAD, None), (bw.PRESS_CHOOSE_KIND, "blogger")):
             wizard.send(name, value)
             self.assertTrue(self.wait_idle(wizard))
         wizard.send(bw.PRESS_LOGIN)
@@ -1826,7 +1823,7 @@ class PurityTest(unittest.TestCase):
         self.assertTrue(self.imports("blog_wizard_ctl.py") <= allowed, sorted(self.imports("blog_wizard_ctl.py") - allowed))
         source = (CORE / "blog_wizard_ctl.py").read_text(encoding="utf-8")
         self.assertEqual(sorted(set(re.findall(r"self\.provider\.(\w+)\(", source))), sorted(bw.PORTS))
-        self.assertEqual(len(re.findall(r"self\.provider\.\w+\(", source)), 6)
+        self.assertEqual(len(re.findall(r"self\.provider\.\w+\(", source)), 5)
         self.assertNotIn("import time", source)
 
     def test_the_fake_imports_only_pure_ui_modules_and_never_the_service_net_or_files(self):
