@@ -1,6 +1,6 @@
 """블로그 추가 단계 화면(UXREG-B)의 PySide6 시험 — 창을 띄우지 않고(offscreen) 가짜 공급자로 단계 흐름을 끝까지 본다.
 
-지키는 것: 뷰모델 표본 34개 전수 그리기 · 종류→키→로그인→주소→채움→저장·연결→완료 흐름 · 다시 하기·뒤로 · 주소 오류 표시 ·
+지키는 것: 뷰모델 표본 34개 전수 그리기 · 종류→API 카드→로그인→주소→채움→저장·연결→완료 흐름 · 다시 하기·뒤로 · 주소 오류 표시 ·
 목록 선택 · 고급 번호 접힘 · 작업 중 취소 · exit(write·blogs) 이동 · 메뉴 재진입 restart · 기존 방식(fallback) · 칸 편집 중 글·커서 유지.
 **PySide6 가 없으면 통째로 건너뛴다.** 실제 파일·보관소·접속은 건드리지 않는다(가짜 공급자·가짜 선택기·가짜 열기).
 """
@@ -116,7 +116,7 @@ class ShellFlowTest(unittest.TestCase):
     def make(self, wizard=None, provider=None):
         window = shell_module.AppShell(
             services.FakeHomeProvider(), blogs=provider or blogs.FakeBlogsProvider(),
-            blog_wizard=wizard or fake.FakeWizardProvider(),
+            blog_wizard=wizard or fake.FakeWizardProvider(keys=("blogger_en",)),
             file_picker=lambda parent, title, filters: self.picked.append(title) or "C:/예시/client.json",
             url_opener=lambda url: self.opened.append(url) or True, autoload=False)
         window.resize(1366, 768)
@@ -166,7 +166,7 @@ class ShellFlowTest(unittest.TestCase):
         panel = self.open_wizard(window)
         self.click(panel, "blogwiz:act:choose_kind:blogger")
         panel = self.wait_step(window, "key")
-        self.click(panel, "blogwiz:act:pick_key_file")
+        self.click(panel, "blogwiz:act:choose_key_card:blogger_en")
         panel = self.wait_step(window, "login")
         self.click(panel, "blogwiz:act:login")
         panel = self.wait_step(window, "address")
@@ -179,7 +179,7 @@ class ShellFlowTest(unittest.TestCase):
         panel = self.to_fill(window)
         self.assertEqual(panel.fields["name"].text(), "예시 블로그")          # 주소로 목록에서 찾아 이름·번호를 채웠다
         self.assertEqual(panel.fields["number"].text(), "1234567890")
-        self.assertEqual(len(self.picked), 1)                                # 구글 JSON 파일 고르기 한 번
+        self.assertEqual(len(self.picked), 0)                                # 키 단계는 카드 고르기만 한다 — 파일 고르기는 없다
         self.assertEqual(window.state.blog_wizard_provider.calls.count("login"), 1)   # 로그인은 공급자 위임(열기 함수는 요청에 실린다)
         self.click(panel, "blogwiz:act:register")
         panel = self.wait_step(window, "save")

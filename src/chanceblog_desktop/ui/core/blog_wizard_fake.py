@@ -1,7 +1,7 @@
 """블로그 추가 단계 상태 기계의 **가짜 포트 모음**(UXREG-A 2-3, 결정 D-1150 이후) — 시험과 화면 시험(B 갈래)이 진짜 서비스·접속·파일 없이 흐름을 끝까지 돌려 보는 데 쓴다.
 
 `FakeWizardProvider` 는 메모리에서만 일한다(파일·보관소·네트워크를 부르지 않는다 — 소스를 훑는 시험이 가져오기를 못박는다). 이름·번호는 모두 지어낸 예시다.
-각 포트의 다음 결과를 `script(포트, 결과…)` 로 줄 세울 수 있다(결과가 예외 객체면 그것을 낸다 — 실패 시험). 줄이 비면 기본 동작을 한다: 키 고르기 성공(키가 저장된 것으로 친다) · 로그인 성공(로그인된 것으로 친다) ·
+각 포트의 다음 결과를 `script(포트, 결과…)` 로 줄 세울 수 있다(결과가 예외 객체면 그것을 낸다 — 실패 시험). 줄이 비면 기본 동작을 한다: 카드 만들기 뒤 다시 읽기(카드가 저장된 것으로 친다) · 로그인 성공(로그인된 것으로 친다) ·
 내 블로그 목록(예시 둘) · 저장 성공(판 번호가 오른다 — 판이 다르거나 자리가 이미 찼으면 `conflict`) · 연결 확인 성공. `calls` 에 불린 포트 이름이 순서대로 쌓인다(시험이 '한 번 누름에 한 번' 을 센다).
 실행기 둘: `InlineRunner` 는 스레드 없이 그 자리에서 일감을 돌린다(`JobRunner` 와 같은 메서드 — 콜백도 그 자리에서 불린다, 시험이 결정적으로 돈다). `ManualRunner` 는 일감을 받아 두었다가
 시험이 `finish()` 로 하나씩 끝낸다 — '도는 중' 모습을 붙잡아 취소·처음으로·두 번 누름·낡은 결과를 시험한다.
@@ -182,17 +182,10 @@ class FakeWizardProvider(bw.WizardProvider):
         found, outcome = self._next(bw.PORT_REREAD, request, cancelled)
         if found:
             return outcome
-        return bw.WizardWorld(free=self.free(), keys=frozenset(self.keys), logins=frozenset(self.logins), refs=dict(self.refs), store_ok=self.store_ok, connect_open=self.connect_open,
+        free = self.free()
+        free_slots = frozenset(slot for kind, slots in bf.KIND_SLOTS.items() for slot in slots if slot not in self.refs) if self._free is None else frozenset(slot for slot in free.values() if slot)
+        return bw.WizardWorld(free=free, free_slots=free_slots, keys=frozenset(self.keys), logins=frozenset(self.logins), refs=dict(self.refs), store_ok=self.store_ok, connect_open=self.connect_open,
                               input_open=self.input_open, version=str(self.version), sample=True)
-
-    def register_key(self, request, progress, cancelled):
-        found, outcome = self._next(bw.PORT_KEY, request, cancelled)
-        if found:
-            if getattr(outcome, "kind", "") == "ok":
-                self.keys.add(request.slot)
-            return outcome
-        self.keys.add(request.slot)
-        return bw.KeyResult("ok")
 
     def login(self, request, progress, cancelled):
         found, outcome = self._next(bw.PORT_LOGIN, request, cancelled)
@@ -255,7 +248,9 @@ def play(wizard, *steps):
 
 
 def _to_login(wizard):
-    play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "키 파일.json"))
+    play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"), bw.PRESS_MAKE_KEY_CARD)
+    wizard.provider.keys.add(wizard.state.slot)                              # 카드 입력 창에서 저장한 것으로 친다(값은 없다)
+    play(wizard, bw.PRESS_REREAD)
 
 
 def _to_address(wizard):
@@ -309,8 +304,7 @@ def _builders():
         play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"))
 
     def key_failed(wizard):
-        wizard.provider.script(bw.PORT_KEY, bw.KeyResult("web_app"))
-        play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "키 파일.json"))
+        play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"), bw.PRESS_MAKE_KEY_CARD)      # 카드 입력 창을 연 모습(아직 저장하지 않았다)
 
     def login(wizard):
         _to_login(wizard)
@@ -318,7 +312,7 @@ def _builders():
     def login_working():
         runner = ManualRunner()
         wizard = make_wizard(FakeWizardProvider(), runner)
-        play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "키 파일.json"))
+        _to_login(wizard)
         wizard.send(bw.PRESS_LOGIN)
         return wizard
 
@@ -423,7 +417,7 @@ def _builders():
     def cancelled():
         runner = ManualRunner()
         wizard = make_wizard(FakeWizardProvider(), runner)
-        play(wizard, (bw.PRESS_CHOOSE_KIND, "blogger"), (bw.PRESS_PICK_KEY_FILE, "키 파일.json"))
+        _to_login(wizard)
         wizard.send(bw.PRESS_LOGIN)
         wizard.send(bw.PRESS_CANCEL)
         runner.finish_all()

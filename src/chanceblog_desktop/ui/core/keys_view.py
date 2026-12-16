@@ -385,8 +385,9 @@ class KeysController:
                 "value": entry.name, "a11y": T["keys_ren_a11y"], "max": rules.ALIAS_MAX, "fixed": fixed, "fixed_hint": T["bg_alias_hint"] if fixed else "", "taken": T["bg_alias_taken"]}
 
     # ---- 등록 대화상자 ----
-    def open_register(self, purpose):
-        """등록 대화상자를 연다 — 쓸 수 없거나 자리가 없으면 None. 이미 열려 있으면 그대로 돌려준다(입력 유지)."""
+    def open_register(self, purpose, alias=None):
+        """등록 대화상자를 연다 — 쓸 수 없거나 자리가 없으면 None. 이미 열려 있으면 그대로 돌려준다(입력 유지).
+        `alias` 는 블로그 추가 단계가 자기 슬롯의 별칭(영문·한글)을 미리 골라 줄 때 쓴다 — 고정 이름 용도에서는 비어 있는 고정 이름일 때만, 그 밖에는 모양이 맞는 글일 때만 미리 채운다."""
         info = self.info(purpose)
         if not self.writable or info is None or self.busy or self.register_vm(info) is None or not self.register_vm(info)["enabled"]:
             return None
@@ -394,6 +395,11 @@ class KeysController:
             self.draft = RegisterDraft(info)
         else:
             self.draft.info = info
+        if alias:
+            fixed = tuple(getattr(info, "fixed_names", ()))
+            taken = {item.name for item in info.entries}
+            if (alias in fixed and alias not in taken) or (not fixed and not rules.alias_problem(alias)):
+                self.draft.set_alias(alias)
         self.draft.fake_store = self.fake_store()
         return self.draft
 

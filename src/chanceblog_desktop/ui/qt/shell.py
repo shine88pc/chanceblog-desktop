@@ -32,6 +32,7 @@ from ..core.version import read_version
 from ..style_adapter import ServiceStyleProvider
 from . import components as UI
 from . import screens as S
+from .api_card_parts import ProviderChooser
 from .backup_parts import BackupSection
 from .key_parts import KeyDialog, RenameForm
 from .candidate_parts import DetailPane
@@ -181,6 +182,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         self._dialog_on_cancel = None                                                   # 대화상자를 확인 없이 닫을 때(취소·Esc) 부를 함수 — 일괄 변경·제안 파일의 '확인창을 보였다' 표시를 거둔다
         self._key_click = (None, "")                                                     # 마지막으로 누른 키 행 단추(항목 번호, 행동) — 쓰기가 끝나 다시 그린 뒤 포커스를 돌려줄 곳
         self._key_focus_wanted = None                                                    # 쓰기가 끝났고 새 값을 받으면 포커스를 돌려줘야 한다: (일 종류, 용도, 누른 단추)
+        self._api_card_wizard_slot = ""                                                  # 블로그 추가 단계에서 API 카드 만들기를 기다리는 슬롯(연결 정보를 새로 읽은 뒤 입력 창을 연다)
+        self._api_card_wizard_open = False                                               # 블로그 추가 단계에서 연 카드 입력 창의 저장 결과를 단계에 알려야 한다
         self._outside_focus = {}
         self._detail_layout = None                                                      # 주제 후보 화면을 그릴 때의 상세 창 방식·열 수(창 폭이 문턱을 넘으면 다시 그린다)
         self.detail_close = None
@@ -786,23 +789,27 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         self._reload_after_keys()                                                     # 쓰기가 끝났을 때 이미 돌고 있던 읽기였다면 그 읽기는 쓰기 전 값일 수 있어 한 번 더 읽는다
         self._render_connections()
         self._give_key_focus()
+        self._api_card_wizard_ready()                                                 # 블로그 추가 단계가 카드 만들기를 기다렸으면 새 값으로 입력 창을 연다
 
     def _show_conn_failed(self, failure):
         self.state.apply_conn_failure(failure, self.clock.now())
         self._reload_after_keys()
         self._render_connections()
         self._give_key_focus()
+        self._api_card_wizard_abandon()
 
     def _show_conn_cancelled(self):
         self.state.apply_conn_cancelled()
         self._reload_after_keys()
         self._render_connections()
         self._give_key_focus()
+        self._api_card_wizard_abandon()
 
     def _recover_conn(self, error):
         """설정 화면의 슬롯에서 예외가 났다 — 받아 둔 값을 버리고 쉬운 문장의 오류 상태로(예외 이름만 진단 정보에). 오류 화면마저 못 그리면 안내만 한다."""
         report_unexpected(type(error), error)
         self.state.apply_conn_unexpected(error, self.clock.now())
+        self._api_card_wizard_abandon()                                              # 단계가 카드 만들기를 기다렸으면 여기서 접는다 — 슬롯이 남아 다음 읽기 성공 때 뒤늦게 창이 열리지 않게
         try:
             self._render_connections()
         except Exception:
@@ -2066,10 +2073,72 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
             self.notify(T["keys_fail_other"])
         return status
 
-    def key_register(self, purpose):
+    def api_card_create(self):
+        """설정 '새 API 카드 만들기' — 제공처 고르기 창을 연다(다섯 제공처만, 못 고르는 것은 까닭과 함께 꺼져 있다)."""
+        from ..core.api_cards import choices_vm
+        form = ProviderChooser(choices_vm(self.state.conn_data, self._keys()), self)
+        self.dialog.clear()
+        self.dialog.setAccessibleName(T["apicard_choose_title"])
+        self.dialog.layout_.addWidget(form)
+        form.show()
+        self._dialog_return = QApplication.focusWidget()
+        self.dialog.present()
+        self._trap_focus(True, self.dialog)
+        form.focus_start()
+        self.api_card_chooser = form
+        return form
+
+    def api_card_choose(self, purpose):
+        """제공처를 골랐다 — 같은 카드 입력 창(기존 키 등록 대화상자)을 연다. 직접 붙여 넣기와 구글 JSON 파일 고르기는 그 창 안에 있다."""
+        self.close_dialog(confirmed=True)
+        return self.key_register(purpose)
+
+    def api_card_make_from_wizard(self, slot):
+        """블로그 추가 단계의 키 단계에서 'API 카드 만들기' — 연결 정보를 새로 읽은 뒤 구글 블로그 연결 카드 입력 창을 단계 안에서 연다(설정으로 오가지 않는다).
+        저장하면 단계가 다시 읽어 다음 단계로 가고, 취소하면 단계에 그대로 남는다. 읽는 동안 뒤로 가거나 종류를 바꾸면 읽기가 끝나도 창을 열지 않는다(`_api_card_wizard_ready` 가 지금 단계·슬롯·안내를 확인한다)."""
+        self._api_card_wizard_slot = slot
+        if self.state.conn_loading:
+            return True                                                              # 이미 읽는 중이다 — 끝나면 `_api_card_wizard_ready` 가 연다
+        job = self.state.start_conn_load(**self.conn_bridge.callbacks())
+        if job is None:
+            self._api_card_wizard_ready()                                            # 읽기를 시작하지 못했다 — 지금 값으로라도 열어 본다
+        return True
+
+    def _api_card_wizard_ready(self):
+        slot, self._api_card_wizard_slot = self._api_card_wizard_slot, ""
+        if not slot:
+            return
+        wizard = getattr(self, "blog_wizard", None)
+        state = wizard.state if wizard is not None else None
+        if (self.state.page != "blogs" or not getattr(self, "blog_wizard_open", False)
+                or state is None or state.step != "key" or state.slot != slot or state.note != "key_card_open"):
+            if wizard is not None:                                                   # 읽는 동안 뒤로 갔거나 종류·슬롯이 바뀌었다 — 취소한 줄 알았던 창을 뒤늦게 열지 않고 조용히 버린다(같은 슬롯 키 단계로 돌아왔어도 뒤로 가기·종류 변경이 안내를 지웠으므로 여기서 걸린다)
+                wizard.withdraw_key_card_note()
+            return
+        from ..core.blogger import SLOT_NAMES
+        self._api_card_wizard_open = True
+        try:
+            opened = self.key_register("blogger", alias=SLOT_NAMES.get(slot))
+        except Exception:
+            self._api_card_wizard_open = False                                       # 예외로 열지 못했다 — 슬롯은 이미 소비돼 읽기 예외 복구의 abandon 이 닿지 않으므로 여기서 거둔다(남으면 다음 키 쓰기 성공 때 엉뚱한 다시 읽기가 간다)
+            wizard.withdraw_key_card_note()                                          # '입력 창을 열었어요' 안내도 함께 거둔다
+            raise                                                                    # 예외 자체는 부른 쪽 복구(`_recover_conn`)가 알린다 — 숨기지 않는다
+        if opened is None:
+            self._api_card_wizard_open = False                                       # 열지 못했다(까닭은 key_register 가 알렸다) — 단계에 그대로 남는다
+            wizard.withdraw_key_card_note()                                          # '입력 창을 열었어요' 안내가 사실과 어긋나지 않게 거둔다
+
+    def _api_card_wizard_abandon(self):
+        if self._api_card_wizard_slot:
+            self._api_card_wizard_slot = ""
+            wizard = getattr(self, "blog_wizard", None)
+            if wizard is not None:
+                wizard.withdraw_key_card_note()                                      # 열지 못했으므로 '입력 창을 열었어요' 안내를 거둔다
+            self.notify(T["keys_fail_other"])
+
+    def key_register(self, purpose, alias=None):
         """'키 등록' — 대화상자를 연다(쓰는 중이거나 저장소를 못 쓰거나 자리가 없으면 까닭을 알리고 열지 않는다)."""
         keys = self._keys()
-        draft = keys.open_register(purpose)
+        draft = keys.open_register(purpose, alias=alias)
         if draft is None:
             info = keys.info(purpose)
             register = keys.register_vm(info) if info is not None else None
@@ -2099,6 +2168,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         keys = self._keys()
         if keys.draft is draft and not draft.submitted:
             keys.close_register()
+            self._api_card_wizard_open = False                                       # 단계에서 연 창을 저장 없이 닫았다 — 단계에 그대로 남는다
 
     def key_add(self, draft, box):
         """저장 — 키는 통(`SecretBox`)에 담겨 컨트롤러로 간다. 시작하지 못하면(문제·쓰는 중) 통은 비워지고 문제가 있으면 대화상자를 다시 열어 칸 옆에 보인다(별칭은 남고 키는 다시 입력)."""
@@ -2109,12 +2179,14 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
             return status
         if status != "started":
             self._keys().close_register()                                             # 시작하지 못했다(쓰는 중·쓸 수 없음) — 대화상자는 닫혔으니 초안도 버린다
+            self._api_card_wizard_open = False
         return self._after_key_start(status, detail)
 
     def key_cancel(self):
         """등록 취소·Esc·닫기 — 입력 칸을 비우고(정리 훅) 초안을 버린다."""
         self.close_dialog()
         self._keys().close_register()
+        self._api_card_wizard_open = False
 
     def key_file_path(self):
         """'구글에서 받은 파일로 채우기' 의 파일 고르기 — 고른 파일의 **위치만** 돌려준다(고르지 않으면 빈 글). 읽는 일은 `ui/core/key_file.py` 가 한다. 진짜 윈도 대화상자는 `qt_file_picker` 한 곳뿐이고 시험은 가짜 선택기(`file_picker=`)를 넣는다."""
@@ -2212,9 +2284,14 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
             self.render()
         self._give_key_focus()                                                        # 새 값을 읽는 중이면 아직 안 된다 — 받은 뒤(`_show_conn_loaded`)에 돌려준다
         keys.focus_after = None
+        if self._api_card_wizard_open:                                                # 블로그 추가 단계에서 만든 카드다 — 단계가 다시 읽어 다음 단계로 간다(카드가 설정 목록에도 나타난다)
+            self._api_card_wizard_open = False
+            if getattr(outcome, "kind", "") == "added" and self.state.page == "blogs" and getattr(self, "blog_wizard_open", False):
+                self.blog_wizard.send("reread")
+                self._wizard_refresh()
 
     def _give_key_focus(self):
-        """쓰기가 끝나고 새 값으로 다시 그린 뒤 포커스를 돌려준다 — 행 단추는 방금 누른 단추(없어졌거나 꺼졌으면 반대쪽·다른 단추), 등록·삭제는 그 카드의 '키 등록'(못 누르면 아무 데도 두지 않는다).
+        """쓰기가 끝나고 새 값으로 다시 그린 뒤 포커스를 돌려준다 — API 카드 구역의 단추(`apicard:`)를 먼저 보고 없으면 기존 용도 카드(fallback)의 행 단추로 간다. 행 단추는 방금 누른 단추(없어졌거나 꺼졌으면 반대쪽·다른 단추), 만들기·지우기는 '새 API 카드 만들기'(못 누르면 그 카드의 '키 등록', 그것도 못 누르면 아무 데도 두지 않는다).
         아직 쓰는 중이거나 새 값을 읽는 중이면 나중에, 다른 대화상자가 열려 있거나 설정 화면이 아니면 하지 않는다(대화상자·다른 화면의 포커스를 뺏지 않는다)."""
         wanted = self._key_focus_wanted
         if wanted is None or self._keys().busy:
@@ -2224,12 +2301,13 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
             return
         kind, purpose, (ref, action) = wanted
         if kind in ("add", "remove") or not ref:
-            self._restore_focus(f"key-register:{purpose}")
-            return
-        candidates = {"up": ("up", "down"), "down": ("down", "up")}.get(action, (action, "test", "rename"))
-        for name in candidates:
+            candidates = ("apicard:create", f"key-register:{purpose}")
+        else:
+            names = {"up": ("up", "down"), "down": ("down", "up")}.get(action, (action, "test", "rename"))
+            candidates = tuple(f"apicard:{purpose}:{ref}:{name}" for name in names) + tuple(f"key:{ref}:{name}" for name in names)
+        for key in candidates:
             for widget in self.centralWidget().findChildren(QWidget):
-                if widget.property("focus_key") == f"key:{ref}:{name}" and widget.isEnabled() and widget.isVisibleTo(self):
+                if widget.property("focus_key") == key and widget.isEnabled() and widget.isVisibleTo(self):
                     widget.setFocus(Qt.OtherFocusReason)
                     return
 
@@ -2242,10 +2320,11 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         self._reload_after_keys()
         if self.state.page in ("settings", "home"):
             self.render()
-        if draft is not None and kind in ("invalid", "duplicate", "terms") and self.state.page == "settings":
+        if draft is not None and kind in ("invalid", "duplicate", "terms") and (self.state.page == "settings" or self._api_card_wizard_open):
             self._key_focus_wanted = None
-            self.show_key_dialog(draft)                                               # 고칠 수 있는 입력 문제 — 별칭은 남고 키는 다시 입력, 문제는 칸 옆에
+            self.show_key_dialog(draft)                                               # 고칠 수 있는 입력 문제 — 별칭은 남고 키는 다시 입력, 문제는 칸 옆에(단계에서 연 창도 단계 안에서 다시 연다)
         else:
+            self._api_card_wizard_open = False
             self._give_key_focus()
 
     def _recover_keys(self, error):

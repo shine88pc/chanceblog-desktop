@@ -463,7 +463,7 @@ class ServiceConnectionsProvider(ConnectionsProvider):
                     found = connection_service.secret_present(ctx, entry, store)        # True·False, 못 물었으면 None — 값은 꺼내지 않는다
                     if found is None and store is not None and "keystore" not in partial:
                         partial.append("keystore")
-                    entries.append(EntryInfo(entry.name, entry.state, found, entry.entry_id, entry.provider, entry.last_ok_at, entry.check_result, entry.order))        # 행동의 대상·표시용 값뿐(비밀 칸에서 만든 값 없음)
+                    entries.append(EntryInfo(entry.name, entry.state, found, entry.entry_id, entry.provider, entry.last_ok_at, entry.check_result, entry.order, entry.created_at))        # 행동의 대상·표시용 값뿐(비밀 칸에서 만든 값 없음 — 등록 시각은 메타데이터 그대로다)
                 accepts = connection_service.accepts_input(spec)                         # 이 빌드가 새 키 입력을 받는 용도인가(Blogger 는 꺼져 있다 — 입력 칸·단추가 없다)
                 status = guard.purpose_status(key, keystore=store) if accepts and not spec.legacy_to else ""
                 providers = tuple(ProviderInfo(item.key, item.label, spec.entry_cap(item.key), item.second_key_needs_terms) for item in spec.providers) if accepts else ()

@@ -266,7 +266,7 @@ class FakeKeysProvider(FakeConnectionsProvider, KeysWriter):
 
     @staticmethod
     def _new_entry(name, ref, provider, order):
-        return EntryInfo(name, "active", True, ref, provider, "", "", order)
+        return EntryInfo(name, "active", True, ref, provider, "", "", order, SAMPLE_STAMP)      # 등록 시각은 예시 고정 시각(실제 시각을 지어내지 않는다)
 
     def remove_key(self, purpose, ref, progress, cancelled):
         self._enter("remove", cancelled)

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import datetime
 
+from . import api_cards
 from . import gauges as G
 from .open_state import read_open_state
 from .services import CONN_PROBLEMS, CONN_STATUSES, GROUP_ORDER, PURPOSE_GROUPS
@@ -281,6 +282,7 @@ def build_settings_view(data, state, *, failure=None, error_diag="", loaded_at=N
         "fetched": T["last_fetch"].format(when=data.fetched) if data and data.fetched else "", "banners": banners, "refresh": T["conn_refresh"],
         "section": {"title": T["conn_title"], "desc": T["conn_desc_write" if writable else "conn_desc"]}, "groups": groups, "keys_note": T["conn_keys_note_write" if writable else "conn_keys_note"],
         "writable": writable, "notice": {"level": keys.notice[0], "text": keys.notice[1]} if writable and keys.notice else None, "busy": bool(writable and keys.busy),
+        "api_cards": api_cards.section_vm(data, keys if writable else None) if groups else None,                  # 'API 카드' 구역(확인 079 ①) — 키 하나가 카드 하나, 기존 용도 카드는 아래에 fallback 으로 남는다. 읽기 전용 공급자에서는 단추 없는 카드만 보인다
         "prep": prep_vm(groups, data.purposes, PREP_GROUP in opened) if groups else None,                  # 쓰임이 없는 키 칸을 모은 접힌 구역(INPUTS-1) — 키를 쓰는 공급자일 때만 있다
         "info": info_vm(data, INFO_GROUP in opened, loaded_at, version),
         "loading": {"text": T["conn_loading"], "a11y": T["conn_loading_a11y"]},
