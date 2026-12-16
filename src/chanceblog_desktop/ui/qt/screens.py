@@ -13,6 +13,7 @@ from ..core import tokens as K
 from ..core.text import T
 from . import board
 from . import components as UI
+from .api_card_parts import api_card_section
 from .backup_parts import backup_section
 from .blog_parts import NoticeBar
 from .blogger_card import blogger_section
@@ -381,6 +382,8 @@ def settings_screen(shell, vm):
         info = vm["info"]                                                           # 연결 설정을 못 읽어도 버전·`진단 정보 복사` 는 보인다(L3 F022·F040, D-540) — 접힌 묶음이 아니라 오류 카드 바로 아래의 카드 하나, 진단 정보(코드·시각)는 위 오류 카드의 것 하나뿐
         inner.addWidget(info_card(info, shell, with_diag=False))
     else:
+        if vm.get("api_cards") is not None:                                          # 'API 카드' 구역(확인 079 ①) — 용도 묶음 위에 늘 펼쳐 보인다. 아래 용도 카드는 fallback 으로 그대로 있다
+            inner.addWidget(api_card_section(vm["api_cards"], shell))
         prep = vm.get("prep")
         apart = {item["key"] for item in prep["items"]} if prep else set()          # 키 구역이 '준비 중' 구역으로 간 용도(INPUTS-1)
         for group in vm["groups"]:

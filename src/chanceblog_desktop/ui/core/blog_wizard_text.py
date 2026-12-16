@@ -1,7 +1,7 @@
 """블로그 추가 단계 상태 기계(`blog_wizard.py`·`blog_wizard_ctl.py`)의 문구 — UXREG-A 2-3(결정 D-1150 이후). `text.py` 의 `T.update(BLOG_WIZARD_T)` 한 줄로 `T` 에 합쳐 있다.
 
 쉬운 한국어(해요체)로 썼고, 결과를 약속하는 표현(`FORBIDDEN`)·영문 오류 코드·개발 용어는 쓰지 않는다. **지금 무엇이 일어났는지 + 다음에 무엇을 하면 되는지**를 한 줄에 쓴다(막다른 문장 없음).
-단추 이름은 화면의 진짜 단추 글과 같아야 한다 — 화면(B 갈래)은 여기 문구를 그대로 읽는다. 키 파일 고르기가 실패했을 때 문장은 기존 `keyfile_*` 를 그대로 쓰고 여기서 다시 쓰지 않는다.
+단추 이름은 화면의 진짜 단추 글과 같아야 한다 — 화면(B 갈래)은 여기 문구를 그대로 읽는다. 키 단계는 API 카드 고르기만 하고, 카드가 없으면 같은 카드 입력 창을 단계 안에서 연다(확인 079 ①).
 이 파일에는 키·키의 일부·파일 경로·계정·구글이 보낸 글이 없다. 문장에 들어가는 `{…}` 자리는 고정 이름 또는 **호출하는 쪽이 가린 뒤 줄인 글**(`name`·`host` — 사용자가 쓴 이름·정규화한 호스트)과 개수(`n`·`total`)뿐이다.
 이 키 목록(WIP 1)은 갈래 시작 때 B 가 화면을 만들 수 있게 먼저 정한 것이다 — 문장은 다듬을 수 있지만 키 이름을 바꾸면 총괄에게 알린다.
 """
@@ -13,7 +13,7 @@ BLOG_WIZARD_T = {
     "blogwiz_steps_a11y": "블로그 추가 단계 목록",
     "blogwiz_step_number": "{total}단계 중 {n}단계",
     "blogwiz_step_kind": "블로그 종류",
-    "blogwiz_step_key": "구글 앱 키",
+    "blogwiz_step_key": "API 카드",
     "blogwiz_step_login": "구글 로그인",
     "blogwiz_step_address": "블로그 주소",
     "blogwiz_step_fill": "이름과 번호 확인",
@@ -22,7 +22,7 @@ BLOG_WIZARD_T = {
     "blogwiz_step_done": "등록 끝",
     # ---- 지금 단계의 한 줄(왜·다음에 무엇) ---------------------------------------------------------------------------------------
     "blogwiz_why_kind": "어떤 블로그를 등록할까요? 종류를 하나 골라 주세요.",
-    "blogwiz_why_key": "구글 블로그를 앱에서 쓰려면 구글이 내려 준 앱 키 파일이 한 번 필요해요. 파일을 고르면 끝나요.",
+    "blogwiz_why_key": "구글 블로그 연결 API 카드를 골라 주세요. 카드가 없으면 이 단계에서 바로 만들 수 있어요(설정으로 가지 않아도 돼요).",
     "blogwiz_why_login": "구글 계정으로 로그인하고 이 앱이 블로그를 읽을 수 있게 허용해 주세요. 브라우저가 열려요.",
     "blogwiz_why_address": "등록할 블로그의 주소를 브라우저 주소창에서 복사해서 통째로 붙여 넣어 주세요.",
     "blogwiz_why_fill": "찾은 블로그의 이름과 번호예요. 맞으면 그대로 두고, 이름만 바꾸고 싶으면 고쳐 주세요.",
@@ -32,8 +32,8 @@ BLOG_WIZARD_T = {
     "blogwiz_why_done": "등록이 끝났어요.",
     # ---- 끝낸 단계의 요약 한 줄 ------------------------------------------------------------------------------------------------
     "blogwiz_sum_kind": "종류 · {kind}",
-    "blogwiz_sum_key": "구글 앱 키 · 확인했어요",
-    "blogwiz_sum_key_skipped": "구글 앱 키 · 이미 있어요",
+    "blogwiz_sum_key": "API 카드 · 확인했어요",
+    "blogwiz_sum_key_skipped": "API 카드 · 이미 있어요",
     "blogwiz_sum_login": "구글 로그인 · 완료",
     "blogwiz_sum_login_skipped": "구글 로그인 · 이미 되어 있어요",
     "blogwiz_sum_address": "주소 · {host}",
@@ -55,8 +55,9 @@ BLOG_WIZARD_T = {
     "blogwiz_act_redo": "다시 하기",
     "blogwiz_act_restart": "처음부터 다시",
     "blogwiz_act_retry": "다시 시도",
-    "blogwiz_act_pick_key_file": "구글에서 받은 파일 고르기",
-    "blogwiz_act_pick_key_again": "키 다시 고르기",
+    "blogwiz_act_choose_key_card": "「{alias}」 카드 쓰기",
+    "blogwiz_act_make_key_card": "API 카드 만들기",
+    "blogwiz_act_pick_key_again_card": "API 카드 다시 고르기",
     "blogwiz_act_login": "구글에 로그인",
     "blogwiz_act_login_again": "다시 로그인",
     "blogwiz_act_other_account": "다른 구글 계정으로 로그인",
@@ -78,7 +79,6 @@ BLOG_WIZARD_T = {
     "blogwiz_number_help": "번호는 앱이 채웠어요. 고칠 일은 거의 없어요.",
     # ---- 일하는 중 ------------------------------------------------------------------------------------------------------------
     "blogwiz_working_reread": "지금 상태를 확인하고 있어요.",
-    "blogwiz_working_key": "키 파일을 읽고 있어요.",
     "blogwiz_working_login": "브라우저에서 구글 로그인을 마치는 중이에요. 창이 열리지 않으면 잠시 기다려 주세요(최대 3분).",
     "blogwiz_working_blogs": "내 블로그 목록을 읽고 있어요.",
     "blogwiz_working_save": "저장하고 있어요. 끝날 때까지 창을 닫지 말아 주세요.",
@@ -86,16 +86,16 @@ BLOG_WIZARD_T = {
     "blogwiz_working_cancel": "취소하는 중이에요. 잠시만 기다려 주세요.",
     "blogwiz_cancelled": "취소했어요. 다시 하려면 아래 단추를 눌러 주세요.",
     # ---- 상태를 다시 읽은 결과가 앞 단계 값과 달라졌을 때 ------------------------------------------------------------------------------
-    "blogwiz_back_key_missing": "구글 앱 키가 지워진 것 같아요. 키부터 다시 고르면 돼요.",
+    "blogwiz_back_key_missing": "API 카드가 지워진 것 같아요. 카드부터 다시 고르면 돼요.",
     "blogwiz_back_login_missing": "구글 로그인이 풀린 것 같아요. 다시 로그인해 주세요.",
     "blogwiz_reread_failed": "지금 상태를 읽지 못했어요. ‘다시 시도’ 를 눌러 주세요.",
     # ---- S1 키 --------------------------------------------------------------------------------------------------------------
-    "blogwiz_key_ok": "구글 앱 키를 확인했어요. 다음 단계로 가요.",
-    "blogwiz_key_store_failed": "키를 이 PC 에 저장하지 못했어요. 한 번 더 파일을 골라 주세요. 계속 안 되면 설정의 키 등록에서 넣어 주세요.",
-    "blogwiz_key_input_off": "이 버전에서는 Blogger 키 등록이 아직 열리지 않았어요. 설정에서 키 등록이 열리면 다시 와 주세요.",
+    "blogwiz_key_ok": "API 카드를 확인했어요. 다음 단계로 가요.",
+    "blogwiz_key_card_open": "API 카드 입력 창을 열었어요. 저장하면 이 단계로 돌아와요.",
+    "blogwiz_key_input_off": "이 버전에서는 구글 블로그 연결 카드 만들기가 아직 열리지 않았어요. 설정에서 카드 만들기가 열리면 다시 와 주세요.",
     # ---- S2 로그인 ------------------------------------------------------------------------------------------------------------
     "blogwiz_login_ok": "구글 로그인이 끝났어요. 다음 단계로 가요.",
-    "blogwiz_login_key_wrong": "구글이 앱 키를 받아 주지 않았어요. 키 파일이 맞는지 확인하고 ‘키 다시 고르기’ 를 눌러 다른 파일을 골라 주세요.",
+    "blogwiz_login_key_wrong": "구글이 API 카드의 키를 받아 주지 않았어요. ‘API 카드 다시 고르기’ 를 눌러 다른 카드를 고르거나, 설정의 API 카드에서 지우고 새로 만들어 주세요.",
     "blogwiz_login_denied": "구글 로그인에서 허용하지 않았어요. 이 앱이 블로그를 읽으려면 허용이 필요해요. ‘다시 로그인’ 을 누르고 이번에는 허용해 주세요.",
     "blogwiz_login_timeout": "로그인 시간이 지났거나 창을 닫았어요. ‘다시 로그인’ 을 눌러 다시 해 주세요.",
     "blogwiz_login_no_window": "로그인 창을 열지 못했어요. 브라우저가 설치되어 있는지 확인하고 ‘다시 로그인’ 을 눌러 주세요.",

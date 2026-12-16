@@ -1,7 +1,7 @@
-"""블로그 추가 단계(UXREG-B)의 실제 공급자 — 단계 상태 기계의 포트(`ui/core/blog_wizard.WizardProvider`)를 기존 공급자 셋에 위임하는 얇은 어댑터다.
+"""블로그 추가 단계(UXREG-B)의 실제 공급자 — 단계 상태 기계의 포트(`ui/core/blog_wizard.WizardProvider`)를 기존 공급자 둘에 위임하는 얇은 어댑터다.
 
   · `reread_state` — 블로그 프로필(`ServiceBlogsProvider.load_blogs`)과 Blogger 연결 상태(`ServiceBloggerProvider.load_state`, 보관소의 칸 이름만 본다)와 스위치 열림(`ui/core/open_state`)을 **접속 없이** 읽어 `WizardWorld` 로 바꾼다. 키·토큰 값은 없고 있는지 없는지만 담는다.
-  · `register_key` — 사용자가 고른 구글 JSON 파일 하나를 `ui/core/key_file.fill_from_file` 로 읽어, 검사를 지난 두 값을 `SecretBox` 에 담아 기존 키 등록 길(`ServiceKeysProvider.add_key`, 용도 `blogger`·별칭은 슬롯 이름 영문/한글)로 저장한다. 비밀 값은 이 경계를 넘지 않고 결과에는 종류만 있다. 이미 그 별칭의 키가 있으면 기존 길은 중복으로 거절하므로 `store_failed` 로 알린다(설정에서 지우거나 바꾸는 기존 길은 그대로다 — 여기서 지우고 다시 넣지 않는다).
+  · 키 단계는 API 카드 고르기만 한다(확인 079 ①) — 이 어댑터는 키를 저장하지 않는다. 고를 카드가 없으면 화면이 같은 API 카드 입력 창(기존 키 등록 대화상자)을 단계 안에서 열고, 저장은 그 창의 '저장' 을 눌렀을 때만 기존 키 길이 한다.
   · `login`·`list_blogs`·`check_blog` — 기존 Blogger 공급자에 그대로 위임한다(새 접속 호스트·새 권한·스위치 활성화 없음. 스위치가 닫혀 있으면 서비스 관문이 접속 없이 멈춘다). 블로그 사이트에 직접 접속해 주소를 확인하는 길은 없다.
   · `save_blog` — 기존 블로그 저장(`ServiceBlogsProvider.save_blog`)으로 이름·`blog_ref` 만 채우고 나머지는 그 슬롯의 기본값이다. 저장 직전에 다시 읽어 카드로 보이는 자리이면 기본값으로 덮어쓰지 않고 `conflict` 로 끝낸다(상태 기계가 새로 읽어 자리를 다시 정한다).
 
@@ -12,11 +12,9 @@ from __future__ import annotations
 
 from .core import blog_form as bf
 from .core import blog_wizard as bw
-from .core.blogger import SLOT_NAMES, BloggerFailure, CheckRequest, ListBlogsRequest, LoginRequest
+from .core.blogger import BloggerFailure, CheckRequest, ListBlogsRequest, LoginRequest
 from .core.blogs import BlogFailure
 from .core.jobs import JobCancelled, JobFailure
-from .core.key_file import fill_from_file
-from .core.keys import SecretBox
 from .core.open_state import read_open_state
 from .core.text import T
 
@@ -40,11 +38,11 @@ def _login_reason(failure):
 
 
 class ServiceWizardProvider(bw.WizardProvider):
-    """기존 공급자 셋(블로그·Blogger·키) 위의 단계 포트. 주입한 공급자의 `sample` 을 그대로 따른다."""
+    """기존 공급자 둘(블로그·Blogger) 위의 단계 포트. 주입한 공급자의 `sample` 을 그대로 따른다."""
 
-    def __init__(self, data_dir=None, *, blogs=None, blogger=None, keys=None, context_factory=None, open_state_reader=None):
+    def __init__(self, data_dir=None, *, blogs=None, blogger=None, context_factory=None, open_state_reader=None):
         self._data_dir, self._factory = data_dir, context_factory
-        self._blogs, self._blogger, self._keys = blogs, blogger, keys
+        self._blogs, self._blogger = blogs, blogger
         self._open_state = open_state_reader or read_open_state
         self.sample = bool(getattr(blogs, "sample", False)) if blogs is not None else False
 
@@ -61,12 +59,6 @@ class ServiceWizardProvider(bw.WizardProvider):
             self._blogger = ServiceBloggerProvider(self._data_dir, context_factory=self._factory)
         return self._blogger
 
-    def _keys_provider(self):
-        if self._keys is None:
-            from .keys_adapter import ServiceKeysProvider
-            self._keys = ServiceKeysProvider(self._data_dir, context_factory=self._factory)
-        return self._keys
-
     # ---- 상태 다시 읽기(접속 없음) ----
     def reread_state(self, request, progress, cancelled):
         data = self._blogs_provider().load_blogs(progress, cancelled)
@@ -80,7 +72,8 @@ class ServiceWizardProvider(bw.WizardProvider):
             raise JobCancelled()
         slots = tuple(getattr(state, "slots", ()) or ())
         opened = self._open_state()
-        return bw.WizardWorld(free=free,
+        free_slots = frozenset(slot for slots in bf.KIND_SLOTS.values() for slot in slots if slot in raws and not bf.is_listed(slot, raws[slot]))
+        return bw.WizardWorld(free=free, free_slots=free_slots,
                               keys=frozenset(slot.slot for slot in slots if slot.has_entry),
                               logins=frozenset(slot.slot for slot in slots if slot.logged_in),
                               refs=refs,
@@ -89,34 +82,6 @@ class ServiceWizardProvider(bw.WizardProvider):
                               input_open=bool(opened.blogger_input),
                               version=str(data.version),
                               sample=bool(getattr(data, "sample", False)))
-
-    # ---- 구글 앱 키 파일 → 기존 키 등록 길 ----
-    def register_key(self, request, progress, cancelled):
-        alias = SLOT_NAMES.get(request.slot)
-        if alias is None:
-            return bw.KeyResult("store_failed")
-        keys = self._keys_provider()
-        outcome = {}
-
-        def fill(client_id, client_secret):
-            box = SecretBox().put("client_id", client_id).put("client_secret", client_secret)
-            try:
-                keys.add_key("blogger", "", alias, box, False, progress, cancelled)
-            except JobCancelled:
-                outcome["cancelled"] = True
-                raise
-            except Exception:                                                # 중복 별칭·보관소 실패 등 — 값·예외 글은 남기지 않고 종류만 알린다
-                outcome["store_failed"] = True
-                raise
-            finally:
-                box.discard()
-
-        result = fill_from_file(lambda: request.path, fill)
-        if outcome.get("cancelled"):
-            raise JobCancelled()
-        if outcome.get("store_failed"):
-            return bw.KeyResult("store_failed")
-        return bw.KeyResult("ok" if result.kind == "filled" else result.kind if result.kind in bw.KEY_KINDS else "store_failed")
 
     # ---- Blogger 위임(로그인·목록·연결 확인) ----
     def login(self, request, progress, cancelled):

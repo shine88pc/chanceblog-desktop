@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from . import blog_form as bf
 from . import site_address as sa
 from .blog_address import KIND_BLOGGER_ADMIN, AddressProblem, resolve, same_blog_host
-from .blogger import BlogChoice, BlogInfo, BlogList, ListBlogsRequest
+from .blogger import SLOT_NAMES, BlogChoice, BlogInfo, BlogList, ListBlogsRequest
 from .text import T, display_text
 
 KINDS = bf.KINDS                                                               # 사용자가 '블로그 추가' 에서 고르는 종류 — 네이버·Blogger·GitHub Pages(`blog_form.KINDS` 와 같은 순서)
@@ -38,10 +38,10 @@ SKIPPABLE = (STEP_KEY, STEP_LOGIN)                                             #
 STEP_STATES = ("done", "current", "todo", "skipped")                           # 뷰모델 `steps[].state`
 
 # ---- 포트 이름(`WizardProvider` 의 메서드 이름과 같다) -----------------------------------------------------------------------------
-PORT_REREAD, PORT_KEY, PORT_LOGIN, PORT_BLOGS, PORT_SAVE, PORT_CHECK = "reread_state", "register_key", "login", "list_blogs", "save_blog", "check_blog"
-PORTS = (PORT_REREAD, PORT_KEY, PORT_LOGIN, PORT_BLOGS, PORT_SAVE, PORT_CHECK)
-LOCAL_PORTS = (PORT_REREAD, PORT_KEY, PORT_SAVE)                               # 구글에 접속하지 않는 포트(이 PC 의 파일·보관소만 읽거나 쓴다). 접속하는 것은 `login`·`list_blogs`·`check_blog` 셋뿐이다
-WRITE_PORTS = (PORT_KEY, PORT_SAVE)                                            # 쓰는 포트 — 도는 중에는 취소·처음으로·나가기를 받지 않는다(`check_blog` 의 둘째 읽기도 쓰기다 — `WizardState.confirming`)
+PORT_REREAD, PORT_LOGIN, PORT_BLOGS, PORT_SAVE, PORT_CHECK = "reread_state", "login", "list_blogs", "save_blog", "check_blog"
+PORTS = (PORT_REREAD, PORT_LOGIN, PORT_BLOGS, PORT_SAVE, PORT_CHECK)
+LOCAL_PORTS = (PORT_REREAD, PORT_SAVE)                                         # 구글에 접속하지 않는 포트(이 PC 의 파일·보관소만 읽거나 쓴다). 접속하는 것은 `login`·`list_blogs`·`check_blog` 셋뿐이다. 키 저장은 포트가 아니라 API 카드 입력 창(기존 키 길)이 맡는다(확인 079)
+WRITE_PORTS = (PORT_SAVE,)                                                     # 쓰는 포트 — 도는 중에는 취소·처음으로·나가기를 받지 않는다(`check_blog` 의 둘째 읽기도 쓰기다 — `WizardState.confirming`)
 CANCELLABLE_PORTS = (PORT_REREAD, PORT_LOGIN, PORT_BLOGS, PORT_CHECK)          # 취소할 수 있는 포트(`check_blog` 는 첫 읽기만)
 
 # ---- 누름(사람이 한 일) — `Press(이름, 값)`. 값은 이름마다 다르다 ----------------------------------------------------------------
@@ -51,7 +51,8 @@ PRESS_CHOOSE_KIND = "choose_kind"            # 값: 종류(`KINDS` 중 하나)
 PRESS_BACK = "back"                          # 한 단계 앞으로(건너뛴 단계는 넘는다) — 값 없음
 PRESS_REDO = "redo"                          # 끝낸 단계로 돌아가 다시 한다(그 뒤 단계의 풀어낸 값은 지운다) — 값: 단계 이름
 PRESS_KEEP = "keep"                          # 값 없음 — 다시 하러 돌아온 키·로그인 단계를 '그대로 쓸게요' 로 넘긴다(이미 있는 키·로그인일 때만)
-PRESS_PICK_KEY_FILE = "pick_key_file"        # 값: 사용자가 고른 파일 경로(화면이 파일 창을 열고 저장 확인을 거쳐 보낸다 — 상태에 담지 않는다)
+PRESS_CHOOSE_KEY_CARD = "choose_key_card"    # 값: 고른 API 카드의 슬롯(영문·한글) — 카드 고르기만 하고 키 값은 지나가지 않는다
+PRESS_MAKE_KEY_CARD = "make_key_card"        # 값 없음 — 고를 카드가 없을 때 같은 API 카드 입력 창을 단계 안에서 연다(화면이 열고, 저장은 그 창의 '저장' 을 눌렀을 때만)
 PRESS_LOGIN = "login"                        # 값: 브라우저 여는 함수(화면이 담아 준다) — 없으면 포트가 로그인 실패로 끝낸다
 PRESS_SUBMIT_ADDRESS = "submit_address"      # 값: 붙여 넣은 글
 PRESS_PICK_BLOG = "pick_blog"                # 값: `choices[].index`
@@ -66,17 +67,16 @@ PRESS_GO_WRITE = "go_write"                  # 값 없음 — 끝 화면의 '글
 PRESS_ADD_ANOTHER = "add_another"            # 값 없음 — 끝 화면의 '블로그 하나 더 추가'(처음으로)
 PRESS_LEAVE = "leave"                        # 값 없음 — 흐름을 떠나 블로그 관리 목록으로(`view["exit"] == "blogs"`)
 PRESS_CANCEL = "cancel"                      # 값 없음 — 도는 일(취소할 수 있는 것)에 취소를 알린다
-PRESSES = (PRESS_RESTART, PRESS_REREAD, PRESS_CHOOSE_KIND, PRESS_BACK, PRESS_REDO, PRESS_KEEP, PRESS_PICK_KEY_FILE, PRESS_LOGIN, PRESS_SUBMIT_ADDRESS, PRESS_PICK_BLOG, PRESS_EDIT_NAME, PRESS_EDIT_NUMBER,
+PRESSES = (PRESS_RESTART, PRESS_REREAD, PRESS_CHOOSE_KIND, PRESS_BACK, PRESS_REDO, PRESS_KEEP, PRESS_CHOOSE_KEY_CARD, PRESS_MAKE_KEY_CARD, PRESS_LOGIN, PRESS_SUBMIT_ADDRESS, PRESS_PICK_BLOG, PRESS_EDIT_NAME, PRESS_EDIT_NUMBER,
            PRESS_REGISTER, PRESS_CONFIRM_BLOG, PRESS_RETRY, PRESS_OTHER_ACCOUNT, PRESS_LATER_CHECK, PRESS_GO_WRITE, PRESS_ADD_ANOTHER, PRESS_LEAVE, PRESS_CANCEL)
 
 # ---- 실패 이유(고정 이름표 — 문장은 `blog_wizard_text.py`) ---------------------------------------------------------------------------
-KEY_KINDS = ("ok", "cancelled", "too_big", "not_file", "unreadable", "not_json", "web_app", "wrong_shape", "no_secret", "bad_value", "fill_failed", "store_failed")     # `key_file` 결과 종류 + 보관 실패
 LOGIN_REASONS = ("key_wrong", "denied", "timeout", "no_window", "busy", "scope", "other")
 SAVE_FAILURES = ("conflict", "busy", "invalid", "disk", "io", "corrupt", "other", "taken")                  # 기존 `BlogFailure.kind` 와 같은 이름 + 이 상태 기계가 정하는 `taken`(그 사이 같은 자리에 다른 블로그가 들어왔다)
 CHECK_FAILURES = ("auth", "not_found", "denied", "offline", "server", "other")
 BRANCHES = ("found", "several", "none", "empty")                                                    # S4 의 네 갈래(없음 중 50개 초과는 `more` 표시로 문장만 달라진다)
 EXITS = ("", "write", "blogs")                                                                       # 화면이 해야 할 이동 — 없음 · 글 쓰러 가기 · 블로그 관리 목록으로(처음으로는 상태가 직접 간다)
-NOTES = {"key_ok": ("ok", "blogwiz_key_ok"), "login_ok": ("ok", "blogwiz_login_ok"), "cancelled": ("info", "blogwiz_cancelled"), "kind_full": ("error", "blogwiz_kind_full"), "kind_off": ("error", "blogwiz_kind_off"),
+NOTES = {"key_ok": ("ok", "blogwiz_key_ok"), "key_card_open": ("info", "blogwiz_key_card_open"), "login_ok": ("ok", "blogwiz_login_ok"), "cancelled": ("info", "blogwiz_cancelled"), "kind_full": ("error", "blogwiz_kind_full"), "kind_off": ("error", "blogwiz_kind_off"),
          "store_down": ("error", "blogwiz_store_down"), "key_input_off": ("info", "blogwiz_key_input_off"), "back_key_missing": ("info", "blogwiz_back_key_missing"),
          "back_login_missing": ("info", "blogwiz_back_login_missing"), "saved_blogger": ("ok", "blogwiz_save_ok_blogger"), "saved": ("ok", "blogwiz_save_ok"), "checked": ("ok", "blogwiz_check_ok")}                                  # 한 번 보이는 알림 이름표 → (어조, 글자표 열쇠)
 AUTH_LOST_CODES = ("BLOGGER_NOT_CONNECTED", "BLOGGER_AUTH_EXPIRED")                                   # 이 코드로 실패하면 로그인이 풀린 것이다
@@ -99,7 +99,8 @@ class ReadStateRequest:
 class WizardWorld:
     """`reread_state` 가 돌려주는 지금 세상 — 이 PC 의 값만 읽은 것이다(접속 없음). 값(키·시크릿·토큰)은 없고 있는지 없는지만 담는다."""
     free: dict = field(default_factory=dict)                # 종류 → 비어 있는 슬롯(없으면 빈 글 — 더 추가할 자리가 없다)
-    keys: frozenset = frozenset()                           # 구글 앱 키가 저장된 슬롯들
+    free_slots: frozenset = frozenset()                     # 비어 있는 슬롯 전부 — API 카드를 고르면 그 카드의 슬롯으로 옮길 수 있다(비어 있으면 `free` 의 첫 슬롯만 안다)
+    keys: frozenset = frozenset()                           # 구글 블로그 연결 API 카드가 있는 슬롯들
     logins: frozenset = frozenset()                         # 구글에 로그인된 슬롯들
     refs: dict = field(default_factory=dict)                # 슬롯 → 저장된 '블로그 ID 또는 주소'(같은 블로그 두 번 등록을 막는 데 쓴다 — 저장된 블로그가 든 모든 슬롯이 있어야 한다)
     store_ok: bool = True                                   # 키 보관소를 열 수 있었나
@@ -107,17 +108,6 @@ class WizardWorld:
     input_open: bool = True                                 # Blogger 키 입력을 이 빌드가 받나(`open_state.blogger_input`) — 닫혀 있고 키가 없으면 키 단계에서 파일 고르기를 만들지 않는다
     version: str = ""                                       # 블로그 저장소의 판 — 저장할 때 되돌려 준다(다른 곳이 먼저 바꿨는지 보려고)
     sample: bool = False
-
-
-@dataclass(frozen=True)
-class KeyRequest:
-    slot: str
-    path: str = field(default="", repr=False)               # 고른 키 파일 경로 — 요청에만 있고 상태·기록에 남지 않는다
-
-
-@dataclass(frozen=True)
-class KeyResult:
-    kind: str                                               # `KEY_KINDS` 중 하나 — 키·시크릿의 값은 결과에 없다
 
 
 @dataclass(frozen=True)
@@ -161,9 +151,6 @@ class WizardProvider:
     sample = False
 
     def reread_state(self, request, progress, cancelled):                  # → WizardWorld (이 PC 의 값만 읽는다 — 접속 없음)
-        raise NotImplementedError
-
-    def register_key(self, request, progress, cancelled):                  # → KeyResult (Blogger 만 — 고른 키 파일을 읽어 저장. 비밀 값은 이 경계를 넘지 않는다)
         raise NotImplementedError
 
     def login(self, request, progress, cancelled):                         # → LoginResult (Blogger 만 — 구글 로그인, 브라우저를 연다)
@@ -215,7 +202,7 @@ class WizardState:
     confirming: bool = False                                # 도는 일이 `check_blog` 의 둘째 읽기(쓰기)인가
     cancelling: bool = False                                # 취소를 알렸고 일감이 끝나기를 기다린다
     refresh: bool = False                                   # 저장 충돌 뒤의 새로 읽기 — 값만 갱신하고 실패 표시를 지키는 읽기
-    failure: str = ""                                       # 지금 단계의 실패 이유표(`key:too_big`·`login:denied`·`address:no_dot`·`list:failed`·`save:conflict`·`check:auth`·`reread`) — 없으면 빈 글
+    failure: str = ""                                       # 지금 단계의 실패 이유표(`login:denied`·`address:no_dot`·`list:failed`·`save:conflict`·`check:auth`·`reread`) — 없으면 빈 글
     failure_text: str = field(default="", repr=False)       # 분류하지 않은 실패의 쉬운 문장(공급자가 준 문장을 가린 뒤 줄인 것)
     problem: object = field(default=None, repr=False)       # `address:` 실패의 `AddressProblem`
     retry_port: str = ""                                    # `retry` 가 다시 부를 포트(없으면 빈 글)
@@ -288,21 +275,40 @@ def kind_blocker(world, kind):
             return "blogwiz_kind_off"
         if not world.store_ok:
             return "blogwiz_store_down"
-        if slot not in world.keys and not world.input_open:
+        if not (world.keys & _free_slots(world, kind)) and not world.input_open:
             return "blogwiz_key_input_off"
     return ""
 
 
-def _key_blocked(state):
+def _free_slots(world, kind="blogger"):
+    """비어 있는 슬롯 전부 — 공급자가 전부 알려 주지 않았으면 종류별 첫 빈 슬롯만 안다."""
+    if world is None:
+        return frozenset()
+    known = frozenset(slot for slot in (world.free_slots or ()) if slot in bf.KIND_SLOTS.get(kind, ()))
+    first = world.free.get(kind, "")
+    return known | ({first} if first else set())
+
+
+def _choosable_cards(state):
+    """키 단계에서 고를 수 있는 API 카드의 슬롯들(영문·한글 순서) — 카드가 있고 그 슬롯이 비어 있을 때만. 저장한 뒤에는 지금 슬롯의 카드만 고른다."""
     world = state.world
-    return world is not None and state.slot not in world.keys and not world.input_open
+    if world is None or state.kind != "blogger":
+        return ()
+    free = _free_slots(world) | ({state.slot} if state.slot else set())
+    return tuple(slot for slot in SLOT_NAMES if slot in world.keys and slot in free and (not state.saved or slot == state.slot))
+
+
+def _key_blocked(state):
+    """고를 카드도 없고 새 카드 입력도 닫혀 있어 키 단계에서 할 일이 없는가."""
+    world = state.world
+    return world is not None and not _choosable_cards(state) and not world.input_open
 
 
 def _cancellable(state):
     return state.working in (PORT_REREAD, PORT_LOGIN, PORT_BLOGS) or (state.working == PORT_CHECK and not state.confirming)
 
 
-SLOT_PRESSES = (PRESS_PICK_KEY_FILE, PRESS_LOGIN, PRESS_SUBMIT_ADDRESS, PRESS_REGISTER, PRESS_CONFIRM_BLOG)      # 요청이 슬롯을 담는 누름 — 슬롯이 비어 있으면(상태 읽기가 실패·취소돼 자리를 아직 못 정했다) 받지 않는다
+SLOT_PRESSES = (PRESS_CHOOSE_KEY_CARD, PRESS_MAKE_KEY_CARD, PRESS_LOGIN, PRESS_SUBMIT_ADDRESS, PRESS_REGISTER, PRESS_CONFIRM_BLOG)      # 요청이 슬롯을 담는 누름 — 슬롯이 비어 있으면(상태 읽기가 실패·취소돼 자리를 아직 못 정했다) 받지 않는다
 
 
 def _slot_missing(state):
@@ -448,8 +454,10 @@ def _valid(state, press):
         world = state.world
         return (step in SKIPPABLE and state.forced == step and not state.return_to and world is not None
                 and state.slot in (world.keys if step == STEP_KEY else world.logins))
-    if name == PRESS_PICK_KEY_FILE:
-        return step == STEP_KEY and isinstance(value, str) and value != "" and not _key_blocked(state)
+    if name == PRESS_CHOOSE_KEY_CARD:
+        return step == STEP_KEY and value in _choosable_cards(state)
+    if name == PRESS_MAKE_KEY_CARD:
+        return step == STEP_KEY and not _choosable_cards(state) and not _key_blocked(state)
     if name == PRESS_LOGIN:
         return step == STEP_LOGIN
     if name == PRESS_SUBMIT_ADDRESS:
@@ -551,7 +559,7 @@ def _p_leave(state, press):
 
 
 def _p_reread(state, press):
-    return _reread(state)
+    return _reread(state, keep_note=state.note == "key_card_open")               # 카드 입력 창에서 저장하고 돌아온 다시 읽기 — 안내를 이어 간다
 
 
 def _p_choose_kind(state, press):
@@ -583,8 +591,20 @@ def _p_keep(state, press):
     return _reread(replace(state, forced="", other_account=False, failure="", failure_text="", note=""))
 
 
-def _p_pick_key_file(state, press):
-    return _begin(state, PORT_KEY, KeyRequest(state.slot, press.value))
+def _p_choose_key_card(state, press):
+    """API 카드를 골랐다 — 그 카드의 슬롯으로 옮기고 상태를 다시 읽는다(키 값은 지나가지 않는다)."""
+    return _reread(replace(state, slot=press.value, acted=state.acted | {STEP_KEY}, forced="" if state.forced == STEP_KEY else state.forced,
+                           failure="", failure_text="", problem=None, retry_port="", retry_confirm=False, note="key_ok"), keep_note=True)
+
+
+def _p_make_key_card(state, press):
+    """고를 카드가 없어 같은 API 카드 입력 창을 단계 안에서 연다 — 창을 여는 일은 화면이 하고, 저장이 끝나면 화면이 다시 읽기를 보낸다."""
+    return replace(state, acted=state.acted | {STEP_KEY}, failure="", failure_text="", problem=None, retry_port="", retry_confirm=False, note="key_card_open"), None
+
+
+def without_key_card_note(state):
+    """카드 입력 창을 열지 못했을 때 화면이 부른다 — '입력 창을 열었어요' 안내만 거둔다(다른 안내는 그대로)."""
+    return replace(state, note="") if state.note == "key_card_open" else state
 
 
 def _p_login(state, press):
@@ -658,7 +678,7 @@ def _p_cancel(state, press):
     return replace(state, cancelling=True), None
 
 
-PRESS_HANDLERS = {PRESS_RESTART: _p_restart, PRESS_REREAD: _p_reread, PRESS_CHOOSE_KIND: _p_choose_kind, PRESS_BACK: _p_back, PRESS_REDO: _p_redo, PRESS_KEEP: _p_keep, PRESS_PICK_KEY_FILE: _p_pick_key_file,
+PRESS_HANDLERS = {PRESS_RESTART: _p_restart, PRESS_REREAD: _p_reread, PRESS_CHOOSE_KIND: _p_choose_kind, PRESS_BACK: _p_back, PRESS_REDO: _p_redo, PRESS_KEEP: _p_keep, PRESS_CHOOSE_KEY_CARD: _p_choose_key_card, PRESS_MAKE_KEY_CARD: _p_make_key_card,
                   PRESS_LOGIN: _p_login, PRESS_SUBMIT_ADDRESS: _p_submit_address, PRESS_PICK_BLOG: _p_pick_blog, PRESS_EDIT_NAME: _p_edit_name, PRESS_EDIT_NUMBER: _p_edit_number,
                   PRESS_REGISTER: _p_register, PRESS_CONFIRM_BLOG: _p_confirm_blog, PRESS_RETRY: _p_retry, PRESS_OTHER_ACCOUNT: _p_other_account, PRESS_LATER_CHECK: _p_later_check,
                   PRESS_GO_WRITE: _p_go_write, PRESS_ADD_ANOTHER: _p_restart, PRESS_LEAVE: _p_leave, PRESS_CANCEL: _p_cancel}
@@ -693,7 +713,7 @@ def _settle(state, world):
             return base
         slot = base.slot
     else:
-        slot = world.free.get(kind, "")
+        slot = base.slot if base.slot in _free_slots(world, kind) else world.free.get(kind, "")      # 고른 API 카드의 슬롯이 비어 있으면 그 자리를 지킨다
         if not slot:
             return _to_kind(base, "kind_full")
         if base.slot and slot != base.slot:                                      # 쓰던 자리가 그 사이 찼다 — 새 자리로 주소 단계부터 다시 한다(자리마다 키·로그인이 다르다)
@@ -704,6 +724,8 @@ def _settle(state, world):
     if kind == "blogger" and not world.store_ok:
         return _to_kind(base, "store_down")
     base = replace(base, slot=slot, failure="", failure_text="", retry_port="", retry_confirm=False, problem=None)
+    if base.note == "key_card_open" and slot in world.keys:                      # 단계 안에서 만든 카드가 저장돼 돌아왔다
+        base = replace(base, note="key_ok", acted=base.acted | {STEP_KEY})
     order = STEPS[kind]
     current = base.step if base.step in order else STEP_KIND
     need = ""
@@ -720,7 +742,7 @@ def _settle(state, world):
                 base = replace(base, acted=acted, note=note, check=None, failure="", failure_text="", problem=None, retry_port="", retry_confirm=False)
             else:
                 base = replace(_reset_derived(base), acted=acted, note=note)
-        if need == STEP_KEY and slot not in world.keys and not world.input_open:
+        if need == STEP_KEY and _key_blocked(replace(base, slot=slot)):
             base = replace(base, note="key_input_off")
         return replace(base, step=need)
     if current in (STEP_KIND, STEP_KEY, STEP_LOGIN):
@@ -750,8 +772,6 @@ def _on_failure(state, port, failure):
         if state.refresh:
             return base, None                                                   # 충돌 뒤 새로 읽기가 실패했다 — 저장 실패 표시를 그대로 둔다
         return replace(base, failure="reread", failure_text=_safe_text(failure), retry_port=PORT_REREAD), None
-    if port == PORT_KEY:
-        return replace(base, failure="key:store_failed"), None
     if port == PORT_LOGIN:
         return replace(base, failure="login:" + _login_reason(failure)), None
     if port == PORT_BLOGS:
@@ -774,14 +794,6 @@ def _bad_value(state, port):
 def _on_value(state, port, value):
     if port == PORT_REREAD:
         return (_settle(state, value), None) if isinstance(value, WizardWorld) else _bad_value(state, port)
-    if port == PORT_KEY:
-        kind = getattr(value, "kind", "")
-        if kind == "ok":
-            new = replace(state, working="", acted=state.acted | {STEP_KEY}, forced="" if state.forced == STEP_KEY else state.forced, failure="", note="key_ok")
-            return _reread(new, keep_note=True)
-        if kind == "cancelled":
-            return replace(state, working="", failure="", note=""), None
-        return replace(state, working="", failure="key:" + (kind if kind in KEY_KINDS else "store_failed")), None
     if port == PORT_LOGIN:
         kind = getattr(value, "kind", "")
         if kind == "ok":
@@ -855,10 +867,10 @@ def stuck_recovery(state):
 
 
 # ---- 뷰모델 -------------------------------------------------------------------------------------------------------------------------
-WORKING_KEYS = {PORT_REREAD: "blogwiz_working_reread", PORT_KEY: "blogwiz_working_key", PORT_LOGIN: "blogwiz_working_login", PORT_BLOGS: "blogwiz_working_blogs", PORT_SAVE: "blogwiz_working_save",
+WORKING_KEYS = {PORT_REREAD: "blogwiz_working_reread", PORT_LOGIN: "blogwiz_working_login", PORT_BLOGS: "blogwiz_working_blogs", PORT_SAVE: "blogwiz_working_save",
                 PORT_CHECK: "blogwiz_working_check"}
 STYLES = ("primary", "secondary", "chip", "link")
-NEEDS = ("", "file", "open_url", "text")                                       # 누름이 화면에서 받아 와야 하는 값 — 없음 · 파일 경로 · 브라우저 여는 함수 · 글
+NEEDS = ("", "api_card", "open_url", "text")                                   # 누름이 화면에서 받아 와야 하는 값 — 없음 · API 카드 입력 창 열기 · 브라우저 여는 함수 · 글
 
 
 def blank_view():
@@ -869,8 +881,9 @@ def blank_view():
             "choices": [], "choices_title": "", "confirm": None, "done": None, "actions": [], "exit": ""}
 
 
-def _act(press, text_key, *, value=None, needs="", style="secondary", enabled=True, why_key=""):
-    return {"id": press, "value": value, "text": T[text_key], "a11y": T[text_key], "enabled": enabled, "style": style, "why": T[why_key] if why_key else "", "needs": needs}
+def _act(press, text_key, *, value=None, needs="", style="secondary", enabled=True, why_key="", text=None):
+    shown = text if text is not None else T[text_key]
+    return {"id": press, "value": value, "text": shown, "a11y": shown, "enabled": enabled, "style": style, "why": T[why_key] if why_key else "", "needs": needs}
 
 
 def _chips(state):
@@ -887,9 +900,6 @@ def _failure_text(state):
     kind, _colon, detail = state.failure.partition(":")
     if kind == "address":
         return state.problem.text if isinstance(state.problem, AddressProblem) else T["blogaddr_problem_bad_host"]
-    if kind == "key":
-        key = "keyfile_" + detail
-        return T[key] if key in T else T["blogwiz_key_store_failed"]
     if kind == "login":
         return T["blogwiz_login_" + detail]
     if kind == "list":
@@ -1007,17 +1017,19 @@ def _actions(state):
     if step == STEP_KIND:
         out = _chips(state)
     elif step == STEP_KEY:
-        if not _key_blocked(state):
-            out.append(_act(PRESS_PICK_KEY_FILE, "blogwiz_act_pick_key_file", needs="file", style="primary"))
-        if _valid(state, Press(PRESS_KEEP)):
-            out.append(_act(PRESS_KEEP, "blogwiz_act_keep"))
+        cards = _choosable_cards(state)
+        for slot in cards:                                                                                 # 카드 고르기만 한다 — 값 입력은 단계에 없다
+            out.append(_act(PRESS_CHOOSE_KEY_CARD, "blogwiz_act_choose_key_card", value=slot, style="primary",
+                            text=T["blogwiz_act_choose_key_card"].format(alias=SLOT_NAMES[slot])))
+        if not cards and not _key_blocked(state):                                                          # 고를 카드가 없으면 같은 API 카드 입력 창을 단계 안에서 연다
+            out.append(_act(PRESS_MAKE_KEY_CARD, "blogwiz_act_make_key_card", needs="api_card", style="primary"))
         out.append(_act(PRESS_BACK if not state.saved else PRESS_RESTART, "blogwiz_act_back" if not state.saved else "blogwiz_act_restart"))      # 저장한 뒤에는 '뒤로' 가 없다(저장은 되돌리지 않는다)
         if _key_blocked(state) and not state.saved:
             out.append(_act(PRESS_RESTART, "blogwiz_act_restart"))
     elif step == STEP_LOGIN:
         key_wrong = state.failure == "login:key_wrong" and not state.saved                  # 같은 키로 다시 로그인해도 같은 일이 되풀이된다 — 키 다시 고르기가 첫째 길이다
         if key_wrong:
-            out.append(_act(PRESS_REDO, "blogwiz_act_pick_key_again", value=STEP_KEY, style="primary"))
+            out.append(_act(PRESS_REDO, "blogwiz_act_pick_key_again_card", value=STEP_KEY, style="primary"))
         out.append(_act(PRESS_LOGIN, "blogwiz_act_login_again" if state.failure.startswith("login:") else "blogwiz_act_login", needs="open_url", style="secondary" if key_wrong else "primary"))
         if _valid(state, Press(PRESS_KEEP)):
             out.append(_act(PRESS_KEEP, "blogwiz_act_keep"))
@@ -1092,9 +1104,10 @@ def view_of(state):
     return view
 
 
-__all__ = ["AUTH_LOST_CODES", "BRANCHES", "CANCELLABLE_PORTS", "CHECK_FAILURES", "EXITS", "Effect", "KEY_KINDS", "KINDS", "KeyRequest", "KeyResult", "LOCAL_PORTS", "LOGIN_REASONS", "LoginResult", "NEEDS", "NOTES",
-           "PORTS", "PORT_BLOGS", "PORT_CHECK", "PORT_KEY", "PORT_LOGIN", "PORT_REREAD", "PORT_SAVE", "PRESSES", "PRESS_ADD_ANOTHER", "PRESS_BACK", "PRESS_CANCEL", "PRESS_CHOOSE_KIND", "PRESS_CONFIRM_BLOG",
-           "PRESS_EDIT_NAME", "PRESS_EDIT_NUMBER", "PRESS_GO_WRITE", "PRESS_KEEP", "PRESS_LATER_CHECK", "PRESS_LEAVE", "PRESS_LOGIN", "PRESS_OTHER_ACCOUNT", "PRESS_PICK_BLOG", "PRESS_PICK_KEY_FILE",
+__all__ = ["AUTH_LOST_CODES", "BRANCHES", "CANCELLABLE_PORTS", "CHECK_FAILURES", "EXITS", "Effect", "KINDS", "LOCAL_PORTS", "LOGIN_REASONS", "LoginResult", "NEEDS", "NOTES",
+           "PORTS", "PORT_BLOGS", "PORT_CHECK", "PORT_LOGIN", "PORT_REREAD", "PORT_SAVE", "PRESSES", "PRESS_ADD_ANOTHER", "PRESS_BACK", "PRESS_CANCEL", "PRESS_CHOOSE_KEY_CARD", "PRESS_CHOOSE_KIND", "PRESS_CONFIRM_BLOG",
+           "PRESS_EDIT_NAME", "PRESS_EDIT_NUMBER", "PRESS_GO_WRITE", "PRESS_KEEP", "PRESS_LATER_CHECK", "PRESS_LEAVE", "PRESS_LOGIN", "PRESS_MAKE_KEY_CARD", "PRESS_OTHER_ACCOUNT", "PRESS_PICK_BLOG",
            "PRESS_REDO", "PRESS_REGISTER", "PRESS_REREAD", "PRESS_RESTART", "PRESS_RETRY", "PRESS_SUBMIT_ADDRESS", "Press", "REFUSED", "ReadStateRequest", "Result", "SAVE_FAILURES", "SKIPPABLE", "STEPS",
            "STEP_ADDRESS", "STEP_DONE", "STEP_FILL", "STEP_KEY", "STEP_KIND", "STEP_LOGIN", "STEP_SAVE", "STEP_STATES", "STYLES", "SaveBlogRequest", "SaveResult", "WRITE_PORTS", "WizardCheckRequest",
-           "WizardLoginRequest", "WizardProvider", "WizardState", "WizardWorld", "blank_view", "classify_press", "kind_blocker", "new_state", "reduce", "register_blocker", "stuck_recovery", "view_of"]
+           "WizardLoginRequest", "WizardProvider", "WizardState", "WizardWorld", "blank_view", "classify_press", "kind_blocker", "new_state", "reduce", "register_blocker", "stuck_recovery", "view_of",
+           "without_key_card_note"]

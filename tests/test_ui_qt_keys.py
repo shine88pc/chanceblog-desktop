@@ -1193,8 +1193,14 @@ class BloggerOffTest(Base):
     def test_nothing_on_the_screen_asks_for_a_blogger_login_value(self):
         window = self.make()
         shown = " ".join(self.everything(window))
-        for word in ("갱신용 인증 값", "클라이언트 시크릿", "refresh_token", "client_secret"):
-            self.assertNotIn(word, shown, word)
+        for word in ("갱신용 인증 값", "refresh_token", "client_secret"):
+            self.assertNotIn(word, shown, word)                              # '클라이언트 시크릿' 은 네이버 API HUB 카드의 칸 이름(점 표시)으로 보인다 — Blogger 카드는 아래에서 따로 본다
+        from chanceblog_desktop.ui.qt.api_card_parts import ApiCard
+        blogger_cards = [card for card in window.screen_widget.findChildren(ApiCard) if card.purpose == "blogger"]
+        self.assertTrue(blogger_cards)                                       # 기존 키는 카드로 그대로 보인다(확인 079 ①)
+        for card in blogger_cards:
+            self.assertEqual(card.field_lines, [])                           # 입력을 받지 않는 빌드에서는 칸 이름도 묻지 않는다
+            self.assertEqual(card.buttons, {})
         self.assertEqual([edit for edit in window.screen_widget.findChildren(QLineEdit) if "blogger" in str(edit.property("focus_key") or "")], [])
 
 if __name__ == "__main__":

@@ -68,8 +68,8 @@ def cards_of(view):
     return {card["key"]: card for group in view["groups"] for card in group["cards"]}
 
 
-def visible_strings(value, skip=("key", "tone", "icon", "diag")):
-    """뷰모델 안의 글 전부(재귀) — 그림·묶음을 고르는 값(`key`·`tone`·`icon`)과 진단 정보(`diag`)는 뺀다."""
+def visible_strings(value, skip=("key", "tone", "icon", "diag", "ref")):
+    """뷰모델 안의 글 전부(재귀) — 그림·묶음을 고르는 값(`key`·`tone`·`icon`)·항목 참조(`ref`, API 카드가 지우기·별칭 바꾸기에 쓰는 내부 값)와 진단 정보(`diag`)는 뺀다."""
     if isinstance(value, str):
         yield value
     elif isinstance(value, dict):
@@ -394,7 +394,7 @@ class SingleKeyRuleTest(unittest.TestCase):
         """읽기만 하는 화면 — 용도 카드·묶음·화면 뷰모델의 칸이 이 목록뿐이다(키 더하기·지우기·시험 같은 동작 칸은 다음 묶음(P4f)이 더하면서 이 시험을 고친다)."""
         view = view_of(info("naver_apihub"))
         self.assertEqual(set(view), {"title", "sub", "sample", "sample_tag", "state", "fetched", "banners", "refresh", "section", "groups", "keys_note", "info", "loading", "empty", "error",
-                                     "writable", "notice", "busy", "prep"})         # 의도적 갱신(INPUTS-1): 새 칸 `prep`('아직 앱이 쓰지 않는 연결(준비 중)' 구역 — 쓰는 공급자가 아니면 None, 이 시험의 읽기 전용 공급자에서도 None) · 의도적 갱신(UI-C1b): 옛 칸 `advanced`(고급 > 진단 정보) 가 '정보' 묶음 `info`(버전 + 진단 정보)로 옮겨 갔다 · 의도적 갱신(P4f, D-251): 키 행동 칸 셋(`writable`·`notice`·`busy`)이 더해졌다 — 읽기 전용 공급자에서는 거짓·None·거짓이다
+                                     "writable", "notice", "busy", "prep", "api_cards"})         # 의도적 갱신(확인 079 ①): 새 칸 `api_cards`(설정 API 카드 구역 — 읽기 전용에서도 카드만 보인다)         # 의도적 갱신(INPUTS-1): 새 칸 `prep`('아직 앱이 쓰지 않는 연결(준비 중)' 구역 — 쓰는 공급자가 아니면 None, 이 시험의 읽기 전용 공급자에서도 None) · 의도적 갱신(UI-C1b): 옛 칸 `advanced`(고급 > 진단 정보) 가 '정보' 묶음 `info`(버전 + 진단 정보)로 옮겨 갔다 · 의도적 갱신(P4f, D-251): 키 행동 칸 셋(`writable`·`notice`·`busy`)이 더해졌다 — 읽기 전용 공급자에서는 거짓·None·거짓이다
         self.assertEqual((view["writable"], view["notice"], view["busy"], view["prep"]), (False, None, False, None))
         self.assertEqual(set(view["info"]), {"key", "title", "open", "chips", "summary", "a11y", "version", "open_switches", "diag", "copy"})         # 의도적 갱신(UI1C-BASE, D-946): 새 칸 `open_switches`(열려 있는 인터넷 기능 줄 — 닫힌 판은 '없음') · 의도적 갱신(L3, D-539): `진단 정보 복사` 단추의 글 칸 `copy` 가 더해졌다(복사되는 글은 이 뷰모델에 없다 — 누를 때 만든다)
         self.assertEqual((set(view["info"]["version"]), set(view["info"]["diag"]), set(view["info"]["copy"])), ({"label", "text"}, {"show", "hide", "note", "text"}, {"text", "note"}))

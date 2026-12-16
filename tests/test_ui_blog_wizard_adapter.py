@@ -1,14 +1,12 @@
 """블로그 추가 단계 실제 공급자 어댑터(UXREG-B)의 시험 — 기존 가짜 공급자 셋 위에 위임만 하는지 본다.
 
-접속·실제 보관소 없이 돈다: 블로그·Blogger는 기존 가짜, 키 저장은 기록만 하는 가짜, 스위치 열림은 주입값이다.
-비밀 값은 결과·기록에 남지 않고, 저장은 이름·blog_ref 만 채우고 나머지는 기본값이며, 자리가 차 있으면 덮어쓰지 않는다.
+접속·실제 보관소 없이 돈다: 블로그·Blogger는 기존 가짜, 스위치 열림은 주입값이다.
+키 단계는 API 카드 고르기만 하므로 이 어댑터는 키를 저장하지 않는다(확인 079 ①). 저장은 이름·blog_ref 만 채우고 나머지는 기본값이며, 자리가 차 있으면 덮어쓰지 않는다.
 """
 from __future__ import annotations
 
 import dataclasses
-import json
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -21,34 +19,16 @@ from chanceblog_desktop.ui.core.blogger import BloggerFailure  # noqa: E402
 from chanceblog_desktop.ui.core.blogger_fake import FakeBloggerProvider  # noqa: E402
 from chanceblog_desktop.ui.core.blogs import BlogFailure, FakeBlogsProvider  # noqa: E402
 from chanceblog_desktop.ui.core.jobs import JobCancelled  # noqa: E402
-from chanceblog_desktop.ui.core.keys import KeyFailure  # noqa: E402
 from chanceblog_desktop.ui.core.open_state import OpenState  # noqa: E402
 from chanceblog_desktop.ui.core.text import T  # noqa: E402
 
 PROGRESS = lambda *args: None  # noqa: E731
 NEVER = lambda: False  # noqa: E731
-CLIENT_ID = "1234567890-abcdefghijklmnopqrstuv.apps.googleusercontent.com"
-CLIENT_SECRET = "GOCSPX" + "-example-secret-value-1234567890"
 
 
-class FakeKeys:
-    """키 저장 기록만 하는 가짜 — 받은 비밀 값은 이름만 적고 값은 적지 않는다."""
-
-    def __init__(self, failure=None):
-        self.calls = []
-        self.failure = failure
-
-    def add_key(self, purpose, provider, name, secret, terms_ack, progress, cancelled):
-        self.calls.append((purpose, provider, name, sorted(secret.names()), terms_ack))
-        if self.failure is not None:
-            raise self.failure
-        return None
-
-
-def make(blogs=None, blogger=None, keys=None, opened=None):
+def make(blogs=None, blogger=None, opened=None):
     return ServiceWizardProvider(blogs=blogs or FakeBlogsProvider("empty"),
                                  blogger=blogger or FakeBloggerProvider(logged_in=("blogger_en",)),
-                                 keys=keys or FakeKeys(),
                                  open_state_reader=lambda: opened or OpenState(blogger_input=True, blogger_login=True))
 
 
@@ -60,6 +40,7 @@ class RereadTest(unittest.TestCase):
         self.assertEqual(world.free["naver"], "")
         self.assertEqual(world.free["blogger"], "blogger_en")
         self.assertEqual(world.free["github"], "github_pages")
+        self.assertEqual(world.free_slots, frozenset({"blogger_en", "github_pages"}))   # 빈 슬롯 전부(카드 고르기가 쓴다)
         self.assertEqual(world.keys, frozenset({"blogger_en"}))
         self.assertEqual(world.logins, frozenset({"blogger_en"}))
         self.assertEqual(world.refs["blogger_ko"], "example-blog-c")
@@ -80,36 +61,9 @@ class RereadTest(unittest.TestCase):
             make().reread_state(bw.ReadStateRequest(), PROGRESS, lambda: True)
 
 
-class RegisterKeyTest(unittest.TestCase):
-    def _file(self, payload):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        path = Path(folder.name) / "client.json"
-        path.write_text(json.dumps(payload), encoding="utf-8")
-        return str(path)
-
-    def test_installed_file_goes_through_existing_key_path(self):
-        keys = FakeKeys()
-        path = self._file({"installed": {"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET}})
-        result = make(keys=keys).register_key(bw.KeyRequest("blogger_en", path), PROGRESS, NEVER)
-        self.assertEqual(result.kind, "ok")
-        self.assertEqual(keys.calls, [("blogger", "", "영문", ["client_id", "client_secret"], False)])
-        self.assertNotIn(CLIENT_SECRET, repr(result))
-        self.assertNotIn(CLIENT_SECRET, repr(keys.calls))
-
-    def test_web_app_and_bad_files_keep_their_kind(self):
-        keys = FakeKeys()
-        web = self._file({"web": {"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET}})
-        self.assertEqual(make(keys=keys).register_key(bw.KeyRequest("blogger_ko", web), PROGRESS, NEVER).kind, "web_app")
-        self.assertEqual(make(keys=keys).register_key(bw.KeyRequest("blogger_ko", ""), PROGRESS, NEVER).kind, "cancelled")
-        self.assertEqual(keys.calls, [])                                     # 검사를 못 지난 파일은 저장 길에 닿지 않는다
-
-    def test_duplicate_alias_is_store_failed_not_deleted(self):
-        keys = FakeKeys(failure=KeyFailure(T["bg_fail_other"], code="KEY_DUPLICATE", kind="duplicate"))
-        path = self._file({"installed": {"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET}})
-        result = make(keys=keys).register_key(bw.KeyRequest("blogger_en", path), PROGRESS, NEVER)
-        self.assertEqual(result.kind, "store_failed")
-        self.assertNotIn(CLIENT_SECRET, repr(result))
+class NoKeyWriteTest(unittest.TestCase):
+    def test_the_adapter_never_saves_a_key(self):
+        self.assertFalse(hasattr(ServiceWizardProvider, "register_key"))             # 저장은 API 카드 입력 창의 '저장' 만 한다
 
 
 class DelegateTest(unittest.TestCase):
