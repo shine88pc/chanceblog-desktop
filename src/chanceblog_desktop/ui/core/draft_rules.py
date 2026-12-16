@@ -14,7 +14,8 @@ from __future__ import annotations
 import difflib
 import re
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from urllib.parse import unquote, urlsplit
 
 from .text import T, display_text
@@ -389,16 +390,83 @@ def paragraphs_of(text):
     return [" ".join(part.split()) for part in re.split("\n[ \t]*\n", unified) if part.strip()]
 
 
-def changed_chars(generated_title, generated_titles, title, generated_body, body):
-    """생성한 글에서 **고친 글자 수** — 본문은 문단 목록을 견줘 바뀐 문단(바꾼·더한·지운 문단)의 글자 수 합(문단 안에서 한 낱말만 고쳐도 그 문단 전체를 센다), 제목은 생성한 제목 후보 셋 중 하나가 아니면 고친 것으로 보고 긴 쪽의 글자 수를 더한다.
-    줄바꿈·공백만 다른 것은 고친 것이 아니다."""
+def _title_forms(title):
+    """제목 → 접은 글 목록(빈 제목이면 빈 목록) — 문단과 같은 방법으로 더하고 뺀 것을 센다."""
+    folded = " ".join(title.split())
+    return [folded] if folded else []
+
+
+def _shift(added, removed, gained, lost):
+    """더한 것·뺀 것의 기억에 이번에 더하고 뺀 것을 보탠다 → 새 `(더한 것, 뺀 것)`. 이번에 더한 것이 전에 뺀 것이면 서로 지우고(반대도 같다) 남는 것만 쌓는다
+    — AI 가 문단을 바꾼 뒤 `되돌리기` 가 같은 문단을 되돌려 놓으면 기억이 처음 모양으로 돌아온다."""
+    added, removed = Counter(added), Counter(removed)
+    for item, number in gained.items():
+        cancelled = min(number, removed[item])
+        removed[item] -= cancelled
+        added[item] += number - cancelled
+    for item, number in lost.items():
+        cancelled = min(number, added[item])
+        added[item] -= cancelled
+        removed[item] += number - cancelled
+    return +added, +removed                                   # 단항 + 는 0 이하 개수를 버린다
+
+
+@dataclass(frozen=True, repr=False)
+class AiMarks:
+    """AI 글쓰기 길(`이대로 사용`)이 편집기 글에서 더하고 뺀 문단·제목의 기억 — '거의 고치지 않음'(D-285)에서 **사람이 고친 양**을 셀 때 AI 로 바뀐 글자를 빼려고 한다(D-1104 ②).
+    글은 담지 않는다 — 접은 문단·제목 글(`paragraphs_of` 와 같은 모양)을 세는 표뿐이고 `repr` 에는 개수만 있다. 불변 값이라 바뀐 새 값은 `ai_marks_after` 가 만든다.
+    `added`·`removed` — AI 가 더한·지운 문단, `titles_added`·`titles_removed` — AI 가 정한·바꾼 제목. 이 화면을 연 동안만 안다(저장해 둔 초안에는 담지 않는다 — 저장 형식은 바꾸지 않는다)."""
+    added: Counter = field(default_factory=Counter)
+    removed: Counter = field(default_factory=Counter)
+    titles_added: Counter = field(default_factory=Counter)
+    titles_removed: Counter = field(default_factory=Counter)
+
+    def __bool__(self):
+        return bool(self.added or self.removed or self.titles_added or self.titles_removed)
+
+    def __repr__(self):
+        return (f"AiMarks(added={sum(self.added.values())}, removed={sum(self.removed.values())}, "
+                f"titles_added={sum(self.titles_added.values())}, titles_removed={sum(self.titles_removed.values())})")
+
+
+NO_AI_MARKS = AiMarks()                                       # AI 가 바꾼 것이 없다(새 초안·저장한 초안 열기·AI 를 안 쓴 글)
+
+
+def ai_marks_after(marks, old_title, old_body, new_title, new_body):
+    """AI 가 편집기 글을 `(old_title, old_body)` 에서 `(new_title, new_body)` 로 바꿨다 → 기억을 보탠 새 `AiMarks`. 문단은 `paragraphs_of` 의 접은 글을 개수로 견주고(같은 글이 둘이면 둘로 센다), 제목도 접은 글 하나로 견준다."""
+    before, after = Counter(paragraphs_of(old_body)), Counter(paragraphs_of(new_body))
+    added, removed = _shift(marks.added, marks.removed, after - before, before - after)
+    old_titles, new_titles = Counter(_title_forms(old_title)), Counter(_title_forms(new_title))
+    titles_added, titles_removed = _shift(marks.titles_added, marks.titles_removed, new_titles - old_titles, old_titles - new_titles)
+    return AiMarks(added, removed, titles_added, titles_removed)
+
+
+def _counted(items, skip):
+    """`items`(접은 문단 목록)의 글자 수 합 — `skip`(문단 글 → 남은 개수)에 든 문단은 그 개수만큼 빼고 센다(뺀 만큼 `skip` 이 줄어든다)."""
+    total = 0
+    for item in items:
+        if skip[item] > 0:
+            skip[item] -= 1
+        else:
+            total += len(item)
+    return total
+
+
+def changed_chars(generated_title, generated_titles, title, generated_body, body, ai=None):
+    """생성한 글에서 **사람이 고친 글자 수** — 본문은 문단 목록을 견줘 바뀐 문단(바꾼·더한·지운 문단)의 글자 수 합(문단 안에서 한 낱말만 고쳐도 그 문단 전체를 센다), 제목은 생성한 제목 후보 셋 중 하나가 아니면 고친 것으로 보고 긴 쪽의 글자 수를 더한다.
+    줄바꿈·공백만 다른 것은 고친 것이 아니다. `ai`(`AiMarks`)가 있으면 **AI 가 바꾼 글자는 세지 않는다**(D-1104 ②): 견줘 나온 바뀐 자리에서 AI 가 더하고 아직 그대로 있는 문단(지금 글 쪽)과 AI 가 지운 만든 초안의 문단(만든 글 쪽)을 개수만큼 빼고 세고, AI 가 정한 제목은 후보 중 하나처럼 본다.
+    사람이 AI 문단을 고치면 그 문단은 AI 가 더한 글과 달라지므로 고친 문단 하나로 센다(위 문단 규칙 그대로 — 다른 AI 문단은 세지 않는다). 견주는 방법은 그대로라 `ai` 가 없거나 비어 있으면 옛 셈과 같고, 같은 글이 둘이어도 어느 쪽이 AI 것인지 가리지 않고 개수로 센다."""
     first, second = paragraphs_of(generated_body), paragraphs_of(body)
+    skip_first, skip_second = (Counter(ai.removed), Counter(ai.added)) if ai else (Counter(), Counter())
     total = 0
     for tag, a_start, a_end, b_start, b_end in difflib.SequenceMatcher(None, first, second, autojunk=False).get_opcodes():
         if tag == "equal":
             continue
-        total += max(sum(len(item) for item in first[a_start:a_end]), sum(len(item) for item in second[b_start:b_end]))
-    if " ".join(title.split()) not in {" ".join(item.split()) for item in generated_titles}:
+        total += max(_counted(first[a_start:a_end], skip_first), _counted(second[b_start:b_end], skip_second))
+    known = {" ".join(item.split()) for item in generated_titles}
+    if ai:
+        known |= set(ai.titles_added)
+    if " ".join(title.split()) not in known:
         total += max(len(" ".join(title.split())), len(" ".join(generated_title.split())))
     return total
 
@@ -480,9 +548,9 @@ def claims_of(text, options=None):
     return tuple(notes)
 
 
-def inspect_text(title, body, *, generated_title="", generated_titles=(), generated_body="", options=None, health=None):
-    """편집기의 제목·본문을 한 번에 훑는다 — 키·토큰 모양(막은 자리 포함)·지어낸 사실 점검·고친 양·글자 수. 건강 판정은 부른 쪽이 `health`(`HealthReview`)로 넣는다. 파일·네트워크·클립보드를 쓰지 않는다."""
-    changed = changed_chars(generated_title, generated_titles, title, generated_body, body)
+def inspect_text(title, body, *, generated_title="", generated_titles=(), generated_body="", options=None, health=None, ai=None):
+    """편집기의 제목·본문을 한 번에 훑는다 — 키·토큰 모양(막은 자리 포함)·지어낸 사실 점검·고친 양·글자 수. 건강 판정은 부른 쪽이 `health`(`HealthReview`)로 넣는다. `ai`(`AiMarks`)를 주면 AI 글쓰기 길이 바꾼 글자는 고친 양에서 빼고 센다(D-1104 ②). 파일·네트워크·클립보드를 쓰지 않는다."""
+    changed = changed_chars(generated_title, generated_titles, title, generated_body, body, ai)
     chars, spaced = count_text(body)
     places = secret_places((T["drf_where_title"], title), (T["drf_where_body"], body))
     return Inspection(bool(places), claims_of(body, options) + (claims_of(title, options) if title.strip() else ()), changed, changed < UNCHANGED_BELOW, chars, spaced, places, health)
