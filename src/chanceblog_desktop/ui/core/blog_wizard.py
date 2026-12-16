@@ -947,17 +947,21 @@ def _fill_notice(state):
 
 
 def _notice(state):
+    # 키 입력이 닫혀 막힌 경우(종류 단계 칩·키 단계 알림)에는 설정으로 가는 이동 단추를 함께 준다(D1-3) — 이동은 셸 몫이라 누름(press)은 늘지 않는다
+    go_settings = {"id": "go_settings", "text": T["blogwiz_act_go_settings"], "a11y": T["blogwiz_act_go_settings"]}
     if state.failure:
-        return {"tone": "error", "text": _failure_text(state)}
+        return {"tone": "error", "text": _failure_text(state), "action": None}
     if state.step == STEP_FILL and not state.working:
         found = _fill_notice(state)
         if found is not None:
-            return found
+            return {**found, "action": None}
     if state.note in NOTES:
         tone, key = NOTES[state.note]
-        return {"tone": tone, "text": T[key]}
+        return {"tone": tone, "text": T[key], "action": go_settings if state.note == "key_input_off" else None}
+    if state.step == STEP_KIND and kind_blocker(state.world, "blogger") == "blogwiz_key_input_off":
+        return {"tone": "warning", "text": T["blogwiz_key_input_off_notice"], "action": go_settings}          # 칩 아래 이유 문장과 겹치지 않게 짧게
     if state.step == STEP_ADDRESS and state.address is not None and state.address.notices:
-        return {"tone": "info", "text": " ".join(state.address.notice_texts)}
+        return {"tone": "info", "text": " ".join(state.address.notice_texts), "action": None}
     return None
 
 

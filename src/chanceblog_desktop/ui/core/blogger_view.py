@@ -663,6 +663,8 @@ class BloggerController:
         stale = slot_post is not None and status in br.SUMMARY_STATES and slot_post.rendered_revision != post.revision
         layers = self._layers(post) if status in (st.REVIEW_REQUIRED, st.APPROVED) else []
         save_off = T["bg_save_off"] if (save_visible and not opens.blogger_draft) else ""
+        found = self.slot_state(slot)
+        blog_missing = bool(found is not None and found.has_entry and not found.blog_id_ok)          # 설정 카드의 `blog_missing` 과 같은 조건 — 고정 줄이 블로그 관리 단추를 고르는 데 쓴다(D1-3)
         return {
             "slot": slot, "name": name, "status": status, "status_line": T["post_status_line"].format(status=rules.status_text(status)), "info": info,
             "labels": {"visible": status in br.REVIEWABLE, "label": T["bg_labels_label"], "a11y": T["bg_labels_a11y"], "hint": T["bg_labels_hint"], "initial": ", ".join(slot_post.summary.labels) if (slot_post is not None and slot_post.summary is not None) else "",
@@ -671,7 +673,7 @@ class BloggerController:
             "approve": {"visible": approve_visible, "enabled": approve_ok, "text": T["bg_approve"], "a11y": T["bg_approve_a11y"].format(slot=name), "why": T[approve_why] if (approve_why and approve_visible) else "", "primary": primary == "approve"},
             "revoke": {"visible": revoke_visible, "enabled": revoke_ok, "text": T["bg_revoke"], "a11y": T["bg_revoke_a11y"].format(slot=name)},
             "save": {"visible": save_visible and opens.blogger_draft, "enabled": save_ok, "text": T["bg_save"], "a11y": T["bg_save_a11y"].format(slot=name), "why": T[save_why] if (save_why and save_visible) else "", "primary": primary == "save"},
-            "save_off": save_off, "summary": summary, "stale": T["bg_approve_why_stale"] if stale else "", "layers": layers,
+            "save_off": save_off, "blog_missing": blog_missing, "summary": summary, "stale": T["bg_approve_why_stale"] if stale else "", "layers": layers,
             "working": {"review": T["bg_review_running"], "save": T["bg_save_working"]}.get(self.pending.get("kind", ""), "") if (self.pending is not None and self.busy and self.pending.get("slot") == slot) else "",
         }
 

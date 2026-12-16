@@ -45,7 +45,7 @@ EXPECTED_STAGE_NAMES = {
     NAVER: ["가져옴", "검토", "승인", "복사", "발행(앱 밖)"],
 }
 Ctx = fr.Ctx
-BASE = dict(review="ready", blocks=(), fix=True, profile=False, push=True, site=True, connected=True, reading=False, limit=False, package="ok", draft=True)
+BASE = dict(review="ready", blocks=(), fix=True, profile=False, push=True, site=True, connected=True, reading=False, limit=False, package="ok", draft=True, blog_id=True)
 
 
 def ctx(**kwargs):
@@ -53,11 +53,11 @@ def ctx(**kwargs):
 
 
 def every_ctx():
-    """맥락의 모든 조합(검토 결과 다섯 × 막힘 넷 × 불리언 여덟 × 패키지 둘 = 10,240)."""
+    """맥락의 모든 조합(검토 결과 다섯 × 막힘 넷 × 불리언 아홉 × 패키지 둘 = 20,480)."""
     blocks = ((), ("similarity",), ("gate",), ("similarity", "gate"))
-    for review, block, fix, profile, push, site, connected, reading, limit, package, draft in itertools.product(
-            fr.CTX_REVIEW, blocks, (True, False), (True, False), (True, False), (True, False), (True, False), (True, False), (True, False), ("ok", "missing"), (True, False)):
-        yield Ctx(review, block, fix, profile, push, site, connected, reading, limit, package, draft)
+    for review, block, fix, profile, push, site, connected, reading, limit, package, draft, blog_id in itertools.product(
+            fr.CTX_REVIEW, blocks, (True, False), (True, False), (True, False), (True, False), (True, False), (True, False), (True, False), ("ok", "missing"), (True, False), (True, False)):
+        yield Ctx(review, block, fix, profile, push, site, connected, reading, limit, package, draft, blog_id)
 
 
 class TableCoverageTest(unittest.TestCase):

@@ -30,7 +30,7 @@ STAGE = {key: T["flow_stage_" + key] for key in ("review", "approve", "upload", 
 ACTION_TEXT = {"review_start": T["post_review_start"], "review_lost": T["post_review_again"], "review_stale": T["post_review_again"], "failed": T["post_review_again"], "approve": T["post_approve"],
                "similarity": T["post_sim_button"], "blocked_fix": T["post_edit_fix"], "publish": T["pg_btn_publish"], "merge": T["pg_btn_merge_check"], "deploy": T["pg_btn_deploy"], "legacy": T["pg_btn_legacy"],
                "connect": T["pg_go_settings"], "profile": T["flow_go_blogs"], "copy": T["post_pkg_copy_all"], "record": T["post_record"], "bg_review": T["bg_review_start"], "bg_stale": T["bg_review_again"], "bg_lost": T["bg_review_again"],
-               "bg_approve": T["bg_approve"], "bg_blocked": T["bg_review_again"], "bg_save": T["bg_save"], "bg_failed": T["bg_review_again"]}
+               "bg_approve": T["bg_approve"], "bg_blocked": T["bg_review_again"], "bg_save": T["bg_save"], "bg_save_blog_id": T["flow_go_blogs"], "bg_failed": T["bg_review_again"]}
 
 
 def action_text(flow):
@@ -249,7 +249,8 @@ class BloggerPathTest(PathCase):
 class EveryStateEveryWorldTest(unittest.TestCase):
     _CELLS = {}
     # 이 시험의 칸으로 못 닿는 갈래 → 그 갈래를 보는 시험(`BarBehaviourTest`) — 시험 이름이 사라지면 아래 시험이 빨개진다
-    ELSEWHERE = {"editing": "test_editing_shows_one_plain_sentence_and_no_button", "review_running": "test_a_review_in_flight_shows_a_waiting_sentence_and_no_button"}
+    ELSEWHERE = {"editing": "test_editing_shows_one_plain_sentence_and_no_button", "review_running": "test_a_review_in_flight_shows_a_waiting_sentence_and_no_button",
+                 "bg_save_blog_id": "test_a_missing_blogger_number_points_to_blog_management_with_a_button"}
 
     @classmethod
     def observed(cls, family):
@@ -834,6 +835,25 @@ class BarBehaviourTest(unittest.TestCase):
                 job.join(s.WAIT_LIMIT)
             w.state.posts.apply_write_ok(results["ok"])
             self.assertEqual(w.see().view["flow"]["step"], "approve")
+
+    def test_a_missing_blogger_number_points_to_blog_management_with_a_button(self):
+        """승인 뒤 블로그 번호가 없으면(연결됐든 아니든) 고정 줄은 블로그 관리로 가는 단추를 보인다(D1-3) — 설정의 연결 확인이 번호 없음으로 꺼지는 막다른 길을 없앤다."""
+        for connected in (True, False):
+            with s.world(*s.WORLDS["open"]):
+                w = s.Walker()
+                w.blogger_provider.slots[s.BLOG_EN]["blog_id_ok"] = False
+                w.blogger_provider.slots[s.BLOG_EN]["connected"] = connected
+                pid = w.add_post()
+                w.open(pid)
+                w.bg_slot(s.BLOG_EN)
+                self.assertEqual(w.bg_review(), "started")
+                self.assertEqual(w.bg_approve(), "started")
+                seen = w.see()
+                flow = seen.view["flow"]
+                self.assertEqual((flow["step"], flow["next"]), ("bg_save_blog_id", T["flow_next_bg_save_blog_id"]))
+                self.assertEqual((flow["action"]["text"], flow["action"]["target"], flow["action"]["enabled"]), (T["flow_go_blogs"], "post_go_blogs", True))
+                self.assertEqual(s.contradictions(seen, w.world()), [])
+                self.assertEqual(s.dead_references(seen), [])
 
     def test_another_job_in_flight_keeps_the_button_but_turns_it_off_with_the_reason(self):
         with s.world(*s.WORLDS["open"]):

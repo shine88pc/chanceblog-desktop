@@ -169,6 +169,7 @@ def candidates_screen(shell, vm):
         ui.grid.opened.connect(shell.cand_open)
         ui.grid.more.connect(shell.cand_more)
         ui.grid.reset.connect(shell.cand_reset_filters)
+        ui.grid.blogs.connect(shell.cand_go_blogs)
         ui.grid.set_content(vm["grid"], layout.columns, after=ui.reset)
         outer.addWidget(ui.grid)
         outer.addStretch(1)

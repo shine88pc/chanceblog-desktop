@@ -21,6 +21,7 @@ CAND_T = {
     "cand_empty_nostore_title": "후보를 보관하는 파일이 아직 없어요.", "cand_empty_nostore_desc": "이 화면은 읽기만 해서 새로 만들지 않았어요. 위의 ‘후보 만들기’ 를 눌러 처음 만들 수 있어요.",
     "cand_empty_old_title": "후보 보관함이 옛 구조라 읽지 않았어요.", "cand_empty_old_desc": "이 화면은 읽기만 해서 바꾸지 않았어요. ‘후보 만들기’ 를 하면 새 구조로 올리고 옛 모양 사본을 남겨요.",
     "cand_empty_none_title": "아직 후보가 없어요.", "cand_empty_none_desc": "승인한 Seed 가 있으면 위의 ‘후보 만들기’ 로 만들 수 있어요.",
+    "cand_empty_skipped_link_a11y": "블로그 관리 화면으로 가서 채널 가중치 확인하기",
     "cand_empty_skipped_title": "보여 줄 수 있는 후보가 없어요.", "cand_empty_skipped_desc": "저장된 후보의 점수를 확인할 수 없어 모두 뺐어요. 블로그 관리의 채널 가중치를 확인해 주세요.",
     "cand_none_found": "조건에 맞는 후보가 없어요. 거르기를 풀어 보세요.", "cand_skipped_note": "점수를 확인할 수 없어 뺀 후보가 {n}개 있어요.",
     "cand_store_missing_note": "아직 후보 보관함이 없어요. 후보를 만들면 이 PC 의 데이터 폴더에 파일이 한 번 만들어져요.",
