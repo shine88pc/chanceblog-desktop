@@ -34,7 +34,7 @@ TEST_FILES = ("test_ui_flow_rules.py", "test_ui_flow_claims.py", "test_ui_flow_v
 OWN = tuple(range(1080, 1090))
 FAMILY_NAMES = {fr.PAGES: "GitHub Pages", fr.BLOGGER: "Blogger", fr.NAVER: "네이버"}
 TONE_NAMES = {"info": "진행", "warn": "막힘·되돌아감", "ok": "끝남"}
-PART_NAMES = {"panel": "검토 카드", "area": "Pages 구역", "package": "복사 패키지 카드", "card": "Blogger 카드", "fix": "막힘 줄 아래 `이 글 고치기`"}
+PART_NAMES = {"panel": "검토 카드", "area": "Pages 구역", "package": "복사 패키지 카드", "card": "Blogger 카드", "fix": "막힘 줄 아래 `이 글 고치기`", "nav": "메뉴"}
 
 
 # ---- 코드의 표 → 마크다운 줄 -------------------------------------------------------------------------------------------------------------
