@@ -26,6 +26,7 @@ from chanceblog_desktop.ui.core import blog_form as bf  # noqa: E402
 from chanceblog_desktop.ui.core import blog_wizard as bw  # noqa: E402
 from chanceblog_desktop.ui.core import blog_wizard_ctl as ctl  # noqa: E402
 from chanceblog_desktop.ui.core import blog_wizard_fake as fake  # noqa: E402
+from chanceblog_desktop.ui.core.blog_address import resolve  # noqa: E402
 from chanceblog_desktop.ui.core.blogger import BlogChoice, BlogInfo, BlogList  # noqa: E402
 from chanceblog_desktop.ui.core.text import T  # noqa: E402
 
@@ -127,6 +128,16 @@ def sample_value(item):
     return {"open_url": OPENER, "text": ADDRESSES[0]}.get(item["needs"])
 
 
+def check_address(bad, state, event=None):
+    """풀어낸 주소 불변식 — 대표 상태(`check_state`)뿐 아니라 전이 결과 상태(`check_transition`)에도 적용한다.
+
+    훑기 큐에는 같은 모습(`signature`)마다 대표 몇 개만 들어가므로, 큐에 안 들어간 결과 상태는 `check_state` 를 거치지 않는다.
+    목록 실패 뒤 주소 글을 고쳐 만드는 위반처럼 대표 밖 전이에서만 생기는 상태도 잡으려면 전이마다 결과 상태를 봐야 한다.
+    """
+    bad.check(state.address is None or resolve(state.address_text, want=state.kind) == state.address, "resolved address matches the field text (8)", state, event)   # 칸 글을 고치면 풀어낸 주소를 거둔다(결정 D-1161 보완) — 보이는 주소와 다른 블로그가 채워지면 안 된다
+    bad.check(state.retry_port != bw.PORT_BLOGS or state.address is not None, "list retry keeps its resolved address", state, event)
+
+
 def check_state(bad, state):
     """상태 한 장이 지켜야 할 것 — 뷰모델의 모양·막다른 곳 0·보이는 단추는 실제로 받는다."""
     view = bw.view_of(state)
@@ -148,6 +159,7 @@ def check_state(bad, state):
     bad.check(not state.saved or (bool(state.ref) and bool(state.chosen) and bool(state.slot) and state.kind != ""), "a saved state keeps the number and slot the check needs", state)
     bad.check(state.step != bw.STEP_DONE or state.saved, "done implies saved", state)
     bad.check(not state.chosen or bool(state.kind), "chosen implies kind", state)
+    check_address(bad, state)
     steps = view["steps"]
     bad.check([item["state"] for item in steps].count("current") == 1 and [item["number"] for item in steps] == list(range(1, len(steps) + 1)) and view["current"] == state.step, "steps list", state)
     bad.check(all(item["state"] in bw.STEP_STATES for item in steps) and (not steps or steps[-1]["id"] == bw.STEP_DONE or state.kind == ""), "steps states", state)
@@ -208,6 +220,7 @@ def is_reset_all(event, old, new):
 
 def check_transition(bad, old, event, new, effect):
     """사건 하나가 상태를 바꾸는 방식이 지켜야 할 것(바꾸지 않는 사건은 값싸게 — 순수성 재확인은 상태를 바꾸거나 할 일을 만든 사건에만)."""
+    check_address(bad, new, event)   # 결과 상태가 큐에 안 들어가 대표 검사를 못 받아도 풀어낸 주소 불변식은 전이마다 본다
     if new is old:
         bad.check(effect is None, "an unchanged state carries no task", old, event)
         if isinstance(event, bw.Press):
@@ -242,7 +255,7 @@ def check_transition(bad, old, event, new, effect):
         bad.check(new is old and effect is None, "a garbage event changes nothing (4)", old, event)
     ok_press = isinstance(event, bw.Press) and bw.classify_press(old, event) == "ok"
     if new.address_text != old.address_text:
-        typed = ok_press and event.name == bw.PRESS_SUBMIT_ADDRESS and new.address_text == event.value[:bw.TEXT_CAP]
+        typed = ok_press and event.name in (bw.PRESS_EDIT_ADDRESS, bw.PRESS_SUBMIT_ADDRESS) and new.address_text == event.value[:bw.TEXT_CAP]
         bad.check(typed or is_reset_all(event, old, new), "typed address is never lost silently (8)", old, event)
     if old.remembered and not new.remembered:
         bad.check((ok_press and event.name == bw.PRESS_EDIT_NAME) or is_reset_all(event, old, new), "an edited name is remembered until typed back (8)", old, event)
@@ -252,12 +265,13 @@ def check_transition(bad, old, event, new, effect):
 
 # ---- 사건 알파벳(전수 훑기) ------------------------------------------------------------------------------------------------------------
 def presses():
-    out = [bw.Press(name) for name in bw.PRESSES if name not in (bw.PRESS_CHOOSE_KIND, bw.PRESS_REDO, bw.PRESS_CHOOSE_KEY_CARD, bw.PRESS_LOGIN, bw.PRESS_SUBMIT_ADDRESS, bw.PRESS_PICK_BLOG, bw.PRESS_EDIT_NAME,
+    out = [bw.Press(name) for name in bw.PRESSES if name not in (bw.PRESS_CHOOSE_KIND, bw.PRESS_REDO, bw.PRESS_CHOOSE_KEY_CARD, bw.PRESS_LOGIN, bw.PRESS_EDIT_ADDRESS, bw.PRESS_SUBMIT_ADDRESS, bw.PRESS_PICK_BLOG, bw.PRESS_EDIT_NAME,
                                                   bw.PRESS_EDIT_NUMBER)]
     out += [bw.Press(bw.PRESS_CHOOSE_KIND, value) for value in (*bw.KINDS, "bogus")]
     out += [bw.Press(bw.PRESS_REDO, value) for value in (*bw.STEPS["blogger"], "bogus")]
     out += [bw.Press(bw.PRESS_CHOOSE_KEY_CARD, value) for value in (KO, EN, "bogus", "")]
     out += [bw.Press(bw.PRESS_LOGIN, value) for value in (OPENER, None)]
+    out += [bw.Press(bw.PRESS_EDIT_ADDRESS, value) for value in (*ADDRESSES, "")]
     out += [bw.Press(bw.PRESS_SUBMIT_ADDRESS, value) for value in (*ADDRESSES, "")]
     out += [bw.Press(bw.PRESS_PICK_BLOG, value) for value in (0, 1, 2, -1, 99)]
     out += [bw.Press(bw.PRESS_EDIT_NAME, value) for value in ("새 이름", "", "가" * 31, "<b>")]
@@ -825,7 +839,7 @@ class ProbableBehaviorTest(unittest.TestCase):
                 offered = {item["id"] for item in wizard.view()["actions"] if item["enabled"]} | {"reread", "restart", "leave"}
                 calls, state = list(provider.calls), wizard.state
                 for name in bw.PRESSES:
-                    if name in offered or name in (bw.PRESS_PICK_BLOG, bw.PRESS_EDIT_NAME, bw.PRESS_EDIT_NUMBER, bw.PRESS_SUBMIT_ADDRESS, bw.PRESS_REDO):
+                    if name in offered or name in (bw.PRESS_PICK_BLOG, bw.PRESS_EDIT_ADDRESS, bw.PRESS_EDIT_NAME, bw.PRESS_EDIT_NUMBER, bw.PRESS_SUBMIT_ADDRESS, bw.PRESS_REDO):
                         continue
                     verdict = wizard.send(name, "x")
                     self.assertEqual(verdict, "ignored", (step, name))
