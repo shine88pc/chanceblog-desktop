@@ -147,6 +147,8 @@ class EveryScreenActionTest(unittest.TestCase):
             backups = home.backups_provider()                                                           # 설정 화면의 백업·복원 카드가 서비스로 가는 문(BACKUPUI — 목록·지금 백업·복원·멈춘 복원 되돌리기)
             pages = home.pages_provider()                                                               # 'GitHub 에 글 올리기'(UI1C-PAGES B1)가 서비스로 가는 문 — 연결·올리기·병합 확인·공개 확인 열 동작
             blogwiz = home.blog_wizard_provider()                                                       # 블로그 추가 단계(UXREG-B)가 서비스로 가는 문 — 기존 블로그·Blogger·키 공급자에 위임(스위치 닫힌 채로는 접속 없이 막힌다)
+            assist = home.assist_provider()                                                             # AI 글쓰기 길(AI-1c)이 서비스로 가는 문 — 점검표·요청서·답 읽기는 이 PC 안 계산뿐이고 쓰기는 설정 값 한 파일(`assist_prefs.json`)뿐이다
+            snap = {"host": "draft", "title": "시험 글", "body": "시험 본문 첫째 문단" + chr(10) * 2 + "시험 본문 둘째 문단", "kind": "naver", "blog": "naver_a", "post_type": "정보형", "context": None}
             Path(data).mkdir(parents=True, exist_ok=True)                                               # 데이터 폴더를 먼저 만든다 — 없으면 어댑터가 첫 줄에서 `DATA_DIR_NOT_FOUND` 로 끝나 실제 길이 돌지 않는다
             calls = [
                 ("home.load_home", lambda: home.load_home(progress, cancelled)), ("home.load_connections", lambda: home.load_connections(progress, cancelled)),
@@ -186,6 +188,12 @@ class EveryScreenActionTest(unittest.TestCase):
                 ("blogwiz.list_blogs", lambda: blogwiz.list_blogs(ReadStateRequest("blogger", "blogger_en"), progress, cancelled)),
                 ("blogwiz.check_blog", lambda: blogwiz.check_blog(WizardCheckRequest("blogger_en", True), progress, cancelled)),
                 ("blogwiz.save_blog", lambda: blogwiz.save_blog(SaveBlogRequest("blogger_en", "시험 블로그", "1234567890", "0"), progress, cancelled)),
+                ("assist.load_prefs", lambda: assist.load_prefs(progress, cancelled)), ("assist.save_prefs", lambda: assist.save_prefs({"on": True, "mode": "length"}, progress, cancelled)),
+                ("assist.sync_ask", lambda: assist.sync_ask("공손하게 써 주세요", progress, cancelled)), ("assist.assess", lambda: assist.assess({"snapshot": snap}, progress, cancelled)),
+                ("assist.prepare", lambda: assist.prepare({"snapshot": snap, "mode": "auto", "ask": "", "round": 1, "report": None, "blocked": ()}, progress, cancelled)),          # 초안 결과가 없어 요청서는 만들지 않고 이유 문장을 돌려준다
+                ("assist.recheck", lambda: assist.recheck({"request": None}, progress, cancelled)), ("assist.read", lambda: assist.read({"request": None, "text": "붙여 넣은 글"}, progress, cancelled)),          # 손잡이가 아닌 값은 쉬운 실패
+                ("assist.ask", lambda: assist.ask({"request": None}, progress, cancelled)), ("assist.check_merged", lambda: assist.check_merged({"snapshot": snap}, progress, cancelled)),
+                ("assist.summarize", lambda: assist.summarize({"snapshot": snap, "before": ("시험 글", "시험 본문"), "after": ("시험 글", "시험 본문 둘")}, progress, cancelled)),
             ]
             with og.Tripwire() as wire:
                 for label, call in calls:
@@ -204,7 +212,7 @@ class EveryScreenActionTest(unittest.TestCase):
         import ast
         ui = ss.ROOT / "src" / "chanceblog_desktop" / "ui"
         found = set()
-        for name, prefix in (("adapters.py", "home"), ("blogs_adapter.py", "blogs"), ("candidates_adapter.py", "candidates"), ("drafts_adapter.py", "drafts"), ("seeds_adapter.py", "seeds"), ("keys_adapter.py", "keys"), ("backups_adapter.py", "backups"), ("pages_adapter.py", "pages"), ("blogger_adapter.py", "blogger"), ("blog_wizard_adapter.py", "blogwiz")):
+        for name, prefix in (("adapters.py", "home"), ("blogs_adapter.py", "blogs"), ("candidates_adapter.py", "candidates"), ("drafts_adapter.py", "drafts"), ("seeds_adapter.py", "seeds"), ("keys_adapter.py", "keys"), ("backups_adapter.py", "backups"), ("pages_adapter.py", "pages"), ("blogger_adapter.py", "blogger"), ("blog_wizard_adapter.py", "blogwiz"), ("assist_adapter.py", "assist")):
             tree = ast.parse((ui / name).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.ClassDef) and node.name.startswith("Service") and node.name != "ServiceEngine":
@@ -217,7 +225,8 @@ class EveryScreenActionTest(unittest.TestCase):
                     "backups.load_backups", "backups.create_backup", "backups.restore_backup", "backups.revert_interrupted",
                     "pages.load_connection", "pages.connect", "pages.disconnect", "pages.check_access", "pages.plan_publish", "pages.publish", "pages.merge_check", "pages.abandon", "pages.check_deploy", "pages.cancel_legacy",
                     "blogger.load_state", "blogger.load_post_state", "blogger.login", "blogger.check_blog", "blogger.list_blogs", "blogger.disconnect", "blogger.review", "blogger.approve", "blogger.revoke", "blogger.save_draft",
-                    "blogwiz.reread_state", "blogwiz.login", "blogwiz.list_blogs", "blogwiz.check_blog", "blogwiz.save_blog"}
+                    "blogwiz.reread_state", "blogwiz.login", "blogwiz.list_blogs", "blogwiz.check_blog", "blogwiz.save_blog",
+                    "assist.load_prefs", "assist.save_prefs", "assist.sync_ask", "assist.assess", "assist.prepare", "assist.recheck", "assist.read", "assist.ask", "assist.check_merged", "assist.summarize"}
         self.assertEqual(found, expected, "화면 어댑터의 공개 동작과 이 시험의 표가 달라졌다 — 새 동작을 표에 더한다")
 
 
