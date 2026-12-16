@@ -1411,6 +1411,10 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         self.state.candidates.reset_filters()
         self.render()
 
+    def cand_go_blogs(self):
+        """후보가 점수 불일치로 모두 빠졌을 때의 `블로그 관리 열기` — 블로그 관리로 간다(이동 전용, D1-3)."""
+        self.go("blogs")
+
     def cand_more(self):
         self.state.candidates.show_more()
         self.render()
@@ -2006,6 +2010,10 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         self.state.drafts.leave()
         self._start_saved_list(render=False)
         self.render()
+
+    def home_go_settings(self):
+        """홈 연결 상태의 `설정으로 가기` — 설정 화면으로 간다(이동 전용, D1-3)."""
+        self.go("settings")
 
     def home_saved_drafts(self):
         """홈의 `저장한 초안 보기` — 초안 작성 화면의 저장한 초안 목록으로 간다(이미 있는 완성된 화면으로 가는 길 하나 — D-364). 초안이 열려 있지 않으면 `go` 가 목록을 읽는다."""

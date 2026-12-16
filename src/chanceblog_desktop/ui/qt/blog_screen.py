@@ -318,7 +318,7 @@ def blogs_screen(shell, vm):
         if getattr(shell, "blog_wizard_open", False):
             ui.wizard_panel = BlogWizardPanel(shell.blog_wizard_view(), on_press=shell.blog_wizard_press, on_edit=shell.blog_wizard_edit,
                                               on_redo=shell.blog_wizard_redo, on_pick=shell.blog_wizard_pick,
-                                              on_fallback=shell.blog_wizard_fallback, on_leave=shell.blog_wizard_leave)
+                                              on_fallback=shell.blog_wizard_fallback, on_leave=shell.blog_wizard_leave, on_go_settings=shell.blog_wizard_go_settings)
             right = ui.wizard_panel
         else:
             right = _picker(shell, vm, ui) if vm["picker"] else _form(shell, vm, ui)

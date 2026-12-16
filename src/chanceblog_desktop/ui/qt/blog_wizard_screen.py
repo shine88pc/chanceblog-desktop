@@ -4,7 +4,7 @@
 번호 칸은 `고급` 접힘 안에 있다(처음에는 접혀 있고 오류가 있으면 펼쳐서 보인다). 행동 단추의 모양은 뷰모델의 `style`(primary·secondary·chip·link→ghost)을 따르고, 꺼진 단추는 이유(`why`)를 툴팁·접근 설명과 단추 아래 한 줄로 보인다.
 
 칸을 고치는 동안 화면을 통째로 다시 그리지 않는다(`update`): 구조(단계·칸·칩·단추 구성)가 같으면 오류 글·단추 켜짐·알림만 그 자리에서 바꾸고, 구조가 바뀌어 다시 짜야 할 때도 치던 글·커서·포커스를 같은 칸으로 되돌린다(기존 `update_blogs_live` 패턴).
-눌림은 콜백으로만 알린다 — `on_press(행동 사전)` · `on_edit(칸 이름, 글)` · `on_redo(단계)` · `on_pick(목록 순서)` · `on_fallback()` · `on_leave()`. 파일·서비스·접속 호출은 이 파일에 없다.
+눌림은 콜백으로만 알린다 — `on_press(행동 사전)` · `on_edit(칸 이름, 글)` · `on_redo(단계)` · `on_pick(목록 순서)` · `on_fallback()` · `on_leave()` · `on_go_settings()`(키 입력 닫힘 알림의 설정 이동, D1-3). 파일·서비스·접속 호출은 이 파일에 없다.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def _action_key(action):
 class BlogWizardPanel(QWidget):
     """단계 카드 묶음 하나. `view` 는 `view_of` 뷰모델, 콜백은 셸(`blog_wizard_actions`)이 준다."""
 
-    def __init__(self, view, *, on_press=None, on_edit=None, on_redo=None, on_pick=None, on_fallback=None, on_leave=None):
+    def __init__(self, view, *, on_press=None, on_edit=None, on_redo=None, on_pick=None, on_fallback=None, on_leave=None, on_go_settings=None):
         super().__init__()
         self._on_press = on_press or (lambda action: None)
         self._on_edit = on_edit or (lambda name, text: None)
@@ -36,6 +36,8 @@ class BlogWizardPanel(QWidget):
         self._on_pick = on_pick or (lambda index: None)
         self._on_fallback = on_fallback
         self._on_leave = on_leave
+        self._on_go_settings = on_go_settings
+        self.notice_button = None
         self.view = None
         self.fields = {}                                                     # 칸 이름 → 입력 부품
         self.field_errors = {}                                               # 칸 이름 → 오류 글 부품
@@ -45,6 +47,7 @@ class BlogWizardPanel(QWidget):
         self.redo_buttons = {}                                               # 단계 → 다시 하기 단추
         self.step_rows = {}                                                  # 단계 → 카드/줄 부품
         self.headline = self.notice_bar = self.working_label = None
+        self.notice_button = None
         self.confirm_box = self.done_box = None
         self._why_label = None
         self._notice_holder = None
@@ -157,16 +160,24 @@ class BlogWizardPanel(QWidget):
         if self._notice_holder is None:
             return
         layout = self._notice_holder.layout()
-        old = self.notice_bar
+        old, old_button = self.notice_bar, self.notice_button
         self.notice_bar = NoticeBar(notice["tone"] if notice["tone"] in NOTICE_TONES else "info", notice["text"]) if notice else None
+        self.notice_button = None
         if self.notice_bar is not None:
             layout.addWidget(self.notice_bar)
             self.notice_bar.show()
-        if old is not None:
-            layout.removeWidget(old)
-            old.hide()
-            old.setParent(None)
-            old.deleteLater()
+            action = notice.get("action")
+            if action and self._on_go_settings is not None:
+                self.notice_button = UI.Button("secondary", action["text"], accessible=action["a11y"], focus_key="blogwiz:notice:go_settings")
+                self.notice_button.clicked.connect(lambda _=False: self._on_go_settings())
+                layout.addWidget(self.notice_button, 0, Qt.AlignLeft)
+                self.notice_button.show()
+        for widget in (old, old_button):
+            if widget is not None:
+                layout.removeWidget(widget)
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
         self._notice_holder.setVisible(self.notice_bar is not None)
 
     # ---- 다시 짜기 ----
@@ -181,6 +192,7 @@ class BlogWizardPanel(QWidget):
         self.fields, self.field_errors, self.buttons = {}, {}, []
         self.action_buttons, self.choice_buttons, self.redo_buttons, self.step_rows = {}, {}, {}, {}
         self.headline = self.notice_bar = self.working_label = None
+        self.notice_button = None
         self.confirm_box = self.done_box = None
         self._why_label = self._notice_holder = None
         self._column.addWidget(UI.label(T["blogwiz_title"], "h2", wrap=True))

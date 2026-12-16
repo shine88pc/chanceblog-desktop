@@ -351,7 +351,7 @@ class SectionStatesTest(QtBase):
         window = self.make(services.FakeHomeProvider("empty"))
         self.assertEqual([note.title_label.plain_text() for note in window.screen_widget.findChildren(QWidget) if hasattr(note, "title_label") and hasattr(note, "desc_label")],
                          ["아직 추천할 후보가 없어요.", "아직 추천할 후보가 없어요.", "작성 중인 초안이 없어요.", "아직 발행한 글이 없어요."])
-        self.assertEqual({b.accessibleName() for b in window.screen_widget.findChildren(QAbstractButton)}, {"예시 데이터", text.T["refresh"]})
+        self.assertEqual({b.accessibleName() for b in window.screen_widget.findChildren(QAbstractButton)}, {"예시 데이터", text.T["refresh"], text.T["board_conn_link_a11y"]})          # 의도적 갱신(D1-3): 연결 상태의 설정 이동 단추
 
 
 class ListRowLookTest(QtBase):
@@ -396,6 +396,10 @@ class ConnectionLineTest(QtBase):
         self.assertIn("준비 중", strip.text_label.plain_text())
         self.assertIsNotNone(strip.sample_badge)                                                             # 예시 연결 정보라 예시 표시
         self.assertEqual(strip.sample_badge.text(), "예시")
+        self.assertEqual((strip.settings_button.text(), strip.settings_button.accessibleName()), (text.T["board_conn_link"], text.T["board_conn_link_a11y"]))          # D1-3 이동 단추
+        strip.settings_button.click()
+        self.settle()
+        self.assertEqual(window.state.page, "settings")
 
 
 class ConnectionWiringTest(QtBase):
@@ -500,10 +504,10 @@ class HeadTest(QtBase):
     def test_the_head_has_the_sample_badge_then_the_refresh_button_and_the_last_fetch_line(self):
         window = self.make()
         buttons = [b for b in window.screen_widget.findChildren(QAbstractButton)]
-        self.assertEqual([b.accessibleName() for b in buttons], ["예시 데이터", text.T["refresh"]])
+        self.assertEqual([b.accessibleName() for b in buttons], ["예시 데이터", text.T["refresh"], text.T["board_conn_link_a11y"]])          # 의도적 갱신(D1-3)
         self.assertTrue(any(label.plain_text() == "마지막 조회 오늘 09:12" for label in window.screen_widget.findChildren(UI.Label)))
         real = self.make(Fixed(board_of(), sample=False))
-        self.assertEqual([b.accessibleName() for b in real.screen_widget.findChildren(QAbstractButton)], [text.T["refresh"]])        # 예시 데이터가 아니면 예시 표시가 없다
+        self.assertEqual([b.accessibleName() for b in real.screen_widget.findChildren(QAbstractButton)], [text.T["refresh"], text.T["board_conn_link_a11y"]])        # 예시 데이터가 아니면 예시 표시가 없다(D1-3 설정 단추는 늘 있다)
 
 
 class AccessibilityTest(QtBase):
@@ -565,7 +569,7 @@ class AccessibilityTest(QtBase):
             for group in (rows[:5], rows[5:]):
                 tops = [row.mapTo(window.scroll.widget(), row.rect().topLeft()).y() for row in group]
                 self.assertEqual(tops, sorted(tops), size)                                                  # 구역 안에서는 아래로 간다
-            self.assertEqual(len(stops), 19, size)                                                          # 의도적 갱신(글 흐름 1a, D-620·D-638): 글 검토 메뉴가 더해져 메뉴 일곱(옛 값 17) / 메뉴 여섯(홈·주제 후보·초안 작성·Seed 관리·블로그 관리·설정 — UI-C1d 때는 둘, P4b 와 Seed 관리가 하나씩 더했고 의도적 갱신(P4d, D-270)으로 주제 후보가, 의도적 갱신(P4e, D-282)으로 초안 작성이 하나씩 더했다)·예시 데이터·다시 불러오기·추천 줄 아홉 — 다른 정거장이 끼지 않는다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록 메뉴가 더해져 Tab 한 바퀴가 18 에서 19(옛 값 18)
+            self.assertEqual(len(stops), 20, size)          # 의도적 갱신(D1-3): 연결 상태 설정 단추 한 정거장 추가(옛 값 19)                                                          # 의도적 갱신(글 흐름 1a, D-620·D-638): 글 검토 메뉴가 더해져 메뉴 일곱(옛 값 17) / 메뉴 여섯(홈·주제 후보·초안 작성·Seed 관리·블로그 관리·설정 — UI-C1d 때는 둘, P4b 와 Seed 관리가 하나씩 더했고 의도적 갱신(P4d, D-270)으로 주제 후보가, 의도적 갱신(P4e, D-282)으로 초안 작성이 하나씩 더했다)·예시 데이터·다시 불러오기·추천 줄 아홉 — 다른 정거장이 끼지 않는다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록 메뉴가 더해져 Tab 한 바퀴가 18 에서 19(옛 값 18)
             window.close()
 
     def test_shift_tab_walks_the_same_ring_backwards_and_every_stop_has_a_name(self):

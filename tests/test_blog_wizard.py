@@ -334,7 +334,14 @@ class KeyStepTest(unittest.TestCase):
         self.assertEqual(wizard.step, "key")
         self.assertEqual(action_ids(wizard), ["back", "restart"])
         self.assertEqual(notice_text(wizard), T["blogwiz_key_input_off"])
+        self.assertEqual(wizard.view()["notice"]["action"], {"id": "go_settings", "text": T["blogwiz_act_go_settings"], "a11y": T["blogwiz_act_go_settings"]})          # 설정 이동 단추(D1-3)
         self.assertEqual(wizard.send(bw.PRESS_MAKE_KEY_CARD), "ignored")
+
+    def test_input_closed_at_the_kind_step_also_offers_the_settings_button(self):
+        wizard, _provider = inline(input_open=False)
+        notice = wizard.view()["notice"]
+        self.assertEqual((wizard.step, notice["text"]), ("kind", T["blogwiz_key_input_off_notice"]))
+        self.assertEqual(notice["action"]["id"], "go_settings")
 
     def test_input_closed_but_a_card_exists_still_lets_the_user_choose_it(self):
         wizard, _provider = inline(keys={EN}, input_open=False)

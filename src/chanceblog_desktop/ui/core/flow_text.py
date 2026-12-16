@@ -25,7 +25,7 @@ FLOW_T = {
     "flow_next_blocked_fix": "막힌 항목이 있어요. '이 글 고치기' 로 고친 뒤 다시 검토해 주세요.",
     "flow_next_blocked": "막힌 항목이 있어요. 아래 검토 결과의 안내를 먼저 읽어 주세요.",
     "flow_next_profile": "이 네이버 블로그가 아직 등록되지 않았어요. 블로그 관리에서 등록하면 검토할 수 있어요.",
-    "flow_go_blogs": "블로그 관리로 가기", "flow_go_blogs_a11y": "블로그 관리 화면으로 가서 이 네이버 블로그 등록하기",
+    "flow_go_blogs": "블로그 관리로 가기", "flow_go_blogs_a11y": "블로그 관리 화면으로 가기",
     "flow_next_failed": "이 글은 실패 상태예요. 다시 하려면 '다시 검토' 로 처음부터 해 주세요.",
     "flow_next_editing": "글을 고치는 중이에요. 저장하거나 취소하면 다음 할 일을 알려 드려요.",
     # ---- 다음 할 일 한 줄 — GitHub Pages ----
@@ -54,6 +54,7 @@ FLOW_T = {
     "flow_next_bg_blocked": "승인이 막혀 있어요. 아래 카드의 안내대로 고친 뒤 '다시 검토' 해 주세요.",
     "flow_next_bg_save": "승인했어요. 아래 카드에서 'Blogger 에 초안으로 저장' 을 눌러 주세요. 저장하기 전에 한 번 더 물어요.",
     "flow_next_bg_save_off": "승인까지 끝났어요. 이 버전에서는 Blogger 로 글을 보내는 기능이 꺼져 있어요.",
+    "flow_next_bg_save_blog_id": "승인했어요. 블로그 번호가 아직 없어요. 블로그 관리에서 블로그 번호 칸에 번호를 넣어 주세요.",
     "flow_next_bg_save_check": "승인했어요. 저장하려면 먼저 설정의 Blogger 카드에서 '연결 확인' 을 눌러 주세요.",
     "flow_next_bg_saved": "Blogger 에 초안으로 저장했어요. 공개는 Blogger 에서 직접 해 주세요. 이 앱은 공개하지 않아요.",
     "flow_next_bg_done": "직접 공개를 마쳤어요. 더 할 일이 없어요.",
