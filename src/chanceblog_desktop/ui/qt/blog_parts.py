@@ -280,7 +280,8 @@ class FormScroll(QScrollArea):
 
 def fold_box(part, *, opened, show, hide, a11y, focus_key, on_flip, spacing, a11y_open=None):
     """접어 두는 칸들의 펼침·접기 단추와 칸이 들어갈 상자 — 단추 글과 **접근 이름**은 지금 상태에 맞고(닫혀 있으면 `a11y`, 열려 있으면 `a11y_open`; 비워 두면 늘 `a11y` — 기존 `Disclosure.flip` 과 같은 규칙),
-    누를 때마다 `on_flip(열림)` 이 불린다(펼침만 기억한다 — 파일에 닿지 않는다). 칸이 들어갈 레이아웃을 돌려준다(안 보여도 칸은 만들어져 있다)."""
+    누를 때마다 `on_flip(열림)` 이 불린다(펼침만 기억한다 — 파일에 닿지 않는다). 칸이 들어갈 레이아웃을 돌려준다(안 보여도 칸은 만들어져 있다).
+    돌려준 레이아웃의 `fold_button`·`fold_is_open()`·`fold_set_open(열림)` 으로 밖에서도 펼칠 수 있다(문제 문장이 생겼을 때처럼 — 단추 글·접근 이름·`on_flip` 은 누른 때와 같다)."""
     state = {"open": bool(opened)}
 
     def name():
@@ -293,14 +294,20 @@ def fold_box(part, *, opened, show, hide, a11y, focus_key, on_flip, spacing, a11
     inner.setSpacing(spacing)
     box.setVisible(state["open"])
 
-    def flip(_checked=False):
-        state["open"] = not state["open"]
+    def set_open(opened):
+        state["open"] = bool(opened)
         box.setVisible(state["open"])
         button.setText(hide if state["open"] else show)
         button.setAccessibleName(name())
         on_flip(state["open"])
 
+    def flip(_checked=False):
+        set_open(not state["open"])
+
     button.clicked.connect(flip)
+    inner.fold_button = button
+    inner.fold_is_open = lambda: state["open"]
+    inner.fold_set_open = set_open
     part.addWidget(button, 0, Qt.AlignLeft)
     part.addWidget(box)
     return inner
