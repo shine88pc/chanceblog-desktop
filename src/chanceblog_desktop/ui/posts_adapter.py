@@ -1,8 +1,9 @@
 """글 검토 화면(글 흐름 1a, 결정 D-620 이후)의 실제 공급자 — 서비스를 화면이 아는 모양(`ui/core/posts.py`)으로 맞추는 얇은 어댑터다. **화면 층이 글 서비스를 부르는 곳은 이 파일 한 곳뿐**이다(D-622).
 
-부르는 서비스 함수는 정확히 열일곱이다(시험이 소스를 훑어 이 목록과 같음을 못박는다 — 글 흐름 1a 에서는 아홉이었고 1b 가 여섯을 더했고(D-647) 글 고치기(POSTEDIT)가 둘을 더했다, D-1060):
-  · 읽기 아홉 — `projects.list_projects`·`projects.show_project`(읽기 전용 컨텍스트 — 파일도 폴더도 만들지 않는다)·`own_posts.read_own_files`(고른 파일 읽기)·`own_posts.check_pasted_text`(붙여 넣은 글의 한도 검사)
+부르는 서비스 함수는 정확히 열여덟이다(시험이 소스를 훑어 이 목록과 같음을 못박는다 — 글 흐름 1a 에서는 아홉이었고 1b 가 여섯을 더했고(D-647) 글 고치기(POSTEDIT)가 둘을 더했고(D-1060) Pages 분야 칩(UXREG-D1-5, D-1167)이 읽기 하나를 더했다):
+  · 읽기 열 — `projects.list_projects`·`projects.show_project`(읽기 전용 컨텍스트 — 파일도 폴더도 만들지 않는다)·`own_posts.read_own_files`(고른 파일 읽기)·`own_posts.check_pasted_text`(붙여 넣은 글의 한도 검사)
     · 1b: `review.read_naver_package`(저장된 복사용 패키지 읽기 — 상태를 바꾸지 않는다)·`history.list_history`(발행 기록)·`worklog.read_work_log`(작업 로그)·`naver_profiles.profile_keys`(검토할 수 있는 네이버 블로그)
+    · 분야 칩: `blog_profiles.pages_categories`(GitHub Pages 블로그 프로필에 적어 둔 분류 이름만 — 블로그 관리가 읽는 같은 로컬 파일의 읽기 전용 조회이고 새 접속·쓰기가 없다)
     · 글 고치기: `gate.readable_chars`(분량 줄 — **순수 계산** 하나다. 서비스 관문이 본문 분량(`LEN_BODY`)을 세는 바로 그 함수를 불러 화면 층이 규칙을 복제하지 않는다. 관문 자체(`run_gates`·`require_gates`)는 여전히 부르지 않는다)
   · 쓰기 여덟 — `projects.new_project`·`projects.import_html`(가져오기)·`review.request_review`(검토 시작)·`review.grant_approval`(승인)·`review.revoke_approval`(승인 취소) — 모두 글 저장소(데이터 폴더의 `chanceblog.db`)에 한 트랜잭션으로 쓰는 기존 함수이고
     · 1b: `review.mark_naver_copied`(복사했어요·복사 표시 취소)·`review.record_naver_published`(발행 주소 기록 — 복사함에서만) — 사용자가 단추를 눌렀을 때만 불린다.
@@ -17,6 +18,7 @@ from dataclasses import replace
 
 from ..content import status as st
 from ..errors import AppError
+from ..service import blog_profiles as blog_profile_service
 from ..service import history as history_service
 from ..service import naver_profiles as profile_service
 from ..service import gate as gate_service
@@ -131,6 +133,15 @@ class ServicePostsProvider(PostsProvider):
         except AppError:
             return ()
 
+    def _pages_categories(self, ctx):
+        """Pages 분야 칩 재료 — GitHub Pages 블로그 프로필의 분류 이름들(UXREG-D1-5, D-1167). 블로그 관리가 읽는
+        같은 로컬 프로필 파일의 읽기 전용 조회다(새 접속·쓰기 없음). 못 읽으면 칩 없이 직접 입력만 남는다
+        (글 목록은 막지 않는다 — `_profiles` 와 같다)."""
+        try:
+            return blog_profile_service.pages_categories(ctx)
+        except AppError:
+            return ()
+
     def _packages(self, ctx, view):
         """복사 준비됨·복사함인 네이버 블로그마다 저장된 패키지를 **읽기 전용으로** 읽는다(`read_naver_package` — 상태를 바꾸지 않는다). 읽지 못한 블로그는 빠지고 화면이 '다시 시도' 를 보인다.
         블로그마다 따로 읽어 A 의 패키지가 B 의 자리에 들어가지 않는다."""
@@ -160,7 +171,8 @@ class ServicePostsProvider(PostsProvider):
         if cancelled():
             raise JobCancelled()
         ordered = sorted(rows, key=lambda row: (str(row.updated_at), row.project_id), reverse=True)
-        return PostsData(tuple(_row(row) for row in ordered), self._profiles(ctx), state, False, False)
+        return PostsData(tuple(_row(row) for row in ordered), self._profiles(ctx), state, False, False,
+                         pages_categories=self._pages_categories(ctx))
 
     def load_post(self, project_id, progress, cancelled):
         ctx = self._context("read")

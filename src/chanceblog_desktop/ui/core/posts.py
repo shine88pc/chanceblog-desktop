@@ -47,6 +47,7 @@ class PostsData:
     sample: bool = False
     offline: bool = False                                    # 예시에서만(실제 읽기는 네트워크를 쓰지 않는다)
     epoch: object = None                                     # 컨트롤러가 읽기를 시작할 때 붙이는 세대 번호 — 그 뒤에 쓰기가 끝났으면 이 값은 낡은 것이라 버린다(공급자는 비워 둔다)
+    pages_categories: tuple = ()                             # GitHub Pages 블로그 프로필의 분류 이름들 — Pages 검토 값 분야 칩 재료(UXREG-D1-5, D-1167). 못 읽으면 비어 있고 직접 입력만 남는다
 
 
 @dataclass(frozen=True)

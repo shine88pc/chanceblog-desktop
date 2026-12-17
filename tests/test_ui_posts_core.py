@@ -1102,6 +1102,27 @@ class PostsReviewCoreTest(unittest.TestCase):
         self.assertEqual(controller.pages_view()["problems"]["category"], T["post_pv_p_category"])
         self.assertFalse(controller.busy)
 
+    def test_the_pages_category_chips_come_from_the_blog_profile_categories(self):
+        # UXREG-D1-5(D-1167): 블로그 관리에 적어 둔 GitHub Pages 분류가 분야 칩이 되고, 안내는 고르기 문장으로 바뀐다
+        controller = self.opened(pages_categories=("생활정보", "기술 기록"))
+        view = controller.pages_view()
+        self.assertEqual([chip["text"] for chip in view["category_chips"]], ["생활정보", "기술 기록"])
+        self.assertEqual(view["category_chips"][0]["a11y"], T["post_pv_category_chip_a11y"].format(name="생활정보"))
+        self.assertEqual(view["fields"][0]["hint"], T["post_pv_category_hint_chips"])
+
+    def test_without_profile_categories_the_category_field_keeps_the_example_hint(self):
+        # 분류가 없거나 못 읽으면 칩이 없고 직접 입력 안내(예시)로 돌아간다 — 직접 입력은 어느 쪽이든 남는다
+        controller = self.opened(pages_categories=())
+        view = controller.pages_view()
+        self.assertEqual(view["category_chips"], [])
+        self.assertEqual(view["fields"][0]["hint"], T["post_pv_category_hint"])
+        self.assertEqual(view["fields"][0]["name"], "category")
+
+    def test_category_chips_drop_values_the_field_would_refuse(self):
+        # 공급자가 무엇을 주든 칩은 분야 검사를 통과하는 이름만이다 — 빈 값·겹침·제어 문자·한도 초과는 빠진다
+        controller = self.opened(pages_categories=(" 생활 ", "생활", "", "  ", "나쁜\x01이름", "가" * 101, 7, None))
+        self.assertEqual([chip["text"] for chip in controller.pages_view()["category_chips"]], ["생활"])
+
     def test_a_pages_review_shows_three_layers_and_remembers_the_values_for_this_session(self):
         controller = self.opened()
         status, end, todo = review_pages(controller)
@@ -1868,7 +1889,7 @@ class PostsSourceRulesTest(unittest.TestCase):
 
     def test_the_adapter_calls_exactly_these_service_functions_and_nothing_else(self):
         tree = self.parse(UI_DIR / "posts_adapter.py")
-        service_aliases = {"own_posts", "project_service", "review_service", "history_service", "profile_service", "worklog_service", "gate_service"}          # 의도적 갱신(글 흐름 1b, D-647): 서비스 모듈 별칭 셋이 늘었다 · 글 고치기(POSTEDIT, D-1060): 하나 더 — 관문 모듈은 분량 줄의 순수 계산 하나(`readable_chars`)뿐이다
+        service_aliases = {"own_posts", "project_service", "review_service", "history_service", "profile_service", "worklog_service", "gate_service", "blog_profile_service"}          # 의도적 갱신(글 흐름 1b, D-647): 서비스 모듈 별칭 셋이 늘었다 · 글 고치기(POSTEDIT, D-1060): 하나 더 — 관문 모듈은 분량 줄의 순수 계산 하나(`readable_chars`)뿐이다 · Pages 분야 칩(UXREG-D1-5, D-1167): 블로그 프로필 모듈 하나 더 — 분류 이름 읽기(`pages_categories`)뿐이다
         calls = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and node.func.value.id in service_aliases:
@@ -1877,7 +1898,8 @@ class PostsSourceRulesTest(unittest.TestCase):
                                  "project_service.import_html", "review_service.request_review", "review_service.grant_approval", "review_service.revoke_approval",
                                  "review_service.read_naver_package", "review_service.mark_naver_copied", "review_service.record_naver_published", "history_service.list_history",
                                  "worklog_service.read_work_log", "profile_service.profile_keys",
-                                 "project_service.edit_project", "gate_service.readable_chars"})              # 의도적 갱신(글 흐름 1b, D-647): 아홉에서 열다섯 — 여섯을 더했고 정확히 같음을 못박는 방식은 그대로다 · 글 고치기(POSTEDIT, D-1060): 열일곱 — 쓰기 하나(`edit_project`)와 순수 계산 하나(`readable_chars`)를 더했다
+                                 "project_service.edit_project", "gate_service.readable_chars",
+                                 "blog_profile_service.pages_categories"})              # 의도적 갱신(글 흐름 1b, D-647): 아홉에서 열다섯 — 여섯을 더했고 정확히 같음을 못박는 방식은 그대로다 · 글 고치기(POSTEDIT, D-1060): 열일곱 — 쓰기 하나(`edit_project`)와 순수 계산 하나(`readable_chars`)를 더했다 · Pages 분야 칩(UXREG-D1-5, D-1167): 열여덟 — 읽기 하나(`pages_categories`)를 더했다
         imported = {alias.name if isinstance(node, ast.Import) else f"{node.module}.{alias.name}" for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) for alias in node.names}
         for banned in ("pages_flow", "naver_flow", "external", "capabilities", "gitrepo", "backup_flow", "doctor"):          # 의도적 갱신(POSTEDIT, D-1060): 금지 목록에서 `gate` 를 뺐다 — 아래 둘이 대신 못박는다
             self.assertFalse([name for name in imported if name.endswith(banned) or f".{banned}." in name], banned)
@@ -1889,11 +1911,13 @@ class PostsSourceRulesTest(unittest.TestCase):
     SERVICE_IMPORTS = {"own_posts": "chanceblog_desktop.service.own_posts", "project_service": "chanceblog_desktop.service.projects", "review_service": "chanceblog_desktop.service.review",
                        "make_context": "chanceblog_desktop.service.context.make_context", "PagesParams": "chanceblog_desktop.service.previews.PagesParams",
                        "history_service": "chanceblog_desktop.service.history", "profile_service": "chanceblog_desktop.service.naver_profiles", "worklog_service": "chanceblog_desktop.service.worklog",
-                       "gate_service": "chanceblog_desktop.service.gate"}          # 의도적 갱신(글 흐름 1b, D-647): 서비스 모듈 셋(발행 기록·프로필 합쳐 읽기·작업 로그)이 늘었다 · 글 고치기(POSTEDIT, D-1060): 관문 모듈 하나(분량 줄의 순수 계산만)
+                       "gate_service": "chanceblog_desktop.service.gate",
+                       "blog_profile_service": "chanceblog_desktop.service.blog_profiles"}          # 의도적 갱신(글 흐름 1b, D-647): 서비스 모듈 셋(발행 기록·프로필 합쳐 읽기·작업 로그)이 늘었다 · 글 고치기(POSTEDIT, D-1060): 관문 모듈 하나(분량 줄의 순수 계산만) · Pages 분야 칩(UXREG-D1-5, D-1167): 블로그 프로필 모듈 하나(분류 이름 읽기만)
     SERVICE_USES = {"own_posts.read_own_files", "own_posts.check_pasted_text", "own_posts.SUBJECT", "project_service.list_projects", "project_service.show_project", "project_service.new_project",
                     "project_service.import_html", "review_service.request_review", "review_service.grant_approval", "review_service.revoke_approval",
                     "review_service.read_naver_package", "review_service.mark_naver_copied", "review_service.record_naver_published", "history_service.list_history", "worklog_service.read_work_log",
-                    "profile_service.profile_keys", "project_service.edit_project", "gate_service.readable_chars", "gate_service.LENGTH_MIN", "own_posts.MAX_TEXT_CHARS"}      # 함수 열일곱 + 상수 셋(`SUBJECT` — 붙여 넣은 글 거절 문장의 항목 이름 · `MAX_TEXT_CHARS`·`LENGTH_MIN` — 고친 글의 글자 수 한도와 Pages 언어별 최소 글자 수, 글 고치기가 서비스의 값을 그대로 가져온다) — 1a 에서는 함수 아홉이었다(글 흐름 1b, D-647 → 글 고치기, D-1060)
+                    "profile_service.profile_keys", "project_service.edit_project", "gate_service.readable_chars", "gate_service.LENGTH_MIN", "own_posts.MAX_TEXT_CHARS",
+                    "blog_profile_service.pages_categories"}      # 함수 열여덟 + 상수 셋(`SUBJECT` — 붙여 넣은 글 거절 문장의 항목 이름 · `MAX_TEXT_CHARS`·`LENGTH_MIN` — 고친 글의 글자 수 한도와 Pages 언어별 최소 글자 수, 글 고치기가 서비스의 값을 그대로 가져온다) — 1a 에서는 함수 아홉이었다(글 흐름 1b, D-647 → 글 고치기, D-1060)
     CTX_USES = {"ctx.reading_only"}                                               # 의도적 강화(글 흐름 1b, D-648): 어댑터가 설정 파일을 직접 읽던 `ctx.settings.naver_profile_dicts` 가 없어졌다 — 프로필은 서비스 함수(`profile_keys`)가 합쳐 읽는다
     DYNAMIC_NAMES = {"getattr", "setattr", "delattr", "vars", "globals", "locals", "__import__", "importlib", "import_module", "eval", "exec", "compile", "modules", "__dict__", "__globals__", "__builtins__"}
     QT_FILE_NAMES = {"QFile", "QSaveFile", "QTemporaryFile", "QTemporaryDir", "QTextStream", "QDataStream", "QDir", "QStandardPaths", "QIODevice", "QIODeviceBase", "QLockFile", "QSettings",
@@ -1930,7 +1954,7 @@ class PostsSourceRulesTest(unittest.TestCase):
                         pairs.append((alias.asname or alias.name, target))
         if sorted(pairs) != sorted(self.SERVICE_IMPORTS.items()):
             problems.append(f"서비스에서 가져오는 이름이 허용 목록과 다르다: {sorted(set(pairs) ^ set(self.SERVICE_IMPORTS.items()))}")
-        module_names = {local for local, target in pairs if target in {self.SERVICE_IMPORTS[name] for name in ("own_posts", "project_service", "review_service", "history_service", "profile_service", "worklog_service", "gate_service")}}
+        module_names = {local for local, target in pairs if target in {self.SERVICE_IMPORTS[name] for name in ("own_posts", "project_service", "review_service", "history_service", "profile_service", "worklog_service", "gate_service", "blog_profile_service")}}
         used = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Name) and node.id in module_names and isinstance(node.ctx, ast.Load):
