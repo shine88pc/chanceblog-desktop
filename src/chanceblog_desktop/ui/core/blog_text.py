@@ -28,7 +28,7 @@ BLOG_T = {
     "blogs_form_a11y": "{slot} 프로필 입력",
     "blogs_sec_basic": "기본 정보", "blogs_sec_basic_desc": "필수 칸만 채우면 저장할 수 있어요.",
     "blogs_sec_more": "자세한 정보(선택)", "blogs_sec_more_desc": "비워 둬도 돼요. 주제를 고를 때 참고해요.",
-    "blogs_sec_topic": "고급(선택)", "blogs_sec_topic_desc": "아직 앱이 쓰지 않아요. 먼저 다루고 싶은 낱말, 피하고 싶은 낱말, 즐겨 쓰는 글 유형을 적어 둘 수 있어요. 이 세 칸은 지금 저장만 해요. 주제 후보를 만들 때 쓰는 기능은 아직 연결되어 있지 않아요. 비워 둬도 돼요.",
+    "blogs_sec_topic": "고급(선택)", "blogs_sec_topic_desc": "먼저 다루고 싶은 낱말, 피하고 싶은 낱말, 즐겨 쓰는 글 유형과 지역을 적어 둘 수 있어요. 지역은 기준 지역 Seed 의 후보를 만들 때 써요. 나머지 세 칸은 지금 저장만 해요. 비워 둬도 돼요.",
     "blogs_sec_look": "모양(선택)", "blogs_sec_look_desc": "색은 배지와 카드 테두리에만 써요. 앱 전체 색은 그대로예요.",
     "blogs_required": "필수",
     # 칸 이름·안내
@@ -37,6 +37,7 @@ BLOG_T = {
     "bf_label_categories": "카테고리", "bf_label_intro": "소개글", "bf_label_monetization_focus": "협찬 가능 분야", "bf_label_color_preset": "색 프리셋",
     "bf_label_profile_image": "프로필 이미지", "bf_label_cover_image": "커버 이미지",
     "bf_label_priority_keywords": "우선 키워드", "bf_label_exclude_keywords": "제외 키워드", "bf_label_preferred_post_types": "선호 글 유형",
+    "bf_label_home_regions": "기준 지역(상시 이동권)", "bf_label_day_trip_regions": "당일 이동권 지역",
     "bf_hint_display_name": "앱 안에서 이 블로그를 부르는 이름이에요({limit}자까지). 나중에 바꿀 수 있어요.", "bf_hint_blog_ref": "블로그 ID 나 https 로 시작하는 주소를 공백 없이 써요.", "bf_hint_language": "글을 쓰는 언어예요.",
     "bf_hint_generation_enabled": "켜면 이 블로그의 주제 후보를 만들어요. 끄면 만들지 않아요.", "bf_hint_generation_off": "이 사이트의 주제 후보 만들기는 아직 지원하지 않아요(네이버 블로그에서만 켤 수 있어요).",
     "bf_hint_alias": "다른 이름이 있으면 적어요({limit}자까지). 아래 제안을 눌러 쓸 수도 있어요.", "bf_hint_channel_role": "이 블로그가 맡는 역할이에요. 보기에서 골라요. 없으면 직접 입력을 눌러 적어요({limit}자까지). 고른 보기를 다시 누르면 비워져요.",
@@ -50,7 +51,9 @@ BLOG_T = {
     "bf_hint_priority_keywords": "이 블로그에서 먼저 다루고 싶은 낱말이에요. 제안에서 골라요({count}개까지). 없는 낱말은 ‘직접 추가’ 를 눌러 쉼표로 나눠 적어요(낱말마다 {limit}자까지). 지금은 저장만 해요.",
     "bf_hint_exclude_keywords": "이 블로그에서 다루지 않을 낱말이에요. 제안에서 골라요({count}개까지). 없는 낱말은 ‘직접 추가’ 를 눌러 쉼표로 나눠 적어요(낱말마다 {limit}자까지). 우선 키워드와 같은 낱말은 쓸 수 없어요. 지금은 저장만 해요.",
     "bf_hint_preferred_post_types": "즐겨 쓰는 글 유형을 골라요. 여러 개 골라도 되고 하나도 안 골라도 돼요. 지금은 저장만 해요.",
-    "bf_placeholder_display_name": "예) 내 블로그 이름", "bf_placeholder_blog_ref": "블로그 ID 또는 https 주소", "bf_placeholder_words": "직접 추가는 쉼표로 나눠서 적어요",
+    "bf_hint_home_regions": "자주 가는 지역을 쉼표로 나눠 적어요({count}개까지, 낱말마다 {limit}자까지). 맨 앞 지역이 기준 지역 Seed 의 지역 값이 돼요.",
+    "bf_hint_day_trip_regions": "당일로 다녀올 수 있는 지역을 쉼표로 나눠 적어요({count}개까지, 낱말마다 {limit}자까지). 기준 지역이 비어 있으면 맨 앞 지역을 기준 지역 Seed 에 써요.",
+    "bf_placeholder_display_name": "예) 내 블로그 이름", "bf_placeholder_blog_ref": "블로그 ID 또는 https 주소", "bf_placeholder_words": "직접 추가는 쉼표로 나눠서 적어요", "bf_placeholder_home_regions": "쉼표로 나눠서 적어요", "bf_placeholder_day_trip_regions": "쉼표로 나눠서 적어요",
     "bf_placeholder_path": "고른 파일의 위치가 여기에 보여요",
     "bf_custom": "직접 입력", "bf_custom_a11y": "{label} 직접 입력", "bf_input_custom": "보기에 없는 말을 직접 적어요",
     "bf_suggest_label": "제안", "bf_suggest_use": "쓰기", "bf_suggest_a11y": "{label} 제안 쓰기", "bf_note_full": "{count}개까지 고를 수 있어요. 다른 낱말을 고르려면 먼저 하나를 빼 주세요.",
@@ -81,7 +84,7 @@ BLOG_T = {
     "blogs_save_invalid": "입력한 값 중에 확인할 곳이 있어요. 표시된 칸을 고쳐 주세요.",
     # 삭제 확인창
     "blogs_del_title": "이 프로필을 지울까요?",
-    "blogs_del_body": "{who}에 넣은 이름·블로그 ID·주제·우선 키워드·제외 키워드·선호 글 유형 같은 내용이 모두 비워지고, 내 블로그 목록에서도 사라져요.\n지우면 되돌릴 수 없어요. 언제든 ‘블로그 추가’ 로 다시 연결할 수 있어요.\n이 프로필로 만든 후보·초안·발행 기록은 지워지지 않아요.",
+    "blogs_del_body": "{who}에 넣은 이름·블로그 ID·주제·우선 키워드·제외 키워드·선호 글 유형·지역 같은 내용이 모두 비워지고, 내 블로그 목록에서도 사라져요.\n지우면 되돌릴 수 없어요. 언제든 ‘블로그 추가’ 로 다시 연결할 수 있어요.\n이 프로필로 만든 후보·초안·발행 기록은 지워지지 않아요.",
     "blogs_del_ok": "지우기", "blogs_del_cancel": "취소", "blogs_del_named": "‘{name}’ 블로그", "blogs_del_unnamed": "이 블로그",
     # 결과·실패
     "blogs_saved": "저장했어요.", "blogs_unchanged": "바뀐 내용이 없어요.", "blogs_cloned": "복제했어요. 이름과 블로그 아이디(번호)를 이 블로그에 맞게 바꿔 주세요.", "blogs_cleared": "블로그 정보를 지웠어요. 내 블로그 목록에서도 사라졌어요.",

@@ -545,7 +545,7 @@ class ControllerTest(unittest.TestCase):
     def test_the_delete_dialog_says_what_is_erased_that_it_cannot_be_undone_and_what_stays(self):
         controller = new_controller()
         body = controller.delete_dialog()["body"]
-        self.assertTrue(body.startswith("‘예시 블로그 가’ 블로그에 넣은 이름·블로그 ID·주제·우선 키워드·제외 키워드·선호 글 유형 같은 내용이 모두 비워지고"), "수정 2(검증 T-4): 이름이 있으면 ‘이름’ 블로그에 — 문장이 이렇게 시작한다")
+        self.assertTrue(body.startswith("‘예시 블로그 가’ 블로그에 넣은 이름·블로그 ID·주제·우선 키워드·제외 키워드·선호 글 유형·지역 같은 내용이 모두 비워지고"), "수정 2(검증 T-4): 이름이 있으면 ‘이름’ 블로그에 — 문장이 이렇게 시작한다")
         self.assertNotIn("블로그 블로그", body)
         for part in ("모두 비워지고", "목록에서도 사라져요", "되돌릴 수 없어요", "후보·초안·발행 기록은 지워지지 않아요", "‘블로그 추가’ 로 다시 연결"):      # 의도적 갱신(blogsel, D-493): 슬롯이 사라지지 않는다는 옛 문장은 '카드가 목록에서 사라진다' 로 바뀌었다
             self.assertIn(part, body)
@@ -594,7 +594,7 @@ class ViewModelTest(unittest.TestCase):
         # 의도적 갱신(INPUTS-1, D-1091): 아직 앱이 쓰지 않는 세 칸의 '주제 설정' 구역이 '고급'(접어 둠)이 되어 맨 끝으로 갔다 — 모양이 그 앞이다(P4c, D-240 의 순서를 바꾼다)
         self.assertEqual([section["key"] for section in form["sections"]], ["basic", "more", "look", "topic"])
         self.assertEqual(names[2], ["color_preset", "profile_image", "cover_image"])
-        self.assertEqual(names[3], ["priority_keywords", "exclude_keywords", "preferred_post_types"])
+        self.assertEqual(names[3], ["priority_keywords", "exclude_keywords", "preferred_post_types", "home_regions", "day_trip_regions"])
         required = [field["name"] for section in form["sections"] for field in section["fields"] if field["required"]]
         self.assertEqual(required, ["display_name", "blog_ref", "language", "generation_enabled"], "필수 넷 — 네이버 슬롯에서는 사용 여부까지")
         controller = new_controller()
@@ -958,7 +958,7 @@ class SourceRulesTest(unittest.TestCase):
         ref_kinds = ["blog_ref_naver", "blog_ref_blogger", "blog_ref_github"]                                       # 의도적 갱신(INPUTS-1): 블로그 ID·주소 칸은 종류마다 이름표·예시가 다르다
         families = {"bf_label_": [spec.name for spec in bf.FIELDS] + ref_kinds, "bf_hint_": [spec.name for spec in bf.FIELDS] + ["generation_off", "main_topics_naver"], "bf_tag_": list(bf.TAG_ORDER), "bf_preset_": [preset or "none" for preset in bf.PRESET_ORDER],
                     "blogs_slot_": list(bf.SLOTS), "blogs_kind_": ["naver", "blogger", "github"], "blogs_lang_": ["ko", "en"], "blogs_sec_": [f"{key}{suffix}" for key in bf.SECTIONS for suffix in ("", "_desc")],
-                    "bf_placeholder_": ["display_name", "blog_ref", "words", "path"] + ref_kinds, "blogs_kinddesc_": ["naver", "blogger", "github"]}
+                    "bf_placeholder_": ["display_name", "blog_ref", "words", "path", "home_regions", "day_trip_regions"] + ref_kinds, "blogs_kinddesc_": ["naver", "blogger", "github"]}
         for key, value in blog_text.BLOG_T.items():
             family = next((prefix for prefix in families if key.startswith(prefix)), None)
             if family is not None:

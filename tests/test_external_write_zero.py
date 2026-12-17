@@ -156,6 +156,7 @@ class EveryScreenActionTest(unittest.TestCase):
                 ("blogs.clone_blog", lambda: blogs.clone_blog("naver_a", "naver_b", "0", progress, cancelled)), ("blogs.clear_blog", lambda: blogs.clear_blog("naver_b", "0", progress, cancelled)),
                 ("candidates.load_candidates", lambda: candidates.load_candidates(progress, cancelled)), ("candidates.preview_make", lambda: candidates.preview_make(progress, cancelled)),
                 ("candidates.make_candidates", lambda: candidates.make_candidates(None, progress, cancelled)),
+                ("candidates.recover_store", lambda: candidates.recover_store(progress, cancelled)),  # 저널 정리(D1-7) — 보관함이 없으면 만들지 않는다
                 ("drafts.make_draft", lambda: drafts.make_draft(None, progress, cancelled)),
                 ("drafts.save_draft", lambda: saved.update(id=drafts.save_draft(SaveRequest(title="시험 글", body="시험 본문", blog="naver_a", post_type="정보형"), progress, cancelled).draft_id)),       # 저장한 초안(LOCALSAVE) — 글 보관함 파일에만 쓴다
                 ("drafts.list_saved", lambda: drafts.list_saved(progress, cancelled)), ("drafts.open_saved", lambda: drafts.open_saved(saved.get("id", MISSING_DRAFT), progress, cancelled)),
@@ -220,7 +221,7 @@ class EveryScreenActionTest(unittest.TestCase):
                         if isinstance(item, ast.FunctionDef) and not item.name.startswith("_") and item.args.args[-2:] and [arg.arg for arg in item.args.args[-2:]] == ["progress", "cancelled"]:
                             found.add(f"{prefix}.{item.name}")
         expected = {"home.load_home", "home.load_connections", "blogs.load_blogs", "blogs.save_blog", "blogs.clone_blog", "blogs.clear_blog", "candidates.load_candidates", "candidates.preview_make",
-                    "candidates.make_candidates", "drafts.make_draft", "drafts.save_draft", "drafts.list_saved", "drafts.open_saved", "drafts.restore_photos", "drafts.clear_photos_trash", "drafts.delete_saved", "seeds.load_seeds", "seeds.set_state", "seeds.set_states", "seeds.edit_seed", "seeds.create_seed", "seeds.preview_import",
+                    "candidates.make_candidates", "candidates.recover_store", "drafts.make_draft", "drafts.save_draft", "drafts.list_saved", "drafts.open_saved", "drafts.restore_photos", "drafts.clear_photos_trash", "drafts.delete_saved", "seeds.load_seeds", "seeds.set_state", "seeds.set_states", "seeds.edit_seed", "seeds.create_seed", "seeds.preview_import",
                     "seeds.apply_import", "keys.add_key", "keys.remove_key", "keys.set_key_state", "keys.rename_key", "keys.move_key", "keys.test_key",
                     "backups.load_backups", "backups.create_backup", "backups.restore_backup", "backups.revert_interrupted",
                     "pages.load_connection", "pages.connect", "pages.disconnect", "pages.check_access", "pages.plan_publish", "pages.publish", "pages.merge_check", "pages.abandon", "pages.check_deploy", "pages.cancel_legacy",

@@ -84,6 +84,8 @@ FIELDS = (
     FieldSpec("priority_keywords", "words", "topic", ch.MAX_KEYWORD_WORD, ch.MAX_KEYWORDS, suggest=bo.WORD_SUGGESTIONS["priority_keywords"]),
     FieldSpec("exclude_keywords", "words", "topic", ch.MAX_KEYWORD_WORD, ch.MAX_KEYWORDS, suggest=bo.WORD_SUGGESTIONS["exclude_keywords"]),
     FieldSpec("preferred_post_types", "multi", "topic", count=len(POST_TYPES), options=POST_TYPES),
+    FieldSpec("home_regions", "words", "topic", ch.MAX_REGION_WORD, ch.MAX_REGIONS),          # D1-7: `{기준 지역}` Seed 의 지역 값 — 제안 목록은 없고(실제 지역은 저장소에 두지 않는다) 직접 적으며, 적어 둔 지역은 칩으로 다시 고른다
+    FieldSpec("day_trip_regions", "words", "topic", ch.MAX_REGION_WORD, ch.MAX_REGIONS),
 )
 SPEC = {spec.name: spec for spec in FIELDS}
 

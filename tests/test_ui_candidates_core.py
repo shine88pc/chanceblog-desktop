@@ -73,6 +73,10 @@ class Scripted(cd.CandidatesProvider):
         self._enter("make")
         return self.outcome
 
+    def recover_store(self, progress, cancelled):
+        self._enter("recover")
+        return True
+
 
 def preview_of(new=4, store="ready", lacks=(), proposed=0, used=2, channels=None):
     rows = channels if channels is not None else (cd.ChannelPreview("naver_a", "예시 블로그 가", new, 18, 20, 0, ("조합 제외",)),)
@@ -545,6 +549,34 @@ class EmptyStatesTest(unittest.TestCase):
         self.assertEqual(controller.view()["grid"]["empty"]["kind"], "filtered")
         controller.reset_filters()
         self.assertIsNone(controller.view()["grid"]["empty"])
+
+
+class JournalRecoveryTest(unittest.TestCase):
+    """D1-7 — 정리 못 한 저장(저널) 오류는 다시 읽기로는 풀리지 않으므로 오류 화면이 정리 단추를 내고, 그 단추로만 복구가 돈다."""
+
+    def test_pending_failure_offers_recovery_and_recover_runs_once(self):
+        provider = Scripted(data_of())
+        controller = cv.CandidatesController(provider, jobs.JobRunner())
+        failure = candidates_adapter.failure_of(AppError("TOPIC_STORE_RECOVERY_PENDING", {"파일": "topic_engine.db"}), reading=True)
+        self.assertEqual(failure.kind, "pending")
+        controller.apply_load_failed(failure)
+        error = controller.view()["error"]
+        self.assertTrue(error["recover"])
+        self.assertEqual(error["button"], "정리하고 다시 읽기")
+        self.assertIn("끝내지 못한 저장만 되돌려 정리", error["desc"])
+        status, outcome = drive(controller, controller.start_recover)
+        self.assertEqual((status, outcome), ("started", "ok"))
+        self.assertEqual(provider.calls, ["recover"])
+        self.assertEqual(controller.notice, ("ok", "끝내지 못한 저장을 정리했어요."))
+
+    def test_other_failures_do_not_offer_or_run_recovery(self):
+        provider = Scripted(data_of())
+        controller = cv.CandidatesController(provider, jobs.JobRunner())
+        controller.apply_load_failed(cd.CandidateFailure("읽지 못했어요", code="TOPIC_STORE_CORRUPT", kind="corrupt"))
+        self.assertFalse(controller.view()["error"]["recover"])
+        self.assertEqual(controller.view()["error"]["button"], "다시 읽기")
+        self.assertEqual(controller.start_recover()[0], "unavailable")
+        self.assertEqual(provider.calls, [])
 
 
 # ---- 5) 선택·상세 ----------------------------------------------------------------------------------------------------------------------

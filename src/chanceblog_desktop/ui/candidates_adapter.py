@@ -1,4 +1,4 @@
-"""주제 후보 화면의 실제 공급자 — 서비스(`service/topics.py`)를 화면이 아는 모양(`ui/core/candidates.py`)으로 맞추는 얇은 어댑터다. **쓰는 길은 `make_candidates` 가 부르는 서비스 함수 `generate_candidates` 하나뿐**이다 —
+"""주제 후보 화면의 실제 공급자 — 서비스(`service/topics.py`)를 화면이 아는 모양(`ui/core/candidates.py`)으로 맞추는 얇은 어댑터다. **쓰는 길은 `make_candidates` 의 `generate_candidates` 와 저널 정리 `recover_store` 둘뿐**이다(D1-7) —
 화면 코드(`ui/qt`·`ui/core`)에는 파일을 쓰는 호출이 없다(시험이 소스를 훑는다). 홈·설정·블로그 관리·Seed 관리 어댑터는 그대로다.
 
 읽기(`load_candidates`)는 서비스의 `list_candidates`(후보 전부 — 읽기 전용 열기라 보관함 파일도 폴더도 만들지 않는다)와 설정 읽기 `topic_files.load_profiles`·`load_seeds`(없으면 기본값·빈 목록 — 파일을 만들지 않는다)뿐이고,
@@ -22,7 +22,7 @@ from .core.jobs import JobCancelled
 from .core.text import T
 
 KIND_OF_CODE = {"TOPIC_STORE_LOCKED": "busy", "DISK_FULL": "disk", "FILE_WRITE_FAILED": "io", "FILE_IN_USE": "io", "FILE_PATH_TOO_LONG": "io", "DATA_DIR_UNSAFE": "io", "TOPIC_STORE_VERSION_UNSUPPORTED": "newer",
-                "TOPIC_STORE_CORRUPT": "corrupt", "CANDIDATE_INVALID": "corrupt", "TOPIC_STORE_RECOVERY_PENDING": "corrupt", "TOPIC_FILE_INVALID": "invalid", "CONTENT_INVALID": "invalid"}      # 서비스 오류 코드 → 화면이 다르게 다룰 종류(나머지는 `other`)
+                "TOPIC_STORE_CORRUPT": "corrupt", "CANDIDATE_INVALID": "corrupt", "TOPIC_STORE_RECOVERY_PENDING": "pending", "TOPIC_FILE_INVALID": "invalid", "CONTENT_INVALID": "invalid"}      # 서비스 오류 코드 → 화면이 다르게 다룰 종류(나머지는 `other`)
 NOT_SKIP = "SHORTAGE"                                                                  # 서비스 진단 알림 중 '건너뛰는 이유' 가 아닌 것(목표에 모자란 경로 — 결과를 설명할 뿐)
 
 
@@ -142,7 +142,7 @@ class ServiceCandidatesProvider(CandidatesProvider):
         return preview_from(plan, profiles, seeds)
 
     def make_candidates(self, preview, progress, cancelled):
-        """**이 화면의 유일한 쓰기** — 사용자가 확인창에서 `만들기` 를 눌렀을 때만 불린다. 서비스 함수 하나(`generate_candidates` — 한 트랜잭션: 하나라도 안 되면 하나도 저장되지 않는다)를 부르고, 중간에 끊을 수 없다(취소 신호를 보지 않는다)."""
+        """**후보를 만드는 쓰기** — 사용자가 확인창에서 `만들기` 를 눌렀을 때만 불린다. 서비스 함수 하나(`generate_candidates` — 한 트랜잭션: 하나라도 안 되면 하나도 저장되지 않는다)를 부르고, 중간에 끊을 수 없다(취소 신호를 보지 않는다)."""
         if not preview.can_make:
             raise CandidateFailure(T["cand_fail_other"], code="CONTENT_INVALID", kind="invalid")
         ctx = self._context()
@@ -151,6 +151,14 @@ class ServiceCandidatesProvider(CandidatesProvider):
         except AppError as error:
             raise failure_of(error) from None
         return MakeOutcome(saved.total, sum(item.duplicates for item in saved.plans), sum(len(item.withheld) for item in saved.plans))
+
+    def recover_store(self, progress, cancelled):
+        """정리 못 한 저장(저널)만 정리한다(D1-7) — 사용자가 오류 화면의 `정리하고 다시 읽기` 를 눌렀을 때만 불린다. 후보를 만들거나 지우지 않고 설정 파일도 만들지 않는다."""
+        ctx = self._context()
+        try:
+            return service.recover_store(ctx, confirmed=True)
+        except AppError as error:
+            raise failure_of(error) from None
 
 
 __all__ = ["KIND_OF_CODE", "ServiceCandidatesProvider", "channels_of", "failure_of", "preview_from", "seeds_of", "trusted_rows"]
