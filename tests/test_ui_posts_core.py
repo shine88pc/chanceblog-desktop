@@ -1123,6 +1123,31 @@ class PostsReviewCoreTest(unittest.TestCase):
         controller = self.opened(pages_categories=(" 생활 ", "생활", "", "  ", "나쁜\x01이름", "가" * 101, 7, None))
         self.assertEqual([chip["text"] for chip in controller.pages_view()["category_chips"]], ["생활"])
 
+    def test_the_pages_image_chips_come_from_the_body_images(self):
+        # UXREG-D1-6(D-1168): 본문 속 https 이미지 주소가 대표 이미지 후보 칩이 되고, 안내는 고르기 문장으로 바뀐다.
+        # http·상대 주소·겹친 주소·사용자 정보가 든 주소는 후보에서 빠진다(칸 검사를 통과 못 하거나 비밀 모양인 값).
+        controller = make("empty")
+        body = (post_fake.sample_text() + "\n\n![고양이](https://cdn.example.com/img/cat.jpg)\n\n"
+                "![강아지](https://cdn.example.com/img/dog.png \"제목\") ![겹침](https://cdn.example.com/img/cat.jpg) "
+                "![http](http://cdn.example.com/img/old.jpg) ![상대](/img/local.jpg) "
+                "![계정](https://user:pass@cdn.example.com/img/secret.jpg)\n")
+        project_id = controller.provider.add_post("이미지 있는 글", body)
+        controller.apply_loaded(controller.provider.load_posts(SAFE, NEVER))
+        open_post(controller, project_id)
+        view = controller.pages_view()
+        self.assertEqual([chip["value"] for chip in view["image_chips"]],
+                         ["https://cdn.example.com/img/cat.jpg", "https://cdn.example.com/img/dog.png"])
+        self.assertEqual([chip["text"] for chip in view["image_chips"]], ["이미지 1 · cat.jpg", "이미지 2 · dog.png"])
+        self.assertEqual(view["fields"][1]["hint"], T["post_pv_image_hint_chips"])
+
+    def test_without_body_images_the_image_field_keeps_the_plain_hint(self):
+        # 본문에 https 이미지가 없으면 칩이 없고 직접 적는 안내로 돌아간다 — 직접 입력은 어느 쪽이든 남는다
+        controller = self.opened()
+        view = controller.pages_view()
+        self.assertEqual(view["image_chips"], [])
+        self.assertEqual(view["fields"][1]["hint"], T["post_pv_image_hint"])
+        self.assertEqual(view["fields"][1]["name"], "image_url")
+
     def test_a_pages_review_shows_three_layers_and_remembers_the_values_for_this_session(self):
         controller = self.opened()
         status, end, todo = review_pages(controller)
