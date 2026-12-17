@@ -331,7 +331,7 @@ def build_preview(markdown, *, refs=0, assets=0):
             block_text = _safe_block(plain)
             used += len(block_text)
             kept.append(PreviewBlock(kind, block_text))
-    return PostPreview(tuple(kept), total, chars, len(images) + int(assets), int(refs), len(kept) < total)
+    return PostPreview(tuple(kept), total, chars, len(images) + int(assets), int(refs), len(kept) < total, pages_image_urls(images))
 
 
 # ---- 비밀 모양·건강 효과 단정 -----------------------------------------------------------------------------------------------------------------
@@ -508,6 +508,7 @@ def split_tags(text):
 
 
 MAX_CATEGORY_CHIPS = 30                                        # 분야 칩 최대 개수 — 블로그 프로필 분류 한도(`channels.MAX_CATEGORIES`)와 같다
+MAX_IMAGE_CHIPS = 12                                           # 대표 이미지 후보 칩 최대 개수 — 본문 이미지가 많아도 대화가 길어지지 않게 앞의 것만 보인다
 
 
 def pages_category_chips(categories):
@@ -525,6 +526,41 @@ def pages_category_chips(categories):
         if len(out) >= MAX_CATEGORY_CHIPS:
             break
     return tuple(out)
+
+
+def pages_image_urls(images):
+    """본문 이미지 목록(`markdown_blocks` 가 준 `(설명, 주소, 자리)` 들) → 대표 이미지 후보 주소 튜플(UXREG-D1-6, D-1168).
+    대표 이미지 칸 검사를 통과하는 https 주소만, 겹침은 처음 것만, 최대 `MAX_IMAGE_CHIPS` 개다. 따옴표·꺾쇠·제어 문자가
+    든 주소와 키·토큰 모양이 든 주소(`would_be_masked` — 주소 속 사용자 정보·비밀 인자)는 후보로 보이지 않는다.
+    이미지를 내려받거나 접속하지 않는다 — 본문 글에서 주소만 뽑는다."""
+    seen, out = set(), []
+    for item in images or ():
+        url = item[1].strip() if isinstance(item, (tuple, list)) and len(item) > 1 and isinstance(item[1], str) else ""
+        if (not url or url in seen or "image_url" in pages_problems({"category": "x", "lang": "ko", "image_url": url})
+                or any(char in url for char in '"<>') or any(ord(char) < 32 for char in url) or would_be_masked(url)):
+            continue
+        seen.add(url)
+        out.append(url)
+        if len(out) >= MAX_IMAGE_CHIPS:
+            break
+    return tuple(out)
+
+
+def pages_image_chips(urls):
+    """대표 이미지 후보 주소들 → 칩 이름표 튜플(UXREG-D1-6, D-1168). 주소 전체를 칩에 적으면 길어지므로
+    파일 이름(없으면 호스트)만 줄여 보이고, 같은 이름이 겹치면 번호로 가른다. 값은 주소 그대로다."""
+    labels, used = [], set()
+    for index, url in enumerate(urls or (), 1):
+        rest = url[len("https://"):] if isinstance(url, str) and url.startswith("https://") else ""
+        host, _, path = rest.partition("/")
+        name = path.split("?", 1)[0].split("#", 1)[0].rsplit("/", 1)[-1] or host
+        name = shown(name, 28) or T["post_pv_image"]
+        label = T["post_pv_image_chip"].format(n=index, name=name)
+        if label in used:
+            label = f"{label} ({index})"
+        used.add(label)
+        labels.append(label)
+    return tuple(labels)
 
 
 def pages_problems(raw):
