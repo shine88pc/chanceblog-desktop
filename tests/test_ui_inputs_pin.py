@@ -5,12 +5,12 @@
 지키는 것:
   1) 화면 쪽 소스(`ui/qt`)에서 글을 받는 부품(한 줄 입력·비밀 입력·글자로 보이는 입력·여러 줄 입력·제목 입력·붙여 넣기 상자·한 줄 고치기 …)을 만드는 곳과 부품 종류를 정의한 곳의 목록(파일·위치·부품·개수)이 문서 3-1 표와 같다.
      Qt 의 글 받는 부품(`QLineEdit`·`QPlainTextEdit`·`QTextEdit`·숫자·날짜·고르기 상자)을 직접 만들거나 그것에서 새 부품 종류를 이어받는 것도 같은 표에 올라야 한다.
-  2) 문서 3-2 표(화면 상태마다 글 받는 부품의 이름·처음 보임 여부 — Qt 시험 `test_ui_qt_inputs_pin` 이 실제 화면과 맞춘다)의 칸 번호는 모두 결정표에 있는 번호다(글 검토의 T18–T25 는 INPUTS-2 가 채운다).
+  2) 문서 3-2 표(화면 상태마다 글 받는 부품의 이름·처음 보임 여부 — Qt 시험 `test_ui_qt_inputs_pin` 이 실제 화면과 맞춘다)의 칸 번호는 모두 결정표에 있는 번호다.
   3) 결정표에서 '숨김'·'제거' 로 정한 칸은 3-2 표에서 '처음 보임' 이 없음인 행에만 나온다 — 화면에 칸이 없다.
   4) 결정표의 모든 칸(숨김·제거 포함)은 3-2 표 어딘가에 번호가 있다 — 칸이 어디에 있는지(또는 왜 없는지) 모르는 결정은 없다.
   5) 결정표 1절의 '사용자가 보는 문장' 칸은 앱이 실제로 보이는 글의 한 토막이다(고침 라운드 1 — 칸을 ' / ' 로 나눈 토막마다 글자표 `T`·사진 예시·키 칸 모양 안내의 부분 문자열).
   6) 그 토막은 부분 문자열로 봐주지 않는다 — 앱이 **그 행의 칸에** 보이는 글과 숫자까지 똑같다(고침 라운드 2 — 문서가 짧아져도·다른 행의 글을 적어도·글자 수가 달라져도 빨강). 채울 자리({limit}·{count})가 든 안내 글은 앱이 칸 정보로 채워 그리는 그대로와 견준다.
-  7) 3-2 표 아래 문장과 결정 기록(D-1090·D-1097·D-1099)이 말로 적은 숫자(상태 28곳·부품 있는 23곳·보임 57·접힘 56·결정표 64행·3-1 37행)는 표를 센 값과 같고, D-1099 ③ 의 시험 개수(전체·코어·Qt·모듈별·id)는 서로 맞는다.
+  7) 3-2 표 아래 문장과 결정 기록(D-1090·D-1097·D-1099)이 말로 적은 숫자(상태 31곳·부품 있는 27곳·보임 64·접힘 57·결정표 72행·3-1 37행)는 표를 센 값과 같고, D-1099 ③ 의 시험 개수(전체·코어·Qt·모듈별·id)는 서로 맞는다.
 실제 블로그·키 값은 이 시험에 없다.
 """
 import ast
@@ -29,7 +29,6 @@ DEFINE = "정의"                                       # 글 받는 부품의 �
 WORDS = ("유지", "자동 채움", "고르기로", "접기", "숨김", "제거")       # 결정표의 결정 낱말(문서 머리에 있는 여섯)
 HIDDEN_DECISIONS = ("숨김", "제거")                    # 결정표에서 화면에 칸이 없게 한 결정
 PART_WORDS = ("한 줄", "비밀 한 줄", "TitleInput", "LineEditor", "TextArea", "PasteBox", "BodyBox")      # 3-2 표의 '부품' 칸에 쓰는 낱말(실제 화면에서 알아볼 수 있는 종류) — 읽기 전용이면 뒤에 '·읽기 전용'
-OWNED_BY_INPUTS_2 = {f"T{number}" for number in range(18, 26)}      # 글 검토 화면의 칸 — INPUTS-2 가 맡는다
 
 
 # ---- 소스 훑기 -----------------------------------------------------------------------------------------------------------------------------
@@ -224,11 +223,9 @@ class DecisionTableTest(unittest.TestCase):
             self.assertIn(cells[3], ("보임", "접힘", "없음"), cells)
             self.assertTrue(cells[3] != "없음" or cells[1] == "(부품 없음)" or cells[2].startswith("("), f"없는 부품은 이름 칸에 까닭을 괄호로 적는다: {cells}")
 
-    def test_every_cited_number_is_in_the_decision_table_except_the_review_screen_owned_by_inputs_2(self):
+    def test_every_cited_number_is_in_the_decision_table(self):
         for cells in self.screens:
             for number in cited(cells[4]):
-                if number in OWNED_BY_INPUTS_2:
-                    continue
                 self.assertIn(number, self.decided, f"{number} 은 결정표(1절)에 없다: {cells}")
 
     def test_a_field_decided_hidden_or_removed_never_appears_as_a_part_on_screen(self):
@@ -243,7 +240,7 @@ class DecisionTableTest(unittest.TestCase):
 
     def test_the_decision_words_are_the_six_the_doc_names_and_each_is_used(self):
         self.assertEqual(set(self.decided.values()), set(WORDS))
-        self.assertGreaterEqual(len(self.decided), 58, "범위 칸 전부가 결정표에 있다(T01–T17·T26–T65·갈라진 번호·U-14·P04·글 고치기 카드 T58·T59·블로그 추가 단계 T60–T62·AI 자동 보완 카드 T63–T65)")
+        self.assertGreaterEqual(len(self.decided), 66, "범위 칸 전부가 결정표에 있다(T01–T65·갈라진 번호·U-14·P04·글 검토 T18–T25·글 고치기 카드 T58·T59·블로그 추가 단계 T60–T62·AI 자동 보완 카드 T63–T65)")
 
 
 # ---- 결정표 문장 ↔ 앱 글자(고침 라운드 1) --------------------------------------------------------------------------------------------------
@@ -351,6 +348,9 @@ ROW_KEYS = {
     "T58": ("post_edit_title_hint",), "T59": ("post_edit_body_hint",),
     "T60": ("blogwiz_address_placeholder",), "T61": ("blogwiz_name_label",), "T62": ("blogwiz_number_help",),      # 블로그 추가 단계(UXREG-B, D-1155) — 주소 칸 흐린 글·이름 칸 이름표·번호 칸 안내(출시된 1.1.0 번호를 유지한다)
     "T63": ("assist_ask_hint", "assist_ask_warn"), "T64": ("assist_mode_hint",), "T65": ("assist_paste_label",),      # AI-1c(D-1130) — 프롬프트 칸 아래 안내와 경고(글자 수 줄 `assist_ask_count` 는 칸 값으로 채우는 틀이라 표 문장에 넣지 않는다)·보완 방식 안내·붙여 넣기 칸 이름. 병합에서 블로그 추가 단계가 T60–T62 를 차지해 T63–T65 로 옮겼다(문서 표도 같은 번호여야 한다)
+    "T18": ("post_pv_category_hint",), "T19": ("post_pv_image_hint",), "T20": ("post_pv_tags_hint",),
+    "T21": ("post_pv_advanced_show", "post_pv_desc_hint"), "T22": ("post_im_title_hint",), "T23": ("post_im_body_hint",),
+    "T24": ("post_rec_hint",), "T25": ("bg_labels_label", "bg_labels_hint"),      # 글 검토(UXREG-D1-4, D-1166) — Pages 검토 값·가져오기·발행 주소 기록·Blogger 라벨 칸의 안내(설명 칸은 고급 접힘 단추 글과 칸 안내)
 }
 
 
@@ -552,7 +552,7 @@ class DocNumbersTest(unittest.TestCase):
         self.assertEqual((mine - base, new), (total, total), "D-1099 ③ 의 시험 id 수(새 기준 − 옛 기준·새 id)가 새 시험 수와 다르다")
 
     def test_the_counted_values_are_the_ones_the_old_sentences_said_so_the_check_is_not_an_empty_one(self):
-        self.assertEqual(self.counted(), {"states": 28, "with_parts": 23, "without_parts": 5, "shown": 57, "folded": 56, "decision_rows": 64, "source_rows": 37})      # 의도적 갱신(병합): 블로그 추가 단계(옛 값 24/19/5/48/39/58/33 → 26/21/5/50/40/61/34)와 AI 자동 보완 카드(→ 26/21/5/55/55/61/36, 결정 D-1130)를 모두 더한 값이다
+        self.assertEqual(self.counted(), {"states": 31, "with_parts": 27, "without_parts": 4, "shown": 64, "folded": 57, "decision_rows": 72, "source_rows": 37})      # 의도적 갱신: 블로그 추가 단계·AI 자동 보완 카드(결정 D-1130)에 글 검토 네 상태(T18–T25, UXREG-D1-4·D-1166 — 자리 표시 한 상태가 실제 네 상태로 바뀌고 설명 칸이 접힘)를 더한 값이다
 
 
 if __name__ == "__main__":

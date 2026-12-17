@@ -13,7 +13,7 @@ from ..core import tokens as K
 from ..core.text import T
 from . import board
 from . import components as UI
-from .blog_parts import NoticeBar
+from .blog_parts import NoticeBar, fold_box
 from .key_parts import DialogScroll
 from .style_dialog import PasteBox, _empty_layout
 
@@ -487,7 +487,8 @@ class ImportDialog(_Dialog):
 
 
 class PagesDialog(_Dialog):
-    """`GitHub Pages 검토 값` — 분야·언어·대표 이미지 주소·태그·한 줄 설명. 칸 옆에 문제 문장이 보이고 값은 거절돼도 그대로 남는다. 값은 이 앱을 닫으면 사라진다(파일에 쓰지 않는다)."""
+    """`GitHub Pages 검토 값` — 분야·언어·대표 이미지 주소·태그·한 줄 설명. 한 줄 설명은 비우면 본문 앞부분으로 만들어지므로 `고급` 접힘 안에 두고(처음에는 접혀 있고, 이미 값이 있거나 문제 문장이 있으면 펼쳐서 보인다 — 접혀 있어도 칸은 만들어져 값이 사라지지 않는다).
+    칸 옆에 문제 문장이 보이고 값은 거절돼도 그대로 남는다. 값은 이 앱을 닫으면 사라진다(파일에 쓰지 않는다)."""
 
     def __init__(self, shell, controller, raw):
         vm = controller.pages_view()
@@ -505,8 +506,18 @@ class PagesDialog(_Dialog):
         self.column.addWidget(self.lang_strip)
         self.problem_labels["lang"] = self._problem()
         self.column.addWidget(self.problem_labels["lang"])
-        for field in vm["fields"][1:]:
+        for field in vm["fields"][1:-1]:
             self._field(field, raw)
+        description = vm["fields"][-1]                                                # 한 줄 설명(T21) — `고급` 접힘(블로그 추가 단계의 번호 칸과 같은 패턴)
+        part = QVBoxLayout()
+        part.setSpacing(K.SPACE["2"])
+        opened = bool((raw.get("description") or "").strip()) or bool(vm["problems"].get("description"))
+        self.desc_fold = fold_box(part, opened=opened, show=T["post_pv_advanced_show"], hide=T["post_pv_advanced_hide"],
+                                  a11y=T["post_pv_advanced_a11y"], a11y_open=T["post_pv_advanced_a11y_open"],
+                                  focus_key="post:fold:description", on_flip=self._flip_description, spacing=K.SPACE["2"])
+        self.desc_toggle = self.desc_fold.fold_button
+        self._field(description, raw, self.desc_fold)
+        self.column.addLayout(part)
         self.column.addStretch(1)
         self.working = self.status_label("slate")
         self.message = self.status_label("red")
@@ -535,16 +546,21 @@ class PagesDialog(_Dialog):
         label.setVisible(False)
         return label
 
-    def _field(self, field, raw):
-        self.column.addWidget(UI.label(field["label"], "small"))
+    def _field(self, field, raw, layout=None):
+        layout = self.column if layout is None else layout
+        layout.addWidget(UI.label(field["label"], "small"))
         box = UI.TextInput(field["a11y"])
         box.setProperty("focus_key", "post:pv:" + field["name"])
         box.setText(raw.get(field["name"]) or "")
         self.inputs[field["name"]] = box
-        self.column.addWidget(box)
-        self.column.addWidget(UI.label(field["hint"], "caption", wrap=True))
+        layout.addWidget(box)
+        layout.addWidget(UI.label(field["hint"], "caption", wrap=True))
         self.problem_labels[field["name"]] = self._problem()
-        self.column.addWidget(self.problem_labels[field["name"]])
+        layout.addWidget(self.problem_labels[field["name"]])
+
+    def _flip_description(self, _opened):
+        self.refit()                                                                  # 펼침·접힘으로 키가 달라지면 대화상자 키를 다시 맞춘다
+        QTimer.singleShot(0, self.refit_later)
 
     def _pick_lang(self, key):
         self.lang = key
@@ -558,6 +574,8 @@ class PagesDialog(_Dialog):
         if self.controller is None:
             return None
         vm = self.controller.pages_view()
+        if vm["problems"].get("description") and not self.desc_fold.fold_is_open():
+            self.desc_fold.fold_set_open(True)                                        # 설명 칸에 문제 문장이 생기면 접힘을 펼쳐서 보인다
         for name, label in self.problem_labels.items():
             self.show_text(label, vm["problems"].get(name, ""))
         self.show_text(self.working, vm["working"])
@@ -566,7 +584,7 @@ class PagesDialog(_Dialog):
         self.cancel_button.setEnabled(vm["cancel"]["enabled"])
         for box in self.inputs.values():
             box.setReadOnly(bool(vm["working"]))
-        chain = [self.scroll, self.inputs["category"], *self.lang_strip.chips.values(), *(self.inputs[name] for name in ("image_url", "tags", "description")), self.cancel_button, self.start_button]      # 화면에 보이는 순서대로
+        chain = [self.scroll, self.inputs["category"], *self.lang_strip.chips.values(), *(self.inputs[name] for name in ("image_url", "tags")), self.desc_toggle, self.inputs["description"], self.cancel_button, self.start_button]      # 화면에 보이는 순서대로(접혀 있으면 설명 칸은 Tab 정거장이 아니다)
         for first, second in zip(chain, chain[1:]):
             QWidget.setTabOrder(first, second)
         self.refit()
@@ -577,7 +595,9 @@ class PagesDialog(_Dialog):
         self.inputs["category"].setFocus(Qt.OtherFocusReason)
 
     def focus_problem(self):
-        """문제 문장이 있는 첫 칸으로 포커스를 옮긴다."""
+        """문제 문장이 있는 첫 칸으로 포커스를 옮긴다(설명 칸이면 접힘부터 펼친다)."""
+        if self.problem_labels["description"].text() and not self.desc_fold.fold_is_open():
+            self.desc_fold.fold_set_open(True)
         for name in ("category", "lang", "image_url", "tags", "description"):
             if self.problem_labels[name].isVisible():
                 target = self.lang_strip.chips[self.lang] if name == "lang" else self.inputs[name]
