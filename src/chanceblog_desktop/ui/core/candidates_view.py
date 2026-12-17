@@ -1,7 +1,7 @@
 """주제 후보 화면의 상태·동작·뷰모델 — 순수 파이썬(화면 도구를 모른다). Qt 화면은 `view()`·`detail_view()` 가 만든 딕셔너리를 그리기만 한다: 어떤 후보를 보일지·어느 단추를 켤지·어떤 문장을 보일지는 여기서 정한다.
 
 흐름과 규칙:
-  · **읽기와 쓰기를 가른다**: 화면을 열고(`start_load`) 거르고 찾고 고르고 상세를 열고 창 크기를 바꾸는 것은 파일에 닿지 않는다. 파일에 쓰는 일은 `start_make` 하나뿐이고 확인창에서 `만들기` 를 눌렀을 때만 불린다(공급자의 `make_candidates` — 작업 스레드에서).
+  · **읽기와 쓰기를 가른다**: 화면을 열고(`start_load`) 거르고 찾고 고르고 상세를 열고 창 크기를 바꾸는 것은 파일에 닿지 않는다. 파일에 쓰는 일은 `start_make`(확인창에서 `만들기` 를 눌렀을 때만)와 저널 정리 `start_recover`(D1-7, 오류 화면 단추를 눌렀을 때만)뿐이다(공급자 함수 — 작업 스레드에서).
     만들 후보를 미리 보는 `start_preview` 는 읽기뿐이다. **자동 실행은 없다**: 화면을 열 때·앱을 열 때 후보를 만들지 않는다.
   · **확인창이 먼저다**: `make_dialog` 를 부르지 않고(= 확인창을 보이지 않고) `start_make` 를 부르면 아무것도 하지 않는다(`unconfirmed`). 새 후보가 하나도 없으면(`can_make` 가 거짓) 확인창도 쓰기 길도 없고 무엇이 모자란지 `prep` 카드가 말한다.
     취소·Esc 로 확인창을 닫으면 '확인창을 보였다' 표시도 거둔다. 만드는 중에 또 눌러도 새로 시작하지 않는다(`busy`).
@@ -27,7 +27,7 @@ from .text import T
 LOAD_KEY = "candidates-load"                                 # 후보를 읽는 작업의 이름(홈·설정·Seed 읽기와 따로 돈다)
 WRITE_KEY = "candidates-write"                               # 미리 보기·후보 만들기 작업 — 한 번에 하나(중복 클릭은 거절)
 LAYOUT_MODES = ("fixed", "drawer")
-FAILURE_TEXT = {"busy": "cand_fail_busy", "disk": "cand_fail_disk", "io": "cand_fail_io", "newer": "cand_fail_newer", "corrupt": "cand_fail_corrupt", "invalid": "cand_fail_invalid", "other": "cand_fail_other"}
+FAILURE_TEXT = {"busy": "cand_fail_busy", "disk": "cand_fail_disk", "io": "cand_fail_io", "newer": "cand_fail_newer", "corrupt": "cand_fail_corrupt", "pending": "cand_fail_pending", "invalid": "cand_fail_invalid", "other": "cand_fail_other"}
 LACK_TEXT = {"no_channel": "cand_prep_no_channel", "no_seed": "cand_prep_no_seed", "full": "cand_prep_full", "none": "cand_prep_none"}
 HEX_ID = re.compile(r"tc-[a-z_]+-[a-z_]+-([0-9a-f]{16})")    # 엔진이 만드는 후보 번호의 모양 — 앞 8자만 화면에 보인다(`service/topics.py::short_ref` 와 같은 규칙 — 시험이 견준다)
 
@@ -46,6 +46,7 @@ class CandidatesController:
         self.state = "loading"
         self.data = None
         self.failure = None
+        self.failure_kind = ""
         self.failed_at = None
         self.channel, self.status, self.band, self.cluster, self.query = "all", "all", "all", "all", ""
         self.limit = rules.PAGE
@@ -83,7 +84,7 @@ class CandidatesController:
         return job
 
     def apply_loaded(self, data):
-        self.data, self.failure = data, None
+        self.data, self.failure, self.failure_kind = data, None, ""
         self.state = "normal"
         self._index = {row.candidate.candidate_id: row for row in data.rows}
         self._notices = {}
@@ -98,6 +99,7 @@ class CandidatesController:
     def apply_load_failed(self, failure, when=None):
         """읽기가 실패했다 — 이전에 보이던 내용은 지우지 않는다(다시 읽으면 이어서 쓴다). 상태에는 비밀 모양을 가린 글만 남긴다."""
         from .app_state import clean_failure
+        self.failure_kind = getattr(failure, "kind", "") or ""
         self.failure, self.failed_at = clean_failure(failure), when
         self.state = "error"
 
@@ -311,11 +313,27 @@ class CandidatesController:
             self.notice = ("info", T["cand_make_working"])
         return started
 
+    @blocked_while_restoring
+    def start_recover(self, **callbacks):
+        """정리 못 한 저장(저널) 복구(D1-7) — 읽기 오류가 그 종류(`pending`)일 때만, 사용자가 오류 화면 단추를 눌렀을 때만 시작한다. 후보를 만들거나 지우지 않는다."""
+        if self.state != "error" or self.failure_kind != "pending":
+            return "unavailable", None
+        if self.busy or self.loading:
+            return "busy", None
+        provider = self.provider
+        started = self._start("recover", {}, lambda progress, cancelled: provider.recover_store(progress, cancelled), callbacks)
+        if started[0] == "started":
+            self.notice = ("info", T["cand_recover_working"])
+        return started
+
     def apply_write_ok(self, result):
         """미리 보기나 만들기가 끝났다 — 미리 보기는 받아 두고, 만든 뒤에는 결과 알림 줄을 정한다(목록은 셸이 다시 읽는다)."""
         work, self.pending = self.pending or {"kind": "plan"}, None
         if work["kind"] == "plan":
             self.preview, self.make_asked, self.notice = result, False, None
+            return
+        if work["kind"] == "recover":
+            self.notice = ("ok", T["cand_recovered"])
             return
         self.preview, self.make_asked = None, False
         made = getattr(result, "made", 0)
@@ -332,7 +350,7 @@ class CandidatesController:
         kind = failure.kind if isinstance(failure, CandidateFailure) else "other"
         self.preview, self.make_asked = None, False
         if work["kind"] == "plan":
-            self.notice = ("error", T["cand_plan_failed"] if kind in ("other", "invalid", "corrupt") else T[FAILURE_TEXT.get(kind, "cand_fail_other")])
+            self.notice = ("error", T["cand_plan_failed"] if kind in ("other", "invalid", "corrupt", "pending") else T[FAILURE_TEXT.get(kind, "cand_fail_other")])
         else:
             self.notice = ("error", T[FAILURE_TEXT.get(kind, "cand_fail_other")])
         return kind
@@ -439,7 +457,9 @@ class CandidatesController:
         return {
             "title": T["cand_title"], "sub": T["cand_sub"], "refresh": T["cand_refresh"], "make": {"text": T["cand_make"], "tip": T["cand_make_tip"], "enabled": ok, "reason": reason},
             "sample": sample, "sample_tag": T["sample_tag"], "sample_tip": T["cand_sample_tip"], "state": state, "busy": self.busy, "loading": {"text": T["cand_loading"], "a11y": T["cand_loading_a11y"]},
-            "error": {"title": T["cand_error_title"], "desc": T["cand_error_desc"], "button": T["cand_error_btn"], "diag": diag_text, "user": getattr(self.failure, "user_message", "") if self.failure else ""},
+            "error": {"title": T["cand_error_title"], "desc": T["cand_error_pending_desc"] if self.failure_kind == "pending" else T["cand_error_desc"],
+                      "button": T["cand_recover_btn"] if self.failure_kind == "pending" else T["cand_error_btn"], "recover": self.failure_kind == "pending",
+                      "diag": diag_text, "user": "" if self.failure_kind == "pending" else (getattr(self.failure, "user_message", "") if self.failure else "")},
             "banners": banners, "notice": {"level": self.notice[0], "text": self.notice[1]} if self.notice else None, "prep": self._prep() if normal else None,
             "filters": self._filters(data, found) if normal and data.rows else None,                       # 후보가 하나도 없으면 거를 것이 없다 — 거르기 카드 없이 빈 안내만
             "grid": {"a11y": T["cand_grid_a11y"], "cards": [self._card(row, sample) for row in shown_rows], "empty": self._empty(data, found) if normal else None, "found": len(found), "total": len(data.rows) if data is not None else 0,

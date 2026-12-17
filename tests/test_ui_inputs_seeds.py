@@ -432,13 +432,13 @@ class TextTest(unittest.TestCase):
         controller.open_detail("EX006")
         notes = " ".join(controller.drawer_view()["notes"])
         self.assertIn(sd.REGION_PLACEHOLDER, notes)
-        self.assertNotIn("블로그 관리", notes, "블로그 관리에는 지역 칸이 없다")
-        self.assertIn("아직 앱에 없어서", notes)
+        self.assertIn("블로그 관리의 고급에서 기준 지역으로 정해요", notes, "의도적 갱신(D1-7): 블로그 관리에 지역 칸이 생겼다")
+        self.assertNotIn("아직 앱에 없어서", notes)
         controller.open_new()
         hint = fields_of(controller)["keyword"]["hint"]
         self.assertIn(sd.REGION_PLACEHOLDER, hint)
         self.assertIn(str(sd.MAX_KEYWORD), hint)
-        self.assertNotIn("블로그 관리", hint)
+        self.assertIn("블로그 관리의 고급에서 기준 지역으로 정하고", hint)
         self.assertEqual(fields_of(controller)["keyword"]["placeholder"], "예) 겨울 난방비")
 
     def test_the_priority_keywords_hint_says_it_is_only_saved_and_no_candidate_code_reads_that_field_yet(self):

@@ -51,6 +51,8 @@ class SlotRead:
     priority_keywords: tuple = ()                            # 주제 설정(P4c) — 우선 키워드·제외 키워드(낱말 목록)·선호 글 유형(서비스의 글 유형 다섯 중에서)
     exclude_keywords: tuple = ()
     preferred_post_types: tuple = ()
+    home_regions: tuple = ()                                 # 상시 이동권 지역(D1-7 — 첫 낱말이 `{기준 지역}` Seed 의 지역 값)
+    day_trip_regions: tuple = ()
     sample: bool = False                                     # 가짜(예시) 값인가
 
     @property

@@ -59,13 +59,13 @@ class SpecTest(unittest.TestCase):
         self.assertEqual(bf.SECTIONS, ("basic", "more", "look", "topic"), "의도적 갱신(INPUTS-1, D-1091): 아직 앱이 쓰지 않는 세 칸의 구역은 '고급'(접어 둠)이 되어 맨 끝으로 갔다 — 이 시험의 이름(자세한 정보와 모양 사이)은 옛 자리를 가리킨다")
         self.assertEqual(bf.FOLDED_SECTIONS, ("topic",))
         by_section = {section: [spec.name for spec in bf.FIELDS if spec.section == section] for section in bf.SECTIONS}
-        self.assertEqual(by_section["topic"], ["priority_keywords", "exclude_keywords", "preferred_post_types"])
+        self.assertEqual(by_section["topic"], ["priority_keywords", "exclude_keywords", "preferred_post_types", "home_regions", "day_trip_regions"])
         self.assertEqual(by_section["look"], ["color_preset", "profile_image", "cover_image"])
         self.assertEqual([spec.section for spec in bf.FIELDS], sorted((spec.section for spec in bf.FIELDS), key=bf.SECTIONS.index), "구역 순서대로 놓여 있다")
         for key in bp.SLOTS:
             names = [spec.name for spec in bf.fields_for(key)]
             self.assertEqual(sorted(names), sorted(bp.form_fields(key)), key)
-            self.assertEqual(len(names), 18 if key in ("naver_a", "naver_b") else 17, key)
+            self.assertEqual(len(names), 20 if key in ("naver_a", "naver_b") else 19, key)
             self.assertEqual(len(bf.fields_for(key)), len(bp.form_fields(key)))
 
     def test_the_limits_and_the_choices_are_the_services(self):
@@ -94,8 +94,8 @@ class SpecTest(unittest.TestCase):
     def test_the_section_text_says_only_what_is_true_the_engine_does_not_use_these_three_fields_yet(self):
         desc = T["blogs_sec_topic_desc"]
         self.assertEqual(T["blogs_sec_topic"], "고급(선택)", "의도적 갱신(INPUTS-1, D-1091): 구역 이름이 '고급' 이 되었고 설명은 '아직 앱이 쓰지 않아요' 로 시작한다")
-        self.assertTrue(desc.startswith("아직 앱이 쓰지 않아요."))
-        for part in ("저장만", "아직 연결되어 있지 않아요"):
+        self.assertIn("지역은 기준 지역 Seed", desc, "의도적 갱신(D1-7): 지역 칸은 엔진이 실제로 쓴다")
+        for part in ("저장만",):
             self.assertIn(part, desc)
         for claim in ("점수", "가산", "거르", "걸러", "제외돼", "반영돼요", "추천해"):
             self.assertNotIn(claim, desc, f"엔진이 읽지 않는 칸에 효과를 약속하면 안 된다: {claim}")
@@ -272,7 +272,7 @@ class ControllerTest(unittest.TestCase):
         topic = sections["topic"]
         self.assertEqual((topic["title"], topic["desc"]), (T["blogs_sec_topic"], T["blogs_sec_topic_desc"]))
         fields = {field["name"]: field for field in topic["fields"]}
-        self.assertEqual(list(fields), ["priority_keywords", "exclude_keywords", "preferred_post_types"])
+        self.assertEqual(list(fields), ["priority_keywords", "exclude_keywords", "preferred_post_types", "home_regions", "day_trip_regions"])
         self.assertEqual((fields["priority_keywords"]["kind"], fields["exclude_keywords"]["kind"], fields["preferred_post_types"]["kind"]), ("words", "words", "multi"))
         self.assertEqual(fields["priority_keywords"]["value"], "예시 키워드 하나, 예시 키워드 둘")
         self.assertEqual(fields["exclude_keywords"]["value"], "예시 제외어")
@@ -295,7 +295,7 @@ class ControllerTest(unittest.TestCase):
         for key in bf.SLOTS:
             controller.select(key)
             names = [field["name"] for section in controller.view()["form"]["sections"] for field in section["fields"]]
-            self.assertEqual(len(names), 17, key)         # 의도적 갱신(INPUTS-1): 별명 칸이 화면에서 빠졌다 — 네이버: 폼 칸 17 / 나머지: 폼 칸 16 + 꺼진 '후보 만들기' 한 칸(이유와 함께 보인다 — P4b 그대로) · 저장 형식의 칸 수(18/17)는 그대로
+            self.assertEqual(len(names), 19, key)         # 의도적 갱신(INPUTS-1): 별명 칸이 화면에서 빠졌다 — 네이버: 폼 칸 17 / 나머지: 폼 칸 16 + 꺼진 '후보 만들기' 한 칸(이유와 함께 보인다 — P4b 그대로) · 저장 형식의 칸 수(18/17)는 그대로
             self.assertEqual([name for name in names if name in THREE], list(THREE), key)
 
     def test_editing_the_three_fields_marks_only_those_dirty_and_putting_the_value_back_drops_the_draft(self):
@@ -609,14 +609,16 @@ class AdapterTest(unittest.TestCase):
         controller.edit("exclude_keywords", "예시 제외어")
         controller.toggle_choice("preferred_post_types", "문제 해결형")
         controller.toggle_choice("preferred_post_types", "정보형")
+        controller.edit("home_regions", "예시 지역 하나, 예시 지역 둘")          # D1-7: 지역 칸도 같은 저장 길로 간다
+        controller.edit("day_trip_regions", "예시 지역 셋")
         self.assertEqual(drive(controller, controller.start_save), ("started", "ok", False))
         self.assertEqual(sorted(path.relative_to(self.root).as_posix() for path in self.root.rglob("*") if path.is_file() and path.name != "settings.json"), ["topic_engine/channel_profiles.json"])
         fresh = self.controller()
         values = fresh.values("naver_a")
         self.assertEqual((values["priority_keywords"], values["exclude_keywords"], values["preferred_post_types"]), ("예시 우선 하나, 예시 우선 둘", "예시 제외어", ("정보형", "문제 해결형")))
         stored = {profile.key: profile for profile in bp.read_snapshot(self.ctx).profiles}["naver_a"]
-        self.assertEqual((stored.priority_keywords, stored.exclude_keywords, stored.preferred_post_types), (("예시 우선 하나", "예시 우선 둘"), ("예시 제외어",), ("정보형", "문제 해결형")))
-        self.assertEqual(self.provider.writes[0][2].keys(), {"display_name", "blog_ref", "alias", "priority_keywords", "exclude_keywords", "preferred_post_types"}, "서비스에는 고친 칸만 간다(제안해 넣은 별명 포함)")
+        self.assertEqual((stored.priority_keywords, stored.exclude_keywords, stored.preferred_post_types, stored.home_regions, stored.day_trip_regions), (("예시 우선 하나", "예시 우선 둘"), ("예시 제외어",), ("정보형", "문제 해결형"), ("예시 지역 하나", "예시 지역 둘"), ("예시 지역 셋",)))
+        self.assertEqual(self.provider.writes[0][2].keys(), {"display_name", "blog_ref", "alias", "priority_keywords", "exclude_keywords", "preferred_post_types", "home_regions", "day_trip_regions"}, "서비스에는 고친 칸만 간다(제안해 넣은 별명 포함)")
 
     def test_a_hand_edited_version_two_file_shows_the_three_values_and_saving_another_field_keeps_them(self):
         self.hand_edit(blog_ref="example-blog-a", priority_keywords=("예시 우선",), exclude_keywords=("예시 제외",), preferred_post_types=("비교형", "정보형"), home_regions=("예시 지역",), top_n=9)
