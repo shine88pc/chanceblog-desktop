@@ -120,6 +120,8 @@ POST_T = {
     "post_pv_category_chip_a11y": "분야 {name} 고르기",
     "post_pv_lang": "언어", "post_pv_lang_a11y": "글 언어 고르기",
     "post_pv_image": "대표 이미지 주소", "post_pv_image_a11y": "대표 이미지 주소 입력 칸", "post_pv_image_hint": "https 로 시작하는 주소를 적어 주세요. 이 앱은 이미지를 내려받지 않아요.",
+    "post_pv_image_hint_chips": "본문에 있는 이미지에서 골라요. 없는 주소는 직접 적어요. 이 앱은 이미지를 내려받지 않아요.",
+    "post_pv_image_chip": "이미지 {n} · {name}", "post_pv_image_chip_a11y": "본문 이미지 {n} {name}을 대표 이미지로 고르기",
     "post_pv_tags": "태그(선택)", "post_pv_tags_a11y": "태그 입력 칸", "post_pv_tags_hint": "쉼표로 나눠 적어요. 열 개까지, 하나에 40자까지예요.",
     "post_pv_desc": "한 줄 설명(선택)", "post_pv_desc_a11y": "한 줄 설명 입력 칸", "post_pv_desc_hint": "300자까지예요. 비워 두면 본문 앞부분으로 만들어요.",
     "post_pv_advanced_show": "고급 — 한 줄 설명 직접 적기", "post_pv_advanced_hide": "고급 접기",

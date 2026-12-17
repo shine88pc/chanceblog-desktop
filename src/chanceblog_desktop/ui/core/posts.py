@@ -75,6 +75,7 @@ class PostPreview:
     images: int = 0                                          # 이미지 자리 수(그리지 않는다)
     refs: int = 0                                            # 출처 수
     cut: bool = False                                        # 앞부분만 보이나
+    image_urls: tuple = field(default=(), repr=False)        # 본문 속 https 이미지 주소 후보 — Pages 대표 이미지 칩 재료(UXREG-D1-6, D-1168). 미리보기는 그리지 않고 주소만 고르게 한다
 
     @property
     def shown(self):

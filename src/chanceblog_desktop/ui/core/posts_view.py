@@ -1199,14 +1199,22 @@ class PostsController:
         """Pages 값 대화의 뷰모델 — 칸 글은 위젯이 쥐고 있고 여기서는 문장·문제·단추만 정한다.
         분야 칸 아래에는 GitHub Pages 블로그 프로필 분류 칩(`category_chips`)이 붙는다(UXREG-D1-5, D-1167) —
         칩을 누르면 칸에 그 이름이 들어가고, 칩에 없는 분야는 칸에 직접 적는다(직접 입력은 늘 남는다).
-        분류를 못 읽었거나 적어 둔 분류가 없으면 칩이 없고 안내도 예시 문장으로 돌아간다."""
+        분류를 못 읽었거나 적어 둔 분류가 없으면 칩이 없고 안내도 예시 문장으로 돌아간다. 대표 이미지 칸 아래에는
+        이 글 본문에 있는 https 이미지 주소 칩(`image_chips`)이 붙는다(UXREG-D1-6, D-1168) — 본문 글에서 주소만 뽑고
+        이미지를 내려받지 않으며, 후보가 없으면 칩 없이 직접 적는 칸만 남는다."""
         busy = self.busy
         chips = rules.pages_category_chips(self.data.pages_categories if self.data is not None else ())
+        preview = self.detail.preview if self.detail is not None else None
+        image_urls = rules.pages_image_urls([(None, url) for url in (getattr(preview, "image_urls", ()) or ())])
+        image_labels = rules.pages_image_chips(image_urls)
         return {"title": T["post_pv_title"], "intro": T["post_pv_intro"], "a11y": T["post_pv_title"], "message": self.pages_message,
                 "category_chips": [{"text": name, "a11y": T["post_pv_category_chip_a11y"].format(name=name)} for name in chips],
+                "image_chips": [{"text": label, "value": url, "a11y": T["post_pv_image_chip_a11y"].format(n=index, name=label)}
+                                for index, (label, url) in enumerate(zip(image_labels, image_urls), 1)],
                 "fields": [{"name": "category", "label": T["post_pv_category"], "a11y": T["post_pv_category_a11y"],
                             "hint": T["post_pv_category_hint_chips"] if chips else T["post_pv_category_hint"]},
-                           {"name": "image_url", "label": T["post_pv_image"], "a11y": T["post_pv_image_a11y"], "hint": T["post_pv_image_hint"]},
+                           {"name": "image_url", "label": T["post_pv_image"], "a11y": T["post_pv_image_a11y"],
+                            "hint": T["post_pv_image_hint_chips"] if image_urls else T["post_pv_image_hint"]},
                            {"name": "tags", "label": T["post_pv_tags"], "a11y": T["post_pv_tags_a11y"], "hint": T["post_pv_tags_hint"]},
                            {"name": "description", "label": T["post_pv_desc"], "a11y": T["post_pv_desc_a11y"], "hint": T["post_pv_desc_hint"]}],
                 "lang": {"label": T["post_pv_lang"], "a11y": T["post_pv_lang_a11y"], "options": [{"key": "ko", "text": T["post_lang_ko"]}, {"key": "en", "text": T["post_lang_en"]}]},
