@@ -716,9 +716,13 @@ class PostsQtReviewTest(Base):
         self.buttons(window.screen_widget)[T["post_review_start"]].click()
         self.settle()
         form = window.post_pages_form
-        order = [form.inputs["category"], *form.lang_strip.chips.values(), form.inputs["image_url"], form.inputs["tags"], form.inputs["description"], form.cancel_button, form.start_button]
+        order = [form.inputs["category"], *form.lang_strip.chips.values(), form.inputs["image_url"], form.inputs["tags"], form.desc_toggle, form.cancel_button, form.start_button]      # 의도적 갱신(UXREG-D1-4): 한 줄 설명은 고급 접힘 안이라 접힌 동안 Tab 정거장이 아니고, 펼침 단추가 그 자리다
         for first, second in zip(order, order[1:]):
             self.assertIs(self.next_stop(first), second)
+        form.desc_toggle.click()
+        self.settle(3)
+        self.assertIs(self.next_stop(form.desc_toggle), form.inputs["description"], "펼치면 설명 칸이 단추 다음 정거장이다")
+        self.assertIs(self.next_stop(form.inputs["description"]), form.cancel_button)
 
     def test_a_blocked_review_shows_block_badges_and_the_approve_button_is_off_with_a_reason(self):
         window, _provider, _project_id = self.with_post("## 짧은 글" + NL + NL + "짧아요." + NL + NL + "<div>태그</div>")
