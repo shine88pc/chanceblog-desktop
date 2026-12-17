@@ -733,6 +733,28 @@ class PostsQtReviewTest(Base):
         self.assertTrue(all(chip.focusPolicy() == Qt.ClickFocus for chip in others), "정거장이 아닌 칩은 Tab 으로 서지 않는다(화살표 키로 옮긴다)")
         self.assertIs(self.next_stop(list(form.category_chips.values())[-1]), form.lang_strip.chips["ko"])
 
+    def test_the_pages_image_chips_fill_the_field_and_follow_direct_typing(self):
+        # UXREG-D1-6(D-1168): 본문 이미지 칩을 누르면 대표 이미지 칸에 주소가 들어가고 눌린 표시가 붙으며, 칸을 직접 고치면 표시가 풀린다
+        body = (post_fake.sample_text() + "\n\n![고양이](https://cdn.example.com/img/cat.jpg)\n\n"
+                "![강아지](https://cdn.example.com/img/dog.png)\n")
+        window, _provider, _project_id = self.with_post(body)
+        self.buttons(window.screen_widget)[T["post_review_start"]].click()
+        self.settle()
+        form = window.post_pages_form
+        self.assertEqual(sorted(form.image_chips),
+                         ["https://cdn.example.com/img/cat.jpg", "https://cdn.example.com/img/dog.png"])
+        self.assertFalse(any(chip.isChecked() for chip in form.image_chips.values()), "처음에는 고른 칩이 없다")
+        form.image_chips["https://cdn.example.com/img/dog.png"].click()
+        self.settle(3)
+        self.assertEqual(form.inputs["image_url"].text(), "https://cdn.example.com/img/dog.png")
+        self.assertTrue(form.image_chips["https://cdn.example.com/img/dog.png"].isChecked())
+        self.assertFalse(form.image_chips["https://cdn.example.com/img/cat.jpg"].isChecked())
+        form.inputs["image_url"].setText("https://cdn.example.com/img/other.jpg")
+        self.settle(3)
+        self.assertFalse(any(chip.isChecked() for chip in form.image_chips.values()), "칩에 없는 주소를 적으면 눌린 표시가 풀린다")
+        self.assertIs(self.next_stop(form.inputs["image_url"]), form.image_chip_group.current, "칩 묶음은 Tab 정거장 하나다")
+        self.assertIs(self.next_stop(list(form.image_chips.values())[-1]), form.inputs["tags"])
+
     def test_the_pages_dialog_tab_order_follows_the_order_on_the_screen(self):
         window, _provider, _project_id = self.with_post()
         self.buttons(window.screen_widget)[T["post_review_start"]].click()

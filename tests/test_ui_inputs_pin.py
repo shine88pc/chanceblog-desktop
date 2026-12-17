@@ -348,7 +348,7 @@ ROW_KEYS = {
     "T58": ("post_edit_title_hint",), "T59": ("post_edit_body_hint",),
     "T60": ("blogwiz_address_placeholder",), "T61": ("blogwiz_name_label",), "T62": ("blogwiz_number_help",),      # 블로그 추가 단계(UXREG-B, D-1155) — 주소 칸 흐린 글·이름 칸 이름표·번호 칸 안내(출시된 1.1.0 번호를 유지한다)
     "T63": ("assist_ask_hint", "assist_ask_warn"), "T64": ("assist_mode_hint",), "T65": ("assist_paste_label",),      # AI-1c(D-1130) — 프롬프트 칸 아래 안내와 경고(글자 수 줄 `assist_ask_count` 는 칸 값으로 채우는 틀이라 표 문장에 넣지 않는다)·보완 방식 안내·붙여 넣기 칸 이름. 병합에서 블로그 추가 단계가 T60–T62 를 차지해 T63–T65 로 옮겼다(문서 표도 같은 번호여야 한다)
-    "T18": ("post_pv_category_hint_chips", "post_pv_category_hint"), "T19": ("post_pv_image_hint",), "T20": ("post_pv_tags_hint",),   # 분야 칩(UXREG-D1-5, D-1167): 분류가 있으면 고르기 안내, 없으면 예시 안내
+    "T18": ("post_pv_category_hint_chips", "post_pv_category_hint"), "T19": ("post_pv_image_hint_chips", "post_pv_image_hint"), "T20": ("post_pv_tags_hint",),   # 분야 칩(UXREG-D1-5, D-1167)·대표 이미지 칩(UXREG-D1-6, D-1168): 후보가 있으면 고르기 안내, 없으면 기존 안내
     "T21": ("post_pv_advanced_show", "post_pv_desc_hint"), "T22": ("post_im_title_hint",), "T23": ("post_im_body_hint",),
     "T24": ("post_rec_hint",), "T25": ("bg_labels_label", "bg_labels_hint"),      # 글 검토(UXREG-D1-4, D-1166) — Pages 검토 값·가져오기·발행 주소 기록·Blogger 라벨 칸의 안내(설명 칸은 고급 접힘 단추 글과 칸 안내)
 }
