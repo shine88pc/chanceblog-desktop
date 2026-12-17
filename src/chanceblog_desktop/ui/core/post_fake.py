@@ -87,10 +87,12 @@ class FakePostsProvider(PostsProvider):
     """메모리에서만 일하는 가짜 공급자 — 가져오기·검토·승인·승인 취소도 메모리 안에서만 바뀐다. `fail` 은 이름(메서드)마다 그대로 던질 실패(시험), `profiles` 는 네이버 프로필이 있는 블로그들이다."""
     sample = True
 
-    def __init__(self, scenario="normal", delay=0.0, *, profiles=NAVER_PLATFORMS, fail=None, history_examples=None):
+    def __init__(self, scenario="normal", delay=0.0, *, profiles=NAVER_PLATFORMS, fail=None, history_examples=None, pages_categories=None):
         if scenario not in SCENARIOS:
             raise ValueError(scenario)
         self.scenario, self.delay, self.profiles, self.fail = scenario, delay, tuple(profiles), dict(fail or {})
+        # Pages 분야 칩 예시(UXREG-D1-5) — 주지 않으면 보통 화면에서만 예시 분류 둘, 빈 묶음을 주면 칩 없는 모습이다
+        self.pages_categories = ("예시 분류 1", "예시 분류 2") if pages_categories is None and scenario != "empty" else tuple(pages_categories or ())
         self.history_examples = scenario not in ("empty", "error") if history_examples is None else bool(history_examples)         # 발행 기록·작업 로그의 예시 줄을 더 보이나(글 검토의 예시 글과는 이어져 있지 않다)
         self.calls = []
         self.projects = {}
@@ -147,7 +149,8 @@ class FakePostsProvider(PostsProvider):
         self._enter("load_posts", cancelled)
         if self.scenario == "error":
             raise PostFailure(T["post_error_desc"], code="SAMPLE_POSTS_UNREADABLE", kind="corrupt")
-        return PostsData(self._rows(), tuple(self.profiles), "ok", True, self.scenario == "offline")
+        return PostsData(self._rows(), tuple(self.profiles), "ok", True, self.scenario == "offline",
+                         pages_categories=self.pages_categories)
 
     def _package(self, project, platform):
         """복사 준비됨·복사함인 네이버 블로그의 복사용 패키지 — 실제 서비스(`naver_flow`)와 같은 모양(제목·본문·태그·전체 글)이고 **그 블로그의 것만** 담는다. 키 모양이 든 글이면 그 복사 열쇠가 `blocked` 에 든다."""

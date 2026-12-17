@@ -711,6 +711,28 @@ class PostsQtReviewTest(Base):
         self.assertEqual(form.inputs["description"].text(), "설명 " + KEY, "칸의 글은 그대로다(고칠 수 있게)")
         self.assertNotIn(window.state.posts.open_id, window.state.posts.pages_raw)
 
+    def test_the_pages_category_chips_fill_the_field_and_follow_direct_typing(self):
+        # UXREG-D1-5(D-1167): 분류 칩을 누르면 분야 칸에 들어가고 눌린 표시가 붙으며, 칸을 직접 고치면 표시가 풀린다
+        window, _provider, _project_id = self.with_post(pages_categories=("생활정보", "기술 기록"))
+        self.buttons(window.screen_widget)[T["post_review_start"]].click()
+        self.settle()
+        form = window.post_pages_form
+        self.assertEqual(sorted(form.category_chips), ["기술 기록", "생활정보"])
+        self.assertEqual(form.category_chips["생활정보"].accessibleName(), T["post_pv_category_chip_a11y"].format(name="생활정보"))
+        self.assertFalse(any(chip.isChecked() for chip in form.category_chips.values()), "처음에는 고른 칩이 없다")
+        form.category_chips["기술 기록"].click()
+        self.settle(3)
+        self.assertEqual(form.inputs["category"].text(), "기술 기록")
+        self.assertTrue(form.category_chips["기술 기록"].isChecked())
+        self.assertFalse(form.category_chips["생활정보"].isChecked())
+        form.inputs["category"].setText("직접 적은 분야")
+        self.settle(3)
+        self.assertFalse(any(chip.isChecked() for chip in form.category_chips.values()), "칩에 없는 분야를 적으면 눌린 표시가 풀린다")
+        self.assertIs(self.next_stop(form.inputs["category"]), form.category_chip_group.current, "칩 묶음은 Tab 정거장 하나다")
+        others = [chip for chip in form.category_chips.values() if chip is not form.category_chip_group.current]
+        self.assertTrue(all(chip.focusPolicy() == Qt.ClickFocus for chip in others), "정거장이 아닌 칩은 Tab 으로 서지 않는다(화살표 키로 옮긴다)")
+        self.assertIs(self.next_stop(list(form.category_chips.values())[-1]), form.lang_strip.chips["ko"])
+
     def test_the_pages_dialog_tab_order_follows_the_order_on_the_screen(self):
         window, _provider, _project_id = self.with_post()
         self.buttons(window.screen_widget)[T["post_review_start"]].click()

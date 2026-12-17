@@ -13,7 +13,7 @@ from ..core import tokens as K
 from ..core.text import T
 from . import board
 from . import components as UI
-from .blog_parts import NoticeBar, fold_box
+from .blog_parts import ChipGroup, NoticeBar, fold_box
 from .key_parts import DialogScroll
 from .style_dialog import PasteBox, _empty_layout
 
@@ -487,7 +487,9 @@ class ImportDialog(_Dialog):
 
 
 class PagesDialog(_Dialog):
-    """`GitHub Pages 검토 값` — 분야·언어·대표 이미지 주소·태그·한 줄 설명. 한 줄 설명은 비우면 본문 앞부분으로 만들어지므로 `고급` 접힘 안에 두고(처음에는 접혀 있고, 이미 값이 있거나 문제 문장이 있으면 펼쳐서 보인다 — 접혀 있어도 칸은 만들어져 값이 사라지지 않는다).
+    """`GitHub Pages 검토 값` — 분야·언어·대표 이미지 주소·태그·한 줄 설명. 분야 칸 아래에는 블로그 관리에 적어 둔
+    분류 칩이 붙어(UXREG-D1-5, D-1167) 누르면 칸에 그 이름이 들어가고, 칩에 없는 분야는 칸에 직접 적는다 —
+    칸 글과 같은 칩만 눌린 모양이라 직접 고치면 칩 표시도 따라 풀린다. 한 줄 설명은 비우면 본문 앞부분으로 만들어지므로 `고급` 접힘 안에 두고(처음에는 접혀 있고, 이미 값이 있거나 문제 문장이 있으면 펼쳐서 보인다 — 접혀 있어도 칸은 만들어져 값이 사라지지 않는다).
     칸 옆에 문제 문장이 보이고 값은 거절돼도 그대로 남는다. 값은 이 앱을 닫으면 사라진다(파일에 쓰지 않는다)."""
 
     def __init__(self, shell, controller, raw):
@@ -496,10 +498,10 @@ class PagesDialog(_Dialog):
         self.controller = controller
         self.column.addWidget(UI.label(vm["title"], "h2", wrap=True))
         self.column.addWidget(UI.label(vm["intro"], "body", wrap=True))
-        self.inputs, self.problem_labels = {}, {}
+        self.inputs, self.problem_labels, self.category_chips, self.category_chip_group = {}, {}, {}, None
         first = vm["fields"][:1]
         for field in first:
-            self._field(field, raw)
+            self._field(field, raw, chips=vm.get("category_chips") or [])
         self.column.addWidget(UI.label(vm["lang"]["label"], "small"))
         self.lang_strip = ChoiceStrip(vm["lang"]["options"], raw.get("lang") or "ko", self._pick_lang, "post:lang", vm["lang"]["a11y"])
         self.lang = raw.get("lang") or "ko"
@@ -546,7 +548,7 @@ class PagesDialog(_Dialog):
         label.setVisible(False)
         return label
 
-    def _field(self, field, raw, layout=None):
+    def _field(self, field, raw, layout=None, chips=()):
         layout = self.column if layout is None else layout
         layout.addWidget(UI.label(field["label"], "small"))
         box = UI.TextInput(field["a11y"])
@@ -554,9 +556,30 @@ class PagesDialog(_Dialog):
         box.setText(raw.get(field["name"]) or "")
         self.inputs[field["name"]] = box
         layout.addWidget(box)
+        if chips:                                                                     # 분야 칩(UXREG-D1-5) — 누르면 칸에 이름이 들어가고, 칸을 직접 고치면 눌린 표시가 따라간다
+            for chip in chips:
+                button = UI.FilterChip(chip["text"], None, chip["text"] == box.text().strip(),
+                                       focus_key="post:pv:category-chip:" + chip["text"])
+                button.setAccessibleName(chip["a11y"])
+                button.clicked.connect(lambda _=False, name=chip["text"]: self._pick_category(name))
+                self.category_chips[chip["text"]] = button
+            layout.addWidget(UI.chip_row(list(self.category_chips.values())))
+            self.category_chip_group = ChipGroup(list(self.category_chips.values()), self)   # 묶음 전체가 Tab 정거장 하나, 안에서는 화살표 키
+            box.textChanged.connect(lambda _text: self._sync_category_chips())
         layout.addWidget(UI.label(field["hint"], "caption", wrap=True))
         self.problem_labels[field["name"]] = self._problem()
         layout.addWidget(self.problem_labels[field["name"]])
+
+    def _pick_category(self, name):
+        self.inputs["category"].setText(name)                                         # 칸 글이 정본이다 — 칩은 그 글을 대신 넣어 줄 뿐이다
+        self._sync_category_chips()
+
+    def _sync_category_chips(self):
+        current = self.inputs["category"].text().strip()
+        for name, button in self.category_chips.items():
+            button.setChecked(name == current)
+        if self.category_chip_group is not None:
+            self.category_chip_group.refresh()
 
     def _flip_description(self, _opened):
         self.refit()                                                                  # 펼침·접힘으로 키가 달라지면 대화상자 키를 다시 맞춘다
@@ -584,7 +607,11 @@ class PagesDialog(_Dialog):
         self.cancel_button.setEnabled(vm["cancel"]["enabled"])
         for box in self.inputs.values():
             box.setReadOnly(bool(vm["working"]))
-        chain = [self.scroll, self.inputs["category"], *self.lang_strip.chips.values(), *(self.inputs[name] for name in ("image_url", "tags")), self.desc_toggle, self.inputs["description"], self.cancel_button, self.start_button]      # 화면에 보이는 순서대로(접혀 있으면 설명 칸은 Tab 정거장이 아니다)
+        for button in self.category_chips.values():
+            button.setEnabled(not vm["working"])                                      # 검토가 도는 동안에는 분야도 바꾸지 않는다(칸이 읽기 전용인 것과 같다)
+        if self.category_chip_group is not None:
+            self.category_chip_group.refresh()
+        chain = [self.scroll, self.inputs["category"], *self.category_chips.values(), *self.lang_strip.chips.values(), *(self.inputs[name] for name in ("image_url", "tags")), self.desc_toggle, self.inputs["description"], self.cancel_button, self.start_button]      # 화면에 보이는 순서대로(접혀 있으면 설명 칸은 Tab 정거장이 아니다)
         for first, second in zip(chain, chain[1:]):
             QWidget.setTabOrder(first, second)
         self.refit()

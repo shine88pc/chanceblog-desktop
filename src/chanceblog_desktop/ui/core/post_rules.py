@@ -507,6 +507,26 @@ def split_tags(text):
     return tuple(part.strip() for part in re.split(r"[,，、]", text if isinstance(text, str) else "") if part.strip())
 
 
+MAX_CATEGORY_CHIPS = 30                                        # 분야 칩 최대 개수 — 블로그 프로필 분류 한도(`channels.MAX_CATEGORIES`)와 같다
+
+
+def pages_category_chips(categories):
+    """블로그 프로필 분류 이름들 → 분야 칩으로 보일 이름 튜플(UXREG-D1-5, D-1167).
+    글자만, 앞뒤 공백을 떼고, 비었거나 분야 한도(`MAX_CATEGORY`)를 넘거나 제어 문자가 든 것은 빼고,
+    대소문자만 다른 겹침은 처음 것만 남기며 최대 `MAX_CATEGORY_CHIPS` 개다 — 프로필 검사를 이미 지난 값이라
+    보통은 그대로지만, 공급자가 무엇을 주든 칩이 칸 검사를 통과 못 하는 값을 채우지 않게 여기서 한 번 더 거른다."""
+    seen, out = set(), []
+    for item in categories or ():
+        name = item.strip() if isinstance(item, str) else ""
+        if not name or len(name) > MAX_CATEGORY or any(ord(char) < 32 for char in name) or name.casefold() in seen:
+            continue
+        seen.add(name.casefold())
+        out.append(name)
+        if len(out) >= MAX_CATEGORY_CHIPS:
+            break
+    return tuple(out)
+
+
 def pages_problems(raw):
     """Pages 검토 값 칸(`category`·`lang`·`image_url`·`tags`·`description` — 모두 글) → `{칸 이름: 문장 열쇠}`(문제가 없으면 비어 있다). 한도는 렌더러의 값이다. 서비스가 한 번 더 엄격히 본다."""
     problems = {}
