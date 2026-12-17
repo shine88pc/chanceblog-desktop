@@ -768,7 +768,7 @@ class SourceRulesTest(unittest.TestCase):
     def test_the_adapter_reaches_the_service_only_through_three_topic_functions_and_three_setting_reads(self):
         tree = ast.parse((UI_DIR / "candidates_adapter.py").read_text(encoding="utf-8"))
         used = sorted({ast.unparse(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call) and ast.unparse(node.func).startswith(("service.", "topic_files."))})
-        self.assertEqual(used, ["service.generate_candidates", "service.list_candidates", "service.plan_candidates", "topic_files.load_profiles", "topic_files.load_seeds", "topic_files.topic_paths"])
+        self.assertEqual(used, ["service.generate_candidates", "service.list_candidates", "service.plan_candidates", "service.recover_store", "topic_files.load_profiles", "topic_files.load_seeds", "topic_files.topic_paths"])  # 의도적 갱신(D1-7): 저널 정리 복구 함수 하나 추가
         text_of = (UI_DIR / "candidates_adapter.py").read_text(encoding="utf-8")
         writes = [ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Call) and ast.unparse(node.func) == "service.generate_candidates"]
         self.assertEqual(writes, ["service.generate_candidates(ctx, confirmed=True, trend=None)"], "쓰는 서비스 호출은 한 곳이고 확인 표시와 관심도 없음이 늘 같이 간다")
@@ -778,8 +778,8 @@ class SourceRulesTest(unittest.TestCase):
 
     def test_the_only_function_that_writes_is_make_candidates(self):
         tree = ast.parse((UI_DIR / "candidates_adapter.py").read_text(encoding="utf-8"))
-        writers = [node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and "generate_candidates" in ast.unparse(node)]
-        self.assertEqual(writers, ["make_candidates"])
+        writers = [node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and ("generate_candidates" in ast.unparse(node) or "recover_store" in ast.unparse(node))]
+        self.assertEqual(writers, ["make_candidates", "recover_store"], "쓰는 길은 후보 만들기와 저널 정리 둘뿐이다(D1-7)")
         self.assertIn("confirmed", ast.unparse(next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "make_candidates")))
 
     def test_the_service_test_allow_list_for_low_level_writes_was_not_widened(self):
@@ -823,6 +823,25 @@ class SourceRulesTest(unittest.TestCase):
             made = candidates_adapter.failure_of(AppError(code, {"파일": "x"}))
             self.assertEqual((made.kind, made.user_message), (kind, T["cand_fail_" + kind]), code)
             self.assertNotIn("x", made.user_message)
+
+
+class JournalRecoveryServiceTest(unittest.TestCase):
+    """D1-7 — 복구는 보관함을 쓰기로 한 번 열어 저널만 정리한다: 후보를 만들거나 지우지 않고, 없으면 만들지 않는다."""
+
+    def test_recover_without_a_store_creates_nothing(self):
+        world = World(self)
+        before = world.tree()
+        self.assertFalse(topic_service.recover_store(world.ctx, confirmed=True))
+        self.assertFalse(topic_service.recover_store(world.ctx, confirmed=False))
+        self.assertEqual(world.tree(), before)
+
+    def test_recover_keeps_existing_candidates_and_makes_no_config_files(self):
+        world = World(self)
+        world.add(ts.rated(80, candidate_id="c-keep"))
+        before_files = world.listing()
+        self.assertTrue(world.provider.recover_store(SAFE, NEVER))
+        self.assertEqual([item.candidate_id for item in world.stored()], ["c-keep"])
+        self.assertEqual(world.listing(), before_files)
 
 
 if __name__ == "__main__":

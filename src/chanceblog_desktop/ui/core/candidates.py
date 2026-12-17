@@ -1,6 +1,6 @@
 """주제 후보 화면이 아는 값과 공급자의 모양 + 가짜 공급자 — 화면은 이 모양만 안다. 실제 서비스(`service/topics.py`)는 얇은 어댑터(`ui/candidates_adapter.py`)가 같은 모양으로 맞춘다.
 
-이 화면은 **`후보 만들기` 확인창에서 `만들기` 를 눌렀을 때만** 후보 보관함에 쓴다 — 쓰는 길은 공급자의 `make_candidates` 하나뿐이다(읽기 `load_candidates` 와 미리 보기 `preview_make` 는 파일도 폴더도 만들지 않는다).
+이 화면은 **`후보 만들기` 확인창에서 `만들기` 를 눌렀을 때만** 후보 보관함에 쓴다 — 쓰는 길은 공급자의 `make_candidates` 와 저널 정리 `recover_store`(D1-7) 둘뿐이다(읽기 `load_candidates` 와 미리 보기 `preview_make` 는 파일도 폴더도 만들지 않는다).
 가짜 공급자(`FakeCandidatesProvider` — `--sample`·시험·사진)는 **메모리에서만** 일한다: 파일·보관소·서비스를 부르지 않으므로 만들어도 이 PC 에 아무것도 남지 않는다. 제목·키워드·이름은 모두 지어낸 예시다(실제 후보·블로그가 아니다).
 후보 한 건은 엔진의 `TopicCandidate` 그대로다 — 점수·구간·안전 표시는 엔진이 정한 값이고 이 화면은 새 점수·새 구간 규칙을 만들지 않는다. PySide6 도 파일도 모른다.
 """
@@ -16,7 +16,7 @@ from ...topics import score as sc
 from .jobs import JobCancelled, JobFailure
 from .text import T
 
-KINDS_OF_FAILURE = ("busy", "disk", "io", "newer", "corrupt", "invalid", "other")
+KINDS_OF_FAILURE = ("busy", "disk", "io", "newer", "corrupt", "pending", "invalid", "other")
 SCENARIOS = ("normal", "empty", "no_store", "old_structure", "error", "many", "lacking")
 LACKS = ("no_channel", "no_seed", "full", "none")                       # 후보를 만들 수 없는 까닭 — 일하는 채널이 없다·승인한 Seed 가 없다·남은 자리가 없다·그 밖에 새로 만들 것이 없다
 STORE_STATES = ("missing", "empty", "ready", "old_structure")            # 서비스의 보관함 상태(`service/topics.py` 의 `STORE_*` 와 같은 이름)
@@ -25,7 +25,7 @@ FAKE_MAKE = 4                                                            # 가�
 
 
 class CandidateFailure(JobFailure):
-    """주제 후보의 실패 — 쉬운 문장(`user_message`)과 진단용 코드, 그리고 화면이 다르게 다룰 종류(`kind`: `busy` 다른 창이 씀 · `disk` · `io` 읽기 전용·쓰기 실패 · `newer` 더 새 판 · `corrupt` · `invalid` 설정 파일 · `other`)."""
+    """주제 후보의 실패 — 쉬운 문장(`user_message`)과 진단용 코드, 그리고 화면이 다르게 다룰 종류(`kind`: `busy` 다른 창이 씀 · `disk` · `io` 읽기 전용·쓰기 실패 · `newer` 더 새 판 · `corrupt` · `pending` 정리 못 한 저장(저널) · `invalid` 설정 파일 · `other`)."""
 
     def __init__(self, user_message, code="", *, kind="other", retryable=True):
         super().__init__(user_message, code, retryable)
@@ -124,6 +124,9 @@ class CandidatesProvider:
         raise NotImplementedError
 
     def make_candidates(self, preview, progress, cancelled):
+        raise NotImplementedError
+
+    def recover_store(self, progress, cancelled):
         raise NotImplementedError
 
 
@@ -246,6 +249,10 @@ class FakeCandidatesProvider(CandidatesProvider):
         self.candidates = [*self.candidates, *added]
         self.store = "ready"
         return MakeOutcome(len(added), 0, 0)
+
+    def recover_store(self, progress, cancelled):
+        self._enter("recover", cancelled)
+        return True
 
 
 __all__ = ["CandidateFailure", "CandidateRow", "CandidatesData", "CandidatesProvider", "ChannelInfo", "ChannelPreview", "FakeCandidatesProvider", "MakeOutcome", "MakePreview", "SeedInfo", "build_candidate"]

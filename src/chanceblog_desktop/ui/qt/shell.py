@@ -1411,6 +1411,16 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         self.state.candidates.reset_filters()
         self.render()
 
+    def cand_recover(self, *_):
+        """후보 보관함의 정리 못 한 저장(저널) 복구(D1-7) — 오류 화면 단추를 눌렀을 때만 정리하고, 끝나면 목록을 다시 읽는다."""
+        status, _detail = self.state.candidates.start_recover(**self.cand_write_bridge.callbacks())
+        if status == "started":
+            self.render()
+        elif status == "busy":
+            self.notify(T["load_busy"])
+        else:
+            self.reload_candidates()
+
     def cand_go_blogs(self):
         """후보가 점수 불일치로 모두 빠졌을 때의 `블로그 관리 열기` — 블로그 관리로 간다(이동 전용, D1-3)."""
         self.go("blogs")

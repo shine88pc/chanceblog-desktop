@@ -682,7 +682,7 @@ class BlogsController:
         if spec.kind in ("line", "ref"):
             view["placeholder"] = T.get("bf_placeholder_" + spec.name, "")
         elif spec.kind == "words":
-            view["placeholder"] = T["bf_placeholder_words"]
+            view["placeholder"] = T.get("bf_placeholder_" + spec.name, T["bf_placeholder_words"])
         elif spec.kind == "path":
             view["placeholder"] = T["bf_placeholder_path"]
         elif spec.name == "language":

@@ -108,9 +108,9 @@ class SlotRulesTest(unittest.TestCase):
         names = {field.name for field in dataclasses.fields(channels.ChannelProfile)}
         for key in bp.SLOTS:
             self.assertLessEqual(set(bp.form_fields(key)), names, key)
-        # 의도적 갱신(P4c, D-240): 우선 키워드·제외 키워드·선호 글 유형은 이제 폼 칸이다(주제 설정) — 화면이 모르는 판 2 칸은 지역 둘뿐이다(그 둘은 여전히 폼 칸이 아니라는 것을 이 목록이 못박는다)
+        # 의도적 갱신(D1-7, D-1169): 지역 둘도 이제 폼 칸이다 — 화면이 모르는 칸은 엔진 칸뿐이다
         engine = {"weights", "top_n", "cluster_cap", "subheading_min", "trend_use", "dup_cutoffs", "topic_clusters", "expansion_directions", "evergreen_pct", "realtime_pct", "history_enabled", "key",
-                  "home_regions", "day_trip_regions"}
+                  }
         self.assertEqual(set(bp.COMMON_FIELDS) & engine, set())
         self.assertLessEqual(set(bp.TEXT_FIELDS), set(bp.COMMON_FIELDS))
         self.assertLessEqual(set(bp.TEXT_FIELDS), set(channels.PROFILE_FIELD_KO))
@@ -120,8 +120,8 @@ class SlotRulesTest(unittest.TestCase):
 
         의도적 갱신(P4c, D-241): 주제 설정 칸 중 **글 칸인 우선 키워드·제외 키워드**가 목록에 들어와 열한 개가 **열세 개**가 되었다(선호 글 유형은 고정 목록이라 글 칸이 아니다 — 목록에 없다).
         시험 이름의 '열한 개' 는 P4b 때 이름이다 — 이름을 바꾸면 시험이 사라진 것처럼 보이므로 이름은 그대로 두고 아래 값과 개수만 고쳤다(새 모듈 `test_service_blog_profiles_topic` 에도 같은 못박기가 있다)."""
-        self.assertEqual(bp.TEXT_FIELDS, ("display_name", "blog_ref", "alias", "channel_role", "main_topics", "audience", "tone", "categories", "intro", "profile_image", "cover_image", "priority_keywords", "exclude_keywords"))
-        self.assertEqual(len(set(bp.TEXT_FIELDS)), 13)
+        self.assertEqual(bp.TEXT_FIELDS, ("display_name", "blog_ref", "alias", "channel_role", "main_topics", "audience", "tone", "categories", "intro", "profile_image", "cover_image", "priority_keywords", "exclude_keywords", "home_regions", "day_trip_regions"))
+        self.assertEqual(len(set(bp.TEXT_FIELDS)), 15)
         self.assertNotIn("preferred_post_types", bp.TEXT_FIELDS)
 
     def test_a_fresh_default_slot_is_empty_and_unregistered_and_one_changed_field_makes_it_not_empty(self):
@@ -131,14 +131,13 @@ class SlotRulesTest(unittest.TestCase):
         base = bp.default_profile("naver_a")
         # 의도적 갱신(P4c, D-240): 주제 설정 칸 셋이 '비어 있음' 을 정하는 폼 칸이 되었다 — 우선 키워드 하나만 있어도 비어 있지 않다(덮어쓰지 않는다). 위 목록에 셋을 더했다(약화 아님)
         for change in ({"display_name": "다른 이름"}, {"blog_ref": "example-blog-a"}, {"alias": "예시"}, {"generation_enabled": False}, {"color_preset": "cool_technology"}, {"monetization_focus": ()},
-                       {"priority_keywords": ("예시 우선",)}, {"exclude_keywords": ("예시 제외",)}, {"preferred_post_types": ("정보형",)}):
+                       {"priority_keywords": ("예시 우선",)}, {"exclude_keywords": ("예시 제외",)}, {"preferred_post_types": ("정보형",)}, {"home_regions": ("예시 지역",)}, {"day_trip_regions": ("예시 지역",)}):
             with self.subTest(change=change):
                 other = dataclasses.replace(base, **change)
                 self.assertFalse(bp.is_empty(other))
         self.assertTrue(bp.is_registered(dataclasses.replace(base, blog_ref="example-blog-a")))
-        # 엔진 칸·화면이 모르는 칸(지역)은 '비어 있음' 에 영향이 없다 — 옛 시험이 '씨앗 칸' 이라 부른 우선 키워드는 이제 폼 칸이라 위로 옮기고 같은 자리에 지역 칸을 둔다
-        for engine in ({"top_n": 7}, {"history_enabled": False}, {"home_regions": ("예시 지역",)}, {"day_trip_regions": ("예시 지역",)}):
-            self.assertTrue(bp.is_empty(dataclasses.replace(base, **engine)), "엔진 칸·화면이 모르는 칸은 '비어 있음' 에 영향이 없다")
+        for engine in ({"top_n": 7}, {"history_enabled": False}):
+            self.assertTrue(bp.is_empty(dataclasses.replace(base, **engine)), "엔진 칸은 '비어 있음' 에 영향이 없다")
 
     def test_the_clone_target_is_the_other_empty_slot_of_the_same_kind_and_nothing_otherwise(self):
         profiles = channels.default_profiles()
@@ -283,7 +282,7 @@ class SaveTest(Base):
         self.save()
         before = self.tree()
         for name in bp.TEXT_FIELDS:
-            value = (KEY_SHAPED,) if name in ("main_topics", "categories", "priority_keywords", "exclude_keywords") else KEY_SHAPED      # 의도적 갱신(P4c, D-241): 새 글 칸 둘(우선·제외 키워드)도 낱말 목록 칸이라 목록으로 넘긴다
+            value = (KEY_SHAPED,) if name in ("main_topics", "categories", "priority_keywords", "exclude_keywords", "home_regions", "day_trip_regions") else KEY_SHAPED      # 의도적 갱신(P4c, D-241): 새 글 칸 둘(우선·제외 키워드)도 낱말 목록 칸이라 목록으로 넘긴다
             with self.subTest(field=name):
                 with self.assertRaises(bp.ProfileProblems) as caught:
                     bp.save_slot(self.ctx, "naver_a", {name: value}, expected_version=self.snap().version)
@@ -448,7 +447,7 @@ class CloneAndClearTest(Base):
         self.assertEqual(tuple(by_key), bp.SLOTS, "다섯 슬롯은 늘 그대로")
         self.assertTrue(bp.is_empty(by_key["naver_a"]))
         self.assertFalse(bp.is_registered(by_key["naver_a"]))
-        self.assertEqual((by_key["naver_a"].top_n, by_key["naver_a"].home_regions), (9, ("예시 지역",)), "엔진 칸·화면이 모르는 칸은 그대로")
+        self.assertEqual((by_key["naver_a"].top_n, by_key["naver_a"].home_regions), (9, ()), "엔진 칸은 그대로, 지역 칸은 폼 칸이라 비워진다(D1-7)")
         self.assertEqual(by_key["naver_a"].priority_keywords, (), "주제 설정 칸은 폼 칸이라 기본값으로 돌아간다")
         self.assertEqual(by_key["naver_b"].blog_ref, "example-blog-b", "다른 슬롯은 그대로")
         self.assertEqual(by_key["naver_a"].display_name, bp.default_profile("naver_a").display_name, "이름은 기본 이름으로")

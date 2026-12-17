@@ -10,7 +10,7 @@
   4) 결정표의 모든 칸(숨김·제거 포함)은 3-2 표 어딘가에 번호가 있다 — 칸이 어디에 있는지(또는 왜 없는지) 모르는 결정은 없다.
   5) 결정표 1절의 '사용자가 보는 문장' 칸은 앱이 실제로 보이는 글의 한 토막이다(고침 라운드 1 — 칸을 ' / ' 로 나눈 토막마다 글자표 `T`·사진 예시·키 칸 모양 안내의 부분 문자열).
   6) 그 토막은 부분 문자열로 봐주지 않는다 — 앱이 **그 행의 칸에** 보이는 글과 숫자까지 똑같다(고침 라운드 2 — 문서가 짧아져도·다른 행의 글을 적어도·글자 수가 달라져도 빨강). 채울 자리({limit}·{count})가 든 안내 글은 앱이 칸 정보로 채워 그리는 그대로와 견준다.
-  7) 3-2 표 아래 문장과 결정 기록(D-1090·D-1097·D-1099)이 말로 적은 숫자(상태 31곳·부품 있는 27곳·보임 64·접힘 57·결정표 72행·3-1 37행)는 표를 센 값과 같고, D-1099 ③ 의 시험 개수(전체·코어·Qt·모듈별·id)는 서로 맞는다.
+  7) 3-2 표 아래 문장과 결정 기록(D-1090·D-1097·D-1099)이 말로 적은 숫자(상태 31곳·부품 있는 27곳·보임 64·접힘 63·결정표 74행·3-1 37행)는 표를 센 값과 같고, D-1099 ③ 의 시험 개수(전체·코어·Qt·모듈별·id)는 서로 맞는다.
 실제 블로그·키 값은 이 시험에 없다.
 """
 import ast
@@ -350,7 +350,8 @@ ROW_KEYS = {
     "T63": ("assist_ask_hint", "assist_ask_warn"), "T64": ("assist_mode_hint",), "T65": ("assist_paste_label",),      # AI-1c(D-1130) — 프롬프트 칸 아래 안내와 경고(글자 수 줄 `assist_ask_count` 는 칸 값으로 채우는 틀이라 표 문장에 넣지 않는다)·보완 방식 안내·붙여 넣기 칸 이름. 병합에서 블로그 추가 단계가 T60–T62 를 차지해 T63–T65 로 옮겼다(문서 표도 같은 번호여야 한다)
     "T18": ("post_pv_category_hint_chips", "post_pv_category_hint"), "T19": ("post_pv_image_hint_chips", "post_pv_image_hint"), "T20": ("post_pv_tags_hint",),   # 분야 칩(UXREG-D1-5, D-1167)·대표 이미지 칩(UXREG-D1-6, D-1168): 후보가 있으면 고르기 안내, 없으면 기존 안내
     "T21": ("post_pv_advanced_show", "post_pv_desc_hint"), "T22": ("post_im_title_hint",), "T23": ("post_im_body_hint",),
-    "T24": ("post_rec_hint",), "T25": ("bg_labels_label", "bg_labels_hint"),      # 글 검토(UXREG-D1-4, D-1166) — Pages 검토 값·가져오기·발행 주소 기록·Blogger 라벨 칸의 안내(설명 칸은 고급 접힘 단추 글과 칸 안내)
+    "T24": ("post_rec_hint",), "T25": ("bg_labels_label", "bg_labels_hint"),
+    "T66": ("bf_hint_home_regions",), "T67": ("bf_hint_day_trip_regions",),      # 지역 칸(UXREG-D1-7, D-1169)      # 글 검토(UXREG-D1-4, D-1166) — Pages 검토 값·가져오기·발행 주소 기록·Blogger 라벨 칸의 안내(설명 칸은 고급 접힘 단추 글과 칸 안내)
 }
 
 
@@ -552,7 +553,7 @@ class DocNumbersTest(unittest.TestCase):
         self.assertEqual((mine - base, new), (total, total), "D-1099 ③ 의 시험 id 수(새 기준 − 옛 기준·새 id)가 새 시험 수와 다르다")
 
     def test_the_counted_values_are_the_ones_the_old_sentences_said_so_the_check_is_not_an_empty_one(self):
-        self.assertEqual(self.counted(), {"states": 31, "with_parts": 27, "without_parts": 4, "shown": 64, "folded": 57, "decision_rows": 72, "source_rows": 37})      # 의도적 갱신: 블로그 추가 단계·AI 자동 보완 카드(결정 D-1130)에 글 검토 네 상태(T18–T25, UXREG-D1-4·D-1166 — 자리 표시 한 상태가 실제 네 상태로 바뀌고 설명 칸이 접힘)를 더한 값이다
+        self.assertEqual(self.counted(), {"states": 31, "with_parts": 27, "without_parts": 4, "shown": 64, "folded": 63, "decision_rows": 74, "source_rows": 37})      # 의도적 갱신: 블로그 추가 단계·AI 자동 보완 카드(결정 D-1130)에 글 검토 네 상태(T18–T25, UXREG-D1-4·D-1166 — 자리 표시 한 상태가 실제 네 상태로 바뀌고 설명 칸이 접힘)를 더한 값이다
 
 
 if __name__ == "__main__":

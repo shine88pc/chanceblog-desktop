@@ -514,7 +514,7 @@ class DefaultNameTest(unittest.TestCase):
         for item in view_strings(view) + [controller.delete_dialog()["body"]]:
             self.assertNotRegex(item, SLOT_NAME, item)
         body = controller.delete_dialog()["body"]
-        self.assertTrue(body.startswith("이 블로그에 넣은 이름·블로그 ID·주제·우선 키워드·제외 키워드·선호 글 유형 같은 내용이 모두 비워지고"), "수정 2(검증 T-4): 이름이 없으면 `이 블로그에 넣은` — `블로그` 가 두 번 읽히지 않는다")
+        self.assertTrue(body.startswith("이 블로그에 넣은 이름·블로그 ID·주제·우선 키워드·제외 키워드·선호 글 유형·지역 같은 내용이 모두 비워지고"), "수정 2(검증 T-4): 이름이 없으면 `이 블로그에 넣은` — `블로그` 가 두 번 읽히지 않는다")
         self.assertNotIn("블로그 블로그", body)
         self.assertEqual(fields_of(controller)["display_name"]["value"], "손으로 쓴 별명", "의도적 갱신(INPUTS-1): '블로그 이름' 칸은 별명이 있으면 별명을 보인다(앱 어디서나 보이는 이름) — 저장된 값은 건드리지 않는다")
         self.assertEqual(controller.base_raw("naver_b")["display_name"], bf.default_values("naver_b")["display_name"], "저장된 이름은 그대로다 — 사용자 자료이고 화면 글이 아니다")

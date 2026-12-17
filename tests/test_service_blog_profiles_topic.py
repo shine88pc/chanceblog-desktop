@@ -2,13 +2,13 @@
 옛 시험(`test_service_blog_profiles`)이 쓰기 안전 전체(원자적 저장·사본·잠금·동시 저장 …)를 이미 확인하므로 여기서는 **새 칸이 그 길 위에서 똑같이 안전한가**를 본다.
 
 지키는 것:
-  1) 칸 목록: 폼 칸은 모든 슬롯 17개(네이버 A·B 는 후보 만들기까지 18개)이고 키 모양 검사 대상 글 칸은 13개다 — 시험이 자기 상수를 돌려 쓰지 않도록 **칸 이름을 직접 적어** 못박는다(목록에서 한 칸이 빠지면 그 칸에는 비밀 모양이 그대로 저장된다).
-     지역 칸 둘(`home_regions`·`day_trip_regions`)은 여전히 폼 칸이 아니다.
+  1) 칸 목록: 폼 칸은 모든 슬롯 19개(네이버 A·B 는 후보 만들기까지 20개)이고 키 모양 검사 대상 글 칸은 15개다 — 시험이 자기 상수를 돌려 쓰지 않도록 **칸 이름을 직접 적어** 못박는다(목록에서 한 칸이 빠지면 그 칸에는 비밀 모양이 그대로 저장된다).
+     지역 칸 둘(`home_regions`·`day_trip_regions`)도 D1-7부터 폼 칸이다.
   2) 판정: 개수·낱말 길이·공백·대소문자 중복·위험한 표기·글 유형 중복·목록 밖은 서비스 생성자(`ChannelProfile`)와 같다(서비스는 생성자를 심판으로 쓴다).
   3) **칸 사이 규칙**(우선과 제외에 같은 낱말 금지): 한 칸만 바꿔 저장된 다른 칸과 겹쳐도·두 칸을 함께 바꿔 서로 겹쳐도 **두 칸 모두**에 `overlap` 을 붙여 거절하고 아무것도 쓰지 않는다. 두 칸을 함께 바꾸는 **옳은 요청**(바꿔치기)은 거짓으로 거절되지 않는다.
   4) 키 모양 글은 쓰기 전에 **칸 이름을 알려** 거절하고(아무것도 안 쓰고 입력한 글을 되풀이하지 않는다) 키 모양이 든 파일은 읽히지 않는다.
   5) 저장 전후 JSON 의 **키 단위 차이는 그 슬롯의 그 칸뿐**이다(손으로 고친 판 2 파일 — 엔진 칸·지역 칸·다른 슬롯·손으로 켠 값은 보존). 판 1 파일은 이 칸이 빈 기본값으로 읽히고 첫 저장이 옛 모양 사본을 남기며 올린다.
-  6) 복제는 새 칸도 복사하고 새 칸 하나만 있어도 슬롯은 '비어 있지 않다'(덮어쓰지 않는다). 삭제는 새 칸을 기본값으로 되돌리되 지역 칸·엔진 칸은 그대로 둔다.
+  6) 복제는 새 칸도 복사하고 새 칸 하나만 있어도 슬롯은 '비어 있지 않다'(덮어쓰지 않는다). 삭제는 새 칸과 지역 칸을 기본값으로 되돌리되 엔진 칸은 그대로 둔다.
   7) 쓰기 중간에 실패해도(대표 둘: 본 파일 임시 파일 쓰는 중·이름 바꾼 직후 되읽기 불일치) 직전 값이 보존되고 임시·잠금 파일이 남지 않는다.
 """
 import dataclasses
@@ -110,19 +110,19 @@ def key_diff(before, after):
 class FieldListsTest(unittest.TestCase):
     def test_the_form_fields_are_pinned_by_name_seventeen_for_every_slot_and_eighteen_for_naver(self):
         common = ("display_name", "blog_ref", "language", "alias", "channel_role", "main_topics", "audience", "tone", "categories", "intro", "color_preset", "profile_image", "cover_image",
-                  "monetization_focus", "priority_keywords", "exclude_keywords", "preferred_post_types")
+                  "monetization_focus", "priority_keywords", "exclude_keywords", "preferred_post_types", "home_regions", "day_trip_regions")
         self.assertEqual(bp.COMMON_FIELDS, common)
-        self.assertEqual(len(set(common)), 17)
+        self.assertEqual(len(set(common)), 19)
         for key in ("github_pages", "blogger_en", "blogger_ko"):
             self.assertEqual(bp.form_fields(key), common, key)
         for key in ("naver_a", "naver_b"):
             self.assertEqual(bp.form_fields(key), common + ("generation_enabled",), key)
-            self.assertEqual(len(bp.form_fields(key)), 18)
+            self.assertEqual(len(bp.form_fields(key)), 20)
 
     def test_the_key_shape_checked_fields_are_the_thirteen_text_fields_and_everything_else_is_a_fixed_list(self):
         """목록에서 칸이 빠지면 그 칸에 비밀 모양이 저장된다 — 글 칸 열세 개를 이름으로 못박고, 폼 칸 중 목록에 **없는** 칸은 고정 목록·스위치뿐임을 반대쪽에서도 못박는다."""
-        self.assertEqual(bp.TEXT_FIELDS, ("display_name", "blog_ref", "alias", "channel_role", "main_topics", "audience", "tone", "categories", "intro", "profile_image", "cover_image", "priority_keywords", "exclude_keywords"))
-        self.assertEqual(len(bp.TEXT_FIELDS), 13)
+        self.assertEqual(bp.TEXT_FIELDS, ("display_name", "blog_ref", "alias", "channel_role", "main_topics", "audience", "tone", "categories", "intro", "profile_image", "cover_image", "priority_keywords", "exclude_keywords", "home_regions", "day_trip_regions"))
+        self.assertEqual(len(bp.TEXT_FIELDS), 15)
         self.assertEqual(set(bp.COMMON_FIELDS) - set(bp.TEXT_FIELDS), {"language", "color_preset", "monetization_focus", "preferred_post_types"}, "키 모양 검사에 없는 폼 칸은 정해진 값을 고르는 칸뿐이다")
         self.assertLessEqual(set(bp.TEXT_FIELDS), set(bp.COMMON_FIELDS))
         self.assertEqual(bp.KEYWORD_FIELDS, ("priority_keywords", "exclude_keywords"))
@@ -130,7 +130,7 @@ class FieldListsTest(unittest.TestCase):
 
     def test_the_two_region_fields_and_the_engine_fields_are_still_not_form_fields(self):
         names = {field.name for field in dataclasses.fields(channels.ChannelProfile)}
-        outside = {"home_regions", "day_trip_regions", "history_enabled", "weights", "top_n", "cluster_cap", "subheading_min", "trend_use", "dup_cutoffs", "topic_clusters", "expansion_directions", "evergreen_pct",
+        outside = {"history_enabled", "weights", "top_n", "cluster_cap", "subheading_min", "trend_use", "dup_cutoffs", "topic_clusters", "expansion_directions", "evergreen_pct",
                    "realtime_pct", "key"}
         self.assertLessEqual(outside, names)
         for key in bp.SLOTS:
@@ -431,7 +431,7 @@ class SaveDiffTest(Base):
 class CloneClearTest(Base):
     def test_clone_copies_the_three_fields_into_the_empty_slot_and_leaves_the_engine_and_region_fields_to_the_target(self):
         self.hand_edited()
-        bp.save_slot(self.ctx, "naver_b", {"priority_keywords": (), "exclude_keywords": (), "preferred_post_types": ()}, expected_version=self.snap().version)      # 손으로 적어 둔 주제 설정을 비워 '비어 있는 슬롯' 으로 만든다(엔진 값 top_n=7 은 남는다)
+        bp.save_slot(self.ctx, "naver_b", {"priority_keywords": (), "exclude_keywords": (), "preferred_post_types": (), "home_regions": (), "day_trip_regions": ()}, expected_version=self.snap().version)      # 손으로 적어 둔 주제 설정을 비워 '비어 있는 슬롯' 으로 만든다(엔진 값 top_n=7 은 남는다)
         self.save("naver_a", {"display_name": "예시 블로그 가", "blog_ref": "example-blog-a", **TOPIC})
         self.assertTrue(bp.is_empty(self.by_key()["naver_b"]))
         cloned = bp.clone_slot(self.ctx, "naver_a", "naver_b", expected_version=self.snap().version)
@@ -439,7 +439,7 @@ class CloneClearTest(Base):
         self.assertEqual(cloned.changed, ("naver_b",))
         for name in THREE:
             self.assertEqual(getattr(by_key["naver_b"], name), getattr(by_key["naver_a"], name), name)
-        self.assertEqual((by_key["naver_b"].home_regions, by_key["naver_b"].top_n), ((), 7), "지역 칸·엔진 칸은 복사하지 않고 대상 슬롯의 것이 그대로다")
+        self.assertEqual((by_key["naver_b"].home_regions, by_key["naver_b"].top_n), (("예시 지역 하나",), 7), "지역 칸은 폼 칸이라 복사하고 엔진 칸은 대상 슬롯의 것이 그대로다(D1-7)")
         self.assertEqual(by_key["naver_a"].home_regions, ("예시 지역 하나",), "원본도 그대로")
 
     def test_clone_works_between_the_blogger_slots_too_and_a_github_slot_has_nowhere_to_go(self):
@@ -478,7 +478,7 @@ class CloneClearTest(Base):
         by_key = {profile.key: profile for profile in cleared.snapshot.profiles}
         for name in THREE:
             self.assertEqual(getattr(by_key["naver_a"], name), (), name)
-        self.assertEqual((by_key["naver_a"].home_regions, by_key["naver_a"].day_trip_regions, by_key["naver_a"].top_n, by_key["naver_a"].history_enabled), (("예시 지역 하나",), ("예시 지역 둘",), 9, False))
+        self.assertEqual((by_key["naver_a"].home_regions, by_key["naver_a"].day_trip_regions, by_key["naver_a"].top_n, by_key["naver_a"].history_enabled), ((), (), 9, False), "지역 칸은 폼 칸이라 비워지고 엔진 칸은 그대로다(D1-7)")
         self.assertTrue(bp.is_empty(by_key["naver_a"]))
         self.assertEqual({slot for slot, _name in key_diff(before, after)}, {"naver_a"}, "다른 슬롯은 한 칸도 안 바뀐다")
         self.assertEqual((by_key["naver_b"].priority_keywords, by_key["naver_b"].preferred_post_types), (("예시 B 우선",), ("문제 해결형",)))
