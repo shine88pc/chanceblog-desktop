@@ -41,8 +41,8 @@ SLOTS = channels.CHANNELS                                    # 다섯 슬롯(코
 GENERATION_SLOTS = ("naver_a", "naver_b")                    # 후보 생성(사용 여부)을 이 화면에서 켜고 끌 수 있는 슬롯 — 나머지 셋의 후보 생성은 이 화면이 바꾸지 않는다(운영자 확정 답변 9)
 SLOT_KINDS = (("naver_a", "naver_b"), ("blogger_ko", "blogger_en"), ("github_pages",))      # 복제는 같은 종류 슬롯끼리만
 COMMON_FIELDS = ("display_name", "blog_ref", "language", "alias", "channel_role", "main_topics", "audience", "tone", "categories", "intro", "color_preset", "profile_image", "cover_image",
-                 "monetization_focus", "priority_keywords", "exclude_keywords", "preferred_post_types")      # 폼이 가진 칸 — 모든 슬롯이 같다(후보 생성 칸은 네이버 슬롯만 더 가진다). 뒤의 셋은 주제 설정(P4c)
-TEXT_FIELDS = ("display_name", "blog_ref", "alias", "channel_role", "main_topics", "audience", "tone", "categories", "intro", "profile_image", "cover_image", "priority_keywords", "exclude_keywords")      # 사용자가 쓰는 글 칸 — 키 모양 검사 대상(선호 글 유형은 고정 목록이라 글 칸이 아니다)
+                 "monetization_focus", "priority_keywords", "exclude_keywords", "preferred_post_types", "home_regions", "day_trip_regions")      # 폼이 가진 칸 — 모든 슬롯이 같다(후보 생성 칸은 네이버 슬롯만 더 가진다). 뒤의 다섯은 주제 설정(P4c·D1-7 지역)
+TEXT_FIELDS = ("display_name", "blog_ref", "alias", "channel_role", "main_topics", "audience", "tone", "categories", "intro", "profile_image", "cover_image", "priority_keywords", "exclude_keywords", "home_regions", "day_trip_regions")      # 사용자가 쓰는 글 칸 — 키 모양 검사 대상(선호 글 유형은 고정 목록이라 글 칸이 아니다)
 KEYWORD_FIELDS = ("priority_keywords", "exclude_keywords")    # 두 칸은 서로 같은 낱말이 없어야 한다(대소문자 구분 없이 — 생성자가 칸 사이 규칙으로 거른다). 칸 하나씩 검사할 때는 이 규칙을 빼고 보고 마지막에 두 칸의 최종 값으로 따로 본다
 
 

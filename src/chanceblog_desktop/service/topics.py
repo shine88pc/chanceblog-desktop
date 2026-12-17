@@ -679,6 +679,19 @@ def init_topics(ctx, *, confirmed):
     return InitResult(True, made, kept, paths.folder, store_missing)
 
 
+def recover_store(ctx, *, confirmed):
+    """후보 보관함에 남은 정리 못 한 저장(저널)만 정리한다(D1-7) — `confirmed=True` 일 때만 보관함을 쓰기로 한 번 열어 끝내지 못한 저장을 되돌려 정리하고 바로 닫는다.
+    후보를 만들거나 지우지 않고, 설정 파일도 만들지 않으며, 보관함 파일이 없거나 비어 있으면 아무것도 만들지 않고 False 다. 깨진 보관함·더 새 판은 그대로 오류로 알린다(파일을 고치거나 지우지 않는다)."""
+    if confirmed is not True:
+        return False
+    paths = tf.topic_paths(ctx.workspace)
+    if not paths.database.exists() or _is_empty_file(paths.database):
+        return False
+    with open_for_write(paths.database):
+        pass
+    return True
+
+
 # ---- 우수 후보·목록·상세·보류함 ------------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Row:
@@ -1106,5 +1119,5 @@ def restore_topics(ctx, ref=None, *, latest=False, confirmed):
 __all__ = [
     "ChannelPlan", "CheckResult", "CleanupResult", "FileState", "HistoryChannel", "HistoryReading", "InitResult", "ListResult", "PlanResult", "ReviewItem", "ReviewResult", "Row", "SeedImport", "ShowResult", "StatusResult", "TopChannel",
     "TopResult", "backup_topics", "backups_folder", "check_channel", "check_files", "check_target", "check_today", "cleanup_hold", "generate_candidates", "import_seeds", "init_topics", "list_candidates", "merge_history", "now_stamp",
-    "plan_candidates", "read_blog_history", "resolve", "restore_topics", "review_holds", "short_ref", "show_candidate", "status", "today_of", "top_candidates",
+    "plan_candidates", "read_blog_history", "recover_store", "resolve", "restore_topics", "review_holds", "short_ref", "show_candidate", "status", "today_of", "top_candidates",
 ]

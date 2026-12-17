@@ -352,8 +352,8 @@ class AdvancedFoldTest(RealBase):
         self.assertEqual([sections[key]["fold"] for key in sections], [False, False, False, True])
         self.assertEqual((sections["topic"]["title"], sections["topic"]["open"]), ("고급(선택)", False))
         self.assertEqual((sections["topic"]["fold_a11y"], sections["topic"]["fold_a11y_open"]), ("고급(선택) 펼치거나 접기", "고급(선택) 접기"), "접근 이름이 닫힌 때와 열린 때 다르다(S 검증 F2) — 닫힌 이름은 그대로")
-        self.assertEqual([field["name"] for field in sections["topic"]["fields"]], ["priority_keywords", "exclude_keywords", "preferred_post_types"])
-        self.assertTrue(sections["topic"]["desc"].startswith("아직 앱이 쓰지 않아요."), "안 쓰는 칸이라는 것을 접힌 곳의 설명이 먼저 말한다")
+        self.assertEqual([field["name"] for field in sections["topic"]["fields"]], ["priority_keywords", "exclude_keywords", "preferred_post_types", "home_regions", "day_trip_regions"])
+        self.assertIn("지역은 기준 지역 Seed", sections["topic"]["desc"], "지역 칸은 엔진이 쓴다는 것을 접힌 곳의 설명이 말한다(D1-7)")
         self.assertTrue(all(sections[key]["open"] for key in ("basic", "more", "look")))
 
     def test_opening_and_closing_only_remembers_the_fold_and_never_touches_the_data(self):
@@ -400,7 +400,7 @@ class AdvancedFoldTest(RealBase):
         for claim in ("점수", "가산", "거르", "걸러", "반영돼요", "추천해"):
             self.assertNotIn(claim, T["blogs_sec_topic_desc"], claim)
         self.assertIn("지금 저장만 해요", T["blogs_sec_topic_desc"])
-        self.assertIn("아직 연결되어 있지 않아요", T["blogs_sec_topic_desc"])
+        self.assertIn("지역은 기준 지역 Seed", T["blogs_sec_topic_desc"])
 
 
 # ---- 6) 결정표와 화면 ---------------------------------------------------------------------------------------------------------------------
@@ -412,7 +412,7 @@ class DecisionTableTest(unittest.TestCase):
             start_new(controller, kind)
             kinds = {name: field["kind"] for name, field in fields_of(controller).items()}
             typed = sorted(name for name, field_kind in kinds.items() if field_kind in ("line", "ref", "words"))
-            self.assertEqual(typed, sorted(["display_name", "blog_ref", "channel_role", "main_topics", "audience", "tone", "categories", "intro", "priority_keywords", "exclude_keywords"]), kind)
+            self.assertEqual(typed, sorted(["display_name", "blog_ref", "channel_role", "main_topics", "audience", "tone", "categories", "intro", "priority_keywords", "exclude_keywords", "home_regions", "day_trip_regions"]), kind)
             self.assertEqual(sorted(name for name, field_kind in kinds.items() if field_kind == "path"), ["cover_image", "profile_image"], "이미지는 위치를 고르는 읽기 전용 칸이다")
             controller.revert()
 

@@ -160,7 +160,7 @@ def candidates_screen(shell, vm):
         box.setContentsMargins(0, 0, 0, 0)
         box.addWidget(diag)
         box.addWidget(UI.label(T["diag_note"], "caption", wrap=True))
-        outer.addWidget(UI.StateCard("alert", "red", vm["error"]["title"], vm["error"]["user"] or vm["error"]["desc"], vm["error"]["button"], shell.reload_candidates, holder))
+        outer.addWidget(UI.StateCard("alert", "red", vm["error"]["title"], vm["error"]["user"] or vm["error"]["desc"], vm["error"]["button"], shell.cand_recover if vm["error"].get("recover") else shell.reload_candidates, holder))
         outer.addStretch(1)
     else:
         if vm["filters"] is not None:                                                                      # 후보가 하나도 없으면(보관함 없음·옛 구조·후보 없음) 거를 것이 없어 거르기 카드를 두지 않는다
