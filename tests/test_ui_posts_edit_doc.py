@@ -185,11 +185,14 @@ class PostEditDocumentFactsTest(unittest.TestCase):
             self.assertIn(phrase, table + self.section)
 
     def test_the_adapter_surface_the_document_names_is_seventeen_functions(self):
+        # 이름의 seventeen 은 글 고치기 시점의 옛 이름이다 — Pages 분야 칩(UXREG-D1-5, D-1167)이 읽기 하나를 더해 지금은 열여덟이고 문서가 둘 다 말한다
         self.assertIn("**열일곱**", self.section)
+        self.assertIn("지금 **열여덟**이다(읽기 열·쓰기 여덟)", self.section)
         import test_ui_posts_core as core
         constants = (".SUBJECT", ".MAX_TEXT_CHARS", ".LENGTH_MIN")
         uses = {item for item in core.PostsSourceRulesTest.SERVICE_USES if not item.endswith(constants)}
-        self.assertEqual(len(uses), 17)
+        self.assertEqual(len(uses), 18)
+        self.assertIn("blog_profile_service.pages_categories", uses)
         for name in ("projects.edit_project", "gate.readable_chars", "gate.LENGTH_MIN", "own_posts.MAX_TEXT_CHARS", "`run_gates`", "`require_gates`"):
             self.assertIn(name.strip("`").split(".")[-1], self.section, name)
 

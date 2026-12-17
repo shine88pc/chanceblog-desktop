@@ -116,6 +116,8 @@ POST_T = {
     "post_pv_title": "GitHub Pages 검토 값",
     "post_pv_intro": "글을 Pages 글 모양으로 만들 때 필요한 값이에요. 이 값은 이 앱을 닫으면 사라져요.",
     "post_pv_category": "분야", "post_pv_category_a11y": "분야 입력 칸", "post_pv_category_hint": "글이 들어갈 분야 이름이에요(예: 생활정보).",
+    "post_pv_category_hint_chips": "블로그 관리에 적어 둔 분류에서 골라요. 없는 분야는 직접 적어요.",
+    "post_pv_category_chip_a11y": "분야 {name} 고르기",
     "post_pv_lang": "언어", "post_pv_lang_a11y": "글 언어 고르기",
     "post_pv_image": "대표 이미지 주소", "post_pv_image_a11y": "대표 이미지 주소 입력 칸", "post_pv_image_hint": "https 로 시작하는 주소를 적어 주세요. 이 앱은 이미지를 내려받지 않아요.",
     "post_pv_tags": "태그(선택)", "post_pv_tags_a11y": "태그 입력 칸", "post_pv_tags_hint": "쉼표로 나눠 적어요. 열 개까지, 하나에 40자까지예요.",
