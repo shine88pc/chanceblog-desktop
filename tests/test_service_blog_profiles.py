@@ -211,6 +211,17 @@ class ReadTest(Base):
         self.assertEqual(snap.profiles, channels.default_profiles(), "판 1 은 새 칸이 빈 기본값으로 채워진다")
 
 
+    def test_pages_categories_reads_only_the_github_pages_slot_and_creates_nothing(self):
+        # UXREG-D1-5(D-1167): Pages 분야 칩 재료는 github_pages 슬롯 분류만이고, 읽기는 파일도 폴더도 만들지 않는다
+        self.assertEqual(bp.pages_categories(self.ctx), (), "프로필 파일이 없으면 기본값이라 비어 있다")
+        self.assertFalse(self.paths.folder.exists())
+        self.save("github_pages", {"categories": ("예시 분류 1", "예시 분류 2")})
+        self.save("naver_a", {"categories": ("다른 블로그 분류",)})
+        before = self.tree()
+        self.assertEqual(bp.pages_categories(self.ctx), ("예시 분류 1", "예시 분류 2"))
+        self.assertEqual(self.tree(), before, "읽기는 아무것도 바꾸지 않는다")
+
+
 # ---- 저장 -------------------------------------------------------------------------------------------------------------------------
 class SaveTest(Base):
     def test_the_first_save_creates_the_folder_and_a_file_with_all_five_profiles_and_changes_only_the_form_fields(self):

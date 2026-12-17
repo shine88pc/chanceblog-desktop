@@ -139,6 +139,14 @@ def read_snapshot(ctx):
     return _read(tf.topic_paths(ctx.workspace))[1]
 
 
+def pages_categories(ctx):
+    """GitHub Pages 블로그 프로필에 적어 둔 분류 이름들(블로그 관리 T40) — 읽기만 한다(파일도 폴더도 만들지 않는다).
+    글 검토의 Pages 분야 칩 재료다(UXREG-D1-5, 결정 D-1167). 프로필 파일이 없으면 기본 프로필이라 빈 묶음이고,
+    읽을 수 없거나 모양이 틀리면 오류를 낸다(부르는 쪽이 칩 없이 직접 입력으로 물러선다)."""
+    profile = _by_key(read_snapshot(ctx).profiles)["github_pages"]
+    return tuple(profile.categories)
+
+
 # ---- 새 내용 만들기(순수) --------------------------------------------------------------------------------------------------------
 def _by_key(profiles):
     return {profile.key: profile for profile in profiles}
