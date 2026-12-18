@@ -181,6 +181,22 @@ class BloggerActionsMixin:
         elif status in ("unconfirmed", "refused"):
             self.notify(T["bg_fail_unconfirmed"])
 
+    def blogger_switch(self, *_):
+        """`Blogger 연결 켜기`·`끄기`(앱 토글 D-1176) — 확인창을 먼저 보인다(처음 포커스는 취소). 켜기 확인창은 초안까지만이고 공개·자동 발행은 켜지지 않음을 말한다."""
+        controller = self.state.blogger
+        dialog = controller.switch_dialog()
+        if dialog is None:
+            ok, why, _on = controller.switch_state()
+            self.notify(T[why] if why else T["bg_notice_busy"])
+            return None
+        self.show_dialog(dialog["title"], dialog["body"], ok=dialog["ok"], cancel=dialog["cancel"], on_ok=self._blogger_start_switch, safe_focus=True, on_cancel=controller.discard_switch)
+        return dialog
+
+    def _blogger_start_switch(self):
+        status, _job = self.state.blogger.start_switch(**self.blogger_write_bridge.callbacks())
+        self._blogger_start_notice(status)
+        self._restore_focus("bg:switch")
+
     def blogger_login(self, slot):
         """`로그인` — 설명 상자를 먼저 보인다(`시작` 을 눌러야 시작하고 취소·Esc 로 닫으면 '보였다' 표식도 거둔다). 브라우저는 `시작` 뒤에 열린다."""
         controller = self.state.blogger
@@ -340,6 +356,8 @@ class BloggerActionsMixin:
     def _blogger_after(self, actions):
         """쓰기가 끝난 뒤 셸이 할 일 — 확인창·상태 다시 읽기·글 다시 읽기, 그리고 다시 그리기."""
         controller = self.state.blogger
+        if actions.get("reload_connections"):
+            self.reload_connections()
         if actions.get("reload_state"):
             controller.start_load_state(**self.blogger_bridge.callbacks())
         if actions.get("reload_post"):

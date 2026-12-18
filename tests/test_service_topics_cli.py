@@ -103,8 +103,9 @@ OUTPUTS = (
     # 미끄럼 창만 시간으로 말하고 Unsplash 의 '최근 60분'·Blogger 의 '최근 1분' 같은 다른 용도의 구간 이름은 그대로). 일반 글은 그 한 줄(AI 보조 블록의 gemini 제공자 줄), `--json` 은 그 제공자의 `limits` 한 칸만 바뀌었다(같은 입력으로 앞 출력과 줄 단위로 견춰 확인).
     # 이전 값(위 고침 라운드 1 앞부분 뒤 값): 일반 글 0588c56a412ec743701bce29d03498a4557688f802ef0ff0074edff1d8094e0e, `--json` 1a146ad6a17843faf198f21e5a474de2891585c1a87c952a1e09e0c76a707ecd.
     # 의도적 갱신(텔레그램 1단계, D-1174): 텔레그램 봇 용도 블록이 더해져 아래 세 출력(`keys purposes`·`--json`·`keys list`)에 그 용도만 늘었다 — 다른 용도는 그대로다.
-    (["keys", "purposes"], 0, "b98f334a3210e9f7c80ccc127e1361332fea0414e8188832d3569748aefc4c7a"),                 # 의도적 갱신(BLOGGER D-775): Blogger 용도 블록의 '쓰임' 한 줄만 바뀌었다(옛 값 1915f05f…) — 나머지 용도는 한 글자도 안 바뀐다
-    (["keys", "purposes", "--json"], 0, "2c8dc57e4f67cbae77dce365dce03a387a1f6e58ac61036cf79e047d724b1cba"),         # 의도적 갱신(BLOGGER D-775): Blogger 블록의 summary·rotation(limited→never)·limits 셋만 바뀌었다(옛 값 c2f32633…)
+    # 의도적 갱신(Blogger 앱 토글, D-1176): Blogger 용도 블록의 꺼짐 안내 한 줄이 앱 설정 토글을 가리켜 아래 두 출력에서 그 줄만 달라졌다.
+    (["keys", "purposes"], 0, "967349d93f1cf7c48e885792c151eaa7d2e12e62d4d2ff1a6c5d15026e848661"),                 # 의도적 갱신(BLOGGER D-775): Blogger 용도 블록의 '쓰임' 한 줄만 바뀌었다(옛 값 1915f05f…) — 나머지 용도는 한 글자도 안 바뀐다
+    (["keys", "purposes", "--json"], 0, "833e74cc40356d16a8bd4e42638c324a5593954c8985a4fab955eac53a0f9e0b"),         # 의도적 갱신(BLOGGER D-775): Blogger 블록의 summary·rotation(limited→never)·limits 셋만 바뀌었다(옛 값 c2f32633…)
     (["keys", "list"], 0, "bcc63ec7733a18e21e4556e264168ca186e21a83fad8a3ad283d01b521e65939"),
     (["candidates", "list"], 0, "c64d2ea8fed0270ad2aad32467fa9bcfb614d55b6f904fbb67019f7d2f95071d"),
     (["candidates", "list", "--json"], 0, "1997486554adcbe7cfaf78337a3d7e9dd811522b1ddcd2408c34415301277abe"),

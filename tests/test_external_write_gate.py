@@ -46,8 +46,10 @@ ENTRY_POINTS = (
     ("publish/deploy.py", "check_deployed"),
     ("service/backend.py", "GitBranchBackend.check_push_access"), ("service/backend.py", "GitBranchBackend.discard"), ("service/backend.py", "GitBranchBackend.check_deployed"),
     ("service/cli.py", "cmd_publish_pages"), ("service/cli.py", "cmd_check_deploy"),
-    ("service/blogger_flow.py", "save_draft"), ("publish/blogger.py", "insert_draft"), ("service/cli.py", "cmd_blogger_save_draft"),            # BLOGGER 갈래(D-777) — 초안 저장 한 길(셋)
 )
+# Blogger 초안 저장 셋(D-1176) — 첫 문장은 `require_net("blogger_draft")` 관문 하나다. 그 관문이 외부 쓰기 상수 **또는** 앱 토글과 로그인·초안 스위치를 함께 보므로
+# 전역 외부 쓰기를 열지 않고도 운영자가 켠 Blogger 초안만 지나고, Pages·공개·AI 는 그대로 막힌다.
+BLOGGER_DRAFT_GATES = (("service/blogger_flow.py", "save_draft"), ("publish/blogger.py", "insert_draft"), ("service/cli.py", "cmd_blogger_save_draft"))
 # PUBPR(D-740 이후)가 더한 진입점 — 새 가지에만 올리는 어댑터와 흐름. 첫 문장은 옛 관문(`require_external_write`), **둘째 문장은 좁은 관문**(`require_net("pages_branch", …)`)이다(NET 설계서 D-736).
 # 옛 `push_commit`·`publish_post`(main 으로 올리던 것)는 없앴다 — 그 이름은 어디에도 없다(`test_pages_branch_policy`).
 PUBPR_ENTRY_POINTS = (
@@ -251,6 +253,15 @@ class EntryPointGateTest(unittest.TestCase):
             with self.subTest(entry=f"{rel}:{name}"):
                 body = statements(function_node(parse(rel), name))
                 self.assertTrue(body and is_gate_call(body[0]), f"{rel}:{name} 의 첫 문장이 관문이 아니다 — {ast.unparse(body[0])[:70] if body else '(비었다)'}")
+
+    def test_every_blogger_draft_entry_point_passes_the_blogger_gate_first(self):
+        """D-1176 — 초안 저장 셋의 첫 문장은 Blogger 관문 하나이고 전역 외부 쓰기 관문은 부르지 않는다(앱 토글이 전역을 열지 않게)."""
+        for rel, name in BLOGGER_DRAFT_GATES:
+            with self.subTest(entry=f"{rel}:{name}"):
+                body = statements(function_node(parse(rel), name))
+                first = ast.unparse(body[0])
+                self.assertTrue(first.startswith("capabilities.require_net(") and ("'blogger_draft'" in first or "USE_DRAFT" in first), first[:80])
+                self.assertFalse(any("require_external_write" in ast.unparse(node) for node in body), "초안 저장은 전역 관문을 부르지 않는다")
 
     def test_every_pubpr_entry_point_passes_the_narrow_gate_as_its_second_statement(self):
         """PUBPR 이 더한 진입점은 첫 문장이 옛 관문, 둘째 문장이 `require_net("pages_branch", …)` 다(`run_pages_publish` 만 확인(`require_confirmation`) 다음인 셋째 문장). 그래서 `EXTERNAL_WRITE` 만 켠 채로는 아무것도 하지 않는다."""
@@ -600,7 +611,7 @@ class DoctorAndConnectTest(unittest.TestCase):
     def test_doctor_says_the_external_write_is_off_and_skips_git(self):
         code, out, err = self.run_main("doctor")
         self.assertEqual((code, err), (0, ""), out)
-        self.assertIn("[정상] 외부 게시 — 이 시험 버전에서는 꺼져 있어요", out)
+        self.assertIn("[정상] 외부 게시 — 꺼져 있어요", out)
         self.assertIn("[건너뜀] git — 이 시험 버전은 git 을 쓰지 않아요", out)
         self.assertIn("올리기 권한 — 점검하지 않았습니다", out)
         self.assertNotIn("doctor --online", out, "이 빌드는 글을 올리지 않으므로 거절되는 `doctor --online` 을 권하지 않는다(PCSEC1V D7)")

@@ -637,7 +637,7 @@ def refuse_legacy(spec, registry=PURPOSES):
 
 
 BLOGGER_PURPOSE = "blogger"
-BLOGGER_INPUT_OFF = "이 시험 버전에서는 Blogger 로그인 정보를 받지 않습니다 — Blogger 초안 기능을 만들 때 따로 검증한 뒤에 열립니다(저장된 항목은 `keys remove` 로 지웁니다)"      # 오류 문구 칸(160자)에 다 들어가게 짧게
+BLOGGER_INPUT_OFF = "Blogger 연결이 꺼져 있어 로그인 정보를 받지 않습니다 — 앱 설정의 Blogger 연결에서 운영자가 확인 후 켜면 받을 수 있습니다(저장된 항목은 `keys remove` 로 지웁니다)"      # 오류 문구 칸(160자)에 다 들어가게 짧게
 
 
 BLOGGER_SLOT_NAMES = ("영문", "한글")                       # Blogger 항목의 이름 — 슬롯(`blogger_en`·`blogger_ko`)을 찾는 결정적인 길(겹치면 `KEY_DUPLICATE`)
@@ -660,8 +660,8 @@ def is_implemented(spec):
 
 
 def accepts_input(spec):
-    """이 빌드에서 그 용도에 새 키 입력을 받는가 — 키를 받는 용도(`takes_keys`)이고, Blogger 는 입력이 열려 있을 때(`capabilities.BLOGGER_OAUTH_INPUT`, 이 빌드는 False — 호출 코드가 없다)만이다.
-    저장 구조(자격 증명 관리자·`connections.json`)와 이미 저장된 항목의 읽기·지우기는 그대로이고 **새 입력만** 막는다(PCSEC1 — 운영자 결정 2026-11-11)."""
+    """그 용도에 새 키 입력을 받는가 — 키를 받는 용도(`takes_keys`)이고, Blogger 는 입력이 열려 있을 때(소스 상수 또는 앱 토글 D-1176)만이다.
+    저장 구조(자격 증명 관리자·`connections.json`)와 이미 저장된 항목의 읽기·지우기는 그대로이고, 꺼져 있을 때는 **새 입력만** 막는다."""
     if not spec.takes_keys:
         return False
     return spec.key != BLOGGER_PURPOSE or capabilities.blogger_oauth_input_enabled()

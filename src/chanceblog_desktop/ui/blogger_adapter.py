@@ -1,9 +1,10 @@
 """설정의 Blogger 연결 구역과 글 상세의 'Blogger 초안' 카드(UI1C-BLOGGER, 결정 D-935에서 D-940)의 실제 공급자 — 서비스를 화면이 아는 모양(`ui/core/blogger.py`)으로 맞추는 얇은 어댑터다.
-**화면 층이 Blogger 서비스를 부르는 곳은 이 파일 한 곳뿐**이고(글 흐름 어댑터 `posts_adapter.py` 는 한 줄도 바꾸지 않았다 — 그 파일의 규칙이 접속·스위치·`capabilities` 를 가져오지 않는다고 못박는다) 부르는 서비스 함수는 정확히 열하나다:
+**화면 층이 Blogger 서비스를 부르는 곳은 이 파일 한 곳뿐**이고(글 흐름 어댑터 `posts_adapter.py` 는 한 줄도 바꾸지 않았다 — 그 파일의 규칙이 접속·스위치·`capabilities` 를 가져오지 않는다고 못박는다) 부르는 서비스 함수는 정확히 열둘이다:
   · 읽기 셋 — `projects.show_project`(읽기 전용 컨텍스트)·`blogger_review.read_review`(저장된 요약 — 접속·쓰기 없음)·`blogger_flow.status`(보관소의 칸 이름만 본다 — 값을 꺼내지 않고 접속하지 않는다)
   · 읽기 하나 더 — `blogger_blogs.list_blogs`(내 블로그 가져오기, INPUTS-2 B: 로그인한 계정의 블로그 이름·번호·공개 주소 호스트를 구글에 한 번 물어 목록으로 — 읽기 전용이고 스위치가 꺼졌거나 로그인 전이면 서비스 관문이 접속 없이 멈춘다)
   · 쓰기 여섯 — `blogger_flow.login`·`check`·`disconnect`·`save_draft` 와 `blogger_review.request_review`·`grant_approval`·`revoke_approval`(셋 모두 글 저장소 한 곳에만 쓰고 접속하지 않는다).
-(`preview_blogger` 는 부르지 않는다 — 검토 결과가 같은 요약을 돌려준다, DQ-25.) 읽기 넷과 쓰기 일곱을 합쳐 정확히 열하나다 — 시험이 소스를 훑어 이 목록과 같음을 못박는다.
+  · 쓰기 하나 더 — `blogger_switch.set_switch`(앱 토글 D-1176 — 확인창을 거친 켜기·끄기 값 하나를 데이터 폴더 파일에 쓰고 접속하지 않는다).
+(`preview_blogger` 는 부르지 않는다 — 검토 결과가 같은 요약을 돌려준다, DQ-25.) 읽기 넷과 쓰기 여덟을 합쳐 정확히 열둘이다 — 시험이 소스를 훑어 이 목록과 같음을 못박는다.
 서비스 모듈은 **함수 안에서만** 가져온다(`_flow`·`_review`·`_project` 한 곳씩) — `blogger_flow` 가 맨 위에서 `net.loopback`(→ `socket`)을 가져오므로 앱을 시작할 때 접속 부품이 불리지 않게 한다. 이 모듈은 스위치(`capabilities`)도 비밀(`keystore`·`connections`·`SecretFields`)도 가져오지 않는다 —
 스위치는 서비스 관문이 읽고(어댑터는 오류 코드만 본다), 키는 서비스가 스스로 `ctx.get_keystore()` 로 쓴다.
 **비밀을 받지 않는다**: 클라이언트 ID·시크릿은 기존 키 등록 대화상자가 맡는다. 이 모듈의 값 어디에도 로그인 값·클라이언트 값이 없다.
@@ -116,6 +117,11 @@ def _host_or_none(value):
     except AddressError:
         return None
     return parsed.host if parsed.host == value and parsed.notices == ("scheme_added",) else None
+
+
+def _switch(ctx, on):
+    from ..service import blogger_switch                                               # 늦게 가져온다 — 다른 서비스 모듈과 같은 모양(한 모듈에 한 곳)
+    return blogger_switch.set_switch(ctx, on, confirmed=True)
 
 
 def _blogs(ctx, slot):
@@ -290,6 +296,17 @@ class ServiceBloggerProvider(BloggerProvider):
         except AppError as error:
             raise failure_of(error, action="revoke") from None
         return BloggerOutcome("revoked", request.slot, post=self._read_post(ctx, request.project_id))
+
+    def set_switch(self, request, progress, cancelled):
+        """앱 토글(D-1176) — 확인(`confirmed`)이 없으면 서비스를 부르지 않는다. 켜는 것만으로는 접속하지 않고 아무것도 보내지 않는다."""
+        if request.confirmed is not True or type(request.on) is not bool:
+            raise _unconfirmed()
+        ctx = self._context("switch")
+        try:
+            on = _switch(ctx, request.on)
+        except AppError as error:
+            raise failure_of(error, action="switch") from None
+        return BloggerOutcome("switched", "", flags=(("on",) if on else ()))
 
     def save_draft(self, request, progress, cancelled):
         """초안 저장 — 확인(`confirmed`)이 없거나 저장 직전에 다시 읽은 슬롯 상태가 '연결됨' 이 아니면 서비스를 부르지 않는다(DQ-13 — 24시간 규칙의 둘째 방어). 라벨은 검토 때 저장된 것을 그대로 넘기고

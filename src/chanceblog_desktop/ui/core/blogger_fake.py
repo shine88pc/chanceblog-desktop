@@ -38,6 +38,7 @@ class FakeBloggerProvider(BloggerProvider):
         self.counter = 0
         self.blogs = {key: SAMPLE_BLOGS for key in SLOTS}    # 슬롯 → ((번호, 이름), …) — '내 블로그 가져오기' 가 돌려줄 목록(시험이 바꾼다)
         self.blogs_more = False                              # 참이면 목록 끝에 '더 있음' 표시가 붙는다
+        self.switch_on = False                               # 앱 토글(D-1176) 예시 값 — 실제 스위치와 무관하다
 
     # ---- 시험용 도우미 ----
     def add_post(self, title="예시 글", *, images=0, hangul=100, health="general", spots=(), revision=1, project_id=None):
@@ -138,6 +139,14 @@ class FakeBloggerProvider(BloggerProvider):
             raise _failure("bg_fail_offline", "NETWORK_OFFLINE", "retry")
         row.update(logged_in=False, connected=False)
         return BloggerOutcome("disconnected", request.slot, state=self._state(request.slot))
+
+    def set_switch(self, request, progress, cancelled):
+        """예시 화면의 토글 — 메모리 값만 바꾸고 실제 스위치는 건드리지 않는다(화면 단추는 예시에서 꺼져 있어 보통 불리지 않는다)."""
+        self._record("set_switch", request.on, request.confirmed)
+        if request.confirmed is not True or type(request.on) is not bool:
+            raise _failure("bg_fail_unconfirmed", "CONFIRMATION_REQUIRED", "internal")
+        self.switch_on = request.on
+        return BloggerOutcome("switched", "", flags=(("on",) if request.on else ()))
 
     # ---- 글 쓰기 ----
     def _row(self, project_id, slot):

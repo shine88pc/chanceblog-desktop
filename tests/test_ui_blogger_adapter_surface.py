@@ -1,5 +1,5 @@
 """Blogger 어댑터(`ui/blogger_adapter.py`)가 서비스와 맺는 모든 연결이 허용 목록과 **정확히 같음**을 못박는 소스 규칙 시험(UI1C-BLOGGER B2, 결정 D-935, 설계서 3-3-1·6-2·UT-21·UT-22) — PySide6·서비스 실행 없이 돈다.
-B3 의 검사 도우미(`ui_adapter_surface_support`)에 이 어댑터의 허용 목록을 준다: 서비스 함수 **정확히 열하나**(읽기 넷·쓰기 일곱 — 읽기 넷째는 INPUTS-2 B 의 `blogger_blogs.list_blogs`) · 서비스 모듈은 함수 안에서만 가져옴 · 컨텍스트 사슬은 `ctx.reading_only` 하나 ·
+B3 의 검사 도우미(`ui_adapter_surface_support`)에 이 어댑터의 허용 목록을 준다: 서비스 함수 **정확히 열둘**(읽기 넷·쓰기 여덟 — 읽기 넷째는 INPUTS-2 B 의 `blogger_blogs.list_blogs`, 쓰기 여덟째는 앱 토글 D-1176 의 `blogger_switch.set_switch`) · 서비스 모듈은 함수 안에서만 가져옴 · 컨텍스트 사슬은 `ctx.reading_only` 하나 ·
 `capabilities`·`external`·`gitrepo`·`keystore`·`connections`·`SecretFields`·`naver_flow`·`pages_flow` 를 가져오지 않음 · 대표 사진(`hero`)을 주지 않음 · 비밀을 받지 않음. 우회 모양은 모두 걸린다.
 """
 import ast
@@ -17,12 +17,12 @@ import ui_adapter_surface_support as support  # noqa: E402
 UI_DIR = ROOT / "src" / "chanceblog_desktop" / "ui"
 SOURCE = (UI_DIR / "blogger_adapter.py").read_text(encoding="utf-8")
 SERVICE = "chanceblog_desktop.service."
-IMPORTS = {"make_context": SERVICE + "context.make_context", "blogger_flow": SERVICE + "blogger_flow", "blogger_review": SERVICE + "blogger_review", "projects": SERVICE + "projects", "blogger_blogs": SERVICE + "blogger_blogs"}
+IMPORTS = {"make_context": SERVICE + "context.make_context", "blogger_flow": SERVICE + "blogger_flow", "blogger_review": SERVICE + "blogger_review", "projects": SERVICE + "projects", "blogger_blogs": SERVICE + "blogger_blogs", "blogger_switch": SERVICE + "blogger_switch"}
 USES = {"blogger_flow.status", "blogger_flow.login", "blogger_flow.check", "blogger_flow.disconnect", "blogger_flow.save_draft",
         "blogger_review.read_review", "blogger_review.request_review", "blogger_review.grant_approval", "blogger_review.revoke_approval", "projects.show_project",
-        "blogger_blogs.list_blogs"}                                                                  # 내 블로그 가져오기(INPUTS-2 B, D-1129) — 읽기 전용 접속 하나(서비스 관문이 스위치를 읽는다)
+        "blogger_blogs.list_blogs", "blogger_switch.set_switch"}                                                                  # 내 블로그 가져오기(INPUTS-2 B, D-1129) — 읽기 전용 접속 하나(서비스 관문이 스위치를 읽는다)
 CTX_USES = {"ctx.reading_only"}
-MODULES = ("blogger_flow", "blogger_review", "projects", "blogger_blogs")
+MODULES = ("blogger_flow", "blogger_review", "projects", "blogger_blogs", "blogger_switch")
 LATE = tuple(SERVICE + name for name in MODULES)
 RULES = dict(service_imports=IMPORTS, service_uses=USES, ctx_uses=CTX_USES, module_names=MODULES, late_targets=LATE)
 FORBIDDEN_IMPORT_PARTS = {"capabilities", "external", "gitrepo", "keystore", "connections", "SecretFields", "naver_flow", "pages_flow", "pages_connect", "backend", "wiring", "net", "publish", "update", "socket", "subprocess", "webbrowser",
@@ -72,17 +72,18 @@ class BloggerAdapterShapeTest(unittest.TestCase):
         self.assertEqual(support.service_problems(SOURCE, **RULES), [])
 
     def test_the_allow_list_is_exactly_ten_service_functions(self):
-        self.assertEqual(len(USES - {"blogger_blogs.list_blogs"}), 10)                                  # 이름은 그대로 — UI1C-BLOGGER 가 정한 열 가지는 지금도 정확히 열이다(INPUTS-2 B 가 읽기 하나를 더했다 — 바로 아래 '열하나' 시험)
+        self.assertEqual(len(USES - {"blogger_blogs.list_blogs", "blogger_switch.set_switch"}), 10)                                  # 이름은 그대로 — UI1C-BLOGGER 가 정한 열 가지는 지금도 정확히 열이다(INPUTS-2 B 가 읽기 하나를 더했다 — 바로 아래 '열하나' 시험)
         self.assertEqual({item.split(".")[0] for item in USES}, set(MODULES))
 
-    def test_the_allow_list_is_exactly_eleven_service_functions(self):
-        self.assertEqual(len(USES), 11)                                                                  # 열 가지 + 내 블로그 가져오기의 `blogger_blogs.list_blogs`(INPUTS-2 B, 결정 D-1129)
+    def test_the_allow_list_is_exactly_twelve_service_functions(self):
+        self.assertEqual(len(USES), 12)                                                                  # 열 가지 + 내 블로그 가져오기(INPUTS-2 B, D-1129) + 앱 토글 `blogger_switch.set_switch`(D-1176)
         self.assertIn("blogger_blogs.list_blogs", USES)
+        self.assertIn("blogger_switch.set_switch", USES)
 
     def test_every_service_module_is_imported_inside_a_function_only(self):
         self.assertEqual(support.top_level_service_imports(SOURCE, LATE), [])
         names = [node.name for node in ast.walk(ast.parse(SOURCE)) if isinstance(node, ast.FunctionDef)]
-        for helper in ("_flow", "_review", "_project", "_blogs"):
+        for helper in ("_flow", "_review", "_project", "_blogs", "_switch"):
             self.assertIn(helper, names)
 
     def test_the_adapter_never_imports_the_switch_reader_the_secret_store_or_a_connection_part(self):
@@ -115,7 +116,7 @@ class BloggerAdapterShapeTest(unittest.TestCase):
         tree = ast.parse(SOURCE)
         cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "ServiceBloggerProvider")
         public = [item for item in cls.body if isinstance(item, ast.FunctionDef) and not item.name.startswith("_")]
-        self.assertEqual([item.name for item in public], ["load_state", "load_post_state", "login", "check_blog", "list_blogs", "disconnect", "review", "approve", "revoke", "save_draft"])
+        self.assertEqual([item.name for item in public], ["load_state", "load_post_state", "login", "check_blog", "list_blogs", "disconnect", "review", "approve", "revoke", "set_switch", "save_draft"])
         for item in public:
             self.assertEqual([arg.arg for arg in item.args.args][-2:], ["progress", "cancelled"], item.name)
 

@@ -17,7 +17,7 @@ from ...content import status as st
 from . import blogger_rules as br
 from . import open_state
 from . import post_rules as rules
-from .blogger import (LOGIN_SECONDS, SLOT_NAMES, SLOTS, STATE_CONNECTED, ApproveRequest, CheckRequest, DisconnectRequest, LoginRequest, ReviewRequest, RevokeRequest, SaveRequest)
+from .blogger import (LOGIN_SECONDS, SLOT_NAMES, SLOTS, STATE_CONNECTED, ApproveRequest, CheckRequest, DisconnectRequest, LoginRequest, ReviewRequest, RevokeRequest, SaveRequest, SwitchRequest)
 from .jobs import JobFailure
 from .posts_view import HEALTH_BADGE, HEALTH_TEXT, WRITE_KEY
 from .save_gate import blocked_while_restoring
@@ -68,6 +68,7 @@ class BloggerController:
         self.check_asked = None                              # 확인창을 보인 (슬롯, 블로그 번호)
         self.disconnect_asked = None                         # ("first" 또는 "local", 슬롯) — 확인창을 보였다
         self.disconnect_failed = None                        # 구글 취소가 안 되어 두 단추를 보이는 슬롯
+        self.switch_asked = None                             # 앱 토글(D-1176) 확인창을 보인 값(켜기 True·끄기 False) — 표식이 없으면 시작하지 않는다
         # 글 상세의 카드
         self.post = None
         self.post_state = "none"
@@ -275,6 +276,43 @@ class BloggerController:
         request = DisconnectRequest(slot, bool(local), bool(local), True)
         return self._start("disconnect", {"slot": slot, "local": bool(local)}, lambda progress, cancelled: self.provider.disconnect(request, progress, cancelled), callbacks)
 
+    # ---- 앱 토글(D-1176) ----
+    def switch_state(self):
+        """토글 단추를 켤 수 있나 → (가능한가, 이유 열쇠, 켜려는 값). 예시 화면과 소스 상수로 이미 켜진 빌드에서는 단추를 켜지 않는다(앱 값으로 끌 수 없는 것을 끌 수 있다고 말하지 않는다)."""
+        opens = self.opens()
+        if getattr(self.provider, "sample", False):
+            return False, "bg_switch_why_sample", not opens.blogger_app
+        if opens.blogger_login and not opens.blogger_app:
+            return False, "bg_switch_why_built", True
+        if self.busy or self.restoring():
+            return False, "bg_why_busy" if self.busy else "bg_why_restoring", not opens.blogger_app
+        return True, "", not opens.blogger_app
+
+    def switch_dialog(self):
+        """토글 확인창의 글 — 켤 수 있을 때만 있고(아니면 None), 이 창을 **보였다는 표식**을 남긴다. 켜기 확인창은 초안까지만·공개와 자동 발행은 켜지지 않음을 말한다."""
+        ok, _why, on = self.switch_state()
+        if not ok:
+            return None
+        self.switch_asked = on
+        if on:
+            return {"title": T["bg_switch_on_title"], "body": T["bg_switch_on_body"], "ok": T["bg_switch_on_ok"], "cancel": T["bg_switch_cancel"]}
+        return {"title": T["bg_switch_off_title"], "body": T["bg_switch_off_body"], "ok": T["bg_switch_off_ok"], "cancel": T["bg_switch_cancel"]}
+
+    def discard_switch(self):
+        self.switch_asked = None
+
+    @blocked_while_restoring
+    def start_switch(self, **callbacks):
+        """확인창의 `켜기`·`끄기` — 확인창을 보인 값과 지금 값이 같을 때만 시작한다. 켜진 뒤에는 연결 상태를 다시 읽을 수 있게 표시를 거둔다."""
+        ok, _why, on = self.switch_state()
+        if self.switch_asked is None or self.switch_asked is not on:
+            return "unconfirmed", None
+        self.switch_asked = None
+        if not ok:
+            return "busy", None
+        request = SwitchRequest(on, True)
+        return self._start("switch", {"on": on}, lambda progress, cancelled: self.provider.set_switch(request, progress, cancelled), callbacks)
+
     # ---- 글 상세의 카드(읽기) ----
     def needs_post(self, project_id, revision):
         """화면이 이 글의 Blogger 모습을 읽어야 하나 — 로그인 스위치가 열려 있고 같은 글·판을 아직 읽으려 하지 않았을 때만(읽은 결과가 판과 달라도 되풀이하지 않는다)."""
@@ -471,7 +509,14 @@ class BloggerController:
         self.epoch += 1
         kind, flags = outcome.kind, tuple(outcome.flags)
         actions = {}
-        if kind == "logged_in":
+        if kind == "switched":
+            on = bool(work.get("on"))
+            self.notice = ("ok", T["bg_switch_on_done"] if on else T["bg_switch_off_done"])
+            self.requested = False                                                  # 켜졌으면 연결 상태를 처음부터 다시 읽고, 꺼졌으면 읽지 않는다
+            self.data, self.state = (None, "loading") if on else (None, "off")
+            actions["reload_state"] = on
+            actions["reload_connections"] = True                                    # 키 입력 칸·카드 설명도 함께 바뀌므로 설정 연결 정보를 다시 읽는다
+        elif kind == "logged_in":
             self._merge_state(outcome.state)
             self.disconnect_failed = None
             self.notice = ("ok", T["bg_login_done"] + ((" " + T["bg_login_notes"]) if "notes" in flags else ""))
@@ -519,12 +564,12 @@ class BloggerController:
         kind = getattr(failure, "kind", "internal")
         text = _failure_text(failure) if failure is not None else T["bg_fail_other"]
         actions = {}
-        if work["kind"] in ("login", "check", "disconnect"):
+        if work["kind"] in ("login", "check", "disconnect", "switch"):
             self.notice = ("error", text)
             self.check_info = None if work.get("step") != 2 else self.check_info
             if work["kind"] == "disconnect" and not work.get("local") and kind not in ("internal", "off", "state"):
                 self.disconnect_failed = work.get("slot")
-            actions["reload_state"] = True
+            actions["reload_state"] = work["kind"] != "switch"
             return actions
         if getattr(failure, "blocking", False):
             self.blocking = failure
@@ -538,9 +583,9 @@ class BloggerController:
         work, self.pending = self.pending or {"kind": ""}, None
         self.epoch += 1
         self.login_cancel = False
-        if work["kind"] in ("login", "check", "disconnect"):
+        if work["kind"] in ("login", "check", "disconnect", "switch"):
             self.notice = ("info", T["bg_login_cancel_sent"] if work["kind"] == "login" else T["bg_fail_other"])
-            return {"reload_state": True}
+            return {"reload_state": work["kind"] != "switch"}
         self.post_notice = ("info", T["bg_fail_other"])
         return {"reload_post": True}
 
@@ -590,12 +635,21 @@ class BloggerController:
             "working": working,
         }
 
+    def _switch_vm(self):
+        """앱 토글(D-1176) 단추 하나의 뷰모델 — 지금 값과 반대 동작을 보인다(꺼짐이면 `Blogger 연결 켜기`, 켜짐이면 `끄기`)."""
+        ok, why, on = self.switch_state()
+        text = T["bg_switch_on"] if on else T["bg_switch_off"]
+        a11y = T["bg_switch_on_a11y"] if on else T["bg_switch_off_a11y"]
+        return {"on": bool(self.opens().blogger_app), "state_text": T["bg_switch_on_state"] if self.opens().blogger_app else T["bg_off_login"],
+                "button": self._button_vm(text, a11y, ok, why, primary=on)}
+
     def connection_view(self):
-        """설정의 Blogger 연결 구역 뷰모델 — 로그인 스위치가 닫혀 있으면 단추 없이 꺼짐 한 줄만(입력 스위치도 닫혀 있으면 구역이 없다 — 지금과 같다, DQ-5)."""
+        """설정의 Blogger 연결 구역 뷰모델 — 구역은 늘 보이고 맨 위에 앱 토글(D-1176) 단추가 있다. 꺼져 있으면 로그인 단추 없이 꺼짐 안내와 켜기 단추만 보인다."""
         opens = self.opens()
-        base = {"title": T["bg_sec_title"], "desc": T["bg_sec_desc"], "a11y": T["bg_sec_a11y"], "pair_note": T["bg_pair_note"], "disc_note": T["bg_disc_note"], "busy": self.busy}
+        base = {"title": T["bg_sec_title"], "desc": T["bg_sec_desc"], "a11y": T["bg_sec_a11y"], "pair_note": T["bg_pair_note"], "disc_note": T["bg_disc_note"], "busy": self.busy, "switch": self._switch_vm()}
         if not opens.blogger_login:
-            return {**base, "visible": bool(opens.blogger_input), "off": T["bg_off_login"], "state": "off", "slots": [], "notice": None}
+            return {**base, "visible": True, "off": T["bg_off_login"], "state": "off", "slots": [],
+                    "notice": {"level": self.notice[0], "text": self.notice[1]} if self.notice else None}
         failure = getattr(self.failure, "user_message", "") if self.failure is not None else ""
         return {**base, "visible": True, "off": "", "state": self.state, "notice": {"level": self.notice[0], "text": self.notice[1]} if self.notice else None,
                 "loading": {"text": T["bg_loading"], "a11y": T["bg_loading_a11y"]}, "error": {"text": failure or T["bg_load_failed"]},

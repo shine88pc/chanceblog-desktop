@@ -107,7 +107,8 @@ def _check_external_write():
     if capabilities.external_write_enabled():
         branch = "가지 올리기: 켜져 있어요(main 에는 올리지 않아요)" if capabilities.pages_branch_push_enabled() else "가지 올리기: 꺼져 있어요"
         return check("외부 게시", "warn", "", f"켜져 있습니다 — 개발·시험용 빌드입니다(소스 상수를 바꿨습니다). {branch}. 개인 PC 제한 시험 버전에서는 꺼져 있어야 합니다.")
-    return check("외부 게시", "ok", "", "이 시험 버전에서는 꺼져 있어요 — GitHub 에 올리기·Blogger·네이버로 보내는 기능이 없습니다(글은 이 PC 에서 쓰고 검토한 뒤 복사해 직접 올립니다). 가지 올리기: 꺼져 있어요.")
+    blogger = "Blogger 초안 저장은 앱 설정에서 켜져 있어요(공개는 하지 않아요)" if capabilities.blogger_app_enabled() else "Blogger 로 보내는 기능도 꺼져 있어요"
+    return check("외부 게시", "ok", "", f"꺼져 있어요 — GitHub 에 올리기·네이버로 보내는 기능이 없습니다(글은 이 PC 에서 쓰고 검토한 뒤 복사해 직접 올립니다). {blogger}. 가지 올리기: 꺼져 있어요.")
 
 
 def _check_net():
@@ -115,7 +116,8 @@ def _check_net():
     opened = capabilities.open_switch_names()
     count = net_usage.SESSION.count()
     if opened:
-        return check("인터넷 접속", "warn", "", f"열려 있는 스위치가 있어요: {', '.join(opened)} — 개발·시험용 빌드입니다(소스 상수를 바꿨습니다). 접속은 사용자가 누를 때만 일어나고, 이번 실행의 접속 기록은 {count}건입니다.")
+        why = "앱 설정에서 켠 Blogger 연결입니다(D-1176)" if capabilities.blogger_app_enabled() and set(opened) <= set(capabilities.blogger_app_switch_names()) else "개발·시험용 빌드입니다(소스 상수를 바꿨습니다)"
+        return check("인터넷 접속", "warn", "", f"열려 있는 스위치가 있어요: {', '.join(opened)} — {why}. 접속은 사용자가 누를 때만 일어나고, 이번 실행의 접속 기록은 {count}건입니다.")
     return check("인터넷 접속", "ok", "", f"열려 있는 스위치가 없어요 — 앱은 사용자가 누를 때만 접속하고 이 시험 버전에서는 접속이 모두 꺼져 있습니다. 이번 실행의 접속 기록은 {count}건입니다.")
 
 
@@ -125,8 +127,9 @@ def _check_blogger(ctx):
     opened = [label for label, on in (("입력 칸", capabilities.blogger_oauth_input_enabled()), ("로그인·읽기", capabilities.net_blogger_oauth_enabled()), ("초안 저장", capabilities.net_blogger_draft_enabled())) if on]
     count = len(connections.load(ctx).of_purpose(connections.BLOGGER_PURPOSE)) if ctx.workspace.connections_path.exists() else 0
     if opened:
-        return check("Blogger", "warn", "", f"열려 있는 것이 있어요: {', '.join(opened)} — 개발·시험용 빌드입니다(소스 상수를 바꿨습니다). 연결 항목은 {count}개입니다. 초안만 저장하고 공개는 하지 않습니다.")
-    return check("Blogger", "ok", "", f"이 시험 버전에서는 닫혀 있어요 — 로그인·초안 저장이 모두 꺼져 있고 Blogger 로는 아무것도 보내지 않습니다. 저장해 둔 연결 항목은 {count}개입니다.")
+        why = "앱 설정에서 켜져 있어요(D-1176)" if capabilities.blogger_app_enabled() else "개발·시험용 빌드입니다(소스 상수를 바꿨습니다)"
+        return check("Blogger", "warn", "", f"열려 있는 것이 있어요: {', '.join(opened)} — {why}. 연결 항목은 {count}개입니다. 초안만 저장하고 공개는 하지 않습니다.")
+    return check("Blogger", "ok", "", f"닫혀 있어요 — 로그인·초안 저장이 모두 꺼져 있고 Blogger 로는 아무것도 보내지 않습니다. 설정의 Blogger 연결에서 운영자가 확인할 때만 켤 수 있어요. 저장해 둔 연결 항목은 {count}개입니다.")
 
 
 def _check_git(ctx):
