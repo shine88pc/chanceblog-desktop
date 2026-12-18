@@ -158,6 +158,7 @@ PySide6 가 없는 PC 에서 `gui` 를 실행하면 설치 방법을 쉬운 한�
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 구조·Pages 연결·데이터 모델·오류 안내·선택 보조 AI·AI 없이 되는 기능 |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | 설계 결정 기록(날짜·근거·기본값) |
 | [`docs/PLATFORM_POLICY.md`](docs/PLATFORM_POLICY.md) | 플랫폼별로 하는 것·하지 않는 것 |
+| [`docs/TELEGRAM_NLP.md`](docs/TELEGRAM_NLP.md) | 텔레그램 자연어 처리 설계 — AI 의도 해석·확인 단추·네이버 반자동·단계별 구현(설계 문서, 코드 없음·스위치 꺼짐) |
 | [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | 오류 코드와 하실 일(규칙 기반) |
 | [`docs/RELEASE.md`](docs/RELEASE.md) | 설치 파일·자동 업데이트·릴리스 절차 |
 | [`docs/PACKAGE.md`](docs/PACKAGE.md) · [`docs/PERSONAL_PC_TEST.md`](docs/PERSONAL_PC_TEST.md) | 설치 파일·휴대용 압축 파일(Package) 만들기(개발자용)와 운영자가 개인 PC 에서 해 보는 시험지 |
