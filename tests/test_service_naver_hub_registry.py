@@ -33,8 +33,8 @@ from chanceblog_desktop.service import format as fmt  # noqa: E402
 from chanceblog_desktop.service import quota as q  # noqa: E402
 
 HUB, OLD = "naver_apihub", "naver_openapi"
-SIX = [HUB, "naver_searchad", "image_provider", "ai_assist", "blogger", "github_repo"]
-KEYED = [HUB, "naver_searchad", "image_provider", "ai_assist", "blogger"]                   # 키를 받는 현재 용도(`github_repo` 는 키를 받지 않는다)
+SIX = [HUB, "naver_searchad", "image_provider", "ai_assist", "blogger", "telegram", "github_repo"]   # 의도적 갱신(D-1174): 텔레그램 용도 추가(변수 이름 SIX 는 그대로)
+KEYED = [HUB, "naver_searchad", "image_provider", "ai_assist", "blogger", "telegram"]                   # 키를 받는 현재 용도(`github_repo` 는 키를 받지 않는다)
 STOP_TEXT = "NAVER API HUB의 새로운 데이터 조회를 사용할 수 없습니다. 저장된 정보와 기본 주제 선정 규칙으로 후보 생성을 계속합니다."
 HUB_LABEL = "NAVER API HUB 검색어 트렌드"
 OLD_LABEL = "옛 항목 — 네이버 오픈 API(검색·데이터랩)"
@@ -579,7 +579,7 @@ class LegacyTest(OldWorldBase):
         code, out, err, _ = self.run_keys("usage", OLD, json_mode=True)
         self.assertEqual(json.loads(out)["data"]["usage"], [])
 
-    def test_the_purposes_command_lists_the_six_current_purposes_and_no_legacy_one(self):
+    def test_the_purposes_command_lists_the_seven_current_purposes_and_no_legacy_one(self):
         """`keys purposes` 는 옛 항목이 있어도 현재 용도 여섯 개만 보인다 — 사람 글과 `--json` 모두."""
         self.old_world(1)
         code, out, err, _ = self.run_keys("purposes")
@@ -762,7 +762,7 @@ class CliHubTest(Base):
         for text in ("하루 100회", "이번 달 27,000회", "서비스 콘솔 월 한도 30,000회", "한도 단계(이번 달 시도 수 기준):", "70%(21,000회)를 넘으면", "80%(24,000회)를 넘으면", "90%(27,000회)를 넘으면",
                      "키를 1개만 둡니다", "어떤 오류에도 다른 키로 자동 전환하지 않음", "아직 실제 호출 코드가 없어"):
             self.assertIn(text, block)
-        self.assertEqual(out.rstrip().splitlines()[-1], "용도마다 키 항목은 3개까지입니다(예외: NAVER API HUB 검색어 트렌드 1개, 네이버 검색광고 API 1개, AI 보조(선택) 1개, Blogger 2개).")      # 의도적 갱신(AI-2a 고침 라운드 1, D-1111): 예외 목록을 용도 정의에서 만들어 실제 예외(AI 보조 1·검색광고 1·Blogger 2)가 더해졌다
+        self.assertEqual(out.rstrip().splitlines()[-1], "용도마다 키 항목은 3개까지입니다(예외: NAVER API HUB 검색어 트렌드 1개, 네이버 검색광고 API 1개, AI 보조(선택) 1개, Blogger 2개, 텔레그램 봇 1개).")      # 의도적 갱신(AI-2a 고침 라운드 1, D-1111): 예외 목록을 용도 정의에서 만들어 실제 예외(AI 보조 1·검색광고 1·Blogger 2)가 더해졌다
         for word in WORDS:
             self.assertNotIn(word, out)
 

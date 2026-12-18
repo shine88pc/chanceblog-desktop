@@ -102,9 +102,10 @@ OUTPUTS = (
     # 의도적 갱신(AI-2a 고침 라운드 1, D-1111 — 독립 검증 Q 참고-2): AI 보조의 한도 줄이 한 줄 안에서 '최근 1440분' 과 '최근 24시간' 을 섞어 같은 길이를 두 가지로 말하던 것을 '최근 24시간' 하나로 맞췄다(`format._window_name` — 하루(1,440분)의 배수인
     # 미끄럼 창만 시간으로 말하고 Unsplash 의 '최근 60분'·Blogger 의 '최근 1분' 같은 다른 용도의 구간 이름은 그대로). 일반 글은 그 한 줄(AI 보조 블록의 gemini 제공자 줄), `--json` 은 그 제공자의 `limits` 한 칸만 바뀌었다(같은 입력으로 앞 출력과 줄 단위로 견춰 확인).
     # 이전 값(위 고침 라운드 1 앞부분 뒤 값): 일반 글 0588c56a412ec743701bce29d03498a4557688f802ef0ff0074edff1d8094e0e, `--json` 1a146ad6a17843faf198f21e5a474de2891585c1a87c952a1e09e0c76a707ecd.
-    (["keys", "purposes"], 0, "a782e5e5c5839c3bbd3d147300c8a3256b5adbd74e96e587062871706fa66d80"),                 # 의도적 갱신(BLOGGER D-775): Blogger 용도 블록의 '쓰임' 한 줄만 바뀌었다(옛 값 1915f05f…) — 나머지 용도는 한 글자도 안 바뀐다
-    (["keys", "purposes", "--json"], 0, "196ee739ab904b0b5e00318c67c689c577a3b43ae5bb1794c2830415665a17ee"),         # 의도적 갱신(BLOGGER D-775): Blogger 블록의 summary·rotation(limited→never)·limits 셋만 바뀌었다(옛 값 c2f32633…)
-    (["keys", "list"], 0, "72d594c73fe59992b0e8bb7ea4af82f305ecd10032d02321481595ca62b0d168"),
+    # 의도적 갱신(텔레그램 1단계, D-1174): 텔레그램 봇 용도 블록이 더해져 아래 세 출력(`keys purposes`·`--json`·`keys list`)에 그 용도만 늘었다 — 다른 용도는 그대로다.
+    (["keys", "purposes"], 0, "b98f334a3210e9f7c80ccc127e1361332fea0414e8188832d3569748aefc4c7a"),                 # 의도적 갱신(BLOGGER D-775): Blogger 용도 블록의 '쓰임' 한 줄만 바뀌었다(옛 값 1915f05f…) — 나머지 용도는 한 글자도 안 바뀐다
+    (["keys", "purposes", "--json"], 0, "2c8dc57e4f67cbae77dce365dce03a387a1f6e58ac61036cf79e047d724b1cba"),         # 의도적 갱신(BLOGGER D-775): Blogger 블록의 summary·rotation(limited→never)·limits 셋만 바뀌었다(옛 값 c2f32633…)
+    (["keys", "list"], 0, "bcc63ec7733a18e21e4556e264168ca186e21a83fad8a3ad283d01b521e65939"),
     (["candidates", "list"], 0, "c64d2ea8fed0270ad2aad32467fa9bcfb614d55b6f904fbb67019f7d2f95071d"),
     (["candidates", "list", "--json"], 0, "1997486554adcbe7cfaf78337a3d7e9dd811522b1ddcd2408c34415301277abe"),
     (["list"], 0, "0a8ffc292ea20426858c6a447ba5eb1bb0e8de5a3bde5c3b7dfd530076f690aa"),

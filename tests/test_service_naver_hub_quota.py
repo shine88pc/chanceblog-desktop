@@ -474,7 +474,7 @@ class AttemptsAndSuccessesTest(HubCase):
         self.assertNotIn("ledger", view.to_dict())
         self.assertIsNone(view.ledger)
         self.assertEqual(set(view.rows[0].to_dict()), {"entry", "provider", "window", "used", "limit", "near_limit", "span"})
-        self.assertEqual([item.purpose for item in self.guard.usage()], ["naver_apihub", "naver_searchad", "image_provider", "ai_assist", "blogger"])      # 옛 용도는 사용량이 없어 건너뛴다
+        self.assertEqual([item.purpose for item in self.guard.usage()], ["naver_apihub", "naver_searchad", "image_provider", "ai_assist", "blogger", "telegram"])      # 옛 용도는 사용량이 없어 건너뛴다
 
     def test_the_old_denial_of_another_provider_keeps_its_own_wording(self):
         self.image()

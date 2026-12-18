@@ -21,6 +21,7 @@ Cookie·Session 사용·예약 게시·외부 초안 전송)을 **하지 않는�
 `NET_USES` 에 없고 `require_update_apply(작업)` 이 관문이다(꺼져 있으면 `UPDATE_DISABLED`). `NET_UPDATE_CHECK`(확인·내려받기)와 따로 켠다 — 확인만 켜고 설치는 꺼 두는 단계가 가능해야 한다.
 AI 보조 접속 스위치 하나(`NET_AI_ASSIST`, AI-2a, 운영자 확인 072 ①)도 같은 방식의 상수다 — 요청 내용(주제·키워드·소제목 이름·적어 둔 사실·시기 신호·세부 요청 글 — 글 문장은 넣지 않는다)을 Gemini 에 보내 보완 글을 받는 새 접속 용도 `ai_assist` 의 스위치이고 `NET_USES` 에 있어 `require_net` 이 관문이다.
 바깥 상태를 바꾸지 않는 읽기 비슷한 접속이라 `EXTERNAL_WRITE` 는 요구하지 않고 이 스위치 하나만 요구한다. 지금은 False 이고 켜는 것은 구현·독립 검증 뒤 새 번호로 따로 받는다.
+텔레그램 봇 접속 스위치 하나(`NET_TELEGRAM`, 결정 D-1174)도 같은 방식의 상수다 — 운영자 본인 봇으로 알림·승인 단추·규칙 명령을 주고받는 새 접속 용도 `telegram` 의 스위치이고 `NET_USES` 에 있어 `require_net` 이 관문이다. 발행·삭제 같은 바깥 쓰기는 하지 않고 허용 목록 chat id 에만 보내므로 `EXTERNAL_WRITE` 는 요구하지 않는다. 지금은 False 이고 켜는 것은 봇 토큰·허용 목록 등록 뒤 운영자 확인이다.
 """
 from __future__ import annotations
 
@@ -37,11 +38,12 @@ NET_BLOGGER_OAUTH = False         # Blogger 로그인·토큰 갱신·연결 해
 NET_BLOGGER_DRAFT = False         # Blogger 초안 저장(쓰기 한 가지) — EXTERNAL_WRITE·NET_BLOGGER_OAUTH 와 함께
 UPDATE_APPLY = False              # 내려받은 업데이트를 설치 도구에 넘겨 적용하는 일과 시작 때의 점검 표식 — 켜는 확인은 구현·독립 검증 뒤 새 번호로(UPDATE 갈래)
 NET_AI_ASSIST = False             # AI 보조(요청 내용을 Gemini 에 보내 보완 글 받기 — 글 문장은 보내지 않는다, 사용자가 단추를 누를 때만) 접속 — 함께 켜져 있어야 하는 것 없음. 켜는 확인은 구현·독립 검증 뒤 새 번호로(AI-2a, 확인 072 ①)
+NET_TELEGRAM = False              # 텔레그램 봇(알림·승인 단추·규칙 명령, 긴 폴링 — 결정 D-1174) 접속 — 함께 켜져 있어야 하는 것 없음(운영자 본인 봇·허용 목록 chat id 에만 보내고 발행은 하지 않는다). 켜는 것은 봇 토큰·허용 목록 등록 뒤 운영자 확인
 
 # 모든 스위치 상수 이름의 표(시험이 소스의 대문자 상수 대입·출하 표·문서 표와 같음을 확인한다 — 새 상수를 빼먹으면 빨개진다)
-SWITCH_NAMES = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY", "NET_AI_ASSIST")
+SWITCH_NAMES = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY", "NET_AI_ASSIST", "NET_TELEGRAM")
 # `require_net` 이 아는 용도 이름(이 밖의 이름은 거절한다)
-NET_USES = ("update_check", "pages_site", "pages_branch", "blogger_oauth", "blogger_read", "blogger_draft", "ai_assist")
+NET_USES = ("update_check", "pages_site", "pages_branch", "blogger_oauth", "blogger_read", "blogger_draft", "ai_assist", "telegram")
 
 
 def external_write_enabled():
@@ -106,6 +108,11 @@ def net_ai_assist_enabled():
     return NET_AI_ASSIST is True
 
 
+def net_telegram_enabled():
+    """텔레그램 봇 접속이 열려 있는가(소스 상수가 글자 그대로 True 일 때만)."""
+    return NET_TELEGRAM is True
+
+
 def require_update_apply(operation):
     """업데이트 설치 진입점의 첫 줄 — 꺼져 있으면 `UPDATE_DISABLED`(아무것도 하지 않는다: 하위 프로세스·파일 쓰기 전)."""
     if UPDATE_APPLY is not True:
@@ -133,6 +140,8 @@ def require_net(use, operation):
         needs_write, ready = True, NET_BLOGGER_OAUTH is True and NET_BLOGGER_DRAFT is True
     elif use == "ai_assist":
         needs_write, ready = False, NET_AI_ASSIST is True
+    elif use == "telegram":
+        needs_write, ready = False, NET_TELEGRAM is True
     else:
         raise AppError("NETWORK_DISABLED", {"작업": operation})
     if needs_write and EXTERNAL_WRITE is not True:
@@ -141,6 +150,6 @@ def require_net(use, operation):
         raise AppError("NETWORK_DISABLED", {"작업": operation})
 
 
-__all__ = ["BLOGGER_OAUTH_INPUT", "EXTERNAL_WRITE", "LOCAL_OCR", "NET_AI_ASSIST", "NET_BLOGGER_DRAFT", "NET_BLOGGER_OAUTH", "NET_PAGES_SITE", "NET_UPDATE_CHECK", "NET_USES", "PAGES_BRANCH_PUSH", "SWITCH_NAMES", "UPDATE_APPLY",
-           "blogger_oauth_input_enabled", "external_write_enabled", "local_ocr_enabled", "net_ai_assist_enabled", "net_blogger_draft_enabled", "net_blogger_oauth_enabled", "net_pages_site_enabled", "net_update_check_enabled",
+__all__ = ["BLOGGER_OAUTH_INPUT", "EXTERNAL_WRITE", "LOCAL_OCR", "NET_AI_ASSIST", "NET_BLOGGER_DRAFT", "NET_BLOGGER_OAUTH", "NET_PAGES_SITE", "NET_TELEGRAM", "NET_UPDATE_CHECK", "NET_USES", "PAGES_BRANCH_PUSH", "SWITCH_NAMES", "UPDATE_APPLY",
+           "blogger_oauth_input_enabled", "external_write_enabled", "local_ocr_enabled", "net_ai_assist_enabled", "net_blogger_draft_enabled", "net_blogger_oauth_enabled", "net_pages_site_enabled", "net_telegram_enabled", "net_update_check_enabled",
            "open_switch_names", "pages_branch_push_enabled", "require_external_write", "require_local_ocr", "require_net", "require_update_apply", "update_apply_enabled"]

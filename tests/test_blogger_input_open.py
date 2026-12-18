@@ -165,7 +165,7 @@ class OpenShapeCliTest(unittest.TestCase):
         self.assertIn("영문 또는 한글", blogger["note"])
         self.assertEqual([item["rotation"] for item in blogger["providers"]], ["never"])
         code, out, err = self.run_cli("keys", "purposes")
-        block = out.split("[blogger]", 1)[1].split("[github_repo]", 1)[0]
+        block = out.split("[blogger]", 1)[1].split("[telegram]", 1)[0]
         self.assertIn("받는 칸:", block)
         self.assertNotIn("갱신용 인증 값", block)
         self.assertIn("하루 30회", block)
