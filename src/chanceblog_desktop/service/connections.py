@@ -246,7 +246,7 @@ def _purposes():
                 (Provider("telegram", "Telegram", ROTATION_NEVER, (("default", ()),), "default",
                           "봇은 하나만 둡니다. 토큰은 자격 증명 관리자에만 있고, 허용 목록에 오른 1:1 채팅에만 보냅니다",
                           max_entries=1),),
-                note="텔레그램 BotFather에서 만든 본인 봇의 토큰을 넣어요. 토큰을 다른 곳(클라우드 자동 발행 등)과 같은 값으로 쓰지 않아요.", max_entries=1),
+                note="텔레그램 BotFather에서 만든 본인 봇의 토큰을 넣어요. 토큰을 다른 곳(클라우드 자동 발행 등)과 같은 값으로 쓰지 않아요."),
         Purpose("github_repo", "GitHub 저장소", "글을 올릴 때 쓰는 저장소 권한입니다.", (), (Provider("", "GitHub", ROTATION_NEVER, (("default", ()),), "default"),), takes_keys=False,
                 note="이 앱은 키를 받지 않습니다 — 컴퓨터의 Git 로그인(Git 자격 증명 관리자)을 씁니다. 이 앱은 main 에 올리지 않고 새 가지에만 올려요. 로그인은 Git 을 쓰는 프로그램(Git Bash·GitHub Desktop 등)에서 이 저장소에 한 번 마쳐 두세요."),
         Purpose("naver_openapi", "옛 항목 — 네이버 오픈 API(검색·데이터랩)", "예전 버전이 만든 용도입니다. 이 용도의 항목은 읽기만 하고(새 항목은 더하지 못합니다) 키는 지우지 않았습니다. "
