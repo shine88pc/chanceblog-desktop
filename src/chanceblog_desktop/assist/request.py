@@ -5,7 +5,7 @@
 
 재료 — `MaterialKind`(허용 목록). **글 문단 원문 종류는 없다**(D-1102 ③ — 소제목 **이름**과 숫자만 들어간다). 부르는 쪽은 종류가 정해진 값 객체를 건넨다(`PostInfo`·`Structure`·`Taboo`·`UserFacts`·
 `Improvements`·`BlockedKinds`·`TimingSignals`·`UserAsk`). 역할·고정 지침 일곱·출력 형식은 코드가 넣고 사용자가 바꿀 수 없다. 이 밖의 종류·같은 종류 둘·빠진 필수 재료(`PostInfo`)는 거절한다(P6).
-문체 숫자는 D-1102 ⑥ 에 따라 지금은 재료가 아니다(저장과 초안 적용이 생긴 뒤 새 결정으로 더한다).
+문체 숫자(말투 프로필)는 결정 D-1173 으로 재료가 됐다 — `ToneGuide` 는 숫자 프로필(`content/tone_profile.ToneProfile`)만 받고 지시문 줄은 그 숫자에서 이 파일이 만든다(원문 낱말·제목·프로필 이름은 재료에 없다).
 
 점검(정본 `docs/AI_REQUEST.md` 7절) — 하나라도 걸리면 요청서를 만들지 않고 걸린 **종류와 위치**만 담은 `Refusal` 을 돌려준다(걸린 값은 어디에도 없다):
   P0 앱이 채우는 값(주제·키워드·소제목 이름·말투·금칙·시기 신호)은 값마다 좁은 글자표·길이 하나를 통과한 것만 쓴다 — 통과하지 못한 값은 **비우고** `Request.dropped` 에 칸 이름만 남긴다(주제·핵심 키워드가
@@ -35,6 +35,7 @@ import re
 
 from ..check import garbage
 from ..content import quality_rules as rules
+from ..content import tone_profile as _tone
 from ..content.photo_manifest import personal_number_problem
 from ..security import scan, shape
 from ..service.gate import local_path_problem
@@ -91,6 +92,7 @@ class MaterialKind(enum.Enum):
     IMPROVEMENTS = "improvements"          # 보완할 부분: 번호를 붙인 목록(지표 이름과 수치)
     BLOCKED_KINDS = "blocked_kinds"        # `추가 보완` 요청서에만: 앞 제안이 관문에 걸린 종류의 이름
     TIMING = "timing"                      # 시기 신호 줄(앱이 접속 없이 만든 것 — 줄은 AI-3 가 채운다)
+    TONE_PROFILE = "tone_profile"          # 말투 프로필 숫자(D-1173 — 지시문 줄은 숫자에서 코드가 만든다, 원문 없음)
     USER_ASK = "user_ask"                  # 사용자 부탁(프롬프트 칸 — 첫 요청과 추가 보완 공통)
     OUTPUT_FORMAT = "output_format"        # 출력 형식 — 코드
 
@@ -99,8 +101,9 @@ CODE_OWNED = frozenset({MaterialKind.ROLE, MaterialKind.RULES, MaterialKind.OUTP
 MATERIAL_NAMES = {                          # 미리 보기의 '넣은 것' 이름
     MaterialKind.POST_INFO: "주제·키워드·말투 안내", MaterialKind.STRUCTURE: "소제목 이름", MaterialKind.TABOO: "금지 표현", MaterialKind.USER_FACTS: "내가 적은 사실",
     MaterialKind.IMPROVEMENTS: "보완할 부분의 수치", MaterialKind.BLOCKED_KINDS: "관문에 걸린 이유의 이름", MaterialKind.TIMING: "시기 신호", MaterialKind.USER_ASK: "프롬프트",
+    MaterialKind.TONE_PROFILE: "말투 프로필 수치",
 }
-EXCLUDED_ALWAYS = ("키·비밀번호", "내 PC 경로", "이름·주소·전화·이메일", "글 원고 전체")          # 미리 보기의 '뺀 것' — 재료 목록에 아예 없어서 구조로 막힌 것(AI_REQUEST.md 6절)
+EXCLUDED_ALWAYS = ("키·비밀번호", "내 PC 경로", "이름·주소·전화·이메일", "글 원고 전체", "참고 글 원문·제목")          # 미리 보기의 '뺀 것' — 재료 목록에 아예 없어서 구조로 막힌 것(AI_REQUEST.md 6절)
 
 # 보완 항목 종류(`Improvement.kind`)
 IMP_LENGTH, IMP_INTRO, IMP_STRUCTURE, IMP_TITLE, IMP_TIMING, IMP_FREE = "length", "intro", "structure", "title", "timing", "free"
@@ -258,6 +261,14 @@ class TimingSignals(_Quiet):
 
 
 @dataclasses.dataclass(frozen=True, repr=False)
+class ToneGuide(_Quiet):
+    """말투 프로필 — 참고 글에서 센 **숫자 프로필**(`content/tone_profile.ToneProfile`) 하나뿐이다(D-1173). 이름·원문·제목 칸은 없고,
+    요청서 줄은 `tone_profile.instruction_lines` 가 숫자·고정 목록 연결 표현만으로 만든다. 다른 형·문장 없는 프로필은 거절한다."""
+    profile: object = None
+    kind = MaterialKind.TONE_PROFILE
+
+
+@dataclasses.dataclass(frozen=True, repr=False)
 class BlockedKinds(_Quiet):
     """`추가 보완` 요청서에만 — 앞 제안이 관문에 걸린 **종류**(`content/quality_rules.py` 의 막힘 이유 코드)다. 걸린 문장은 받지 않는다. 요청서에는 `REASON_NAMES` 의 이름이 한 줄로 들어간다."""
     codes: tuple = ()
@@ -295,7 +306,7 @@ class Improvements(_Quiet):
 
 
 _CLASS_KINDS = {PostInfo: MaterialKind.POST_INFO, Structure: MaterialKind.STRUCTURE, Taboo: MaterialKind.TABOO, UserFacts: MaterialKind.USER_FACTS, UserAsk: MaterialKind.USER_ASK,
-                TimingSignals: MaterialKind.TIMING, BlockedKinds: MaterialKind.BLOCKED_KINDS, Improvements: MaterialKind.IMPROVEMENTS}
+                TimingSignals: MaterialKind.TIMING, ToneGuide: MaterialKind.TONE_PROFILE, BlockedKinds: MaterialKind.BLOCKED_KINDS, Improvements: MaterialKind.IMPROVEMENTS}
 
 
 # ---- 결과 값 ----------------------------------------------------------------------------------------------------------------------------
@@ -546,6 +557,7 @@ class _Collected:
         self.topic = self.blog = self.audience = self.tone = self.post_type = self.facts = self.ask = ""
         self.keywords = self.sub_keywords = self.headings = self.phrases = self.excluded_topics = self.timing = self.reasons = ()
         self.items = None
+        self.tone_lines = ()
         self.present = []
         self.broken = False                                      # 재료 목록 자체를 읽을 수 없다 — 다른 점검은 하지 않는다
 
@@ -624,6 +636,14 @@ def _collect(materials, paths):
         got.timing = got.keep_all("timing", timing.lines, _HINT, 1, MAX_TIMING_CHARS, MAX_TIMING_LINES)
         if got.timing:
             got.present.append(MaterialKind.TIMING)
+    tone = seen.get(MaterialKind.TONE_PROFILE)
+    if tone is not None:
+        lines = _tone.instruction_lines(tone.profile) if type(tone.profile) is _tone.ToneProfile else ()
+        if lines:
+            got.tone_lines = lines
+            got.present.append(MaterialKind.TONE_PROFILE)
+        else:
+            got.problems.append(Problem(KIND_MATERIAL, "tone_profile"))
     blocked = seen.get(MaterialKind.BLOCKED_KINDS)
     if blocked is not None:
         codes = _seq(blocked.codes)
@@ -803,6 +823,7 @@ def _material_rows(got):
         prefix = '- 사용자 부탁: "'
         rows.append((prefix + got.ask + '"', (("user_ask", len(prefix), len(prefix) + len(got.ask)),)))
     rows += [("- 시기 신호: " + line, ()) for line in got.timing]
+    rows += [("- " + line, ()) for line in got.tone_lines]
     return rows
 
 
@@ -872,6 +893,6 @@ def recheck(request, *, local_paths=()):
 __all__ = [
     "BlockedKinds", "CODE_HEALTH_CLAIM", "CODE_HEALTH_EVIDENCE", "CODE_OWNED", "CODE_UNGROUNDED_NAME", "CODE_UNGROUNDED_QUOTE", "EXCLUDED_ALWAYS", "EXTRA_BLOCK_CODES", "EXTRA_REVIEW_CODES", "FIXED_RULES", "FRONT_KINDS", "IMPROVEMENT_KINDS", "IMPROVEMENT_LABELS", "IMP_FREE", "IMP_INTRO", "IMP_LENGTH", "IMP_STRUCTURE", "IMP_TIMING",
     "IMP_TITLE", "Improvement", "Improvements", "ItemSpec", "MATERIAL_NAMES", "MAX_ASK_CHARS", "MAX_ITEMS", "MAX_REQUEST_CHARS", "MaterialKind", "NO_HEADING_TEXT", "PLACEHOLDER_LINES", "PROBLEM_KINDS",
-    "PROBLEM_LABELS", "PostInfo", "Problem", "REASON_NAMES", "ROLE_TEXT", "Refusal", "Request", "SENSITIVE_KINDS", "Structure", "Taboo", "TimingSignals", "UserAsk", "UserFacts", "assemble_prompt",
+    "PROBLEM_LABELS", "PostInfo", "ToneGuide", "Problem", "REASON_NAMES", "ROLE_TEXT", "Refusal", "Request", "SENSITIVE_KINDS", "Structure", "Taboo", "TimingSignals", "UserAsk", "UserFacts", "assemble_prompt",
     "build_request", "check_ask", "check_user_text", "contact_spans", "recheck", "scan_text",
 ]

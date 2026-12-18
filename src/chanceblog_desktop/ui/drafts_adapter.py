@@ -53,12 +53,15 @@ class ServiceDraftsProvider(DraftsProvider):
         return self._factory(data_dir=self._data_dir)
 
     def make_draft(self, request, progress, cancelled):
-        """초안을 만든다 — 읽기뿐이다(보관함·설정·채널 프로필 파일을 만들지도 올리지도 바꾸지도 않는다). 서비스 함수 하나(`make_body_for_engine`)를 부른다."""
-        from ..service import draft_engine
+        """초안을 만든다 — 읽기뿐이다(보관함·설정·채널 프로필 파일을 만들지도 올리지도 바꾸지도 않는다). 서비스 함수 하나(`make_body_for_engine`)를 부른다.
+        고른 말투 프로필(보완 카드에서 고르고 `assist_prefs.json` 에 저장된 번호)이 있으면 그 숫자를 규칙 초안에도 반영한다(D-1173 — 없는 번호면 만들지 않는다)."""
+        from ..service import assist_prefs, draft_engine
         ctx = self._context()
         try:
             options = build_options(request.options or {})
-            made = draft_engine.make_body_for_engine(ctx, request.candidate_id, blog=request.blog, post_type=request.post_type, options=options, photos=request.photos)
+            tone_id = assist_prefs.read(assist_prefs.prefs_path(ctx.workspace)).tone_profile
+            made = draft_engine.make_body_for_engine(ctx, request.candidate_id, blog=request.blog, post_type=request.post_type, options=options, photos=request.photos,
+                                                     tone_profile_id=tone_id or None)
         except AppError as error:
             raise failure_of(error) from None
         if cancelled():

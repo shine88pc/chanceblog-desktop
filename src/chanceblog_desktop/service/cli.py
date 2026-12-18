@@ -22,6 +22,7 @@ from ..content import candidate_csv as csvmod
 from ..content import candidates as cd
 from ..content import status as st
 from ..content import suggest as sg
+from ..content import tone_profile as tone_content
 from ..content.draft_options import DraftOptions
 from ..content.profiles import POST_TYPES
 from ..echo import shown_backup
@@ -599,7 +600,7 @@ def cmd_draft_plan(ctx, args):
 
 
 def cmd_draft_body(ctx, args):
-    result = draft_body.make_body(ctx, args.ref, blog=args.blog, post_type=args.post_type, options=draft_options(args))
+    result = draft_body.make_body(ctx, args.ref, blog=args.blog, post_type=args.post_type, options=draft_options(args), tone_profile_id=getattr(args, "tone_profile", None))
     return Output(draft_body.body_lines(result, verbose=_verbose(args)), result.to_dict())
 
 
@@ -648,7 +649,9 @@ def _add_draft_parser(add, common):
     body.add_argument("--blog", type=blog_one, metavar="블로그", help="어느 블로그용인지(naver_a·naver_b — 첫 제품은 네이버 A·B 입니다). 비우면 그 후보를 고른(없으면 추천한) 블로그 가운데 첫 번째 네이버 블로그")
     body.add_argument("--type", dest="post_type", metavar="유형", help="글 유형을 직접 정합니다(" + ", ".join(POST_TYPES) + "). 비우면 후보의 추천 유형 → 프로필의 기본 글 유형 → 정보형")
     _add_draft_inputs(body)
-    body.epilog = ("복사용 글(제목 + 본문)은 `--json` 의 body.plain_text(항목별은 title_text·body_text·tags_text)에도 있습니다. 모든 입력은 선택이고 입력한 내용은 그대로 본문에 먼저 들어갑니다 — 입력하지 않은 경험·후기·가격·협찬은 지어내지 않고 확인 권장으로 남깁니다.")
+    body.add_argument("--tone-profile", dest="tone_profile", metavar="프로필번호", help="말투 프로필 번호(tone list 에서 봅니다) — 그 프로필의 숫자(종결어미·문단 구성)를 규칙 초안에 반영합니다. 참고 글 원문은 넣지 않습니다")
+    body.epilog = ("말투 프로필을 적용하려면 tone list 로 번호를 보고 --tone-profile 번호 를 더합니다(숫자만 반영하고 참고 글 원문은 넣지 않습니다). "
+                   "복사용 글(제목 + 본문)은 `--json` 의 body.plain_text(항목별은 title_text·body_text·tags_text)에도 있습니다. 모든 입력은 선택이고 입력한 내용은 그대로 본문에 먼저 들어갑니다 — 입력하지 않은 경험·후기·가격·협찬은 지어내지 않고 확인 권장으로 남깁니다.")
 
 
 def _add_candidates_parser(add, common):
@@ -1218,6 +1221,10 @@ def _tone_lines(stored):
              f"문장 길이 분포(20자 이하/21–40/41–60/61–90/91자 이상): {'/'.join(str(item) for item in profile.length_buckets)}",
              f"종결어미: 합니다체 {_percent(shares[0])} · 해요체 {_percent(shares[1])} · 평서체 {_percent(shares[2])} · 그 밖 {_percent(shares[3])} · 질문형 {_percent(profile.question_share)}",
              "자주 쓰는 연결 표현: " + (", ".join(f"{word} {count}회" for word, count in profile.connectives[:8]) or "없음")]
+    guidance = tone_content.instruction_lines(profile)
+    if guidance:
+        lines.append("초안·AI 보완에 넣을 지시문(숫자만 — 원문 없음):")
+        lines += ["  " + line for line in guidance]
     if profile.notices:
         lines.append("신뢰 안내: " + ", ".join(profile.notices) + " — 글이 짧거나 한글이 적으면 숫자가 흔들릴 수 있습니다.")
     return lines
@@ -1260,9 +1267,9 @@ def cmd_tone_delete(ctx, args):
 
 
 def _add_tone_parser(add, common):
-    """`tone` 과 그 하위 명령들 — 등록된 참고 글에서 규칙만으로 말투 프로필을 뽑아 이 PC 에만 보관한다(AI·네트워크 없음, 1단계)."""
+    """`tone` 과 그 하위 명령들 — 등록된 참고 글에서 규칙만으로 말투 프로필을 뽑아 이 PC 에만 보관한다(AI·네트워크 없음). 적용은 `draft body --tone-profile 번호` 와 화면의 말투 프로필 고르기다(D-1173)."""
     group = add("tone", None, "말투 프로필 — 등록된 참고 글에서 문장 길이·종결어미·문단 구성·연결 표현을 규칙으로 뽑아 보관합니다")
-    group.epilog = "처음이라면: tone refs 로 등록된 참고 글 번호를 보고 → tone create --name 이름 --ref 번호 --ref 번호 → tone show 프로필번호. 원문은 프로필에 넣지 않습니다."
+    group.epilog = "처음이라면: tone refs 로 등록된 참고 글 번호를 보고 → tone create --name 이름 --ref 번호 --ref 번호 → tone show 프로필번호 → draft body 순번 --tone-profile 프로필번호. 원문은 프로필에 넣지 않습니다."
     inner = group.add_subparsers(dest="tone_command", metavar="하위명령", parser_class=KoreanParser)
     inner.required = True
 

@@ -254,7 +254,7 @@ class OpenAndPrefsTest(unittest.TestCase):
         self.assertEqual(bench.board.host_shown("draft"), ("prefs", "assess"))
         bench.settle()
         self.assertEqual(bench.calls(), ["load_prefs", "assess"] if bench.calls()[0] == "load_prefs" else ["assess", "load_prefs"])
-        self.assertEqual(bench.board.prefs, {"on": True, "mode": "length", "ask": "더 길게 써 주세요"})
+        self.assertEqual(bench.board.prefs, {"on": True, "mode": "length", "ask": "더 길게 써 주세요", "tone_profile": ""})   # 의도적 갱신(D-1173)
         self.assertEqual(bench.board.host_shown("draft"), (), "다시 그려도 다시 읽지 않는다")
         bench.settle()
         self.assertEqual(sorted(bench.calls()), ["assess", "load_prefs"])
@@ -289,7 +289,7 @@ class OpenAndPrefsTest(unittest.TestCase):
         self.assertEqual(bench.board.set_mode("없는 방식")["status"], "unknown")
         self.assertEqual(bench.board.prefs["mode"], "title")
         bench.settle()
-        self.assertEqual(bench.fake.prefs, {"on": True, "mode": "title", "ask": ""})
+        self.assertEqual(bench.fake.prefs, {"on": True, "mode": "title", "ask": "", "tone_profile": "", "tone_profiles": [], "tone_profiles_broken": 0})   # 의도적 갱신(D-1173)
         self.assertEqual(bench.board.step(), "ready")
 
     def test_rapid_changes_run_one_save_and_wait_one(self):

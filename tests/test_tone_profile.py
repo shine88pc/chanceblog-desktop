@@ -1,4 +1,4 @@
-"""말투 프로필 1단계(`content/tone_profile.py` 순수 추출 + `service/tone_profiles.py` 보관 + 명령줄 `tone`) 시험.
+"""말투 프로필(`content/tone_profile.py` 순수 추출·지시문 변환 + `service/tone_profiles.py` 보관 + 명령줄 `tone` + 2단계 적용 D-1173) 시험.
 전부 임시 폴더이고 네트워크·실제 시크릿 없이 돈다. 원문이 프로필 파일·결과·오류에 남지 않는지를 표지 글로 확인한다."""
 import json
 import sys
@@ -180,6 +180,87 @@ class CliTest(unittest.TestCase):
         code, shown = self.run_cli("tone", "delete", profile_id, "--yes")
         self.assertEqual(code, 0)
         self.assertEqual(tone_profiles.list_profiles(self.ctx).entries, ())
+
+
+class ApplyTest(unittest.TestCase):
+    """2단계(D-1173) — 지시문 변환·원문 미포함·규칙 초안 반영·프로필 없을 때 기존 동작·스위치 꺼짐."""
+
+    def test_instruction_lines_have_numbers_only(self):
+        profile = tone_profile.extract([(BODY_A, "pasted")])
+        lines = tone_profile.instruction_lines(profile)
+        joined = "\n".join(lines)
+        self.assertIn("종결어미 비율", joined)
+        self.assertIn("문장 길이 분포", joined)
+        self.assertIn("문단 구성", joined)
+        self.assertIn("연결 표현", joined)
+        self.assertNotIn(MARKER, joined)
+        self.assertNotIn("창문", joined)
+        self.assertNotIn("참고 글 에이", joined)
+        self.assertEqual(tone_profile.instruction_lines(None), ())
+        self.assertEqual(tone_profile.instruction_lines("원문"), ())
+
+    def test_dominant_style_and_paragraph_target(self):
+        formal = tone_profile.extract([(BODY_A, "pasted")])
+        polite = tone_profile.extract([(BODY_B, "pasted")])
+        self.assertEqual(tone_profile.dominant_style(formal), "hapsyo")
+        self.assertEqual(tone_profile.dominant_style(polite), "haeyo")
+        mixed = tone_profile.extract([(BODY_A + "\n\n" + BODY_B, "pasted")])
+        self.assertIn(tone_profile.dominant_style(mixed), ("hapsyo", "haeyo", None))
+        target = tone_profile.paragraph_chars(formal)
+        self.assertTrue(tone_profile.PARAGRAPH_MIN <= target <= tone_profile.PARAGRAPH_MAX)
+        self.assertIsNone(tone_profile.paragraph_chars(None))
+
+    def test_request_includes_tone_numbers_without_original(self):
+        from chanceblog_desktop.assist import request as req
+        profile = tone_profile.extract([(BODY_A, "pasted")])
+        built = req.build_request([req.PostInfo(topic="겨울 점검", keywords=("보일러",)), req.ToneGuide(profile), req.UserAsk("문단을 더 써 주세요")])
+        self.assertTrue(built.ok)
+        self.assertIn("말투 프로필 수치", built.included)
+        self.assertIn("참고 글 원문·제목", built.excluded)
+        self.assertIn("종결어미 비율", built.text)
+        self.assertNotIn(MARKER, built.text)
+        self.assertNotIn("창문", built.text)
+        refused = req.build_request([req.PostInfo(topic="겨울 점검", keywords=("보일러",)), req.ToneGuide(BODY_A), req.UserAsk("문단을 더 써 주세요")])
+        self.assertFalse(refused.ok)                            # 원문 글은 재료가 될 수 없다(숫자 프로필만)
+
+    def test_request_without_tone_is_unchanged_shape(self):
+        from chanceblog_desktop.assist import request as req
+        built = req.build_request([req.PostInfo(topic="겨울 점검", keywords=("보일러",)), req.UserAsk("문단을 더 써 주세요")])
+        self.assertTrue(built.ok)
+        self.assertNotIn("말투 프로필 수치", built.included)
+        self.assertNotIn("종결어미 비율", built.text)
+
+    def test_rule_draft_applies_style_and_without_profile_unchanged(self):
+        from chanceblog_desktop.content import draft_body as db
+        from chanceblog_desktop.content.candidates import Candidate
+        candidate = Candidate.new("겨울 보일러 점검 순서", "보일러 점검", ("naver_a",), sub_keywords=("보일러 청소",), post_type="정보형", now="2026-11-02T03:00:00Z")
+        plain = db.build_body(candidate, None, None, today="2026-11-07", blog="naver_a")
+        again = db.build_body(candidate, None, None, today="2026-11-07", blog="naver_a", tone_profile=None)
+        self.assertEqual(plain.plain_text, again.plain_text)    # 프로필 없으면 기존 동작 그대로
+        formal = tone_profile.extract([(BODY_A, "pasted")])
+        applied = db.build_body(candidate, None, None, today="2026-11-07", blog="naver_a", tone_profile=formal)
+        self.assertEqual(applied.style, "hapsyo")
+        self.assertTrue(any("말투 프로필" in check for check in applied.checks))
+        self.assertNotIn(MARKER, applied.plain_text)
+        with self.assertRaises(AppError):
+            db.build_body(candidate, None, None, today="2026-11-07", blog="naver_a", tone_profile=BODY_A)
+
+    def test_ai_switch_stays_off(self):
+        from chanceblog_desktop import capabilities
+        self.assertIs(capabilities.NET_AI_ASSIST, False)
+
+    def test_prefs_round_trip_and_v1_read(self):
+        from chanceblog_desktop.service import assist_prefs
+        with tempfile.TemporaryDirectory(prefix="tone-prefs-") as holder:
+            path = Path(holder) / assist_prefs.FILE_NAME
+            path.write_text(json.dumps({"schema": 1, "on": True, "mode": "auto", "ask": ""}), encoding="utf-8")
+            self.assertEqual(assist_prefs.read(path).tone_profile, "")      # 판 1 파일은 적용 안 함으로 읽는다
+            saved = assist_prefs.save(path, tone_profile="abcd1234")
+            self.assertEqual(saved.tone_profile, "abcd1234")
+            self.assertTrue(saved.on)                                       # 다른 칸은 지킨다
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["schema"], 2)
+            with self.assertRaises(assist_prefs.PrefsRefused):
+                assist_prefs.save(path, tone_profile="원문 제목")
 
 
 if __name__ == "__main__":

@@ -171,7 +171,7 @@ class ValueSetsTest(unittest.TestCase):
         self.assertIs(type(shipped), aa.ServiceAssistProvider)
         self.assertIs(shipped.available, False, "이 판에 들어가는 공급자는 NullAssistant 뿐이라 복사 길이다")
         self.assertIs(type(shipped._assistant), ap.NullAssistant)
-        self.assertEqual(shipped.load_prefs(SAFE, NEVER), {"on": False, "mode": "auto", "ask": ""}, "집 공급자가 건넨 문맥을 그대로 쓴다")
+        self.assertEqual(shipped.load_prefs(SAFE, NEVER), {"on": False, "mode": "auto", "ask": "", "tone_profile": "", "tone_profiles": [], "tone_profiles_broken": 0}, "집 공급자가 건넨 문맥을 그대로 쓴다")
         self.assertEqual(repr(shipped), "ServiceAssistProvider(available=False)")
         self.assertIs(aa.ServiceAssistProvider(assistant=ap.FakeAssistant()).available, True, "직접 길은 `available` 이 참인 공급자가 있을 때만 열린다")
 
@@ -849,25 +849,25 @@ class PrefsTest(unittest.TestCase):
     def test_the_defaults_are_read_without_a_file_and_reading_writes_nothing(self):
         setup, provider = plain_ask_prefs_ctx(self)
         before = setup.world.tree()
-        self.assertEqual(provider.load_prefs(SAFE, NEVER), {"on": False, "mode": "auto", "ask": ""})
+        self.assertEqual(provider.load_prefs(SAFE, NEVER), {"on": False, "mode": "auto", "ask": "", "tone_profile": "", "tone_profiles": [], "tone_profiles_broken": 0})
         self.assertEqual(setup.world.tree(), before)
 
     def test_saving_writes_one_file_only_and_returns_what_was_saved(self):
         setup, provider = plain_ask_prefs_ctx(self)
         before = setup.world.tree()
-        self.assertEqual(provider.save_prefs({"on": True, "mode": "length"}, SAFE, NEVER), {"on": True, "mode": "length", "ask": ""})
+        self.assertEqual(provider.save_prefs({"on": True, "mode": "length"}, SAFE, NEVER), {"on": True, "mode": "length", "ask": "", "tone_profile": "", "tone_profiles": [], "tone_profiles_broken": 0})
         after = setup.world.tree()
         self.assertEqual(sorted(set(after) - set(before)), ["data/" + prefs.FILE_NAME])
         self.assertEqual({name for name in before if before[name] != after.get(name)}, set(), "다른 파일은 그대로다")
-        self.assertEqual(provider.load_prefs(SAFE, NEVER), {"on": True, "mode": "length", "ask": ""})
-        self.assertEqual(provider.save_prefs({"ask": "공손하게"}, SAFE, NEVER), {"on": True, "mode": "length", "ask": "공손하게"}, "바뀐 칸만 바뀐다")
+        self.assertEqual(provider.load_prefs(SAFE, NEVER), {"on": True, "mode": "length", "ask": "", "tone_profile": "", "tone_profiles": [], "tone_profiles_broken": 0})
+        self.assertEqual(provider.save_prefs({"ask": "공손하게"}, SAFE, NEVER), {"on": True, "mode": "length", "ask": "공손하게", "tone_profile": "", "tone_profiles": [], "tone_profiles_broken": 0}, "바뀐 칸만 바뀐다")
 
     def test_a_value_that_does_not_fit_is_not_saved_and_the_old_values_come_back(self):
         _setup, provider = plain_ask_prefs_ctx(self)
         provider.save_prefs({"on": True, "mode": "intro"}, SAFE, NEVER)
         for change in ({"mode": "nonsense"}, {"on": "yes"}, {"ask": 5}, {"ask": "예시 " + KEY_SHAPED}, {"ask": "가" * 301}, None, "on", {"other": 1}):
             with self.subTest(change=repr(change)[:30]):
-                self.assertEqual(provider.save_prefs(change, SAFE, NEVER), {"on": True, "mode": "intro", "ask": ""})
+                self.assertEqual(provider.save_prefs(change, SAFE, NEVER), {"on": True, "mode": "intro", "ask": "", "tone_profile": "", "tone_profiles": [], "tone_profiles_broken": 0})
 
     def test_the_prompt_check_blocks_and_does_not_save_secrets_paths_numbers_and_over_length(self):
         _setup, provider = plain_ask_prefs_ctx(self)

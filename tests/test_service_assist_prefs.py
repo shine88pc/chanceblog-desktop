@@ -1,7 +1,7 @@
-"""AI 글쓰기 길 설정 값 셋 저장 시험 — `service/assist_prefs.py` (AI-1c, 결정 D-1130 이후). 접속·Qt 없음 — 임시 데이터 폴더만 쓴다.
+"""AI 글쓰기 길 설정 값 넷 저장 시험(말투 프로필 번호는 D-1173) — `service/assist_prefs.py` (AI-1c, 결정 D-1130 이후). 접속·Qt 없음 — 임시 데이터 폴더만 쓴다.
 
 지키는 것:
-  · 파일은 `assist_prefs.json` 하나이고 모양이 `{schema, on, mode, ask}` 뿐이다. 설정 파일(`settings.json`)은 건드리지 않는다(칸을 더하면 옛 앱이 깨짐으로 읽는다).
+  · 파일은 `assist_prefs.json` 하나이고 모양이 판 2 `{schema, on, mode, ask, tone_profile}` 뿐이고 판 1 파일도 읽는다. 설정 파일(`settings.json`)은 건드리지 않는다(칸을 더하면 옛 앱이 깨짐으로 읽는다).
   · 읽기는 실패 닫힘 — 없음·깨짐·너무 큼·모양 틀림·새 판은 기본값 셋, 칸 하나가 틀리면 그 칸만 기본값, 읽기가 파일을 고치지 않는다(변조 표).
   · 쓰기는 먼저 읽고 바뀐 칸만 갈아 끼우며 원자적이다 — 쓰다 끊기면 옛 파일이 남고 임시 파일이 남지 않는다. 같은 값은 쓰지 않는다. 새 판·깨진 옛 파일은 `.bak` 으로 옮겨 둔다(다운그레이드).
   · 새 값이 맞지 않으면 저장하지 않고 종류뿐인 예외를 낸다 — 프롬프트의 비밀 모양(전각 포함)·300자 초과·모르는 방식·글 아님. 원문은 예외 글·`repr`·파일 이름 어디에도 없다.
@@ -69,8 +69,8 @@ class DefaultsTest(Base):
         self.assertEqual(ap.MAX_ASK_CHARS, request.MAX_ASK_CHARS)
         self.assertEqual(ap.MODES, tuple(quality.MODES))
         self.assertEqual(ap.DEFAULT_MODE, quality.MODE_AUTO)
-        self.assertEqual(ap.SCHEMA, 1)
-        self.assertEqual(ap.KEYS, {"schema", "on", "mode", "ask"})
+        self.assertEqual(ap.SCHEMA, 2)   # 의도적 갱신(D-1173): 말투 프로필 번호 칸을 더해 판 2(판 1 파일도 읽는다)
+        self.assertEqual(ap.KEYS, {"schema", "on", "mode", "ask", "tone_profile"})
 
     def test_the_decided_defaults(self):
         self.assertFalse(ap.DEFAULTS.on)
@@ -78,14 +78,14 @@ class DefaultsTest(Base):
 
 
 class RoundTripTest(Base):
-    def test_every_value_comes_back_as_saved_and_the_file_has_exactly_the_four_keys(self):
+    def test_every_value_comes_back_as_saved_and_the_file_has_exactly_the_five_keys(self):   # 의도적 갱신(D-1173): 다섯 칸
         for on, mode, ask in ((True, "length", "소제목을 더 늘려 주세요"), (False, "title", ""), (True, "structure", "여러 줄\n프롬프트\n둘째 줄"), (True, "intro", "가" * 300), (False, "auto", "탭\t과 따옴표 \" ' 와 역슬래시 \\")):
             saved = ap.save(self.path, on=on, mode=mode, ask=ask)
             self.assertEqual(saved, ap.Prefs(on, mode, ask))
             self.assertEqual(ap.read(self.path), saved)
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            self.assertEqual(set(data), {"schema", "on", "mode", "ask"})
-            self.assertEqual(data, {"schema": 1, "on": on, "mode": mode, "ask": ask})
+            self.assertEqual(set(data), {"schema", "on", "mode", "ask", "tone_profile"})
+            self.assertEqual(data, {"schema": 2, "on": on, "mode": mode, "ask": ask, "tone_profile": ""})
         self.assertEqual(self.files(), ["assist_prefs.json"])               # 임시 파일이 남지 않는다
 
     def test_a_value_not_given_keeps_what_is_stored(self):
@@ -99,7 +99,7 @@ class RoundTripTest(Base):
 
     def test_saving_from_a_missing_file_fills_the_other_values_with_the_defaults(self):
         self.assertEqual(ap.save(self.path, on=True), ap.Prefs(True, "auto", ""))
-        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")), {"schema": 1, "on": True, "mode": "auto", "ask": ""})
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")), {"schema": 2, "on": True, "mode": "auto", "ask": "", "tone_profile": ""})
 
     def test_the_same_value_again_does_not_write_the_file(self):
         ap.save(self.path, on=True, mode="length", ask="같은 값")
@@ -218,12 +218,12 @@ class TamperTest(Base):
 
 class DowngradeTest(Base):
     def test_a_file_a_newer_app_wrote_is_read_as_the_defaults_and_kept_as_bak_when_this_app_saves(self):
-        newer = {"schema": 2, "on": True, "mode": "length", "ask": "새 앱의 값", "future": {"x": 1}}
+        newer = {"schema": 3, "on": True, "mode": "length", "ask": "새 앱의 값", "future": {"x": 1}}   # 의도적 갱신(D-1173): 지금 판은 2라 새 판은 3
         self.put(newer)
         self.assertEqual(ap.read(self.path), ap.DEFAULTS)
         saved = ap.save(self.path, on=True)
         self.assertEqual(saved, ap.Prefs(True, "auto", ""))
-        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")), {"schema": 1, "on": True, "mode": "auto", "ask": ""})
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")), {"schema": 2, "on": True, "mode": "auto", "ask": "", "tone_profile": ""})
         self.assertEqual(json.loads((self.root / "assist_prefs.json.bak").read_text(encoding="utf-8")), newer)
 
     def test_a_broken_file_is_kept_as_bak_too_and_the_next_save_works(self):
@@ -487,7 +487,7 @@ class SourceTest(unittest.TestCase):
                 found += [("." * node.level) + (node.module or "") + ":" + item.name for item in node.names]          # (WIP 13, 독립 검증 S 의 G2) 가져오는 이름까지 적는다 — `from . import own_posts` 가 '.' 하나로만 적혀 `from . import <아무 형제 모듈>` 이 통과하던 틈을 막는다
             elif isinstance(node, ast.Import):
                 found += [item.name for item in node.names]
-        self.assertEqual(sorted(found), ["..security:scan", "..security:shape", ".:own_posts", ".context:keep_bad_copy", ".context:write_json", "__future__:annotations", "dataclasses:dataclass", "json", "pathlib:Path", "threading", "unicodedata"],
+        self.assertEqual(sorted(found), ["..security:scan", "..security:shape", ".:own_posts", ".context:keep_bad_copy", ".context:write_json", "__future__:annotations", "dataclasses:dataclass", "json", "pathlib:Path", "re", "threading", "unicodedata"],   # 의도적 갱신(D-1173): 말투 번호 모양 검사에 re 하나
                          "의도적 갱신(AI-1c WIP 9): `threading` 하나가 더해졌다 — `save` 의 읽고-바꿔-쓰기를 한 번에 하나만 돌리는 잠금(`_SAVE_LOCK`)이다. (WIP 12, 독립 검증 S 의 F-S6): `from . import own_posts` 하나가 더해졌다 — 서비스 안전 시험이 이미 허락한 읽기 길(`own_posts._read_prefix`, `photo_manifest`·`references` 와 같다)로 한도 + 1 바이트까지만 읽으려는 것이다. "
                          "(WIP 13, G2): 목록이 모듈 이름뿐이라 `from . import own_posts` 가 '.' 로만 적혔다 — 이제 `모듈:이름` 으로 적어 형제 모듈 하나를 더 가져오면(예: `from . import keys`) 여기서 걸린다. 화면·어시스턴트·콘텐츠 패키지는 여전히 가져오지 않는다")
 

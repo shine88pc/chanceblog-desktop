@@ -123,7 +123,7 @@ class Base(unittest.TestCase):
 
 class MaterialsAreAFixedListTest(Base):
     def test_the_enum_is_pinned_and_has_no_paragraph_body_kind(self):
-        self.assertEqual([item.value for item in R.MaterialKind], ["role", "rules", "post_info", "structure", "taboo", "user_facts", "improvements", "blocked_kinds", "timing", "user_ask", "output_format"])
+        self.assertEqual([item.value for item in R.MaterialKind], ["role", "rules", "post_info", "structure", "taboo", "user_facts", "improvements", "blocked_kinds", "timing", "tone_profile", "user_ask", "output_format"])   # 의도적 갱신(D-1173): 말투 프로필 숫자 재료 하나를 더했다(원문 칸은 여전히 없음)
         for member in R.MaterialKind:
             for word in ("paragraph", "body", "original", "draft", "post_text", "style"):
                 self.assertNotIn(word, member.value)
@@ -131,7 +131,7 @@ class MaterialsAreAFixedListTest(Base):
     def test_every_material_kind_is_either_code_owned_or_has_exactly_one_value_class(self):
         owned = {item for item in R.MaterialKind if item in R.CODE_OWNED}
         self.assertEqual(owned, {R.MaterialKind.ROLE, R.MaterialKind.RULES, R.MaterialKind.OUTPUT_FORMAT})
-        classes = {cls: cls.kind for cls in (R.PostInfo, R.Structure, R.Taboo, R.UserFacts, R.UserAsk, R.TimingSignals, R.BlockedKinds, R.Improvements)}
+        classes = {cls: cls.kind for cls in (R.PostInfo, R.Structure, R.Taboo, R.UserFacts, R.UserAsk, R.TimingSignals, R.ToneGuide, R.BlockedKinds, R.Improvements)}
         self.assertEqual(sorted(item.value for item in classes.values()), sorted(item.value for item in R.MaterialKind if item not in owned))
         self.assertEqual(len(set(classes.values())), len(classes))
 
@@ -1011,7 +1011,7 @@ class ExamplesFromTheDesignTest(Base):
         self.assertEqual(lines[lines.index("형식([[보완 1]] 부터 [[끝 1]] 까지만 쓰세요)"):], ["형식([[보완 1]] 부터 [[끝 1]] 까지만 쓰세요)", "[[보완 1]]", "소제목: (소제목 이름)", "문단: (문단)", "[[끝 1]]"])
         self.assertNotIn(BODY_CANARY, request.text)
         self.assertEqual(request.included, ("주제·키워드·말투 안내", "소제목 이름", "내가 적은 사실", "보완할 부분의 수치"))
-        self.assertEqual(request.excluded, ("키·비밀번호", "내 PC 경로", "이름·주소·전화·이메일", "글 원고 전체"))
+        self.assertEqual(request.excluded, ("키·비밀번호", "내 PC 경로", "이름·주소·전화·이메일", "글 원고 전체", "참고 글 원문·제목"))   # 의도적 갱신(D-1173)
 
     def test_example_2_intro_and_structure(self):
         request = self.ok(build(R.Structure(("고르는 기준",)), R.Improvements((intro_item(), structure_item()))))
