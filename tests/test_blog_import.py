@@ -1652,12 +1652,13 @@ class DocsFactTest(unittest.TestCase):
         self.assertIn(f"‘{T['bgi_chosen_name'].rstrip('.')}’", self.decision("D-1129"), "결정 행이 옮겨 적은 '이름도 함께 채웠어요' 문장(이름 칸을 지우고 같은 칩을 다시 눌렀을 때 바뀌는 줄)")
 
     def test_the_service_function_count_the_docs_give_is_the_adapters(self):
-        """어댑터가 부르는 서비스 함수의 수 — 결정 D-1127 ③·D-1129 ②와 보안 문서 한 줄이 '열에서 열하나' 라 적었다. 시험이 못박은 허용 목록(`USES`)의 수와 같다."""
+        """어댑터가 부르는 서비스 함수의 수 — 결정 D-1127 ③·D-1129 ②가 '열에서 열하나', D-1176이 '열하나에서 열둘'이라 적었다. 시험이 못박은 허용 목록(`USES`)의 수와 같다."""
         import test_ui_blogger_adapter_surface as surface
         word = {10: "열", 11: "열하나", 12: "열둘"}[len(surface.USES)]
-        self.assertEqual(word, "열하나")
-        self.assertIn(f"열에서 {word}로 늘었", self.decision("D-1127"))
-        self.assertIn(f"열에서 {word}로 늘었", self.decision("D-1129"))
+        self.assertEqual(word, "열둘")
+        self.assertIn("열에서 열하나로 늘었", self.decision("D-1127"))
+        self.assertIn("열에서 열하나로 늘었", self.decision("D-1129"))
+        self.assertIn(f"열하나에서 {word}로 늘었", self.decision("D-1176"))
         self.assertIn(f"정확히 {word}**", self.line("SECURITY.md", "- **서비스로 가는 문은 한 곳"))
 
     def test_the_security_doc_names_the_one_connection_the_box_makes_and_when(self):
