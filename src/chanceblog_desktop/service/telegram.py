@@ -177,11 +177,11 @@ def _send_actions(bot, actions):
 
 
 def _handle(ctx, state, update, moment, interpreter, blog_ids, naver_blog_ids):
-    """규칙 명령·단추는 1단계 그대로. 자연어는 AI 해석 스위치가 켜져 있고 해석기가 꽂혔을 때만 해석한다."""
+    """규칙 명령·단추는 1단계 그대로. 자연어는 해석기가 꽂혔을 때만 해석한다 — 해석기는 AI 직접 호출 스위치가 켜진 경우에만 호출하는 쪽이 꽂는다."""
     natural = (core.allowed(state, update) and not update.callback_id and update.text.strip()
                and not core.is_rule_command(update.text)
                and not (update.date and moment - update.date > core.OLD_MESSAGE_SECONDS))
-    if not natural or interpreter is None or not capabilities.net_ai_assist_enabled():
+    if not natural or interpreter is None:
         return core.handle_update(state, update, now=moment, status_text=STATUS_TEXT)
     try:
         raw = interpreter(nlp.build_prompt(update.text, blog_ids=blog_ids))
