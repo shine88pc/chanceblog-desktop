@@ -386,7 +386,7 @@ _CONN_TABLE = (           # (열쇠, 이름, 호출 코드, 키를 받나, 항�
     ("image_provider", "이미지 공급자", True, True, 3, "never", False),
     ("ai_assist", "AI 보조(선택)", False, True, 3, "never", False),             # 전환 없음 — AI-2a(결정 D-1112)가 Gemini 를 키 하나·돌려쓰기 없음으로 좁혔다(읽을 때 천장 3은 옛 파일 때문에 그대로)
     ("blogger", "Blogger", False, True, 3, "never", False),
-    ("telegram", "텔레그램 봇", False, True, 1, "never", False),
+    ("telegram", "텔레그램 봇", False, True, 3, "never", False),
     ("github_repo", "GitHub 저장소", False, False, 3, "never", False),
     ("naver_openapi", "옛 항목 — 네이버 오픈 API(검색·데이터랩)", False, True, 3, "limited", True),
 )
