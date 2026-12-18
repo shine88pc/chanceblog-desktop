@@ -45,6 +45,9 @@ OS_CALLS["os.replace"] = OS_CALLS["os.replace"] | {("backup_flow.py", "_swap_in"
 # 참고 글 보관함(결정 D-489): `service/references.py` 가 파일을 쓰는 길은 모두 `context.write_json`(위 허용)이고, 직접 파일을 지우는 곳은 **`delete_reference` 의 `unlink` 하나**뿐이다 —
 # 번호 모양(`[a-z0-9]{8}`)을 확인한 뒤 `ref-<번호>.json` 파일 하나만 지운다(`test_service_references.py` 의 SourceRulesTest·DeleteTest 가 소스와 동작으로 못박는다).
 FILE_WRITERS[("references.py", "delete_reference")] = {"unlink"}
+# 말투 프로필 보관(결정 D-1171): `service/tone_profiles.py` 가 파일을 쓰는 길도 모두 `context.write_json`(위 허용)이고, 직접 파일을 지우는 곳은 **`delete_profile` 의 `unlink` 하나**뿐이다 —
+# 번호 모양(`[a-z0-9]{8}`)을 확인한 뒤 `profile-<번호>.json` 파일 하나만 지운다(`test_tone_profile.py` 가 동작으로 못박는다).
+FILE_WRITERS[("tone_profiles.py", "delete_profile")] = {"unlink"}
 # 사진 Manifest 보관(결정 D-496): `service/photo_manifest.py` 가 파일을 쓰는 길도 모두 `context.write_json`(위 허용)이고 깨진 파일을 옮기는 일은 `context.keep_bad_copy`(위 허용)가 한다. 직접 파일을 지우는 곳은 **`delete_manifest` 의 `unlink` 하나**뿐이다 —
 # 초안 번호 모양(`dd-` + 16진수 20자)을 확인한 뒤 `<초안 번호>.json` 파일 하나와 그 번호의 임시 파일만 지운다(`test_service_photo_manifest.py` 의 SourceRulesTest·DeleteTest 가 소스와 동작으로 못박는다).
 FILE_WRITERS[("photo_manifest.py", "delete_manifest")] = {"unlink"}
