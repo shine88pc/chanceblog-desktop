@@ -110,6 +110,7 @@ T = {
     "purpose_ai_assist": "요약이나 설명을 돕는 선택 기능이에요. 기본은 꺼짐이에요.",
     "purpose_blogger": "Blogger 에 초안을 저장할 때 쓰는 서비스예요.",
     "purpose_github_repo": "글을 GitHub 저장소에 올릴 때 쓰는 연결이에요.",
+    "purpose_telegram": "텔레그램 봇으로 알림과 승인 단추를 주고받는 연결이에요. 기본은 꺼짐이에요.",
     "choices_label": "키 사용 설정 종류", "entries_title": "저장된 키", "entry_state": "키 사용 설정: {state}", "entry_missing": "보관소에서 이 키를 찾지 못했어요.",
     "usage_title": "사용량", "usage_unit": "회", "usage_console": "서비스 콘솔 월 한도 {n}회", "usage_attempts_note": "실패한 호출도 세어요",
     "usage_unreadable": "확인할 수 없어요. 사용량 기록을 읽지 못했어요.", "usage_unreadable_closed": "확인할 수 없어요. 새 조회를 멈추고 저장된 정보로 계속해요.",
@@ -140,6 +141,7 @@ T = {
     "open_kind_pages_branch": "GitHub 에 글 올리기", "open_kind_pages_site": "공개 주소 확인", "open_kind_blogger_input": "Blogger 로그인 정보 입력", "open_kind_blogger_oauth": "Blogger 로그인",
     "open_kind_blogger_draft": "Blogger 초안 저장", "open_kind_update_check": "업데이트 확인", "open_kind_update_apply": "업데이트 설치", "open_kind_local_ocr": "글자 읽기(이 PC 안에서만)",
     "open_kind_external_write": "글을 밖으로 보내는 일 허용(다른 기능과 함께일 때만 써요)", "open_kind_ai_assist": "AI 에 요청 내용(주제나 키워드, 적어 둔 사실 등)을 보내 보완 받기(글 문장은 보내지 않아요)",
+    "open_kind_telegram": "텔레그램 봇으로 알림과 승인 단추 주고받기(허용 목록 채팅에만 보내요)",
     "diag_open": "open_switches", "diag_none": "none",                                  # 진단 정보 영역은 고정폭이라 영문·숫자만 둔다 — 실행 때 읽은 이름 그대로(없으면 none)
 }
 

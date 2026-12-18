@@ -1,7 +1,7 @@
 """설정 'API 카드' 화면(확인 요청 079 ①)의 문구 — `text.py` 의 `T` 에 합쳐진다(`T.update(API_CARD_T)`).
 
 카드 하나가 키 하나다. 문장에는 별칭(가린 뒤 줄인 글)·제공처 이름·상태·등록 시각만 들어가고 키 값·일부 글자·길이는 어느 문장에도 없다.
-제공처는 지금 있는 다섯 가지뿐이다(구글 블로그 연결·구글 Gemini·네이버 API HUB·네이버 검색광고·이미지 제공처) — 새 제공처 이름은 여기에 더하지 않는다.
+제공처는 지금 있는 여섯 가지뿐이다(구글 블로그 연결·구글 Gemini·네이버 API HUB·네이버 검색광고·이미지 제공처·텔레그램 봇).
 """
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ API_CARD_T = {
     "apicard_provider_naver_apihub": "네이버 API HUB",
     "apicard_provider_naver_searchad": "네이버 검색광고",
     "apicard_provider_image_provider": "이미지 제공처",
+    "apicard_provider_telegram": "텔레그램 봇",
     "apicard_provider_with": "{provider} · {sub}",
     "apicard_reason_off": "이 빌드에서는 이 제공처의 키 입력을 받지 않아요. 이미 넣어 둔 카드는 그대로 보여요.",
     "apicard_reason_full": "이 제공처는 카드를 더 둘 수 없어요. 바꾸려면 기존 카드를 먼저 지워 주세요.",

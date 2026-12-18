@@ -83,14 +83,15 @@ class GateTest(unittest.TestCase):
         """NT-17 — 용도마다 스위치가 꺼져 있으면 전송기 호출 0·알맞은 오류 코드, 쿨다운·기록도 건드리지 않는다."""
         # AI-2a 의도적 갱신: 새 용도 `ai_assist` 도 스위치가 꺼져 있으면 전송기 0·`NETWORK_DISABLED`(윗 스위치를 요구하지 않는 용도라 `EXTERNAL_WRITE_DISABLED` 가 아니다) — 줄마다 한 칸씩만 더했고 기존 단언은 그대로다
         wanted = {"update_check": "NETWORK_DISABLED", "pages_site": "EXTERNAL_WRITE_DISABLED", "blogger_oauth": "NETWORK_DISABLED", "blogger_read": "NETWORK_DISABLED", "blogger_draft": "EXTERNAL_WRITE_DISABLED",
-                  "ai_assist": "NETWORK_DISABLED"}
-        urls = {"update_check": UPDATE_URL, "pages_site": SITE_URL, "blogger_oauth": "https://oauth2.googleapis.com/token", "blogger_read": BLOG, "blogger_draft": BLOG + "/posts?isDraft=true", "ai_assist": AI_URL}
+                  "ai_assist": "NETWORK_DISABLED", "telegram": "NETWORK_DISABLED"}   # D-1174 의도적 갱신: 새 용도도 꺼져 있으면 전송기 0
+        urls = {"update_check": UPDATE_URL, "pages_site": SITE_URL, "blogger_oauth": "https://oauth2.googleapis.com/token", "blogger_read": BLOG, "blogger_draft": BLOG + "/posts?isDraft=true", "ai_assist": AI_URL,
+                "telegram": "https://api.telegram.org/bot12345:" + "a" * 30 + "/getUpdates"}
         for use, code in wanted.items():
             with self.subTest(use=use):
                 env = ns.Harness(self, OK_JSON, switches=())
                 with env, og.Tripwire() as wire:
                     with self.assertRaises(AppError) as caught:
-                        env.client.request(use, "POST" if use in ("blogger_oauth", "blogger_draft", "ai_assist") else "GET", urls[use], body=b"x" if use in ("blogger_oauth", "blogger_draft", "ai_assist") else None)
+                        env.client.request(use, "POST" if use in ("blogger_oauth", "blogger_draft", "ai_assist", "telegram") else "GET", urls[use], body=b"x" if use in ("blogger_oauth", "blogger_draft", "ai_assist", "telegram") else None)
                 self.assertEqual(caught.exception.code, code)
                 self.assertEqual((env.dials, wire.calls, env.usage.records()), ([], [], ()))
                 self.assertFalse(env.usage.resting(use))
@@ -125,6 +126,7 @@ class HostTableTest(unittest.TestCase):
         "blogger_read": ("www.googleapis.com", ("GET", "GET", "GET", "GET"), None),      # 의도적 갱신(INPUTS-2 A, 결정 D-1123): 읽기 길 셋 → 넷(내 블로그 목록 GET 하나가 늘었다)
         "blogger_draft": ("www.googleapis.com", ("POST",), (("isDraft", "true"),)),
         "ai_assist": (AI_HOST, ("POST",), ()),                                           # AI-2a 의도적 갱신: 새 용도 한 줄(호스트 한 곳·POST 한 길·질의 없음)
+        "telegram": ("api.telegram.org", ("POST", "POST", "POST"), ()),                  # D-1174 의도적 갱신: 새 용도 한 줄(호스트 한 곳·POST 세 길·질의 없음)
     }
 
     def test_host_table_is_exactly_the_documented_hosts_and_paths(self):
@@ -139,10 +141,10 @@ class HostTableTest(unittest.TestCase):
                     self.assertEqual({route.query for route in endpoint.routes}, {query})
         self.assertEqual(endpoints.table_problems(), [])
         hosts = {endpoint.host for endpoint in endpoints.ENDPOINTS.values()} | {host for endpoint in endpoints.ENDPOINTS.values() for host in endpoint.redirect_hosts}
-        self.assertEqual(sorted(hosts), sorted({"github.com", SITE, "oauth2.googleapis.com", "www.googleapis.com", "release-assets.githubusercontent.com", AI_HOST}), "표에 있는 호스트가 정확히 이 여섯이다(AI-2a 가 AI 보조 호스트 하나를 더했다)")
+        self.assertEqual(sorted(hosts), sorted({"github.com", SITE, "oauth2.googleapis.com", "www.googleapis.com", "release-assets.githubusercontent.com", AI_HOST, "api.telegram.org"}), "표에 있는 호스트가 정확히 이 일곱이다(D-1174 가 텔레그램 호스트 하나를 더했다)")
         self.assertEqual(endpoints.ENDPOINTS["update_check"].redirect_hosts, ("release-assets.githubusercontent.com",), "업데이트 확인의 이동 호스트는 릴리스 자산 호스트 하나뿐이다(D-790)")
         redirects = {use: (endpoint.max_redirects, endpoint.redirect_hosts) for use, endpoint in endpoints.ENDPOINTS.items()}
-        self.assertEqual(redirects, {"update_check": (3, ("release-assets.githubusercontent.com",)), "pages_site": (2, ()), "blogger_oauth": (0, ()), "blogger_read": (0, ()), "blogger_draft": (0, ()), "ai_assist": (0, ())},
+        self.assertEqual(redirects, {"update_check": (3, ("release-assets.githubusercontent.com",)), "pages_site": (2, ()), "blogger_oauth": (0, ()), "blogger_read": (0, ()), "blogger_draft": (0, ()), "ai_assist": (0, ()), "telegram": (0, ())},
                          "이동은 기본 0(거절)이고 열린 곳은 공개 사이트의 같은 호스트 최대 두 번과 업데이트 확인의 최대 세 번(릴리스 자산 호스트 하나까지)뿐이다(M-NET-10) — AI 보조(AI-2a)도 0 이다")
         self.assertLessEqual(len({endpoints.ENDPOINTS["update_check"].host} | set(endpoints.ENDPOINTS["update_check"].redirect_hosts)), 2, "업데이트 확인의 호스트는 최대 둘이다(설계서 3.6)")
 
@@ -170,10 +172,10 @@ class HostTableTest(unittest.TestCase):
         self.assertEqual((endpoints.MAX_HEADER_BYTES, endpoints.MAX_URL_CHARS, endpoints.MAX_BEARER_CHARS), (64 * 1024, 500, 4096))
         mib = 1024 * 1024
         self.assertEqual({use: endpoint.max_response for use, endpoint in endpoints.ENDPOINTS.items()},
-                         {"update_check": mib, "pages_site": 20 * mib, "blogger_oauth": mib, "blogger_read": 2 * mib, "blogger_draft": 2 * mib, "ai_assist": 256 * 1024})        # AI-2a: 새 용도의 받는 본문 상한 256 KiB
+                         {"update_check": mib, "pages_site": 20 * mib, "blogger_oauth": mib, "blogger_read": 2 * mib, "blogger_draft": 2 * mib, "ai_assist": 256 * 1024, "telegram": mib})        # 새 용도의 받는 본문 상한
         for use, endpoint in endpoints.ENDPOINTS.items():
             with self.subTest(use=use):
-                self.assertEqual(endpoint.total_timeout, 90.0 if use == "ai_assist" else 30.0)      # AI-2a: 글을 만드는 데 걸리는 시간을 감안해 새 용도만 90초 — 나머지는 그대로 30초
+                self.assertEqual(endpoint.total_timeout, {"ai_assist": 90.0, "telegram": 40.0}.get(use, 30.0))      # AI 보조 90초·텔레그램 긴 폴링 40초 — 나머지는 그대로 30초
                 if use == "update_check":                                                      # 내려받기는 업데이트 확인 하나뿐이다(D-790): 10분·200 MiB 이고 내려받기 길은 릴리스 자산 길 하나
                     self.assertEqual((endpoint.download_timeout, endpoint.max_download), (600.0, 200 * mib))
                     self.assertEqual([route.shown for route in endpoint.routes if route.download], ["/(릴리스 자산)"])
@@ -205,6 +207,10 @@ class HostTableTest(unittest.TestCase):
         # AI-2a 의도적 갱신: 새 용도의 길 하나 — 모델 이름 표(무료 단계 안정 모델 다섯, 읽은 날 2026-12-03)의 `generateContent` 뿐·토큰(키) 허용·본문 64 KiB·내려받기 아님
         "ai_assist": [("POST", "/v1beta/models/(?:gemini\\-3\\.8\\-flash|gemini\\-3\\.6\\-flash|gemini\\-3\\.5\\-flash\\-lite|gemini\\-3\\.1\\-flash\\-lite|gemini\\-2\\.5\\-flash\\-lite):generateContent",
                        "/v1beta/models/<모델>:generateContent", (), True, "application/json; charset=UTF-8", 64 * 1024, False)],
+        # D-1174 의도적 갱신: 텔레그램 길 셋 — 토큰 모양으로 좁힌 길·질의 없음·본문 64 KiB·내려받기 아님
+        "telegram": [("POST", "/bot[0-9]{5,16}:[A-Za-z0-9_-]{20,64}/getUpdates", "/bot<토큰>/getUpdates", (), False, "application/json; charset=UTF-8", 64 * 1024, False),
+                     ("POST", "/bot[0-9]{5,16}:[A-Za-z0-9_-]{20,64}/sendMessage", "/bot<토큰>/sendMessage", (), False, "application/json; charset=UTF-8", 64 * 1024, False),
+                     ("POST", "/bot[0-9]{5,16}:[A-Za-z0-9_-]{20,64}/answerCallbackQuery", "/bot<토큰>/answerCallbackQuery", (), False, "application/json; charset=UTF-8", 64 * 1024, False)],
     }
     KEY_HEADERS = {"ai_assist": ["x-goog-api-key"]}           # AI-2a: 길마다 '키 머리글' 칸 — 새 용도의 한 길만 `x-goog-api-key`, 나머지(기존 아홉 길)는 모두 빈 글(그래서 `Authorization: Bearer` 그대로)
     FIELDS = {                                                # 용도마다 길 말고 표의 칸 전부(이름 → 값)
@@ -220,6 +226,8 @@ class HostTableTest(unittest.TestCase):
                               download_timeout=0.0, max_download=0, keep_headers=(), uncounted_statuses=(400, 422, 429), send_version=True),
         "ai_assist": dict(host=AI_HOST, accept="application/json", max_response=256 * 1024, max_redirects=0, redirect_hosts=(), cache_control="", accept_encodings=("identity",), total_timeout=90.0,
                           download_timeout=0.0, max_download=0, keep_headers=(), uncounted_statuses=(400, 422, 429), send_version=True),          # AI-2a 의도적 갱신: 새 용도 한 줄(이동 0·총 시간 90초·받는 본문 256 KiB)
+        "telegram": dict(host="api.telegram.org", accept="application/json", max_response=1024 * 1024, max_redirects=0, redirect_hosts=(), cache_control="", accept_encodings=("identity",), total_timeout=40.0,
+                         download_timeout=0.0, max_download=0, keep_headers=(), uncounted_statuses=(400, 422, 429), send_version=True),          # D-1174 의도적 갱신: 새 용도 한 줄(이동 0·총 시간 40초·받는 본문 1 MiB)
     }
 
     def test_every_route_and_every_endpoint_field_is_pinned_by_a_hand_written_table(self):

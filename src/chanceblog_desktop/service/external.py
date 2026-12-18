@@ -25,7 +25,8 @@ KIND_PAGES_GIT = "pages_git"                  # 연결한 chanceblog 저장소�
 KIND_BLOGGER = "blogger"                      # Blogger API 어댑터(공장은 `service/blogger_flow.py::make_blogger_adapter` — `service/wiring.py` 가 로그인·읽기 스위치가 켜졌을 때만 꽂는다, D-774)
 KIND_NAVER_PUBLISH = "naver_publish"          # 네이버 자동 로그인·게시 어댑터(만들지 않는다 — 네이버는 사람이 직접 글쓰기 페이지에서 올린다)
 KIND_UPDATE = "update"                        # 업데이트 확인·내려받기의 접속 클라이언트 공장(`service/update_flow.py` 가 쓴다 — `NET_UPDATE_CHECK` 스위치가 켜졌을 때만 꽂힌다, UPDATE 갈래)
-KINDS = (KIND_PAGES_GIT, KIND_BLOGGER, KIND_NAVER_PUBLISH, KIND_UPDATE)
+KIND_TELEGRAM = "telegram"                    # 텔레그램 봇 접속 클라이언트 공장(`service/telegram.py` 가 쓴다 — 텔레그램 스위치가 켜졌을 때만 꽂힌다, 결정 D-1174)
+KINDS = (KIND_PAGES_GIT, KIND_BLOGGER, KIND_NAVER_PUBLISH, KIND_UPDATE, KIND_TELEGRAM)
 _ADAPTERS = {}
 
 
@@ -81,6 +82,14 @@ def blogger_adapter(**parts):
     factory = _ADAPTERS.get(KIND_BLOGGER)
     if factory is None:
         raise AppError("NETWORK_DISABLED", {"작업": "Blogger 접속"})
+    return factory(**parts)
+
+
+def telegram_adapter(**parts):
+    """꽂힌 `telegram` 어댑터 공장으로 접속 클라이언트를 만든다. **꽂힌 것이 없으면 `NETWORK_DISABLED`** — 스위치가 꺼진 빌드는 아무것도 꽂지 않는다."""
+    factory = _ADAPTERS.get(KIND_TELEGRAM)
+    if factory is None:
+        raise AppError("NETWORK_DISABLED", {"작업": "텔레그램 연결"})
     return factory(**parts)
 
 

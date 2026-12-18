@@ -52,16 +52,17 @@ def full_data():
         purpose("image_provider", [entry("사진", "r-img", provider="unsplash")],
                 providers=(ProviderInfo("unsplash", "Unsplash", 1), ProviderInfo("pexels", "Pexels", 1))),
         purpose("naver_openapi", [entry("옛 키", "r-old")], legacy=True),
+        purpose("telegram", [entry("봇", "r-tg")]),
         purpose("github_repo", [entry("깃", "r-git")], takes_keys=False),
     )
 
 
 class CardsTest(unittest.TestCase):
-    def test_only_the_five_approved_providers_become_cards_in_order(self):
+    def test_only_the_six_approved_providers_become_cards_in_order(self):
         cards = api_cards.cards_of(full_data())
         self.assertEqual([card["key"] for card in cards], list(api_cards.PROVIDERS))
         self.assertEqual([card["provider"] for card in cards],
-                         ["구글 블로그 연결", "구글 Gemini", "네이버 API HUB", "네이버 검색광고", "이미지 제공처 · Unsplash"])
+                         ["구글 블로그 연결", "구글 Gemini", "네이버 API HUB", "네이버 검색광고", "이미지 제공처 · Unsplash", "텔레그램 봇"])
 
     def test_a_card_shows_alias_state_fields_masked_and_registered_time(self):
         card = api_cards.cards_of(full_data())[0]

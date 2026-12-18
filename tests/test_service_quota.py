@@ -771,12 +771,12 @@ class AvailabilityTest(GuardCase):
                 got = self.guard.acquire(purpose)
                 self.assertEqual((type(got).__name__, got.code, got.degraded), ("Denied", "no_key", True))
         views = self.guard.usage()
-        self.assertEqual(len(views), 6)                                                       # 실제 용도 다섯(NAVER API HUB·검색광고·이미지·AI·Blogger) + 시험용으로 되살린 옛 오픈 API 용도 하나
+        self.assertEqual(len(views), 7)                                                       # 실제 용도 여섯(NAVER API HUB·검색광고·이미지·AI·Blogger·텔레그램) + 시험용으로 되살린 옛 오픈 API 용도 하나
         for view in views:
             self.assertEqual((view.entries, view.rows, view.blocked, view.saving_mode), (0, (), False, False))
             self.assertEqual(self.guard.purpose_status(view.purpose), cn.NOT_CONNECTED)
         real = q.QuotaGuard(self.ctx, lock_wait=0).usage()                                     # 실제 레지스트리 — 옛 용도는 사용량에서 빠져 다섯 그대로다
-        self.assertEqual(len(real), 5)
+        self.assertEqual(len(real), 6)
         self.assertNotIn("naver_openapi", [view.purpose for view in real])
 
     def test_a_lock_held_by_another_flow_denies_instead_of_spending_blindly(self):

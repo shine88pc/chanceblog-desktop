@@ -37,7 +37,7 @@ AI = "ai_assist"
 HUB = "naver_apihub"
 FIXED = "AI 보조(Gemini)를 지금은 쓸 수 없습니다. 요청서를 복사해 붙이는 방식과 앱의 기본 규칙으로 계속합니다."
 ONE_KEY_LINE = "  항목 수: 이 용도는 키를 1개만 둡니다 — 한도를 늘리려고 키를 돌려 쓰지 않습니다(키를 바꾸려면 기존 항목을 지운 뒤 새로 넣습니다)"
-LAST_LINE = "용도마다 키 항목은 3개까지입니다(예외: NAVER API HUB 검색어 트렌드 1개, 네이버 검색광고 API 1개, AI 보조(선택) 1개, Blogger 2개)."
+LAST_LINE = "용도마다 키 항목은 3개까지입니다(예외: NAVER API HUB 검색어 트렌드 1개, 네이버 검색광고 API 1개, AI 보조(선택) 1개, Blogger 2개, 텔레그램 봇 1개)."
 LOST_AI = "  주의: 사용량 기록 파일을 읽을 수 없어 사용량을 확인하지 못합니다 — 절반으로 가정하지 않고 새 호출을 멈춥니다"
 LOST_HUB = "  주의: 사용량 기록 파일을 읽을 수 없어 사용량을 확인하지 못합니다 — 절반으로 가정하지 않고 새 조회를 멈춥니다(저장된 정보로 계속합니다)"
 SWITCH_LINE = "  전환은 하지 않습니다 — 인증·잘못된 요청·정책 차단·한도 응답은 숨기지 않고 안내만 하고, 사용량·시계·인증 상태를 확인할 수 없으면 새 호출을 하지 않습니다."
@@ -57,6 +57,7 @@ BLOCK_HASHES = {
     "naver_searchad": "84713f23c479c8888d504ec6040a56b2f1ffd8578804b52e479a18811b284845",
     "image_provider": "4842fa9c77a6fb94129508089b8a32ef855b9346a7f8004360f329ba4846b95f",
     "blogger": "32a93ac4bc07e10f72b2e2d6306e3bd6b44b25d886bea4e21378c341331cb2a1",
+    "telegram": "4dc8a3c845e252db2926fa0deec0819688419b26ffbde58fadd4e25213cc0401",   # 의도적 갱신(D-1174): 새 용도 블록
     "github_repo": "ae72130893382b2ffe118b5d821d2b036de22c0540733fc31eb94e199f9fe1f6",
 }
 LEDGER_BASE = dict(day_attempts=12, day_successes=10, month_attempts=340, month_successes=300, day_limit=100, month_limit=27000, console_limit=30000, last_success="2026-11-02T01:30:12Z",
@@ -111,7 +112,7 @@ def blocks_of(out):
 
 class AccessorTest(unittest.TestCase):
     def test_every_purpose_answers_how_many_keys_in_one_place_with_the_numbers_written_by_hand(self):
-        expected = {"naver_apihub": (1, True), "naver_searchad": (1, False), "image_provider": (3, False), AI: (1, True), "blogger": (2, False), "github_repo": (3, False), "naver_openapi": (3, False)}
+        expected = {"naver_apihub": (1, True), "naver_searchad": (1, False), "image_provider": (3, False), AI: (1, True), "blogger": (2, False), "telegram": (1, True), "github_repo": (3, False), "naver_openapi": (3, False)}
         self.assertEqual({key: (cn.entry_limit(spec), cn.keeps_one_key(spec)) for key, spec in cn.PURPOSES.items()}, expected)
 
     def test_ai_keeps_one_key_although_the_ceiling_for_reading_old_files_is_still_three(self):
@@ -206,7 +207,7 @@ class PurposesTextTest(Case):
         registry = dict(cn.PURPOSES)
         registry[AI] = ss.old_gemini_purpose()
         _head, blocks, last = blocks_of("\n".join(fmt.keys_purposes_lines(registry)) + "\n")
-        self.assertEqual(last, "용도마다 키 항목은 3개까지입니다(예외: NAVER API HUB 검색어 트렌드 1개, 네이버 검색광고 API 1개, Blogger 2개).")
+        self.assertEqual(last, "용도마다 키 항목은 3개까지입니다(예외: NAVER API HUB 검색어 트렌드 1개, 네이버 검색광고 API 1개, Blogger 2개, 텔레그램 봇 1개).")
         self.assertNotIn(ONE_KEY_LINE, blocks[AI].split("\n"), "바뀌기 전 모양의 AI 보조(키 셋)에는 '1개만 둡니다' 가 없다")
         self.assertIn(ONE_KEY_LINE, blocks[HUB].split("\n"))
         self.assertEqual(fmt.keys_purposes_lines({"github_repo": cn.PURPOSES["github_repo"]})[-1], "용도마다 키 항목은 3개까지입니다.", "예외가 없으면 괄호도 없다")

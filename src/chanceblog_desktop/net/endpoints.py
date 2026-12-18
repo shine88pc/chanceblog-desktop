@@ -46,6 +46,13 @@ AI_ASSIST_PATH = "/v1beta/models/(?:" + "|".join(re.escape(name) for name in AI_
 MAX_AI_REQUEST = 64 * KIB                   # 보내는 본문 상한(요청 내용과 지시)
 MAX_AI_RESPONSE = 256 * KIB                 # 받는 본문 상한
 AI_ASSIST_TIMEOUT = 90.0                    # 요청 하나의 총 시간 — 글을 만드는 데 걸리는 시간을 감안해 다른 용도(30초)보다 길다(마감 감시가 강제한다)
+# 텔레그램 봇(`telegram`, 결정 D-1174) — 호스트 한 곳(`api.telegram.org`), 길 셋(긴 폴링·메시지 보내기·단추 응답, 모두 POST·JSON).
+# Bot API 규칙상 봇 토큰이 길(`/bot<토큰>/…`)에 들어가므로 길 모양은 토큰 모양(숫자:영문·숫자·_·-)으로 좁히고, 접속 기록에는 표의 길 이름(자리표시)만 남는다.
+TELEGRAM_HOST = "api.telegram.org"
+BOT_SEGMENT = r"[0-9]{5,16}:[A-Za-z0-9_-]{20,64}"
+TELEGRAM_TIMEOUT = 40.0                     # 긴 폴링 대기(25초)보다 길게 — 요청 하나의 총 시간
+MAX_TELEGRAM_REQUEST = 64 * KIB
+MAX_TELEGRAM_RESPONSE = 1 * MIB
 
 NUMBER = r"[0-9]{1,25}"           # 블로그·글 번호 — 숫자만
 CACHE_BUSTER = re.compile(r"app(?:-[0-9]{1,3})?")      # 공개 사이트 질의 `cb` 의 값 — 설계서는 `app` 고정이었지만 vendor 확인 도구가 시도마다 `app-<시도 번호>` 로 바꿔 보낸다(실측: `f"{token}-{tries}"`)
@@ -151,6 +158,16 @@ ENDPOINTS = {
         routes=_routes(Route("POST", re.compile(AI_ASSIST_PATH), "/v1beta/models/<모델>:generateContent", bearer=True, key_header="x-goog-api-key",
                              content_type="application/json; charset=UTF-8", max_body=MAX_AI_REQUEST)),
     ),
+    # 텔레그램 봇(결정 D-1174) — 메서드 셋뿐이다. 이동 거절(기본 0)·자체 재시도 0. 스위치가 꺼져 있으면 관문에서 끝난다.
+    "telegram": Endpoint(
+        use="telegram", host=TELEGRAM_HOST, accept="application/json", max_response=MAX_TELEGRAM_RESPONSE, label="텔레그램 연결", total_timeout=TELEGRAM_TIMEOUT,
+        routes=_routes(Route("POST", re.compile(rf"/bot{BOT_SEGMENT}/getUpdates"), "/bot<토큰>/getUpdates",
+                             content_type="application/json; charset=UTF-8", max_body=MAX_TELEGRAM_REQUEST),
+                       Route("POST", re.compile(rf"/bot{BOT_SEGMENT}/sendMessage"), "/bot<토큰>/sendMessage",
+                             content_type="application/json; charset=UTF-8", max_body=MAX_TELEGRAM_REQUEST),
+                       Route("POST", re.compile(rf"/bot{BOT_SEGMENT}/answerCallbackQuery"), "/bot<토큰>/answerCallbackQuery",
+                             content_type="application/json; charset=UTF-8", max_body=MAX_TELEGRAM_REQUEST)),
+    ),
 }
 
 HOST_PATTERN = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")      # 끝의 점·포트·사용자 정보·비 ASCII·대문자 없음
@@ -230,5 +247,5 @@ def user_agent(version, *, versioned=True):
     return USER_AGENT_PREFIX + str(version) if versioned else USER_AGENT_NAME
 
 
-__all__ = ["AI_ASSIST_HOST", "AI_ASSIST_MODELS", "AI_ASSIST_PATH", "AI_ASSIST_TIMEOUT", "CACHE_BUSTER", "CONNECT_TIMEOUT", "ENDPOINTS", "Endpoint", "IO_TIMEOUT", "KEY_HEADER_NAMES", "MAX_AI_REQUEST", "MAX_AI_RESPONSE", "MAX_BEARER_CHARS", "MAX_HEADER_BYTES", "MAX_URL_CHARS", "MANIFEST_PATH", "ASSET_PATH", "MAX_UPDATE_FILE", "PLACEHOLDER_USES", "RELEASE_ASSET_HOST", "RELEASE_BASE", "RELEASE_REPO", "Route", "SEGMENT", "SITE_PATH", "TOTAL_TIMEOUT", "UPDATE_DOWNLOAD_SECONDS", "USER_AGENT_NAME", "USER_AGENT_PREFIX", "app_version", "table_problems", "url_for", "user_agent",
+__all__ = ["AI_ASSIST_HOST", "AI_ASSIST_MODELS", "AI_ASSIST_PATH", "AI_ASSIST_TIMEOUT", "CACHE_BUSTER", "CONNECT_TIMEOUT", "ENDPOINTS", "Endpoint", "IO_TIMEOUT", "KEY_HEADER_NAMES", "MAX_AI_REQUEST", "MAX_AI_RESPONSE", "MAX_BEARER_CHARS", "MAX_HEADER_BYTES", "MAX_TELEGRAM_REQUEST", "MAX_TELEGRAM_RESPONSE", "MAX_URL_CHARS", "MANIFEST_PATH", "ASSET_PATH", "MAX_UPDATE_FILE", "PLACEHOLDER_USES", "RELEASE_ASSET_HOST", "RELEASE_BASE", "RELEASE_REPO", "Route", "SEGMENT", "SITE_PATH", "TELEGRAM_HOST", "TELEGRAM_TIMEOUT", "BOT_SEGMENT", "TOTAL_TIMEOUT", "UPDATE_DOWNLOAD_SECONDS", "USER_AGENT_NAME", "USER_AGENT_PREFIX", "app_version", "table_problems", "url_for", "user_agent",
            "valid_host"]
