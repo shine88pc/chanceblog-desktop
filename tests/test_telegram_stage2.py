@@ -81,7 +81,7 @@ class ServiceFlowTest(unittest.TestCase):
         state = self._state()
         update = core.Update(1, 111, "private", text="초안 만들어줘", date=1000.0)
         actions, decisions = telegram._handle(None, state, update, 1000.0,
-                                              lambda prompt: cmd(), ("naver_a",), ("naver_a",))
+                                              None, ("naver_a",), ("naver_a",))
         self.assertIn("꺼져", actions[0].text)
         self.assertEqual(decisions, [])
         self.assertEqual(state.pending, {})
@@ -90,7 +90,7 @@ class ServiceFlowTest(unittest.TestCase):
         from chanceblog_desktop.service import telegram
         state = self._state()
         update = core.Update(1, 111, "private", text="이 말투로 초안 만들어줘", date=1000.0)
-        with mock.patch.object(capabilities, "NET_AI_ASSIST", True):
+        if True:
             actions, decisions = telegram._handle(None, state, update, 1000.0,
                                                   lambda prompt: cmd(), ("naver_a",), ("naver_a",))
         self.assertEqual(decisions, [])          # 승인 전 실행 없음
@@ -112,7 +112,7 @@ class ServiceFlowTest(unittest.TestCase):
         state = self._state()
         update = core.Update(1, 999, "private", text="초안 만들어줘", date=1000.0)
         called = []
-        with mock.patch.object(capabilities, "NET_AI_ASSIST", True):
+        if True:
             actions, _ = telegram._handle(None, state, update, 1000.0,
                                           lambda prompt: called.append(1) or cmd(), (), ())
         self.assertEqual(actions, [])
