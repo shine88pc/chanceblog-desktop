@@ -29,7 +29,7 @@ from ..errors import AppError
 from ..security.boundary import mask_block, mask_deep
 from ..security.mask import mask
 from ..topics.score import BAND_KO, BANDS
-from . import candidates, connections, draft, draft_body, naver_flow, pages_flow, projects, quota, review, suggestions, topics
+from . import candidates, connections, draft, draft_body, naver_flow, pages_flow, projects, quota, references, review, suggestions, tone_profiles, topics
 from . import format as fmt
 from . import topic_format as tfmt
 from .context import make_context
@@ -1205,6 +1205,85 @@ def cmd_blogger_revoke(ctx, args):
     return Output(fmt.blogger_approval_lines(result, "승인을 거뒀습니다(검토 중으로 되돌렸습니다)."), result.to_dict())
 
 
+def _percent(share):
+    return "알 수 없음" if share is None else f"{float(share) * 100:.0f}%"
+
+
+def _tone_lines(stored):
+    profile = stored.profile
+    shares = profile.end_shares or (None, None, None, None)
+    lines = [f"말투 프로필 {stored.profile_id} — {stored.name}",
+             f"재료 참고 글 {len(stored.reference_ids)}개 · 문장 {profile.sentences}개 · 문단 {profile.paragraphs}개 · 소제목 {'알 수 없음' if profile.headings is None else str(profile.headings) + '개'}",
+             f"평균 문장 길이 {'알 수 없음' if profile.sentence_length is None else f'{float(profile.sentence_length):.1f}자'} · 가운데값 {profile.median_length}자 · 문단당 문장 {'알 수 없음' if profile.per_paragraph is None else f'{float(profile.per_paragraph):.1f}개'}",
+             f"문장 길이 분포(20자 이하/21–40/41–60/61–90/91자 이상): {'/'.join(str(item) for item in profile.length_buckets)}",
+             f"종결어미: 합니다체 {_percent(shares[0])} · 해요체 {_percent(shares[1])} · 평서체 {_percent(shares[2])} · 그 밖 {_percent(shares[3])} · 질문형 {_percent(profile.question_share)}",
+             "자주 쓰는 연결 표현: " + (", ".join(f"{word} {count}회" for word, count in profile.connectives[:8]) or "없음")]
+    if profile.notices:
+        lines.append("신뢰 안내: " + ", ".join(profile.notices) + " — 글이 짧거나 한글이 적으면 숫자가 흔들릴 수 있습니다.")
+    return lines
+
+
+def _tone_data(stored):
+    return {"id": stored.profile_id, "name": stored.name, "reference_ids": list(stored.reference_ids),
+            "profile": stored.profile.to_dict(), "created_at": stored.created_at, "updated_at": stored.updated_at}
+
+
+def cmd_tone_refs(ctx, args):
+    listing = references.list_references(ctx)
+    lines = [f"등록된 참고 글 {len(listing.entries)}개" + (f" (읽을 수 없어 건너뜀 {listing.skipped}개)" if listing.skipped else "")]
+    lines += [f"{entry.ref_id}  {entry.title}  ({entry.chars}자)" for entry in listing.entries]
+    if not listing.entries:
+        lines.append("참고 글 보관함에서 먼저 글을 등록해 주세요.")
+    return Output(lines, {"references": [{"id": entry.ref_id, "title": entry.title, "chars": entry.chars} for entry in listing.entries], "skipped": listing.skipped})
+
+
+def cmd_tone_create(ctx, args):
+    stored = tone_profiles.create_profile(ctx, name=args.name, reference_ids=args.ref)
+    return Output(["말투 프로필을 만들었습니다. 원문은 프로필에 넣지 않았고 이 PC 의 사용자 데이터 폴더에만 보관합니다."] + _tone_lines(stored), _tone_data(stored))
+
+
+def cmd_tone_list(ctx, args):
+    listing = tone_profiles.list_profiles(ctx)
+    lines = [f"말투 프로필 {len(listing.entries)}개" + (f" (읽을 수 없어 건너뜀 {listing.skipped}개)" if listing.skipped else "")]
+    lines += [f"{entry.profile_id}  {entry.name}  (재료 {entry.references}개 · 문장 {entry.sentences}개)" for entry in listing.entries]
+    return Output(lines, {"profiles": [{"id": entry.profile_id, "name": entry.name, "references": entry.references, "sentences": entry.sentences} for entry in listing.entries], "skipped": listing.skipped})
+
+
+def cmd_tone_show(ctx, args):
+    stored = tone_profiles.open_profile(ctx, args.id)
+    return Output(_tone_lines(stored), _tone_data(stored))
+
+
+def cmd_tone_delete(ctx, args):
+    tone_profiles.delete_profile(ctx, args.id, confirmed=args.yes)
+    return Output(["말투 프로필을 지웠습니다. 재료 참고 글은 그대로입니다."], {"deleted": args.id})
+
+
+def _add_tone_parser(add, common):
+    """`tone` 과 그 하위 명령들 — 등록된 참고 글에서 규칙만으로 말투 프로필을 뽑아 이 PC 에만 보관한다(AI·네트워크 없음, 1단계)."""
+    group = add("tone", None, "말투 프로필 — 등록된 참고 글에서 문장 길이·종결어미·문단 구성·연결 표현을 규칙으로 뽑아 보관합니다")
+    group.epilog = "처음이라면: tone refs 로 등록된 참고 글 번호를 보고 → tone create --name 이름 --ref 번호 --ref 번호 → tone show 프로필번호. 원문은 프로필에 넣지 않습니다."
+    inner = group.add_subparsers(dest="tone_command", metavar="하위명령", parser_class=KoreanParser)
+    inner.required = True
+
+    def leaf(name, handler, help_text):
+        found = inner.add_parser(name, parents=[common], help=help_text, description=help_text)
+        found.set_defaults(handler=handler, command_path=f"tone {name}")
+        return found
+
+    leaf("refs", cmd_tone_refs, "등록된 참고 글 목록을 보여 줍니다(읽기만 합니다)")
+    found = leaf("create", cmd_tone_create, "참고 글들에서 말투 프로필을 뽑아 이 PC 의 사용자 데이터 폴더에만 보관합니다")
+    found.add_argument("--name", required=True, metavar="이름", help="프로필 이름(40자까지)")
+    found.add_argument("--ref", required=True, action="append", metavar="참고글번호", help="재료 참고 글 번호(tone refs 에서 봅니다 — 여러 번 쓸 수 있고 20개까지)")
+    leaf("list", cmd_tone_list, "보관한 말투 프로필 목록을 보여 줍니다(읽기만 합니다)")
+    found = leaf("show", cmd_tone_show, "말투 프로필 하나의 숫자를 보여 줍니다(읽기만 합니다)")
+    found.add_argument("id", metavar="프로필번호")
+    found = leaf("delete", cmd_tone_delete, "말투 프로필 하나를 지웁니다(재료 참고 글은 그대로입니다 — --yes 필요)")
+    found.add_argument("id", metavar="프로필번호")
+    found.add_argument("--yes", action="store_true", help="정말 지웁니다")
+
+
+
 def _add_blogger_parser(add, common):
     """`blogger` 와 그 하위 명령들 — 초안 전용이다(공개·수정·삭제 명령은 없다). 로그인 값(갱신용 인증 값)은 앱이 받아 자격 증명 관리자에만 보관하고 화면·파일·기록에 쓰지 않는다."""
     group = add("blogger", None, "Blogger 초안 저장 — 로그인·상태·연결 확인·초안 저장·연결 해제(공개는 사람이 Blogger 에서 합니다)")
@@ -1390,6 +1469,7 @@ def build_parser():
     _add_draft_parser(add, common)
     _add_topics_parser(add, common)
     _add_blogger_parser(add, common)
+    _add_tone_parser(add, common)
     return parser
 
 
