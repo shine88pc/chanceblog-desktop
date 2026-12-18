@@ -10,7 +10,7 @@
     재료 글이 없으면 아무것도 쓰지 않고 거절한다. 읽기만 하는 길(목록·열기)은 폴더가 없으면 빈 목록이고 아무것도 만들지 않는다.
   · **저장은 원자적이다** — `context.write_json`(임시 파일 → 디스크에 내려보냄 → 이름 바꾸기). 깨진 파일은 목록에서 건너뛰고 개수만 알리며,
     열 때는 거절하되 고치거나 지우지 않는다. 지우기는 확인(`confirmed=True`)이 있어야 하고 그 파일 하나만 정확히 지운다.
-  · **이름·경로는 오류에 되풀이하지 않는다** — 오류는 기존 오류 체계의 고정 문장이다.
+  · **이름·경로는 오류에 되풀이하지 않는다** — 없는 프로필 번호는 번호 모양일 때만 되풀이한다(`echo.shown_ref` — 키를 번호 자리에 잘못 쳐도 남지 않게).
 알려 둔 한계: 프로필 파일은 암호화하지 않는다(사용자 데이터 폴더 안 평문 JSON — 숫자뿐이라 원문은 없다). 전체 백업에는 담지 않는다(참고 글 보관함과 같은 기본값).
 초안에 프로필을 반영하는 일은 2단계다 — 이 서비스는 만들고·보고·지우는 것까지만 한다.
 """
@@ -24,6 +24,7 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from ..content import tone_profile
+from ..echo import shown_ref
 from ..errors import AppError
 from ..security import scan
 from . import own_posts, references
@@ -44,7 +45,6 @@ _STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 _BAD_NAME_CATEGORIES = frozenset({"Cc", "Cs", "Zl", "Zp"})
 _WHERE = "말투 프로필 폴더"                              # 쓰기 실패 문장에 실제 경로 대신 쓰는 고정 이름
 
-_R_ID = "말투 프로필 번호가 올바르지 않아요"
 _R_NAME_EMPTY = "프로필 이름을 적어 주세요"
 _R_NAME_LONG = f"프로필 이름은 {NAME_MAX}자까지만 적을 수 있어요"
 _R_NAME_CHARS = "프로필 이름에는 줄 바꿈 같은 제어 문자를 쓸 수 없어요"
@@ -56,7 +56,6 @@ _R_REFS = "재료로 쓸 참고 글을 1개에서 20개까지 골라 주세요"
 _R_REFS_DUP = "같은 참고 글을 두 번 골랐어요. 한 번씩만 골라 주세요"
 _R_NO_ID = "새 프로필 번호를 만들지 못했어요. 잠시 뒤 다시 해 주세요"
 _R_SECRET = "그 부분을 지운 뒤 다시 적어 주세요 — 앱은 이름을 자동으로 지우거나 바꾸지 않아요"
-_NOT_FOUND = "말투 프로필"
 
 
 @dataclass(frozen=True)
@@ -90,8 +89,8 @@ def _refuse(reason):
     return AppError("CONTENT_INVALID", {"항목": f"{SUBJECT} — {reason}"}, detail=reason)
 
 
-def _not_found():
-    return AppError("CONTENT_NOT_FOUND", {"항목": _NOT_FOUND}, detail="없는 말투 프로필")
+def _not_found(profile_id):
+    return AppError("CONTENT_NOT_FOUND", {"항목": f"{SUBJECT} {shown_ref(profile_id)}"}, detail="없는 말투 프로필")
 
 
 def is_id(profile_id):
@@ -261,36 +260,35 @@ def list_profiles(ctx):
 
 
 def open_profile(ctx, profile_id):
-    """보관한 프로필 하나를 읽는다. 번호 모양이 틀리면 `CONTENT_INVALID`, 없으면 `CONTENT_NOT_FOUND`, 깨진 파일이면 거절한다(고치거나 지우지 않는다)."""
+    """보관한 프로필 하나를 읽는다. 번호 모양이 틀리거나 없으면 `CONTENT_NOT_FOUND`(친 번호는 번호 모양일 때만 되풀이), 깨진 파일이면 거절한다(고치거나 지우지 않는다)."""
     if not is_id(profile_id):
-        profile_id = None
-        raise _refuse(_R_ID)
+        raise _not_found(profile_id)
     problem = _folder_problem(folder_path(ctx))
     if problem is not None:
         raise problem
     stored, problem = _read_file(_file_of(ctx, profile_id), profile_id)
     if problem == "missing":
-        raise _not_found()
+        raise _not_found(profile_id)
     if stored is None:
         raise _refuse(_R_BROKEN)
     return stored
 
 
 def delete_profile(ctx, profile_id, *, confirmed):
-    """보관한 프로필 하나를 지운다 — 번호가 정한 파일 하나만 정확히 지운다(확인 필요, 되돌릴 수 없다). 재료 참고 글은 지우지 않는다."""
-    require_confirmation(confirmed, "말투 프로필 지우기")
+    """보관한 프로필 하나를 지운다 — 번호가 정한 파일 하나만 정확히 지운다(확인 필요, 되돌릴 수 없다). 재료 참고 글은 지우지 않는다.
+    없는 번호는 확인을 묻기 전에 알린다(다른 명령도 번호를 먼저 풀어 '찾을 수 없습니다' 를 말한다)."""
     if not is_id(profile_id):
-        profile_id = None
-        raise _refuse(_R_ID)
+        raise _not_found(profile_id)
     problem = _folder_problem(folder_path(ctx))
     if problem is not None:
         raise problem
     path = _file_of(ctx, profile_id)
     info = _lstat(path)
     if info is None:
-        raise _not_found()
+        raise _not_found(profile_id)
     if not stat.S_ISREG(info.st_mode) or own_posts._link_like(info):
         raise _refuse(_R_BROKEN)
+    require_confirmation(confirmed, "말투 프로필 지우기")
     state = "gone"
     try:
         path.unlink()
@@ -300,7 +298,7 @@ def delete_profile(ctx, profile_id, *, confirmed):
     except OSError:
         state = "failed"
     if state == "gone":
-        raise _not_found()
+        raise _not_found(profile_id)
     if state == "failed":
         raise AppError("FILE_WRITE_FAILED", {"경로": _WHERE}, detail="말투 프로필 파일을 지우지 못했다")
 
