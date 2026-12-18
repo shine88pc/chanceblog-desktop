@@ -3,7 +3,7 @@
 사용자가 단추를 눌렀을 때만 일어나는 일 다섯 가지이고 공개 함수의 첫 문장은 모두 관문이다:
   · `login` — 시스템 브라우저 + 루프백 창구(`net/loopback.py`) + PKCE 로 구글 로그인을 하고 받은 **갱신용 값을 자격 증명 관리자에만** 보관한다(파일 폴백 없음 — 보관소가 없으면 시작하지 않는다). `require_net("blogger_oauth")`.
   · `check` — 블로그 번호로 이름·주소를 읽어 **사람이 맞는지 보게** 한다. 맞다고 확인하면(`confirmed`) 항목에 '연결됨(시각)' 을 적는다. `require_net("blogger_read")`.
-  · `save_draft` — 승인한 글 하나를 Blogger **초안으로만** 저장한다. 첫 두 문장이 `require_external_write` 와 `require_net("blogger_draft")` 이고 확인(`--yes`)이 없으면 아무것도 하지 않는다.
+  · `save_draft` — 승인한 글 하나를 Blogger **초안으로만** 저장한다. 첫 문장이 `require_net("blogger_draft")` 관문(외부 쓰기 상수 또는 Blogger 앱 토글 D-1176)이고 확인(`--yes`)이 없으면 아무것도 하지 않는다.
   · `disconnect` — 구글에 토큰 취소를 **먼저** 요청하고 성공해야 보관소의 갱신용 값을 지운다(오프라인이면 아무것도 지우지 않고 오류로 알린다 — '이 PC 의 값만 지움' 은 두 번 확인해야 한다). `require_net("blogger_oauth")`.
   · `status` — 읽기만 한다(접속 없음): 항목이 있나·로그인했나·마지막 연결 확인.
 
@@ -502,8 +502,7 @@ def _slot_lock(ctx, project_id, slot):
 
 def save_draft(ctx, project_text, slot, *, confirmed, hero=None, tags=(), keystore=None, adapter=None):
     """승인한 글 하나를 Blogger **초안으로만** 저장한다. 확인(`confirmed`)이 없으면 아무것도 하지 않는다. 같은 글·같은 슬롯의 두 번째 요청은 진행 중이면 거절한다(`PUBLISH_IN_PROGRESS`)."""
-    capabilities.require_external_write("Blogger 초안 저장")
-    capabilities.require_net("blogger_draft", "Blogger 초안 저장")
+    capabilities.require_net("blogger_draft", "Blogger 초안 저장")        # 첫 문장 관문 하나 — 외부 쓰기 상수 또는 Blogger 앱 토글(D-1176)과 로그인·초안 스위치를 함께 본다
     slot = slot_key(slot)                                                          # 틀린 구분·없는 글 번호는 확인을 묻기 전에 알린다(읽기뿐 — 다른 명령도 번호를 먼저 풀어 '찾을 수 없습니다' 를 말한다)
     with ctx.store() as store:
         project_id = resolve_id(store, project_text)

@@ -151,7 +151,7 @@ class CliTest(Base):
         code, out, err = self.run_cli("keys", "add", "blogger", "--name", "기본", "--stdin", stdin=self.NoReadStdin())
         self.assertEqual(code, 1)
         self.assertIn("KEY_INVALID_SHAPE", err)
-        self.assertIn("이 시험 버전에서는 Blogger 로그인 정보를 받지 않습니다", err)
+        self.assertIn("Blogger 연결이 꺼져 있어 로그인 정보를 받지 않습니다", err)
         self.assertEqual(self.store.list_refs(), [])
         self.assertEqual(ss.tree_snapshot(self.tmp), before)
 
@@ -166,7 +166,7 @@ class CliTest(Base):
         code, out, err = self.run_cli("keys", "purposes")
         self.assertEqual(code, 0, err)
         block = out.split("[blogger]", 1)[1].split("[telegram]", 1)[0]
-        self.assertIn("안내: 이 시험 버전에서는 Blogger 로그인 정보를 받지 않습니다", block)
+        self.assertIn("안내: Blogger 연결이 꺼져 있어 로그인 정보를 받지 않습니다", block)
         self.assertNotIn("받는 칸", block)
         for label in FIELD_LABELS + (REFRESH_LABEL,):
             self.assertNotIn(label, block)

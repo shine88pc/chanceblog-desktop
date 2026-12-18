@@ -127,13 +127,13 @@ class EntryPointsAndRegistrationTest(unittest.TestCase):
         return [ast.unparse(node) for node in gate.statements(gate.function_node(gate.parse(rel), name))]
 
     def test_every_new_write_entry_point_passes_the_old_gate_then_the_narrow_gate(self):
-        """BT-80 — 쓰기(초안 저장) 셋: 첫 문장 옛 관문, 둘째 문장 `require_net("blogger_draft")`."""
+        """BT-80·D-1176 — 쓰기(초안 저장) 셋: 첫 문장 `require_net("blogger_draft")` 관문 하나(외부 쓰기 상수 또는 앱 토글을 함께 본다)."""
         for rel, name in (("service/blogger_flow.py", "save_draft"), ("publish/blogger.py", "insert_draft"), ("service/cli.py", "cmd_blogger_save_draft")):
             with self.subTest(entry=f"{rel}:{name}"):
                 body = self.statements(rel, name)
-                self.assertTrue(body[0].startswith("capabilities.require_external_write("), body[0][:60])
-                self.assertTrue(body[1].startswith("capabilities.require_net(") and ("'blogger_draft'" in body[1] or "USE_DRAFT" in body[1]), body[1][:60])
-                self.assertIn((rel, name), gate.ENTRY_POINTS)
+                self.assertTrue(body[0].startswith("capabilities.require_net(") and ("'blogger_draft'" in body[0] or "USE_DRAFT" in body[0]), body[0][:60])
+                self.assertFalse(any("require_external_write" in line for line in body))
+                self.assertIn((rel, name), gate.BLOGGER_DRAFT_GATES)
 
     def test_every_new_read_and_login_entry_point_passes_its_narrow_gate_first(self):
         table = {("service/blogger_flow.py", "login"): "'blogger_oauth'", ("service/blogger_flow.py", "check"): "'blogger_read'", ("service/blogger_flow.py", "disconnect"): "'blogger_oauth'",

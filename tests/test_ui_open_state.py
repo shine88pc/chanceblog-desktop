@@ -36,8 +36,8 @@ KIND_OF = {"PAGES_BRANCH_PUSH": "pages_branch", "NET_PAGES_SITE": "pages_site", 
            "NET_UPDATE_CHECK": "update_check", "UPDATE_APPLY": "update_apply", "LOCAL_OCR": "local_ocr", "EXTERNAL_WRITE": "external_write", "NET_AI_ASSIST": "ai_assist", "NET_TELEGRAM": "telegram"}
 LOOK_ALIKES = (1, "yes", "True", [1], object(), 2, "1")
 READERS = ("external_write_enabled", "pages_branch_push_enabled", "net_pages_site_enabled", "net_blogger_oauth_enabled", "net_blogger_draft_enabled", "blogger_oauth_input_enabled",
-           "net_update_check_enabled", "update_apply_enabled", "local_ocr_enabled", "net_ai_assist_enabled", "net_telegram_enabled")
-FIELDS = ["pages_push", "pages_site", "blogger_input", "blogger_login", "blogger_draft", "names", "kinds"]
+           "net_update_check_enabled", "update_apply_enabled", "local_ocr_enabled", "net_ai_assist_enabled", "net_telegram_enabled", "blogger_app_enabled", "blogger_app_switch_names")
+FIELDS = ["pages_push", "pages_site", "blogger_input", "blogger_login", "blogger_draft", "blogger_app", "blogger_app_names", "names", "kinds"]
 
 
 def opened(names, **extra):
@@ -227,7 +227,7 @@ class OpenStateSourceTest(unittest.TestCase):
         used = [node.attr for node in ast.walk(self.tree) if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "capabilities"]
         self.assertEqual(sorted(set(used)), sorted(READERS + ("open_switch_names",)))
         for name in used:
-            self.assertTrue(name.endswith("_enabled") or name == "open_switch_names", name)
+            self.assertTrue(name.endswith("_enabled") or name in ("open_switch_names", "blogger_app_switch_names"), name)
         bare = [node.id for node in ast.walk(self.tree) if isinstance(node, ast.Name) and node.id == "capabilities"]
         self.assertEqual(len(bare), len(used), "capabilities 를 속성 접근 없이 쓰는 곳(다른 이름에 담기·인자로 넘기기)이 없다")
 
