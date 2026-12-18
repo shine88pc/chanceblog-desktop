@@ -18,7 +18,7 @@ from pathlib import Path
 from .. import capabilities
 from ..errors import AppError
 from ..security.mask import mask
-from ..telegram import core
+from ..telegram import core, nlp
 from . import connections, external
 from .context import write_json
 
@@ -26,7 +26,7 @@ PURPOSE = "telegram"
 FILE_NAME = "telegram.json"
 SCHEMA = 1
 REGISTRATION_SECONDS = 10 * 60              # chat id 등록 대기 시간
-STATUS_TEXT = "텔레그램 연결이 켜져 있어요. 자연어 해석과 자동 발행은 꺼져 있어요."
+STATUS_TEXT = "텔레그램 연결이 켜져 있어요. 자동 발행은 꺼져 있어요."
 _TOKEN_SHAPE = re.compile(r"[0-9]{5,16}:[A-Za-z0-9_-]{20,64}")   # 봇 토큰 모양 — 알림·요약에 섞여도 보내기 전에 가린다
 
 
@@ -83,8 +83,12 @@ def load_state(ctx):
                 or not all(isinstance(chat, int) and not isinstance(chat, bool) and chat > 0 for chat in chat_ids)
                 or not isinstance(created, (int, float)) or not isinstance(expires, (int, float))):
             raise _invalid("확인 대기 칸의 모양이 틀리다")
+        payload_raw = item.get("payload", [])
+        if (not isinstance(payload_raw, list)
+                or not all(isinstance(pair, list) and len(pair) == 2 and all(isinstance(v, str) for v in pair) for pair in payload_raw)):
+            raise _invalid("확인 대기 payload 칸의 모양이 틀리다")
         pending[command_id] = core.Pending(command_id, kind, summary[:core.MAX_SUMMARY_CHARS], tuple(chat_ids),
-                                           float(created), float(expires))
+                                           float(created), float(expires), tuple(tuple(pair) for pair in payload_raw))
     registration_until = raw.get("registration_until", 0)
     candidate = raw.get("candidate_chat_id", 0)
     if not isinstance(registration_until, (int, float)) or not isinstance(candidate, int) or isinstance(candidate, bool):
@@ -101,7 +105,8 @@ def save_state(ctx, state):
         "allowed_chat_ids": list(state.allowed_chat_ids),
         "offset": state.offset,
         "pending": [{"command_id": item.command_id, "kind": item.kind, "summary": item.summary,
-                     "chat_ids": list(item.chat_ids), "created_at": item.created_at, "expires_at": item.expires_at}
+                     "chat_ids": list(item.chat_ids), "created_at": item.created_at, "expires_at": item.expires_at,
+                     "payload": [list(pair) for pair in item.payload]}
                     for item in sorted(state.pending.values(), key=lambda pending: pending.created_at)],
         "decided": list(state.decided),
         "registration_until": state.registration_until,
@@ -171,8 +176,44 @@ def _send_actions(bot, actions):
             bot.answer_callback(action.callback_id, action.text)
 
 
+def _handle(ctx, state, update, moment, interpreter, blog_ids, naver_blog_ids):
+    """규칙 명령·단추는 1단계 그대로. 자연어는 AI 해석 스위치가 켜져 있고 해석기가 꽂혔을 때만 해석한다."""
+    natural = (core.allowed(state, update) and not update.callback_id and update.text.strip()
+               and not core.is_rule_command(update.text)
+               and not (update.date and moment - update.date > core.OLD_MESSAGE_SECONDS))
+    if not natural or interpreter is None or not capabilities.net_ai_assist_enabled():
+        return core.handle_update(state, update, now=moment, status_text=STATUS_TEXT)
+    try:
+        raw = interpreter(nlp.build_prompt(update.text, blog_ids=blog_ids))
+    except Exception:
+        return [core.Action("send", chat_id=update.chat_id, text="해석에 실패했어요.\n" + core.HELP_TEXT)], []
+    result = nlp.parse_command(raw, blog_ids=blog_ids, naver_blog_ids=naver_blog_ids)
+    if isinstance(result, nlp.Rejected):
+        return [core.Action("send", chat_id=update.chat_id, text=result.reason)], []
+    if result.intent == "unknown":
+        return [core.Action("send", chat_id=update.chat_id, text=nlp.UNKNOWN_TEXT)], []
+    if result.missing:
+        ask = nlp.MISSING_ASK.get(result.missing[0], "조금 더 알려 주세요.")
+        return [core.Action("send", chat_id=update.chat_id, text=ask)], []
+    if result.read_only:
+        text = STATUS_TEXT if result.intent == "status_query" else core.HELP_TEXT
+        return [core.Action("send", chat_id=update.chat_id, text=text)], []
+    if result.intent == "cancel":
+        return core.handle_update(state, core.Update(update.update_id, update.chat_id, update.chat_type,
+                                                     text="/취소", date=update.date), now=moment, status_text=STATUS_TEXT)
+    # 쓰기 의도 — 승인/반려 단추를 거치기 전에는 실행하지 않는다.
+    payload = (("intent", result.intent),) + result.params
+    try:
+        pending = core.new_pending(state, kind=result.intent, summary=_clean(nlp.confirm_text(result)),
+                                   now=moment, payload=payload)
+    except ValueError as error:
+        return [core.Action("send", chat_id=update.chat_id, text=str(error))], []
+    text = f"확인해 주세요:\n{pending.summary}\n24시간 안에 단추를 눌러 주세요. 시간이 지나면 실행하지 않아요."
+    return [core.Action("send", chat_id=update.chat_id, text=text, command_id=pending.command_id)], []
+
+
 # ---- 공개 함수 --------------------------------------------------------------------------------------------------------------------
-def poll_once(ctx, *, bot=None, net=None, keystore=None, now=None):
+def poll_once(ctx, *, bot=None, net=None, keystore=None, now=None, interpreter=None, blog_ids=(), naver_blog_ids=()):
     """긴 폴링 한 바퀴 — 받은 업데이트를 순서대로 처리하고 결정을 돌려준다. 중복 업데이트는 offset으로 건너뛴다."""
     capabilities.require_net("telegram", "텔레그램 연결")
     bot = bot if bot is not None else make_bot(ctx, net=net, keystore=keystore)
@@ -194,7 +235,7 @@ def poll_once(ctx, *, bot=None, net=None, keystore=None, now=None):
             ignored += 1
             save_state(ctx, state)
             continue
-        actions, found = core.handle_update(state, update, now=moment, status_text=STATUS_TEXT)
+        actions, found = _handle(ctx, state, update, moment, interpreter, blog_ids, naver_blog_ids)
         if core.allowed(state, update):
             handled += 1
         else:
