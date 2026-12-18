@@ -286,7 +286,7 @@ class FakeHomeProvider(HomeProvider):
 CONN_STATUSES = ("not_connected", "needs_check", "connected", "auth_error", "rate_limited")      # 서비스(`connections.STATUS_TEXT`)가 알려 주는 연결 상태 다섯 가지 — 내부 이름이라 화면은 문구표(`status_*`)로만 말한다
 CONN_PROBLEMS = ("auth_error", "rate_limited")                                                       # 접이식 묶음을 처음부터 펼쳐 두는 '문제' 둘
 GROUP_ORDER = ("data", "image", "ai", "publish")                                                     # 접이식 네 묶음의 순서
-PURPOSE_GROUPS = {"naver_apihub": "data", "naver_searchad": "data", "naver_openapi": "data", "image_provider": "image", "ai_assist": "ai", "blogger": "publish", "github_repo": "publish"}
+PURPOSE_GROUPS = {"naver_apihub": "data", "naver_searchad": "data", "naver_openapi": "data", "image_provider": "image", "ai_assist": "ai", "blogger": "publish", "github_repo": "publish", "telegram": "publish"}
 ON_DEMAND = ("naver_searchad",)                                                                      # 필요할 때만 보이는 용도 — 키 항목이 있거나 실제로 연결돼 있을 때만 카드로 보인다(옛 용도처럼. 운영자 통합 전달서 §34 '검색광고 API, 실제 연결 시에만')
 CONN_SCENARIOS = ("normal", "empty", "error", "partial", "offline") + CONN_STATUSES                 # 화면의 여섯 상태 + 연결 상태 다섯 가지를 모든 용도에 입혀 보는 시나리오
 
@@ -386,6 +386,7 @@ _CONN_TABLE = (           # (열쇠, 이름, 호출 코드, 키를 받나, 항�
     ("image_provider", "이미지 공급자", True, True, 3, "never", False),
     ("ai_assist", "AI 보조(선택)", False, True, 3, "never", False),             # 전환 없음 — AI-2a(결정 D-1112)가 Gemini 를 키 하나·돌려쓰기 없음으로 좁혔다(읽을 때 천장 3은 옛 파일 때문에 그대로)
     ("blogger", "Blogger", False, True, 3, "never", False),
+    ("telegram", "텔레그램 봇", False, True, 1, "never", False),
     ("github_repo", "GitHub 저장소", False, False, 3, "never", False),
     ("naver_openapi", "옛 항목 — 네이버 오픈 API(검색·데이터랩)", False, True, 3, "limited", True),
 )
@@ -396,6 +397,7 @@ _PROVIDER_TABLE = {       # 용도 → ((제공자 열쇠, 이름, 키를 더할
     "image_provider": (("unsplash", "Unsplash", 1, True), ("pexels", "Pexels", 1, True), ("pixabay", "Pixabay", 1, True)),
     "ai_assist": (("gemini", "Gemini", 1, True),),                       # 키를 더할 때 상한 1 — AI-2a(결정 D-1112)
     "blogger": (("", "Google", 2, False),),
+    "telegram": (("telegram", "Telegram", 1, True),),
 }
 _FIELD_TABLE = {          # 용도 → ((칸 이름, 화면 이름, 최소 글자 수), …) — 서비스 표의 입력 칸과 같다(시험이 견준다)
     "naver_apihub": (("client_id", "클라이언트 ID", 8), ("client_secret", "클라이언트 시크릿", 8)),
@@ -403,6 +405,7 @@ _FIELD_TABLE = {          # 용도 → ((칸 이름, 화면 이름, 최소 글�
     "image_provider": (("access_key", "Access Key", 16),),
     "ai_assist": (("key", "API 키", 16),),
     "blogger": (("client_id", "클라이언트 ID", 20), ("client_secret", "클라이언트 시크릿", 8)),                        # 갱신용 값은 입력 칸이 아니다 — 로그인이 받아 보관한다(D-775)
+    "telegram": (("bot_token", "봇 토큰", 26),),
 }
 _CONN_BASE = {            # 열쇠 → (연결 상태, 항목들, 한도 줄) — 'normal' 시나리오(다섯 가지 상태가 한 화면에 섞여 보인다)
     "naver_apihub": ("needs_check", (EntryInfo("예시 키 1", "active", True),), UsageInfo((("오늘", 12, 100), ("이번 달", 340, 27000)), True, 30000, fail_closed=True)),
@@ -410,6 +413,7 @@ _CONN_BASE = {            # 열쇠 → (연결 상태, 항목들, 한도 줄) �
     "image_provider": ("connected", (EntryInfo("예시 키 1", "active", True),), UsageInfo((("최근 60분", 7, 50),))),
     "ai_assist": ("not_connected", (), None),
     "blogger": ("auth_error", (EntryInfo("예시 키 1", "active", True),), None),
+    "telegram": ("not_connected", (), None),
     "github_repo": ("", (), None),
 }
 

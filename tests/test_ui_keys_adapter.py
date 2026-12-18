@@ -146,7 +146,7 @@ class ReadTest(Base):
         self.assertEqual((entry.name, entry.state, entry.key_found, entry.provider, entry.check, entry.last_ok, entry.order), ("가", "active", True, "gemini", "", "", 1))
         self.assertRegex(entry.ref, "^[0-9a-f]{32}$")
         self.assertEqual({key: (info.can_test, info.test_blocked) for key, info in by_key.items()},
-                         {"naver_apihub": (False, "terms"), "naver_searchad": (False, ""), "image_provider": (False, ""), "ai_assist": (False, ""), "blogger": (False, ""), "github_repo": (False, "")})
+                         {"naver_apihub": (False, "terms"), "naver_searchad": (False, ""), "image_provider": (False, ""), "ai_assist": (False, ""), "blogger": (False, ""), "telegram": (False, ""), "github_repo": (False, "")})
 
     def test_the_read_leaves_every_file_and_every_stored_key_as_it_was(self):
         for case in ("빈 폴더", "항목 둘"):
@@ -173,7 +173,7 @@ class ReadTest(Base):
             data = self.load()
         self.assertFalse(data.store_ready)
         self.assertIn("keystore", data.partial)
-        self.assertEqual(len(data.purposes), 6)
+        self.assertEqual(len(data.purposes), 7)  # 텔레그램 봇 용도가 더해져 일곱(D-1174)
 
     def test_a_read_only_provider_has_no_tester_and_the_base_class_never_writes(self):
         provider = adapters.ServiceConnectionsProvider(None, context_factory=lambda data_dir=None: self.ctx)

@@ -34,6 +34,13 @@ def _update_factory(*, version, usage=None):
     return NetClient(version=version, usage=usage)
 
 
+def _telegram_factory(*, version=None, usage=None):
+    """`telegram` 어댑터 공장 — 텔레그램 접속이 쓰는 접속 클라이언트(`NetClient`)를 만드는 곳이다. 스위치가 켜져 꽂혔을 때만 불린다."""
+    from ..net.client import NetClient
+    from ..net.endpoints import app_version
+    return NetClient(version=version or app_version(), usage=usage)
+
+
 def register_enabled():
     """켜진 스위치에 해당하는 어댑터 종류를 꽂는다 → 지금 꽂힌 종류들. **더하기만 한다**(이미 꽂힌 것을 빼거나 덮어쓰지 않는다 — 시험이 `external.registered` 로 꽂은 것을 지우지 않게)."""
     if capabilities.external_write_enabled() and capabilities.pages_branch_push_enabled():
@@ -45,6 +52,9 @@ def register_enabled():
     if capabilities.net_update_check_enabled():
         if external.KIND_UPDATE not in external.registered_kinds():
             external.register(external.KIND_UPDATE, _update_factory)
+    if capabilities.net_telegram_enabled():
+        if external.KIND_TELEGRAM not in external.registered_kinds():
+            external.register(external.KIND_TELEGRAM, _telegram_factory)
     return external.registered_kinds()
 
 

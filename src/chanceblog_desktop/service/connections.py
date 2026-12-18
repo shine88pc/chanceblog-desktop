@@ -241,6 +241,12 @@ def _purposes():
                           f"항목마다 하루 {BLOGGER_DAY_LIMIT}회·1분 {BLOGGER_MINUTE_LIMIT}회로 앱이 스스로 제한해요(구글의 실제 한도는 구글 클라우드에서 확인해요). 영문·한글 항목은 서로 다른 블로그라서 한쪽이 막혀도 다른 쪽으로 넘기지 않아요",
                           max_entries=2, second_key_needs_terms=False),), identity_field="client_id",
                 note="항목 이름은 영문 또는 한글이에요(블로그 하나에 하나). 구글 클라우드에서 만든 데스크톱 앱용 클라이언트 ID·시크릿을 넣은 뒤 로그인해요 — 갱신용 값은 앱이 받아 자격 증명 관리자에만 보관해요."),
+        Purpose("telegram", "텔레그램 봇", "운영자 본인 텔레그램 봇으로 알림과 승인/반려 단추, 규칙 명령(/상태·/도움·/취소)을 주고받는 데 씁니다. 기본은 꺼짐이고, 켜는 것은 봇 토큰과 허용 목록(chat id) 등록 뒤 운영자 확인이에요. 자연어 해석과 자동 발행은 하지 않아요.",
+                (Field("bot_token", "봇 토큰", True, 26, 81, "BotFather가 준 값 — 숫자와 콜론, 영문·숫자·기호 모양"),),
+                (Provider("telegram", "Telegram", ROTATION_NEVER, (("default", ()),), "default",
+                          "봇은 하나만 둡니다. 토큰은 자격 증명 관리자에만 있고, 허용 목록에 오른 1:1 채팅에만 보냅니다",
+                          max_entries=1),),
+                note="텔레그램 BotFather에서 만든 본인 봇의 토큰을 넣어요. 토큰을 다른 곳(클라우드 자동 발행 등)과 같은 값으로 쓰지 않아요.", max_entries=1),
         Purpose("github_repo", "GitHub 저장소", "글을 올릴 때 쓰는 저장소 권한입니다.", (), (Provider("", "GitHub", ROTATION_NEVER, (("default", ()),), "default"),), takes_keys=False,
                 note="이 앱은 키를 받지 않습니다 — 컴퓨터의 Git 로그인(Git 자격 증명 관리자)을 씁니다. 이 앱은 main 에 올리지 않고 새 가지에만 올려요. 로그인은 Git 을 쓰는 프로그램(Git Bash·GitHub Desktop 등)에서 이 저장소에 한 번 마쳐 두세요."),
         Purpose("naver_openapi", "옛 항목 — 네이버 오픈 API(검색·데이터랩)", "예전 버전이 만든 용도입니다. 이 용도의 항목은 읽기만 하고(새 항목은 더하지 못합니다) 키는 지우지 않았습니다. "
@@ -644,9 +650,13 @@ def check_slot_name(spec, name):
         raise AppError("KEY_INVALID_SHAPE", {"항목": "이름", "이유": BLOGGER_NAME_RULE})
 
 
+TELEGRAM_PURPOSE = "telegram"
+
+
 def is_implemented(spec):
-    """이 용도에 실제 호출 코드가 열려 있는가 — 표의 `implemented`, 또는 Blogger 는 로그인·읽기 스위치가 켜져 있을 때(스위치는 관문 함수로만 읽는다). 이 빌드는 스위치가 꺼져 있어 늘 표의 값이다."""
-    return spec.implemented or (spec.key == BLOGGER_PURPOSE and capabilities.net_blogger_oauth_enabled())
+    """이 용도에 실제 호출 코드가 열려 있는가 — 표의 `implemented`, 또는 Blogger 는 로그인·읽기 스위치가, 텔레그램은 텔레그램 스위치가 켜져 있을 때(스위치는 관문 함수로만 읽는다). 이 빌드는 스위치가 꺼져 있어 늘 표의 값이다."""
+    return (spec.implemented or (spec.key == BLOGGER_PURPOSE and capabilities.net_blogger_oauth_enabled())
+            or (spec.key == TELEGRAM_PURPOSE and capabilities.net_telegram_enabled()))
 
 
 def accepts_input(spec):

@@ -174,26 +174,26 @@ class Base(unittest.TestCase):
 
 
 class RegistryTest(Base):
-    def test_the_six_purposes_in_order_with_their_field_names(self):
+    def test_the_seven_purposes_in_order_with_their_field_names(self):
         expected = {
             "naver_apihub": ["client_id", "client_secret"], "naver_searchad": ["customer_id", "access_license", "secret_key"], "image_provider": ["access_key"],
-            "ai_assist": ["key"], "blogger": ["client_id", "client_secret", "refresh_token"], "github_repo": [],
+            "ai_assist": ["key"], "blogger": ["client_id", "client_secret", "refresh_token"], "telegram": ["bot_token"], "github_repo": [],
             "naver_openapi": ["client_id", "client_secret"],                 # 옛 용도 — 맨 뒤에 정의만 남아 있다(옛 파일의 항목을 읽고 보여 주려고, 새 항목은 받지 않는다)
         }
         self.assertEqual(list(c.PURPOSES), list(expected))
         for purpose, names in expected.items():
             with self.subTest(purpose=purpose):
                 self.assertEqual([item.name for item in c.PURPOSES[purpose].fields], names)
-        self.assertEqual(c.listed_purposes(c.Data()), tuple(expected)[:6])      # 화면에 보이는 용도는 현재 용도 여섯 개(옛 용도는 그 항목이 남아 있을 때만 보인다)
+        self.assertEqual(c.listed_purposes(c.Data()), tuple(expected)[:7])      # 화면에 보이는 용도는 현재 용도 일곱 개(옛 용도는 그 항목이 남아 있을 때만 보인다)
 
     def test_which_fields_are_secret_and_the_first_secret_field_is_the_one_whose_tail_is_shown(self):
         secret = {"naver_apihub": {"client_id": False, "client_secret": True}, "naver_searchad": {"customer_id": False, "access_license": True, "secret_key": True},
-                  "image_provider": {"access_key": True}, "ai_assist": {"key": True}, "blogger": {"client_id": False, "client_secret": True, "refresh_token": True}, "github_repo": {},
+                  "image_provider": {"access_key": True}, "ai_assist": {"key": True}, "blogger": {"client_id": False, "client_secret": True, "refresh_token": True}, "telegram": {"bot_token": True}, "github_repo": {},
                   "naver_openapi": {"client_id": False, "client_secret": True}}
         for purpose, flags in secret.items():
             with self.subTest(purpose=purpose):
                 self.assertEqual({item.name: item.secret for item in c.PURPOSES[purpose].fields}, flags)
-        primary = {"naver_apihub": "client_secret", "naver_searchad": "access_license", "image_provider": "access_key", "ai_assist": "key", "blogger": "client_secret", "github_repo": "",
+        primary = {"naver_apihub": "client_secret", "naver_searchad": "access_license", "image_provider": "access_key", "ai_assist": "key", "blogger": "client_secret", "telegram": "bot_token", "github_repo": "",
                    "naver_openapi": "client_secret"}
         self.assertEqual({purpose: spec.primary_secret() for purpose, spec in c.PURPOSES.items()}, primary)
 
@@ -247,7 +247,7 @@ class RegistryTest(Base):
 
     def test_identity_fields_decide_the_limit_bucket_only_for_the_purposes_that_have_an_app_id(self):
         self.assertEqual({purpose: spec.identity_field for purpose, spec in c.PURPOSES.items()},
-                         {"naver_apihub": "client_id", "naver_searchad": "customer_id", "image_provider": "", "ai_assist": "", "blogger": "client_id", "github_repo": "", "naver_openapi": "client_id"})
+                         {"naver_apihub": "client_id", "naver_searchad": "customer_id", "image_provider": "", "ai_assist": "", "blogger": "client_id", "telegram": "", "github_repo": "", "naver_openapi": "client_id"})
 
     def test_status_and_state_words_are_five_and_three_and_only_in_these_tables(self):
         self.assertEqual(c.STATUS_TEXT, {"connected": "연결됨", "needs_check": "연결 확인 필요", "rate_limited": "요청 한도 도달", "auth_error": "인증 정보 오류", "not_connected": "연결 안 됨"})
@@ -1534,7 +1534,7 @@ class DiagnosticsTest(Base):
         summary = c.diagnostic_summary(self.ctx)
         self.assertEqual(summary, {"purposes": [{"purpose": "naver_apihub", "entries": 1, "active": 1}, {"purpose": "naver_searchad", "entries": 0, "active": 0},
                                                 {"purpose": "image_provider", "entries": 2, "active": 1}, {"purpose": "ai_assist", "entries": 0, "active": 0},
-                                                {"purpose": "blogger", "entries": 0, "active": 0}, {"purpose": "github_repo", "entries": 0, "active": 0}]})              # 옛 용도는 그 항목이 남아 있을 때만 요약에 한 줄이 있다
+                                                {"purpose": "blogger", "entries": 0, "active": 0}, {"purpose": "telegram", "entries": 0, "active": 0}, {"purpose": "github_repo", "entries": 0, "active": 0}]})              # 옛 용도는 그 항목이 남아 있을 때만 요약에 한 줄이 있다
         text = json.dumps(summary, ensure_ascii=False)
         probes = [ID1, ID1[:8], "비밀이름", "비밀프로젝트", "예비", "네이버", a.bucket, TAIL, "****", *fields.values()]
         for probe in probes:

@@ -75,7 +75,7 @@ class PrepAreaTest(Base):
         view = env.state.settings_view()
         self.assertEqual([group["key"] for group in view["groups"]], list(services.GROUP_ORDER), "묶음은 넷 그대로")
         cards = {card["key"]: card for group in view["groups"] for card in group["cards"]}
-        self.assertEqual({key: sv.group_of(key) for key in cards}, {"naver_apihub": "data", "image_provider": "image", "ai_assist": "ai", "blogger": "publish", "github_repo": "publish"})
+        self.assertEqual({key: sv.group_of(key) for key in cards}, {"naver_apihub": "data", "image_provider": "image", "ai_assist": "ai", "blogger": "publish", "telegram": "publish", "github_repo": "publish"})
         prep = view["prep"]
         self.assertEqual(prep["key"], sv.PREP_GROUP)
         self.assertEqual((prep["title"], prep["desc"], prep["chips"]), (T["conn_group_prep"], T["conn_prep_desc"], []))
