@@ -17,7 +17,7 @@ from ..content import draft_options as do
 from ..echo import shown_ref
 from ..errors import AppError
 from ..topics import model
-from . import blog_profiles, draft, draft_body
+from . import blog_profiles, draft, draft_body, tone_profiles
 from . import topic_files as tf
 from . import topics as topic_service
 
@@ -38,6 +38,7 @@ class EngineBody:
     blog_names: tuple               # ((`naver_a`, 표시 이름), (`naver_b`, 표시 이름)) — 채널 프로필의 표시 이름
     stopped: bool = False           # 항상 False — 중지 후보는 이 값을 돌려주지 않고 거절한다(CONTENT_INVALID)
     address: str = "none"           # `blog_url` 이 어디서 왔나: `profile`(옛 네이버 프로필) · `channel`(채널 프로필의 블로그 ID·주소) · `unusable`(적어 둔 주소가 네이버 블로그 주소가 아님) · `none`(어디에도 없음)
+    tone_profile_id: str = ""       # 적용한 말투 프로필 번호(적용하지 않았으면 '')
 
 
 _BLOG_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
@@ -89,8 +90,8 @@ def _refuse_stop(row, legacy):
     return report
 
 
-def make_body_for_engine(ctx, candidate_id, *, blog=None, post_type=None, options=None, photos=()):
-    """엔진 후보(번호 전체)로 규칙 기반 초안 한 개를 만든다. 읽기만 한다. 오류는 `make_body` 와 같은 코드(`CONTENT_INVALID`·`DRAFT_OPTION_INVALID`·`CANDIDATE_INVALID` …)이고 후보가 없으면 `TOPIC_CANDIDATE_NOT_FOUND` 다."""
+def make_body_for_engine(ctx, candidate_id, *, blog=None, post_type=None, options=None, photos=(), tone_profile_id=None):
+    """엔진 후보(번호 전체)로 규칙 기반 초안 한 개를 만든다. 읽기만 한다. `tone_profile_id` 를 주면 그 말투 프로필 숫자를 반영한다(D-1173 — 없는 번호면 만들지 않는다). 오류는 `make_body` 와 같은 코드(`CONTENT_INVALID`·`DRAFT_OPTION_INVALID`·`CANDIDATE_INVALID` …)이고 후보가 없으면 `TOPIC_CANDIDATE_NOT_FOUND` 다."""
     options = options if options is not None else do.DraftOptions()
     draft.refuse_long_tokens(options)
     row = find_row(ctx, candidate_id)
@@ -101,11 +102,13 @@ def make_body_for_engine(ctx, candidate_id, *, blog=None, post_type=None, option
     snapshot = blog_profiles.read_snapshot(ctx)
     channel = next(item for item in snapshot.profiles if item.key == chosen)
     names = tuple((item.key, item.display_name) for item in snapshot.profiles if item.key in ("naver_a", "naver_b"))
-    body = db.build_body(legacy, profile, options, today=draft.today_kst(ctx), blog=chosen, post_type=post_type, channel=channel, safety=report, photos=photos)
+    stored = tone_profiles.open_profile(ctx, tone_profile_id) if tone_profile_id else None
+    body = db.build_body(legacy, profile, options, today=draft.today_kst(ctx), blog=chosen, post_type=post_type, channel=channel, safety=report, photos=photos,
+                         tone_profile=stored.profile if stored is not None else None)
     old_url = getattr(profile, "blog_url", "") if profile is not None else ""
     blog_url, address = (old_url, "profile") if old_url else channel_address(channel.blog_ref)           # 옛 네이버 프로필에 주소가 있으면 지금까지와 같다 — 없을 때만 채널 프로필(블로그 관리 화면)에서 얻는다
     return EngineBody(row.candidate.candidate_id, row.ordinal, row.candidate.channel, chosen, body.post_type, body, options, row.candidate.work_status == cd.REJECTED, found, snapshot.state == tf.STATE_OK,
-                      blog_url, names, address=address)
+                      blog_url, names, address=address, tone_profile_id=stored.profile_id if stored is not None else "")
 
 
 @dataclass(frozen=True)

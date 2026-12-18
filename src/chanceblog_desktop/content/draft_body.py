@@ -32,6 +32,7 @@ from . import body_library as lib
 from . import draft_plan as dp
 from . import photo_flow
 from . import post_types as pt
+from . import tone_profile as tp
 from .draft_options import LABELS, DraftOptions, squash
 
 LOW_CHARS = 1880                 # 공백을 뺀 글자 수 하한 목표(시험 기준 1,800자에 여유)
@@ -250,8 +251,8 @@ def _fit(parts, limit):
 
 
 class _Writer:
-    def __init__(self, candidate, profile, channel, options, plan, safety=None):
-        self.candidate, self.profile, self.channel, self.options, self.plan, self.safety = candidate, profile, channel, options, plan, safety
+    def __init__(self, candidate, profile, channel, options, plan, safety=None, tone=None):
+        self.candidate, self.profile, self.channel, self.options, self.plan, self.safety, self.tone = candidate, profile, channel, options, plan, safety, tone
         self.keyword, self.topic, self.subs = plan.keyword, plan.topic, plan.sub_keywords
         self.post_type, self.voice = plan.post_type, pt.VOICE[plan.blog]
         raw_texts = self.raw_texts = (candidate.keyword, candidate.topic, *candidate.sub_keywords)
@@ -262,7 +263,7 @@ class _Writer:
         self.domain = bb.domain_of(raw_texts)                                                 # 후보의 낱말만으로 — 못 읽으면 일반(채널 프로필의 주제·역할은 분야 짐작에 쓰지 않는다)
         self.bank = {role: tuple(item for item in items if not self.blocked(" ".join(item) if isinstance(item, tuple) else item)) for role, items in bb.bank_of(self.domain).items()}      # 제외할 낱말이 든 확인할 항목은 쓰지 않는다
         self.sensitive = bb.sensitive_kind(raw_texts) or ("health" if self.stage in (STAGE_MARK, STAGE_EVIDENCE) else None)           # 주제 엔진이 건강 주제로 판정했으면 낱말 목록에 없어도 건강
-        self.style = bl.style_of_tone(getattr(channel, "tone", ""), getattr(profile, "tone", ""))
+        self.style = tp.dominant_style(tone) or bl.style_of_tone(getattr(channel, "tone", ""), getattr(profile, "tone", ""))   # 고른 말투 프로필의 어투가 뚜렷하면 그것이 먼저다(D-1173 — 평서체 중심·고른 비율이면 기존 말투 유지)
         self.audience = options.audience or getattr(channel, "audience", "") or plan.audience
         self.seed = zlib.crc32(f"{plan.blog}|{plan.keyword}|{plan.post_type}".encode("utf-8"))
         self.counter = 0
@@ -440,6 +441,9 @@ class _Writer:
         if references is not None:
             built.append(references)
         limit = max(self.profile.paragraph_max_chars if self.profile is not None else dp.DEFAULT_PARAGRAPH, MIN_PARAGRAPH_LIMIT)
+        tone_limit = tp.paragraph_chars(self.tone)
+        if tone_limit is not None:                                      # 고른 말투 프로필의 문단 구성(평균 문장 길이 × 문단당 문장 수)을 문단 길이 목표로 쓴다(D-1173)
+            limit = max(tone_limit, MIN_PARAGRAPH_LIMIT)
         _fit(built, limit)
         return built
 
@@ -519,7 +523,10 @@ class _Writer:
         return found
 
     def checks(self, category, block_count, chars):
-        found = [*self.warnings(), "본문은 입력하신 내용과 일반적인 확인 순서만으로 만든 기본 글입니다 — 제품·서비스·장소의 실제 사양, 가격, 운영 정보는 넣지 않았으니 공식 자료에서 확인한 값을 직접 보태 주세요."]
+        found = [*self.warnings()]
+        if self.tone is not None:
+            found.append("선택한 말투 프로필의 숫자(종결어미 비율·문단 구성)를 규칙 초안에 반영했습니다 — 참고 글 원문은 넣지 않았습니다. 평서체 중심이거나 어투 비율이 고르면 기존 말투를 유지합니다.")
+        found.append("본문은 입력하신 내용과 일반적인 확인 순서만으로 만든 기본 글입니다 — 제품·서비스·장소의 실제 사양, 가격, 운영 정보는 넣지 않았으니 공식 자료에서 확인한 값을 직접 보태 주세요.")
         if not self.options.experience:
             found.append("직접 사용하거나 방문하거나 구매한 경험은 본문에 넣지 않았습니다 — 경험이 있다면 ‘실제 사용 경험’ 칸에 적어 경험 단락을 더해 주세요(적지 않아도 초안은 완성됩니다).")
         if not self.options.price_date:
@@ -601,13 +608,16 @@ def _refuse_stopped(safety):
         raise _invalid(STOP_ITEM, "안전 판정이 자동 초안 중지인 후보라 본문 초안을 만들지 않았다(입력한 글은 적지 않는다)")
 
 
-def build_body(candidate, profile=None, options=None, *, today, blog=None, post_type=None, channel=None, safety=None, photos=()):
+def build_body(candidate, profile=None, options=None, *, today, blog=None, post_type=None, channel=None, safety=None, photos=(), tone_profile=None):
     """후보 하나·블로그 프로필(없으면 None)·채널 프로필(없으면 None)·(선택) 사용자 입력·(선택) 안전 판정으로 규칙 기반 초안 한 개를 만든다 — 순수 함수(파일·네트워크·시계·난수 없음).
     사용자 입력이 비어 있어도 초안은 만들어지고, 입력이 있으면 그것이 프로필·기본값보다 먼저 적용된다. 틀린 값은 `build_plan` 과 같은 오류(`CONTENT_INVALID`·`DRAFT_OPTION_INVALID`).
     `safety` 는 주제 엔진의 안전 판정 결과(`topics.safety.check_text` — 속성 `stop`·`stage`·`relationship` 만 읽는다): 자동 초안 중지면 만들지 않고, 근거 확인 필요 단계·협찬 낱말 추정이면 확인 권장 맨 위에 경고를 둔다.
     서비스(`service.draft_body.make_body`)가 늘 이 판정을 계산해서 준다 — 주지 않으면 이 모듈의 낱말 목록만으로 만든다.
+    `tone_profile` 은 고른 말투 프로필(`content/tone_profile.ToneProfile` — 숫자만, 결정 D-1173)이다: 어투가 뚜렷하면 합니다체/해요체를 정하고 문단 길이 목표를 프로필 구성으로 맞춘다. 없으면 지금과 한 글자도 다르지 않다.
     `photos` 는 확정한 사진만 담은 `photo_manifest.DraftPhoto` 들이다(사진 연동 3단계) — 있으면 블록을 만든 직후 `photo_flow.place_photos` 가 `{{사진 N}}` 줄과 사용자 글을 자리에 맞게 끼우고, 못 찾은 자리는 확인 권장에 사진 번호로만 적는다. 비어 있으면 아무것도 바뀌지 않는다(지금과 한 글자도 다르지 않다)."""
     _refuse_stopped(safety)
+    if tone_profile is not None and (type(tone_profile) is not tp.ToneProfile or not tone_profile.sentences):
+        raise _invalid("말투 프로필", "셀 문장이 있는 말투 프로필이어야 합니다 — 프로필을 다시 만들거나 적용을 꺼 주세요")
     original = candidate
     candidate = _tidy_candidate(candidate)
     plan = dp.build_plan(candidate, profile, options, today=today, blog=blog, post_type=post_type)
@@ -616,7 +626,7 @@ def build_body(candidate, profile=None, options=None, *, today, blog=None, post_
     _refuse_key_shapes(original, channel, options)
     if candidate is not original:
         _refuse_key_shapes(candidate, channel, options)                                              # 걷어 낸 뒤에 이어 붙어 생긴 모양도 본다
-    writer = _Writer(candidate, profile, channel, options, plan, safety)
+    writer = _Writer(candidate, profile, channel, options, plan, safety, tone_profile)
     parts = writer.parts()
     block_list = [part.block() for part in parts]
     photo_notes = ()

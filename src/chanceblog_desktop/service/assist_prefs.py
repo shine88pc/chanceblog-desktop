@@ -1,12 +1,12 @@
-"""AI 글쓰기 길 화면의 설정 값 셋 — 체크(`on`)·보완 방식(`mode`)·프롬프트(`ask`) — 데이터 폴더의 별도 파일 `assist_prefs.json` (구현 갈래 AI-1c, 결정 D-1130 이후).
+"""AI 글쓰기 길 화면의 설정 값 넷 — 체크(`on`)·보완 방식(`mode`)·프롬프트(`ask`)·고른 말투 프로필 번호(`tone_profile`, D-1173) — 데이터 폴더의 별도 파일 `assist_prefs.json` (구현 갈래 AI-1c, 결정 D-1130 이후).
 
 왜 별도 파일인가: 설정 파일(`settings.json`)은 칸 이름이 정확히 `{schema, repo_path, naver_profiles}` 일 때만 읽는다(`context.Settings._read`) — 칸을 더하면 옛 앱이 설정을 깨짐으로 읽는다(되돌릴 때의 위험).
 그래서 설정 파일은 건드리지 않는다. 이 파일을 모르는 옛 앱은 그냥 두고 지나간다. 경로 상수는 이 모듈이 가진다(`Workspace` 는 고치지 않는다).
 
-모양: `{"schema": 1, "on": 참/거짓, "mode": "auto"|"length"|"structure"|"intro"|"title", "ask": 글(300자까지)}` — 이 네 칸뿐이다(칸이 더 있거나 모자라면 모양이 틀린 것).
+모양: `{"schema": 2, "on": 참/거짓, "mode": "auto"|"length"|"structure"|"intro"|"title", "ask": 글(300자까지), "tone_profile": "" 또는 영문 소문자·숫자 8자 번호}` — 이 다섯 칸뿐이다. 판 1 파일(말투 칸 없음)도 읽고 말투는 빈 값으로 두며, 다음 저장 때 판 2 로 쓴다.
 
-읽기(`read`)는 실패 닫힘이고 **파일을 고치지 않는다**: 파일 없음·읽을 수 없음·너무 큼·깨짐·모양 틀림(칸 이름·판 번호)은 셋 모두 기본값(`on` 해제·`mode` auto·`ask` 빈 글),
-칸 하나가 틀리면(`on` 이 참/거짓이 아님·`mode` 가 다섯 밖·`ask` 가 글이 아니거나 300자를 넘음·비밀 모양) **그 칸만** 기본값이다. 새 판(판 번호가 1 이 아님)이 쓴 파일도 읽지 않는다(기본값).
+읽기(`read`)는 실패 닫힘이고 **파일을 고치지 않는다**: 파일 없음·읽을 수 없음·너무 큼·깨짐·모양 틀림(칸 이름·판 번호)은 모두 기본값(`on` 해제·`mode` auto·`ask` 빈 글·말투 적용 안 함),
+칸 하나가 틀리면(`on` 이 참/거짓이 아님·`mode` 가 다섯 밖·`ask` 가 글이 아니거나 300자를 넘음·비밀 모양·말투 번호 모양이 틀림) **그 칸만** 기본값이다. 새 판(판 번호가 1·2 가 아님)이 쓴 파일도 읽지 않는다(기본값).
 읽기는 한도 + 1 바이트까지만 읽고, 크기를 본 뒤 열기 전에 같은 이름이 다른 일반 파일로 바뀌었으면(다른 프로세스의 정상 저장) 처음부터 최대 두 번 다시 본다 — 세 번 모두 바뀌면 읽지 않은 것(기본값)이다. 정상 교체를 '깨짐' 으로 읽으면 `save` 가 방금 저장된 새 파일을 `.bak` 으로 옮기기 때문이다.
 쓰기(`save`)는 먼저 읽어 다른 칸의 값을 지키고, 바뀐 칸만 갈아 끼워 원자적으로 쓴다(`context.write_json` — 임시 파일에 다 쓰고 디스크에 내려보낸 뒤 이름을 바꾼다. 쓰다 끊겨도 옛 파일이 남는다).
 새 값이 모양에 안 맞거나 `ask` 에 비밀 모양이 있으면 **저장하지 않고** `PrefsRefused`(종류뿐 — 값은 문장에도 속성에도 없다)를 낸다. 읽을 수 없거나 새 판이 쓴 옛 파일은 지우지 않고 `.bak` 이름으로 옮겨 둔 뒤 새로 쓴다.
@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import unicodedata
 from dataclasses import dataclass
@@ -27,8 +28,10 @@ from . import own_posts
 from .context import keep_bad_copy, write_json
 
 FILE_NAME = "assist_prefs.json"
-SCHEMA = 1
-KEYS = frozenset({"schema", "on", "mode", "ask"})
+SCHEMA = 2
+KEYS = frozenset({"schema", "on", "mode", "ask", "tone_profile"})
+_KEYS_V1 = frozenset({"schema", "on", "mode", "ask"})   # 판 1 모양 — 읽을 때만 받는다(말투 칸은 빈 값)
+_TONE_ID = re.compile(r"[a-z0-9]{8}")                  # 말투 프로필 번호 모양(`service/tone_profiles.py` 와 같다 — 이 모듈은 그쪽을 가져오지 않는다)
 MODES = ("auto", "length", "structure", "intro", "title")        # `content/quality.MODES` 와 같은 값 — 이 모듈은 콘텐츠를 가져오지 않는다(시험이 견준다)
 DEFAULT_MODE = "auto"
 MAX_ASK_CHARS = 300                                             # `assist/request.MAX_ASK_CHARS` 와 같은 값(시험이 견준다)
@@ -43,13 +46,14 @@ _REFUSE_TEXT = {REFUSE_SHAPE: "저장할 값의 모양이 맞지 않는다", REF
 
 @dataclass(frozen=True, repr=False)
 class Prefs:
-    """설정 값 셋 — `on`(체크)·`mode`(보완 방식)·`ask`(프롬프트). 기본값은 해제·auto·빈 글이다."""
+    """설정 값 넷 — `on`(체크)·`mode`(보완 방식)·`ask`(프롬프트)·`tone_profile`(고른 말투 프로필 번호, '' 이면 적용 안 함). 기본값은 해제·auto·빈 글·적용 안 함이다."""
     on: bool = False
     mode: str = DEFAULT_MODE
     ask: str = ""
+    tone_profile: str = ""
 
     def __repr__(self):
-        return f"Prefs(on={self.on}, mode={self.mode}, ask_chars={len(self.ask)})"
+        return f"Prefs(on={self.on}, mode={self.mode}, ask_chars={len(self.ask)}, tone_profile={'있음' if self.tone_profile else '없음'})"
 
 
 DEFAULTS = Prefs()
@@ -82,7 +86,7 @@ def secret_like(text):
 
 
 def _loaded(path):
-    """(설정 값 셋, 상태) — 상태는 `missing`(파일 없음)·`ok`·`unreadable`(읽을 수 없거나 깨짐)·`foreign`(모양·판이 이 앱의 것이 아님). 파일은 건드리지 않는다."""
+    """(설정 값 넷, 상태) — 상태는 `missing`(파일 없음)·`ok`·`unreadable`(읽을 수 없거나 깨짐)·`foreign`(모양·판이 이 앱의 것이 아님). 파일은 건드리지 않는다."""
     path = Path(path)
     for _look in range(3):                                                  # 크기를 본 뒤 열기 전에 같은 이름이 새 일반 파일로 바뀌면(다른 프로세스의 정상 저장 — 임시 파일을 이름 위로 옮긴다) 처음부터 다시 본다: 처음 한 번에 다시 보기 최대 두 번, 그래도 계속 바뀌면 읽지 않는다
         try:
@@ -102,21 +106,23 @@ def _loaded(path):
         data = json.loads(raw.decode("utf-8"))
     except (ValueError, RecursionError):                                     # UnicodeDecodeError 는 ValueError 다
         return DEFAULTS, "unreadable"
-    if not isinstance(data, dict) or set(data) != KEYS or type(data["schema"]) is not int or data["schema"] != SCHEMA:
+    if not isinstance(data, dict) or type(data.get("schema")) is not int or (data["schema"], set(data)) not in ((1, _KEYS_V1), (SCHEMA, KEYS)):
         return DEFAULTS, "foreign"
     on, mode, ask = data["on"], data["mode"], data["ask"]
     on = on if type(on) is bool else DEFAULTS.on
     mode = mode if type(mode) is str and mode in MODES else DEFAULTS.mode
     ask = ask if type(ask) is str and len(ask) <= MAX_ASK_CHARS and not secret_like(ask) else DEFAULTS.ask
-    return Prefs(on, mode, ask), "ok"
+    tone = data.get("tone_profile", "")
+    tone = tone if type(tone) is str and (not tone or _TONE_ID.fullmatch(tone)) else DEFAULTS.tone_profile
+    return Prefs(on, mode, ask, tone), "ok"
 
 
 def read(path):
-    """저장된 설정 값 셋 — 없거나 틀리면 기본값(칸 하나가 틀리면 그 칸만). 파일은 고치지 않고 예외도 내지 않는다."""
+    """저장된 설정 값 넷 — 없거나 틀리면 기본값(칸 하나가 틀리면 그 칸만). 파일은 고치지 않고 예외도 내지 않는다."""
     return _loaded(path)[0]
 
 
-def _checked(on, mode, ask):
+def _checked(on, mode, ask, tone_profile=None):
     if on is not None and type(on) is not bool:
         raise PrefsRefused(REFUSE_SHAPE)
     if mode is not None and (type(mode) is not str or mode not in MODES):
@@ -132,20 +138,23 @@ def _checked(on, mode, ask):
             raise PrefsRefused(REFUSE_SHAPE) from None
         if secret_like(ask):
             raise PrefsRefused(REFUSE_SECRET)
+    if tone_profile is not None and (type(tone_profile) is not str or (tone_profile and not _TONE_ID.fullmatch(tone_profile))):
+        raise PrefsRefused(REFUSE_SHAPE)
 
 
-def save(path, *, on=None, mode=None, ask=None):
-    """바뀐 칸만 저장하고 저장된 설정 값 셋을 돌려준다(주지 않은 칸은 지금 값을 지킨다). 새 값이 맞지 않으면 `PrefsRefused` — 파일은 그대로다.
+def save(path, *, on=None, mode=None, ask=None, tone_profile=None):
+    """바뀐 칸만 저장하고 저장된 설정 값 넷을 돌려준다(주지 않은 칸은 지금 값을 지킨다). 새 값이 맞지 않으면 `PrefsRefused` — 파일은 그대로다.
     같은 값이면 파일을 쓰지 않는다. 쓰기 오류는 `context.write_json` 의 `AppError`(`DISK_FULL`·`FILE_WRITE_FAILED`) 그대로다."""
-    _checked(on, mode, ask)
+    _checked(on, mode, ask, tone_profile)
     with _SAVE_LOCK:                                                         # 읽은 뒤 쓰기 전에 다른 스레드가 같은 파일을 바꿔 쓰면 그 칸이 사라진다 — 한 번에 하나
         current, state = _loaded(path)
-        new = Prefs(current.on if on is None else on, current.mode if mode is None else mode, current.ask if ask is None else ask)
+        new = Prefs(current.on if on is None else on, current.mode if mode is None else mode, current.ask if ask is None else ask,
+                    current.tone_profile if tone_profile is None else tone_profile)
         if state == "ok" and new == current:
             return current
         if state in ("unreadable", "foreign"):
             keep_bad_copy(path)
-        write_json(path, {"schema": SCHEMA, "on": new.on, "mode": new.mode, "ask": new.ask})
+        write_json(path, {"schema": SCHEMA, "on": new.on, "mode": new.mode, "ask": new.ask, "tone_profile": new.tone_profile})
         return new
 
 

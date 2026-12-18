@@ -371,7 +371,7 @@ def preview_lines(board, number):
 class CopyRoadTest(unittest.TestCase):
     """R1 — 닫힌 세계(AI 연결이 없는 판 — 공급자가 없다)의 복사 길 한 바퀴를 진짜 `assist/`·`content/quality.py`·`service/`·임시 데이터 폴더로 돈다(지시서 §4-3 R1)."""
 
-    def test_the_closed_world_copy_road_goes_all_the_way_round_and_a_restart_keeps_the_three_settings(self):
+    def test_the_closed_world_copy_road_goes_all_the_way_round_and_a_restart_keeps_the_four_settings(self):
         board, pump, host = new_board(self, None, mode="length", ask=ASK)
         self.assertFalse(board.provider.available, "닫힌 세계 — 부를 AI 가 없다")
         text, tree = host.text(), RIG.tree()
@@ -430,7 +430,7 @@ class CopyRoadTest(unittest.TestCase):
         again = Pump(restarted)
         self.assertEqual(restarted.host_shown("draft"), ("prefs", "assess"))
         again.settle()
-        self.assertEqual((restarted.prefs, restarted.prefs_loaded, restarted.step()), ({"on": True, "mode": "length", "ask": ASK}, True, "ready"))
+        self.assertEqual((restarted.prefs, restarted.prefs_loaded, restarted.step()), ({"on": True, "mode": "length", "ask": ASK, "tone_profile": ""}, True, "ready"))   # 의도적 갱신(D-1173): 설정 값 넷
         self.assertEqual(again.effects, [], "다시 시작해도 클립보드·AI 는 건드리지 않는다")
 
 
