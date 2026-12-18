@@ -41,6 +41,7 @@ class Pending:
     chat_ids: tuple
     created_at: float
     expires_at: float
+    payload: tuple = ()                     # 승인 시 실행할 구조화 명령 (key, value) 쌍 — 원문은 넣지 않는다
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,7 @@ class Decision:
     kind: str
     summary: str
     approved: bool
+    payload: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -120,7 +122,7 @@ def allowed(state, update):
     return update.chat_type == "private" and update.chat_id in state.allowed_chat_ids
 
 
-def new_pending(state, *, kind, summary, now, command_id=None):
+def new_pending(state, *, kind, summary, now, command_id=None, payload=()):
     """확인 대기 하나를 만들어 상태에 넣는다 → `Pending`. 허용 목록이 비었거나 대기가 가득 차면 ValueError."""
     if not state.allowed_chat_ids:
         raise ValueError("허용 목록이 비어 있어 확인을 보낼 곳이 없다")
@@ -135,7 +137,7 @@ def new_pending(state, *, kind, summary, now, command_id=None):
     text = str(summary).strip()[:MAX_SUMMARY_CHARS]
     if not text:
         raise ValueError("확인 요약이 비어 있다")
-    pending = Pending(command_id, kind, text, tuple(state.allowed_chat_ids), float(now), float(now) + CONFIRM_TTL_SECONDS)
+    pending = Pending(command_id, kind, text, tuple(state.allowed_chat_ids), float(now), float(now) + CONFIRM_TTL_SECONDS, tuple(payload))
     state.pending[command_id] = pending
     return pending
 
@@ -171,7 +173,17 @@ def _handle_callback(state, update, now):
     word = "승인" if approved else "반려"
     actions = [Action("answer", callback_id=update.callback_id, text=f"{word}했어요."),
                Action("send", chat_id=update.chat_id, text=f"{word}했어요: {pending.summary}")]
-    return actions, [Decision(command_id, pending.kind, pending.summary, approved)]
+    return actions, [Decision(command_id, pending.kind, pending.summary, approved, pending.payload)]
+
+
+RULE_COMMANDS = ("/상태", "/status", "/도움", "/help", "/start", "/취소", "/cancel")
+
+
+def is_rule_command(text):
+    stripped = str(text).strip()
+    if not stripped:
+        return False
+    return stripped.split()[0].split("@", 1)[0] in RULE_COMMANDS
 
 
 def handle_update(state, update, *, now, status_text=""):
@@ -204,5 +216,5 @@ def handle_update(state, update, *, now, status_text=""):
 
 
 __all__ = ["Action", "CONFIRM_TTL_SECONDS", "Decision", "FALLBACK_TEXT", "HELP_TEXT", "MAX_DECIDED_KEPT", "MAX_PENDING",
-           "MAX_SUMMARY_CHARS", "OLD_MESSAGE_SECONDS", "Pending", "State", "Update", "allowed", "handle_update",
+           "MAX_SUMMARY_CHARS", "OLD_MESSAGE_SECONDS", "Pending", "RULE_COMMANDS", "State", "Update", "allowed", "handle_update", "is_rule_command",
            "new_pending", "parse_update", "prune"]
