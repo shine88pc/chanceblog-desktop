@@ -100,7 +100,7 @@ class FakeAssistProvider:
         self.script = {}
         self.errors = {}
         self.holds = {}
-        self.prefs = {"on": False, "mode": MODE_KEYS[0], "ask": ""}
+        self.prefs = {"on": False, "mode": MODE_KEYS[0], "ask": "", "tone_profile": "", "tone_profiles": [], "tone_profiles_broken": 0}
         self.saved = []                                    # `save_prefs` 로 받은 바뀐 칸들(시험이 본다)
         self._lock = threading.Lock()
 
@@ -136,7 +136,7 @@ class FakeAssistProvider:
         script = self.script.get(name)
         return script(spec) if script is not None else default()
 
-    # ---- 설정 값 셋 ----
+    # ---- 설정 값 넷 ----
     def load_prefs(self, progress, cancelled):
         return self._call("load_prefs", None, cancelled, lambda: dict(self.prefs))
 

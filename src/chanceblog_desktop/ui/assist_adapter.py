@@ -2,11 +2,11 @@
 `assist/`(요청서·답 읽기·공급자 틀·문장표)를 가져오는 `assist/` 밖 소스는 이 파일과 `ui/assist_plan.py`(순수 접착) 둘뿐이다(문서 알람 (b) — `tests/test_ai_writing_docs.py`). 화면 코드(`ui/core`·`ui/qt`)는 `assist/` 를 가져오지 않고 이 파일이 주는 사전(vm)만 읽는다.
 
 **이 공급자가 하는 일은 모두 작업 스레드에서만 불린다**(보드가 `(progress, cancelled)` 람다로 시작한다). 일은 `보완하기`·`추가 보완`(요청서 만들기 `prepare` — 요청서를 만드는 유일한 호출)과 그 뒤 사용자가 누른 단추(복사 직전 재점검·붙인 답 읽기·합친 글 확인·요약)와
-화면이 열릴 때의 점검표 읽기(`assess`)·설정 값 셋 읽고 쓰기·프롬프트 점검뿐이다. 체크박스·방식·프롬프트·카드 펼침은 요청서도 AI 도 부르지 않는다(운영자 정정 K-5).
+화면이 열릴 때의 점검표 읽기(`assess`)·설정 값 넷 읽고 쓰기·프롬프트 점검뿐이다. 체크박스·방식·프롬프트·카드 펼침은 요청서도 AI 도 부르지 않는다(운영자 정정 K-5).
 
 규칙:
   · **접속 0** — 소켓·HTTP·스레드·시계를 이 파일이 만들지 않는다. 앱이 AI 를 직접 부르는 길은 `assistant`(공급자 틀 `assist.provider.AssistProvider`)가 있을 때만 열리고, 이 판에 들어가는 공급자는 `NullAssistant`(`available` 거짓)뿐이라 복사 길이다.
-  · **쓰기는 설정 값 셋 한 파일뿐** — `assist_prefs.json`(체크·방식·프롬프트 — `service/assist_prefs.py` 가 쓴다, 설정 파일은 건드리지 않는다). 글·요청서·붙인 답·점검 결과는 어디에도 저장하지 않는다.
+  · **쓰기는 설정 값 넷 한 파일뿐** — `assist_prefs.json`(체크·방식·프롬프트·고른 말투 프로필 번호 — `service/assist_prefs.py` 가 쓴다, 설정 파일은 건드리지 않는다). 글·요청서·붙인 답·점검 결과는 어디에도 저장하지 않는다.
   · **요청서는 `build_request` 하나로만 만든다**(`prepare` 안에서만) — 재료는 점검표가 잰 값·초안 결과·채널 프로필·사용자가 적은 칸에서만 오고(값마다 출처는 `*_SOURCES` 표) 글 문단 원문은 어디에도 없다. 앱이 채우는 이름 칸(주제·키워드·소제목·독자·말투·글 종류)은
     NFC 로 접고 요청서의 글자표(P0) 밖 글자(긴 줄표·따옴표 따위)는 공백으로 바꿔 넘긴다(`_fit` — 분해형 한글·'주제 — 부제' 가 글자표를 못 통과해 '재료가 모자라요' 로 거절되는 일을 막는다. 글자를 더하지는 않고 길이는 줄이지 않는다 — 길이 상한을 넘는 값은 요청서가
     비운다). 금지 표현·다루지 않을 주제는 NFC 로만 접는다(바꾸면 뜻이 달라진다). 프롬프트와 사용자 사실은 원문 그대로다(D-1102).
@@ -29,6 +29,7 @@ from ..content import quality as _q
 from ..content import quality_rules as _rules
 from ..errors import AppError
 from ..service import assist_prefs as _prefs
+from ..service import tone_profiles as _tone_profiles
 from ..service.context import make_context
 from . import assist_plan as _plan
 from .adapters import is_folder
@@ -76,6 +77,7 @@ POST_INFO_SOURCES = {
 }
 STRUCTURE_SOURCE = "지금 글의 소제목 이름들 — `assist_merge.headings_of`(점검표의 소제목 수와 개수·순서가 같다는 일치 시험이 있다), 이름 칸이라 NFC 로 접는다"
 TABOO_SOURCES = {"phrases": "채널 프로필의 금지 표현(`profile.forbidden_phrases`)", "excluded_topics": "채널 프로필의 다루지 않을 주제(`profile.excluded_topics`)"}
+TONE_SOURCE = "고른 말투 프로필의 숫자(`service/tone_profiles.py` 보관 파일 — 이름·참고 글 원문·제목은 넣지 않고 숫자에서 만든 지시문만, D-1173)"
 FACTS_SOURCE = "초안 선택 입력 중 경험(`experience`)·의견(`opinion`)·반드시 넣을 문장(`must_include` 줄들)·가격과 날짜(`price_date` 줄들) — 있는 것만 원문 그대로(D-1102 ①)"
 MATERIAL_SOURCES = {                              # 점검표 재료(`quality.Materials` 의 칸 전부)
     "must_include": "초안 선택 입력 `must_include` 의 줄들(사용자가 적은 '반드시 넣을 문장')",
@@ -319,17 +321,23 @@ class ServiceAssistProvider:
         card["report"] = measured
         return card
 
-    # ---- 설정 값 셋(체크·방식·프롬프트) ----------------------------------------------------------------------------------------------
-    @staticmethod
-    def _prefs_value(path):
-        saved = _prefs.read(path)
-        return {"on": saved.on, "mode": saved.mode, "ask": saved.ask}
+    # ---- 설정 값 넷(체크·방식·프롬프트·말투 프로필) ----------------------------------------------------------------------------------------------
+    def _prefs_value(self, ctx):
+        saved = _prefs.read(_prefs.prefs_path(ctx.workspace))
+        try:
+            listing = _tone_profiles.list_profiles(ctx)
+            profiles = [{"id": entry.profile_id, "name": entry.name} for entry in listing.entries]
+            broken = listing.skipped
+        except AppError:
+            profiles, broken = [], 1
+        return {"on": saved.on, "mode": saved.mode, "ask": saved.ask, "tone_profile": saved.tone_profile,
+                "tone_profiles": profiles, "tone_profiles_broken": broken}
 
     @_guarded
     def load_prefs(self, progress, cancelled):
-        """저장된 설정 값 셋 `{on, mode, ask}` — 파일이 없거나 틀리면 기본값(해제·자동·빈 글)이다. 읽기뿐이다."""
+        """저장된 설정 값 넷 `{on, mode, ask, tone_profile}` 와 고를 수 있는 말투 프로필 목록 — 파일이 없거나 틀리면 기본값(해제·자동·빈 글·적용 안 함)이다. 읽기뿐이다."""
         ctx = self._context()
-        return self._prefs_value(_prefs.prefs_path(ctx.workspace))
+        return self._prefs_value(ctx)
 
     _REFUSE_KIND = {_prefs.REFUSE_SECRET: _req.KIND_SECRET, _prefs.REFUSE_TOO_LONG: _req.KIND_ASK_TOO_LONG, _prefs.REFUSE_SHAPE: _req.KIND_INVISIBLE, _prefs.REFUSE_MODE: _req.KIND_INVISIBLE}       # 저장 쪽 거절 → 화면 문장 종류
 
@@ -338,12 +346,12 @@ class ServiceAssistProvider:
         """바뀐 칸만 저장하고 저장된 값을 돌려준다. 값이 맞지 않거나 쓰지 못해도 화면에는 조용히 — 읽어 온 값을 돌려줄 뿐이다(알려진 한계: 저장 실패를 사용자에게 알리지 않는다)."""
         ctx = self._context()
         path = _prefs.prefs_path(ctx.workspace)
-        picked = {name: change[name] for name in ("on", "mode", "ask") if isinstance(change, dict) and name in change}
+        picked = {name: change[name] for name in ("on", "mode", "ask", "tone_profile") if isinstance(change, dict) and name in change}
         try:
             _prefs.save(path, **picked)
         except (_prefs.PrefsRefused, AppError):
             pass
-        return self._prefs_value(path)
+        return self._prefs_value(ctx)
 
     @_guarded
     def sync_ask(self, text, progress, cancelled):
@@ -411,6 +419,10 @@ class ServiceAssistProvider:
                                  tone=_fit(getattr(profile, "tone", ""), hint=True), post_type=_fit(inputs.post_type)),
                    _req.Structure(headings=measured.headings),
                    _req.Taboo(phrases=tuple(_nfc(item) for item in getattr(profile, "forbidden_phrases", ()) or ()), excluded_topics=tuple(_nfc(item) for item in getattr(profile, "excluded_topics", ()) or ()))]
+        tone_id = spec.get("tone_profile") if isinstance(spec.get("tone_profile"), str) else ""
+        if tone_id:
+            stored = _tone_profiles.open_profile(ctx, tone_id)          # 없는 번호·깨진 파일이면 요청서를 만들지 않는다(조용히 빼지 않음 — _guarded 가 쉬운 실패로 바꾼다)
+            pieces.append(_req.ToneGuide(stored.profile))
         if inputs.facts.strip():
             pieces.append(_req.UserFacts(inputs.facts))
         if ask.strip():
@@ -585,4 +597,4 @@ class ServiceAssistProvider:
 
 
 __all__ = ["ACTIONS", "CONSTANTS", "FACTS_SOURCE", "KEY_OF_NAME", "MATERIAL_SOURCES", "MERGE_REASON_HEALTH", "MERGE_REASON_SECRET", "POST_INFO_SOURCES", "ReportHandle", "RequestHandle", "SENTENCES", "SENTENCE_CODES",
-           "STRUCTURE_SOURCE", "ServiceAssistProvider", "TABOO_SOURCES", "message_vm", "refusal_vm"]
+           "STRUCTURE_SOURCE", "ServiceAssistProvider", "TABOO_SOURCES", "TONE_SOURCE", "message_vm", "refusal_vm"]

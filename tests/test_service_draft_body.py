@@ -408,7 +408,7 @@ class OptionsAndOutputTest(Base):
         self.add(blogs=("naver_a",))
         payload = json.loads(self.ok("--json", "draft", "body", "1", "--blog", "naver_a"))
         self.assertEqual((payload["ok"], payload["command"]), (True, "draft body"))
-        self.assertEqual(set(payload["data"]), {"read_only", "candidate", "body", "options", "notes", "profile_found", "channel_found"})
+        self.assertEqual(set(payload["data"]), {"read_only", "candidate", "body", "options", "notes", "profile_found", "channel_found", "tone_profile_id", "tone_profile_name"})   # 의도적 갱신(D-1173)
         self.assertTrue(payload["data"]["read_only"])
         self.assertEqual(payload["data"]["candidate"]["ordinal"], 1)
         self.assertTrue(4 <= len([block for block in payload["data"]["body"]["blocks"] if block["kind"] in ("section", "experience")]) <= 6)
@@ -473,7 +473,8 @@ class OptionsAndOutputTest(Base):
             help_texts[name] = set(re.findall("--[a-z]+(?:-[a-z]+)*", out))
         self.assertTrue(INPUT_OPTIONS <= help_texts["plan"])
         self.assertTrue(INPUT_OPTIONS <= help_texts["body"])
-        self.assertEqual(help_texts["plan"], help_texts["body"])
+        self.assertEqual(help_texts["body"] - help_texts["plan"], {"--tone-profile"})   # 의도적 갱신(D-1173): 말투 프로필 적용은 본문 명령에만 있다
+        self.assertEqual(help_texts["plan"] - help_texts["body"], set())
         code, out, err = self.run_cli("draft", "--help")
         self.assertIn("body", out)
         self.assertIn("plan", out)

@@ -39,12 +39,13 @@ EXPECTED_KEYS = (
     "assist_block_markup", "assist_block_secret", "assist_merge_nowhere", "assist_unsupported_kind",
     "assist_merge_conflict", "assist_cancel", "assist_preparing", "assist_applying", "assist_locked",           # 보드 컨트롤러(WIP 3)가 더한 다섯 — 지시서 초안 목록에 없던 말(충돌·취소·진행 둘·잠김)
     "assist_locked_post",                                                                                      # 글 고치기 호스트(WIP 8)가 더한 하나 — 잠김 문장의 짝(저장하는 중·제목이 칸에 들어가지 않는 경우)
-    "assist_name_blocked",                                                                                     # 어댑터(WIP 13, 독립 검증 S 의 G3)가 더한 하나 — 이름 칸 점검에 걸린 거절 문장(위치가 없는 걸림이라 문장표의 '종류와 위치만 알려 드려요' 를 대신한다)
+    "assist_name_blocked",
+    "assist_tone_label", "assist_tone_none", "assist_tone_hint", "assist_tone_empty", "assist_tone_broken",   # 말투 프로필 고르기(D-1173)                                                                                     # 어댑터(WIP 13, 독립 검증 S 의 G3)가 더한 하나 — 이름 칸 점검에 걸린 거절 문장(위치가 없는 걸림이라 문장표의 '종류와 위치만 알려 드려요' 를 대신한다)
 )
 
 # 이름표·단추 글·틀(마침표로 끝나지 않는다) — 나머지는 모두 문장(마침표로 끝난다)
 LABELS = {
-    "assist_check_label", "assist_mode_label", "assist_ask_label", "assist_card_title", "assist_card_open", "assist_card_close", "assist_recheck", "assist_preview_title", "assist_preview_open", "assist_preview_close",
+    "assist_check_label", "assist_mode_label", "assist_tone_label", "assist_tone_none", "assist_ask_label", "assist_card_title", "assist_card_open", "assist_card_close", "assist_recheck", "assist_preview_title", "assist_preview_open", "assist_preview_close",
     "assist_preview_included", "assist_preview_excluded", "assist_preview_check", "assist_paste_label", "assist_paste_read", "assist_calling", "assist_left_title", "assist_right_title",
     "assist_original_open", "assist_original_close", "assist_pick", "assist_pick_blocked", "assist_tag_added", "assist_tag_new", "assist_tag_before", "assist_tag_proposal", "assist_folded_line",
     "assist_use", "assist_badge", "assist_undo_confirm_title", "assist_save_confirm_title", "assist_cancel",

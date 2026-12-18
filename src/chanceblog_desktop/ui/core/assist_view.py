@@ -142,8 +142,9 @@ class AssistBoard:
         self.active = None                                   # 지금 보드가 붙은 호스트 이름(`draft`·`post`)
         self.identity = None
         self.serials = {"run": 0, "assess": 0, "summary": 0}
-        # 설정 값 셋 — 체크·방식·프롬프트(저장은 `service/assist_prefs.py`, 읽고 쓰는 일은 모두 작업 스레드)
-        self.prefs = {"on": False, "mode": self.mode_keys[0] if self.mode_keys else "", "ask": ""}
+        # 설정 값 넷 — 체크·방식·프롬프트·말투 프로필(저장은 `service/assist_prefs.py`, 읽고 쓰는 일은 모두 작업 스레드)
+        self.prefs = {"on": False, "mode": self.mode_keys[0] if self.mode_keys else "", "ask": "", "tone_profile": ""}
+        self.tone_profiles, self.tone_profiles_broken = [], 0       # 고를 수 있는 말투 프로필 목록(번호·이름)과 읽지 못한 수 — 설정 읽기 결과로 채운다
         self.prefs_loaded = False
         self.prefs_dirty = set()                             # 읽기가 끝나기 전에 사용자가 바꾼 칸 — 읽은 값이 덮지 않는다
         self._prefs_pending = {}
@@ -211,7 +212,7 @@ class AssistBoard:
             self.active = name
 
     def sync(self):
-        """호스트 정체가 달라졌으면(초안 다시 만들기·새 초안·불러오기, 글 고치기의 저장·다른 글) 세션 전체를 버린다 → 달라졌으면 True. 체크·방식·프롬프트는 유지한다."""
+        """호스트 정체가 달라졌으면(초안 다시 만들기·새 초안·불러오기, 글 고치기의 저장·다른 글) 세션 전체를 버린다 → 달라졌으면 True. 체크·방식·프롬프트·말투 프로필은 유지한다."""
         host = self._host()
         ident = host.identity() if host is not None else None
         if self.identity is not None and (ident is None or not _same(ident, self.identity)):
@@ -268,7 +269,7 @@ class AssistBoard:
             started.append("assess")
         return tuple(started)
 
-    # ---- 설정 값 셋 ----
+    # ---- 설정 값 넷 ----
     def _prefs_load(self):
         job = self._start("prefs_load", PREFS_KEY, lambda progress, cancelled: self.provider.load_prefs(progress, cancelled), "prefs")
         return job is not None
@@ -313,6 +314,18 @@ class AssistBoard:
         self.prefs["mode"] = key
         self.prefs_dirty.add("mode")
         self._queue_prefs({"mode": key})
+        return {"status": "changed"}
+
+    def set_tone_profile(self, key):
+        """말투 프로필 고르기 — ''(적용 안 함)이나 목록에 있는 번호만. 바뀌는 즉시 저장한다. 요청서·AI 는 부르지 않는다."""
+        key = key if isinstance(key, str) else ""
+        if key and key not in {item.get("id") for item in self.tone_profiles if isinstance(item, dict)}:
+            return {"status": "unknown"}
+        if self.prefs["tone_profile"] == key:
+            return {"status": "same"}
+        self.prefs["tone_profile"] = key
+        self.prefs_dirty.add("tone_profile")
+        self._queue_prefs({"tone_profile": key})
         return {"status": "changed"}
 
     def set_ask(self, text):
@@ -441,7 +454,7 @@ class AssistBoard:
         self._prepare_same = session.candidate == (snap["title"], snap["body"])
         fresh = self.card_state == CARD_READY and self._prepare_same
         spec = {"snapshot": dict(snap, title=session.candidate[0], body=session.candidate[1]), "mode": self.prefs["mode"], "ask": self.prefs["ask"], "round": session.rounds + 1,
-                "report": (self.card or {}).get("report") if fresh else None, "blocked": tuple(self.block_codes)}
+                "report": (self.card or {}).get("report") if fresh else None, "blocked": tuple(self.block_codes), "tone_profile": self.prefs["tone_profile"]}
         self.serials["run"] += 1
         self._clear_round()
         self.message = self.notice = None
@@ -600,7 +613,10 @@ class AssistBoard:
 
     def _done_prefs_load(self, result):
         data = result if isinstance(result, dict) else {}
-        for name in ("on", "mode", "ask"):
+        profiles = data.get("tone_profiles")
+        self.tone_profiles = [item for item in profiles if isinstance(item, dict) and isinstance(item.get("id"), str) and isinstance(item.get("name"), str)] if isinstance(profiles, list) else []
+        self.tone_profiles_broken = data.get("tone_profiles_broken") if type(data.get("tone_profiles_broken")) is int else 0
+        for name in ("on", "mode", "ask", "tone_profile"):
             if name in data and name not in self.prefs_dirty:
                 value = data[name]
                 if name == "on" and type(value) is bool:
@@ -610,6 +626,12 @@ class AssistBoard:
                 elif name == "ask" and isinstance(value, str):
                     self.prefs["ask"] = value
                     self._ask_synced = value
+                elif name == "tone_profile" and isinstance(value, str):
+                    self.prefs["tone_profile"] = value
+        if self.prefs["tone_profile"] and self.prefs["tone_profile"] not in {item["id"] for item in self.tone_profiles}:
+            self.prefs["tone_profile"] = ""                       # 지워졌거나 읽지 못하는 프로필은 적용 안 함으로 되돌리고 저장한다(초안 만들기가 막히지 않게)
+            self.prefs_dirty.add("tone_profile")
+            self._queue_prefs({"tone_profile": ""})
         self.prefs_loaded = True
 
     def _done_prefs_save(self, result):
@@ -1099,7 +1121,10 @@ class AssistBoard:
                 if known.get("key") == mode["key"]:
                     mode["enabled"], mode["reason"] = bool(known.get("enabled", True)), known.get("reason", "")
         exhausted = self.rounds_exhausted()
+        tone_items = [{"key": "", "label": T["assist_tone_none"]}] + [{"key": item["id"], "label": item["name"]} for item in self.tone_profiles]
+        tone_hint = T["assist_tone_broken"] if self.tone_profiles_broken else (T["assist_tone_hint"] if self.tone_profiles else T["assist_tone_empty"])
         return {"mode": {"label": T["assist_mode_label"], "items": modes, "selected": self.prefs["mode"], "hint": T["assist_mode_hint"], "reason": item.get("reason", "") if not item.get("enabled", True) else ""},
+                "tone": {"label": T["assist_tone_label"], "items": tone_items, "selected": self.prefs["tone_profile"], "hint": tone_hint, "enabled": bool(self.tone_profiles)},
                 "ask": {"label": T["assist_ask_label"], "text": ask, "limit": limit, "count": T["assist_ask_count"].format(count=len(ask), limit=limit) if type(limit) is int else "", "over": type(limit) is int and len(ask) > limit,
                         "hint": T["assist_ask_hint"], "warn": T["assist_ask_warn"], "problem": self.ask_problem},
                 "button": {"text": self.run_label(), "enabled": enabled and self.phase == STEP_READY, "why": why},
