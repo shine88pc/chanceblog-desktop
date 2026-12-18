@@ -29,7 +29,6 @@ _REQUIRED = {
     "draft_revise": ("draft_id", "instruction"),
     "publish_prepare": ("draft_id", "target_blog"),
 }
-_SECRET_QUERY = re.compile(r"(key|token|secret|password|auth|api[_-]?key)", re.I)
 _BLOG_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 
 
@@ -83,7 +82,9 @@ def _valid_reference_url(value):
         return False
     if parts.hostname in ("localhost",) or parts.hostname.endswith(".local"):
         return False
-    return not _SECRET_QUERY.search(parts.query or "")
+    names = {pair.split("=", 1)[0].lower() for pair in (parts.query or "").split("&") if pair}
+    blocked = {"key", "token", "secret", "password", "auth", "api_key", "api-key", "apikey"}
+    return not (names & blocked)
 
 
 def parse_command(raw, *, blog_ids=(), naver_blog_ids=()):
