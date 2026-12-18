@@ -47,7 +47,7 @@ URLSAFE = ALNUM + "_-"
 UPPER_DIGITS = string.ascii_uppercase + string.digits
 HEX = "0123456789abcdef"
 NOT_HEX_LETTERS = "ghijklmnopqrstuvwxyzGHIJKLMNOPQRSTUVWXYZ"
-NUMBER_SLOTS = frozenset({"번호", "글번호", "항목", "백업파일"})                    # 위치 인자의 이름(metavar)이 이것이면 번호 자리다
+NUMBER_SLOTS = frozenset({"번호", "글번호", "항목", "백업파일", "프로필번호"})                    # 위치 인자의 이름(metavar)이 이것이면 번호 자리다
 OTHER_SLOTS = frozenset({"폴더", "파일", "용도", "action", "blog", "사용|예비|꺼짐", "영문|한글"})   # 번호 자리가 아닌 것으로 알려진 위치 인자(경로·고정 선택지 — `영문|한글` 은 BLOGGER 갈래의 `blogger` 명령)
 REQUIRED_OPTION_VALUES = {"--blog": "naver_a", "--platform": "naver_a", "--url": "https://example.com/x", "--title": "제목", "--topic": "주제", "--keyword": "키워드", "--name": "기본"}
 PLACEHOLDER = echo.TYPED_NUMBER
@@ -189,7 +189,8 @@ NUMBER_COMMANDS = number_commands()
 # 번호 자리의 수(TableTest 가 못박고, NormalPathTest 의 횟수도 이 값에서 나온다) — 새 번호 자리가 생기면 이 한 곳만 고친다(표는 저절로 따라온다).
 # 이력: P3 가 `topics show`·`topics restore` 둘을 더해 27 → 29, DB 가 `draft body` 를 더해 29 → 30, BLOGGER(D-775)가 `blogger save-draft` 를 더해 30 → 31, PUBPR(D-744)이 `merge-check`·`abandon` 둘을 더해 31 → 33(새 가지로 올린 글의 병합 확인·정리 — 글번호 자리 하나씩).
 # BLOGGERREVIEW(D-930)가 `blogger review`·`blogger approve`·`blogger revoke` 셋을 더해 33 → 36(글번호 자리 하나씩 — 번호를 먼저 풀어 '찾을 수 없습니다' 를 알리는 규칙을 새 명령도 지킨다).
-PINNED_NUMBER_SLOTS = 36
+# 말투 프로필 1단계(D-1171)가 `tone show`·`tone delete` 둘을 더해 36 → 38(프로필번호 자리 하나씩 — 없는 번호는 확인을 묻기 전에 같은 규칙으로 알린다).
+PINNED_NUMBER_SLOTS = 38
 
 
 def set_aside_slot_count():
@@ -685,7 +686,7 @@ class NormalPathTest(unittest.TestCase):
                     if "--json" not in extra:
                         self.assertIn("코드: ", text, where)
                         self.assertIn("하실 일: ", text, where)
-        self.assertEqual(seen, 4 * (PINNED_NUMBER_SLOTS - set_aside_slot_count()), "후보·글 번호 자리(못박은 번호 자리 전체에서 keys·restore 계열을 뺀 것 — 지금 27곳: P3 가 `topics show` 를, DB 가 `draft body` 를, BLOGGER 가 `blogger save-draft` 를, PUBPR 이 `merge-check`·`abandon` 을 더했다) × 번호 2가지 × 변형 2가지")
+        self.assertEqual(seen, 4 * (PINNED_NUMBER_SLOTS - set_aside_slot_count()), "후보·글 번호 자리(못박은 번호 자리 전체에서 keys·restore 계열을 뺀 것 — 지금 29곳: P3 가 `topics show` 를, DB 가 `draft body` 를, BLOGGER 가 `blogger save-draft` 를, PUBPR 이 `merge-check`·`abandon` 을 더했다) × 번호 2가지 × 변형 2가지")
 
     def test_a_key_gets_the_same_error_code_exit_code_and_advice_as_a_missing_number_only_the_typed_words_differ(self):
         canary = next(item for item in CANARIES if item["kind"] == "random40")["value"]
@@ -700,7 +701,7 @@ class NormalPathTest(unittest.TestCase):
                 self.assertEqual(same(typed, PLACEHOLDER), same(known, "a1b2c3d4"), where)
                 self.assertIn(PLACEHOLDER, typed[1] + typed[2], where)
                 compared += 1
-        self.assertEqual(compared, 3 * (PINNED_NUMBER_SLOTS - set_aside_slot_count()), "후보·글 번호 자리(못박은 번호 자리 전체에서 keys·restore 계열을 뺀 것 — 지금 27곳) × 변형 3가지")
+        self.assertEqual(compared, 3 * (PINNED_NUMBER_SLOTS - set_aside_slot_count()), "후보·글 번호 자리(못박은 번호 자리 전체에서 keys·restore 계열을 뺀 것 — 지금 29곳) × 변형 3가지")
 
     def test_an_ordinal_past_the_end_is_said_with_its_number_and_a_real_short_number_is_found(self):
         code, out, err = ss.run_cli(self.world.ctx, "candidates", "show", "999")

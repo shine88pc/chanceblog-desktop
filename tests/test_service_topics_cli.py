@@ -139,8 +139,9 @@ class ExistingOutputUnchangedTest(unittest.TestCase):
         # 의도적 갱신(DB): `draft body`(규칙 기반 초안 본문)는 P3 뒤에 더해진 새 하위 명령이라 '기존 명령' 목록에서 뺀다(그 도움말은 tests/test_service_draft_body.py 가 시험한다).
         # 의도적 갱신(BLOGGER): `blogger` 명령과 그 하위 명령도 P3 뒤에 더해진 새 명령이라 '기존 명령' 목록에서 뺀다(그 도움말은 tests/test_blogger_input_open.py 가 시험한다).
         # 의도적 갱신(PUBPR, D-744): `merge-check`·`abandon`·`disconnect` 도 P3 뒤에 더해진 새 명령이라 '기존 명령' 목록에서 뺀다(그 동작은 tests/test_service_cli.py·test_service_cli_hardening.py 가 시험한다) — 대신 넷이 모두 있는지는 여기서 본다.
+        # 의도적 갱신(말투 프로필 1단계, D-1171): `tone` 명령과 그 하위 명령도 P3 뒤에 더해진 새 명령이라 '기존 명령' 목록에서 뺀다(그 동작은 tests/test_tone_profile.py 가 시험한다).
         later_commands = ("draft body", "merge-check", "abandon", "disconnect")
-        self.assertEqual({name for name in found if not name.startswith(("topics", "blogger")) and name not in ("(top)", *later_commands)}, set(HELP), "기존 명령이 더해지거나 빠졌다")
+        self.assertEqual({name for name in found if not name.startswith(("topics", "blogger", "tone")) and name not in ("(top)", *later_commands)}, set(HELP), "기존 명령이 더해지거나 빠졌다")
         self.assertTrue(set(later_commands) <= set(found), "P3 뒤에 더해진 명령이 빠졌다")
 
     def test_the_help_does_not_depend_on_how_the_tests_were_started(self):
