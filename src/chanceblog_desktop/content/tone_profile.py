@@ -1,4 +1,4 @@
-"""레퍼런스 글 말투 프로필(1단계)의 **순수 추출** — 운영자가 등록한 참고 글 여러 편을 규칙만으로 세어 숫자 프로필로 돌려준다(결정 D-1171).
+"""레퍼런스 글 말투 프로필의 **순수 추출과 적용 지시문 변환**(1단계 추출·2단계 적용, 결정 D-1171·D-1173) — 운영자가 등록한 참고 글 여러 편을 규칙만으로 세어 숫자 프로필로 돌려준다(결정 D-1171).
 AI·네트워크·파일·시계·무작위가 없고, 결과에는 원문 문장·낱말이 담기지 않는다 — 연결 표현도 아래 고정 목록(`CONNECTIVES`)의 표현별 개수뿐이라
 글에 있던 다른 낱말은 결과에 남지 않는다. 외부 글은 데이터로만 읽고 명령·경로·주소로 쓰지 않는다(AGENTS.md 규칙 3).
 
@@ -6,7 +6,7 @@ AI·네트워크·파일·시계·무작위가 없고, 결과에는 원문 문�
 ③ 문단 구성(문단 수·문단당 문장 수 평균과 분포·소제목 수) ④ 자주 쓰는 연결 표현(고정 목록의 표현이 문장 머리에 온 횟수) ⑤ 질문형·목록 비율.
 문장·문단 나누기는 `style_stats` 의 전처리·나누기를 그대로 재사용해 기존 문체 참고값과 숫자가 어긋나지 않게 한다(같은 패키지 안의 재사용).
 형태소 분석이 아니라 겉모양 규칙이라 오차가 있다 — 짧은 글·한글 적은 글 같은 신뢰 안내는 `notices` 로 함께 돌려준다.
-저장은 이 모듈이 하지 않는다(`service/tone_profiles.py` 가 사용자 데이터 폴더에만 둔다). 초안에 반영하는 일은 2단계다(D-1171).
+저장은 이 모듈이 하지 않는다(`service/tone_profiles.py` 가 사용자 데이터 폴더에만 둔다). 2단계 적용은 `instruction_lines`(숫자→사람이 읽을 지시문, AI 복사 길 재료)·`dominant_style`(규칙 초안의 합니다체/해요체)·`paragraph_chars`(규칙 초안의 문단 길이 목표)다 — 모두 숫자·고정 목록 표현만 쓰고 원문 낱말·제목은 넣지 않는다.
 """
 from __future__ import annotations
 
@@ -196,4 +196,59 @@ def extract(texts):
                        notices=tuple(name for name in _style.NOTICES if name in notices))
 
 
-__all__ = ["CONNECTIVES", "LENGTH_BUCKETS", "MAX_TEXTS", "PARAGRAPH_BUCKETS", "ToneProfile", "extract"]
+
+END_LABELS = ("합니다체", "해요체", "평서체", "그 밖")   # 종결어미 네 부류의 이름(`ToneProfile.end_shares` 차례)
+LENGTH_LABELS = ("20자 이하", "21–40자", "41–60자", "61–90자", "91자 이상")
+PARAGRAPH_LABELS = ("1문장", "2문장", "3문장", "4문장", "5문장 이상")
+STYLE_FORMAL, STYLE_POLITE = "hapsyo", "haeyo"          # 규칙 초안(`content/body_lang.py`)의 두 말투와 같은 값
+DOMINANT_SHARE = Fraction(2, 5)                         # 한 어투가 이 비율(40%) 이상이고 다른 존댓말 어투보다 많을 때만 규칙 초안 말투를 바꾼다
+PARAGRAPH_MIN, PARAGRAPH_MAX = 120, 320                 # 규칙 초안 문단 길이 목표의 아래·위 한계(자)
+
+
+def _percent(share):
+    return "알 수 없음" if share is None else f"{float(share) * 100:.0f}%"
+
+
+def _one_decimal(value):
+    return "알 수 없음" if value is None else f"{float(value):.1f}"
+
+
+def instruction_lines(profile):
+    """말투 프로필 숫자 → 사람이 읽을 지시문 줄들(AI 복사 길 재료와 `tone show` 미리 보기). 문장이 없으면 빈 튜플이다.
+    줄에는 숫자·고정 목록 연결 표현·고정 문장만 있고 참고 글의 낱말·제목·문장은 없다 — 프로필 자체에 원문이 없기 때문이다."""
+    if not isinstance(profile, ToneProfile) or not profile.sentences:
+        return ()
+    shares = profile.end_shares
+    lines = [
+        f"말투 프로필(참고 글 {profile.texts}편에서 센 숫자만 — 원문은 넣지 않음): 문장 평균 {_one_decimal(profile.sentence_length)}자(가운데값 {profile.median_length}자), 문단당 평균 {_one_decimal(profile.per_paragraph)}문장입니다.",
+        "종결어미 비율: " + " · ".join(f"{label} {_percent(share)}" for label, share in zip(END_LABELS, shares)) + ". 가장 많은 어투를 중심으로 쓰고 비율이 크게 어긋나지 않게 하세요.",
+        "문장 길이 분포: " + " · ".join(f"{label} {count}문장" for label, count in zip(LENGTH_LABELS, profile.length_buckets)) + ". 짧은 문장과 긴 문장을 이 분포에 가깝게 섞으세요.",
+        "문단 구성: " + " · ".join(f"{label} 문단 {count}개" for label, count in zip(PARAGRAPH_LABELS, profile.paragraph_buckets)) + ". 문단을 이 구성에 가깝게 나누세요.",
+    ]
+    if profile.connectives:
+        lines.append("자주 쓰는 연결 표현(문장 머리): " + ", ".join(f"{word} {count}회" for word, count in profile.connectives[:8]) + ". 자연스러울 때만 가끔 쓰고 억지로 넣지 마세요.")
+    lines.append(f"질문형 문장 {_percent(profile.question_share)} · 목록 덩어리 비율 {_percent(profile.list_share)}입니다. 위 숫자에 가깝게 쓰되 참고 글의 문장·낱말을 베끼지 마세요.")
+    return tuple(lines)
+
+
+def dominant_style(profile):
+    """규칙 초안에 적용할 말투(`hapsyo`·`haeyo`) 또는 None — 합니다체/해요체 한쪽이 40% 이상이고 다른 쪽보다 많을 때만 정한다.
+    평서체 중심이거나 비율이 고르면 규칙 초안의 두 말투로 옮길 수 없어 None(기존 말투 유지)이다. AI 지시문은 비율 그대로 전한다."""
+    if not isinstance(profile, ToneProfile) or not profile.sentences:
+        return None
+    formal, polite = Fraction(profile.end_formal, profile.sentences), Fraction(profile.end_polite, profile.sentences)
+    if formal >= DOMINANT_SHARE and formal > polite:
+        return STYLE_FORMAL
+    if polite >= DOMINANT_SHARE and polite > formal:
+        return STYLE_POLITE
+    return None
+
+
+def paragraph_chars(profile):
+    """규칙 초안의 문단 길이 목표(자) 또는 None — 평균 문장 길이 × 문단당 문장 수를 `PARAGRAPH_MIN`–`PARAGRAPH_MAX` 로 자른 값이다."""
+    if not isinstance(profile, ToneProfile) or profile.sentence_length is None or profile.per_paragraph is None:
+        return None
+    return max(PARAGRAPH_MIN, min(PARAGRAPH_MAX, round(float(profile.sentence_length * profile.per_paragraph))))
+
+__all__ = ["CONNECTIVES", "DOMINANT_SHARE", "END_LABELS", "LENGTH_BUCKETS", "LENGTH_LABELS", "MAX_TEXTS", "PARAGRAPH_BUCKETS", "PARAGRAPH_LABELS", "PARAGRAPH_MAX", "PARAGRAPH_MIN",
+           "STYLE_FORMAL", "STYLE_POLITE", "ToneProfile", "dominant_style", "extract", "instruction_lines", "paragraph_chars"]

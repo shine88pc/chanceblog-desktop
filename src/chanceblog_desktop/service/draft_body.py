@@ -22,7 +22,7 @@ from ..content import draft_options as do
 from ..content.profiles import KEYS as NAVER_KEYS
 from ..errors import AppError
 from ..topics import safety
-from . import blog_profiles, candidates, draft
+from . import blog_profiles, candidates, draft, tone_profiles
 from . import topic_files as tf
 
 STYLE_KO = {bl.STYLE_HAEYO: "해요체", bl.STYLE_HAPSYO: "합니다체"}
@@ -37,10 +37,12 @@ class BodyResult:
     notes: tuple                    # 이 명령이 덧붙이는 안내(대상 블로그를 정한 방법 …) — 초안의 확인 권장과 따로 보인다
     profile_found: bool             # 그 블로그의 네이버 프로필(설정 파일)을 읽었는가
     channel_found: bool             # 채널 프로필 파일을 읽었는가(없으면 기본 프로필)
+    tone_profile_id: str = ""       # 적용한 말투 프로필 번호(적용하지 않았으면 '')
+    tone_profile_name: str = ""     # 적용한 말투 프로필 이름(보여 주기용 — 원문 아님)
 
     def to_dict(self):
         return {"read_only": True, "candidate": self.row.to_dict(), "body": self.body.to_dict(), "options": self.options.to_dict(), "notes": list(self.notes), "profile_found": self.profile_found,
-                "channel_found": self.channel_found}
+                "channel_found": self.channel_found, "tone_profile_id": self.tone_profile_id, "tone_profile_name": self.tone_profile_name}
 
 
 def choose_naver_blog(candidate, blog):
@@ -76,8 +78,9 @@ def screen(candidate):
     return report
 
 
-def make_body(ctx, ref, *, blog=None, post_type=None, options=None):
-    """후보(`ref` — 순번이나 번호 앞 4자 이상)로 규칙 기반 초안 한 개를 만든다. 읽기만 한다 — 보관함도 설정도 채널 프로필 파일도 바꾸지 않는다."""
+def make_body(ctx, ref, *, blog=None, post_type=None, options=None, tone_profile_id=None):
+    """후보(`ref` — 순번이나 번호 앞 4자 이상)로 규칙 기반 초안 한 개를 만든다. 읽기만 한다 — 보관함도 설정도 채널 프로필 파일도 바꾸지 않는다.
+    `tone_profile_id` 를 주면 그 말투 프로필(숫자만)을 읽어 어투·문단 구성을 반영한다(D-1173). 없는 번호·깨진 파일이면 초안을 만들지 않고 그 오류를 낸다(조용히 빼지 않는다)."""
     options = options if options is not None else do.DraftOptions()
     draft.refuse_long_tokens(options)                                         # 가리기 규칙이 모르는 긴 무작위 영숫자 키가 초안에 나가지 않게(알려진 모양은 `DraftOptions` 가 이미 거절한다)
     listed = candidates.list_candidates(ctx)                                  # 읽기 전용으로 연다(보관함이 없으면 만들지 않고 빈 목록)
@@ -90,8 +93,12 @@ def make_body(ctx, ref, *, blog=None, post_type=None, options=None):
         notes.append("이 후보는 ‘제외’ 상태입니다 — 초안만 만들었고 상태는 바꾸지 않았습니다.")
     profile, found = draft.load_profile(ctx, chosen)
     channel, channel_found = load_channel(ctx, chosen)
-    body = db.build_body(candidate, profile, options, today=draft.today_kst(ctx), blog=chosen, post_type=post_type, channel=channel, safety=report)
-    return BodyResult(row, body, options, tuple(notes), found, channel_found)
+    stored = tone_profiles.open_profile(ctx, tone_profile_id) if tone_profile_id else None
+    if stored is not None:
+        notes.append(f"말투 프로필 ‘{stored.name}’ 의 숫자를 반영했습니다(참고 글 원문은 넣지 않았습니다).")
+    body = db.build_body(candidate, profile, options, today=draft.today_kst(ctx), blog=chosen, post_type=post_type, channel=channel, safety=report,
+                         tone_profile=stored.profile if stored is not None else None)
+    return BodyResult(row, body, options, tuple(notes), found, channel_found, stored.profile_id if stored is not None else "", stored.name if stored is not None else "")
 
 
 def body_lines(result, *, verbose=False):

@@ -30,7 +30,7 @@ from chanceblog_desktop.assist import messages, provider, reply, request, sessio
 IMPORTS = {                                # 파일 → 가져오는 것의 정확한 목록(저장소 안은 `chanceblog_desktop` 기준 경로, 가져온 이름까지)
     "__init__": set(),
     "request": {"__future__.annotations", "dataclasses", "enum", "re", "check.garbage", "content.quality_rules", "content.photo_manifest.personal_number_problem", "security.scan", "security.shape",
-                "service.gate.local_path_problem", "topics.safety"},
+                "service.gate.local_path_problem", "topics.safety", "content.tone_profile"},   # 의도적 갱신(D-1173): 숫자 프로필 형·지시문 변환만 읽는다
     "reply": {"__future__.annotations", "bisect", "dataclasses", "re", "check.claims.split_sentences", "content.quality_rules", "service.reply_gate.check_ai_reply", "topics.safety", "assist.request"},
     "provider": {"__future__.annotations", "dataclasses", "re", "assist.request"},
     "session": {"__future__.annotations", "dataclasses"},
@@ -334,12 +334,12 @@ class SinglePlacesTest(unittest.TestCase):
 class MaterialListIsFixedTest(unittest.TestCase):
     def test_the_enum_members_are_pinned(self):
         self.assertEqual([member.name for member in request.MaterialKind],
-                         ["ROLE", "RULES", "POST_INFO", "STRUCTURE", "TABOO", "USER_FACTS", "IMPROVEMENTS", "BLOCKED_KINDS", "TIMING", "USER_ASK", "OUTPUT_FORMAT"])
+                         ["ROLE", "RULES", "POST_INFO", "STRUCTURE", "TABOO", "USER_FACTS", "IMPROVEMENTS", "BLOCKED_KINDS", "TIMING", "TONE_PROFILE", "USER_ASK", "OUTPUT_FORMAT"])   # 의도적 갱신(D-1173)
         self.assertTrue(issubclass(request.MaterialKind, enum.Enum))
 
     def test_the_value_classes_have_exactly_these_fields_and_no_place_for_a_paragraph(self):
         fields = {cls.__name__: [field.name for field in dataclasses.fields(cls)] for cls in (request.PostInfo, request.Structure, request.Taboo, request.UserFacts, request.UserAsk, request.TimingSignals,
-                                                                                               request.BlockedKinds, request.Improvement, request.Improvements)}
+                                                                                               request.ToneGuide, request.BlockedKinds, request.Improvement, request.Improvements)}
         self.assertEqual(fields, {
             "PostInfo": ["topic", "keywords", "sub_keywords", "blog", "audience", "tone", "post_type"],
             "Structure": ["headings"],
@@ -347,6 +347,7 @@ class MaterialListIsFixedTest(unittest.TestCase):
             "UserFacts": ["text"],
             "UserAsk": ["text"],
             "TimingSignals": ["lines"],
+            "ToneGuide": ["profile"],   # 숫자 프로필 하나뿐 — 원문·제목·이름 칸 없음(D-1173)
             "BlockedKinds": ["codes"],
             "Improvement": ["kind", "metric", "measured", "target_low", "target_high", "add", "headings", "keyword", "paragraph_max", "count", "title_max"],
             "Improvements": ["items"],

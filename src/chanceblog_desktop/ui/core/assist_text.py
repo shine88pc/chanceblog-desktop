@@ -18,6 +18,10 @@ ASSIST_T = {
     "assist_check_label": "AI 자동 보완",
     "assist_check_hint": "켜 두어도 보완하기를 누를 때만 AI 를 써요.",
     "assist_mode_label": "보완 방식", "assist_mode_hint": "고른 방식은 보완하기를 누를 때만 쓰여요.",
+    "assist_tone_label": "말투 프로필", "assist_tone_none": "적용 안 함",
+    "assist_tone_hint": "고른 프로필의 숫자만 새로 만드는 규칙 초안과 보완 요청에 넣어요. 참고 글 원문은 넣지 않아요.",
+    "assist_tone_empty": "참고 글로 만든 말투 프로필이 아직 없어요.",
+    "assist_tone_broken": "읽지 못한 말투 프로필이 있어요. 고른 프로필이 보이지 않으면 적용 안 함으로 두세요.",
     "assist_ask_label": "프롬프트", "assist_ask_hint": "비워 두면 자동으로 보완해요.", "assist_ask_warn": "개인 정보나 글 문장은 적지 마세요.", "assist_ask_count": "{count}자 · {limit}자까지예요.",
     # 점검표 카드 — 항상 보이는 접힌 한 줄(제목·요약·펼치기)과 줄마다 덧붙는 말
     "assist_card_title": "글 점검표", "assist_card_open": "펼쳐 보기", "assist_card_close": "접기", "assist_recheck": "다시 점검",

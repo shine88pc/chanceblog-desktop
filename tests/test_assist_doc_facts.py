@@ -103,7 +103,7 @@ class RowLiteralsTest(unittest.TestCase):
         self.assertEqual((RP.MAX_ANSWER_CHARS, R.MAX_REQUEST_CHARS, R.MAX_ASK_CHARS, S.MAX_EXTRA_ROUNDS, rules.MAX_FINDINGS), (72_000, 8_000, 300, 3, 100))
 
     def test_the_counts_the_row_names_are_the_source_counts(self):
-        self.assertEqual((len(M.CODES), len(R.MaterialKind), len(R.CODE_OWNED), len(R.MaterialKind) - len(R.CODE_OWNED), len(rules.BLOCK_CODES), len(R.EXTRA_BLOCK_CODES), len(R.REASON_NAMES), R.MAX_ITEMS), (23, 11, 3, 8, 13, 2, 15, 6))
+        self.assertEqual((len(M.CODES), len(R.MaterialKind), len(R.CODE_OWNED), len(R.MaterialKind) - len(R.CODE_OWNED), len(rules.BLOCK_CODES), len(R.EXTRA_BLOCK_CODES), len(R.REASON_NAMES), R.MAX_ITEMS), (23, 12, 3, 9, 13, 2, 15, 6))   # 의도적 갱신(D-1173): 재료 열두 가지(말투 프로필 숫자 더함)
         for phrase in ("문장 스물세 가지", "열거형 열한 가지", "코드가 넣는 셋(", "건네는 여덟(", "AI-4 막힘 13 + 더한 막힘 둘", "새 순수 패키지 여섯 파일"):
             self.assertIn(phrase, self.text, f"D-1118 행에 '{phrase}' 가 없다 — 소스의 개수와 문장을 함께 고친다")
         self.assertEqual(set(R.REASON_NAMES), set(rules.BLOCK_CODES) | set(R.EXTRA_BLOCK_CODES))                  # 이름표 15 = AI-4 막힘 13 + 더한 막힘 둘

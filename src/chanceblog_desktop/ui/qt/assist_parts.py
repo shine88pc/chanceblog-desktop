@@ -205,6 +205,17 @@ class AssistCard:
         self.mode_reason.set_tone("orange")
         info.addWidget(self.mode_reason)
         inner.addWidget(self.mode_info)
+        self.tone_row = QWidget()                                       # 말투 프로필 고르기(D-1173) — 이름표는 small, 안내 caption(빈 값 안내도 muted 아님 — 문장 색 규칙)
+        tone_layout = QHBoxLayout(self.tone_row)
+        tone_layout.setContentsMargins(0, 0, 0, 0)
+        tone_layout.setSpacing(K.SPACE["2"])
+        tone_layout.addWidget(UI.label(T["assist_tone_label"], "small"), 0, Qt.AlignVCenter)
+        self.tone = self._make_tone()
+        tone_layout.addWidget(self.tone, 0, Qt.AlignVCenter)
+        tone_layout.addStretch(1)
+        inner.addWidget(self.tone_row)
+        self.tone_hint = UI.label(T["assist_tone_hint"], "caption", wrap=True)
+        inner.addWidget(self.tone_hint)
         self.applied_row = QWidget()                                    # `AI 반영함` 칩과 `되돌리기` — 반영한 뒤(저장 전)에만, 체크를 꺼도 남는다
         applied = QHBoxLayout(self.applied_row)
         applied.setContentsMargins(0, 0, 0, 0)
@@ -240,6 +251,19 @@ class AssistCard:
         key = self.mode.itemData(index)
         if isinstance(key, str):
             self.shell.assist_set_mode(key)
+
+    def _make_tone(self):
+        box = QComboBox()
+        box.setMinimumHeight(K.SIZE["input_h"])
+        box.setProperty("focus_key", "assist-tone")
+        box.setAccessibleName(T["assist_tone_label"])
+        box.activated.connect(self._tone_picked)
+        return box
+
+    def _tone_picked(self, index):
+        key = self.tone.itemData(index)
+        if isinstance(key, str):
+            self.shell.assist_set_tone_profile(key)
 
     def _build_ask(self, inner):
         self.ask_box, self.ask_layout = _holder()
@@ -459,6 +483,8 @@ class AssistCard:
         if not on:
             self.mode_row.setVisible(False)
             self.mode_info.setVisible(False)
+            self.tone_row.setVisible(False)
+            self.tone_hint.setVisible(False)
             for box in (self.ask_box, self.run_box, self.working_box, self.copy_box, self.failed_box, self.result_box):
                 box.setVisible(False)
             self._restore_focus(had, step)
@@ -522,11 +548,33 @@ class AssistCard:
             self.mode.blockSignals(False)
         self.mode.setAccessibleDescription(mode["reason"])
 
+    def _fill_tone(self, tone):
+        signature = tuple((item["key"], item["label"]) for item in tone["items"])
+        if signature != self._seen.get("tone"):
+            self._seen["tone"] = signature
+            self.tone.blockSignals(True)
+            self.tone.clear()
+            for item in tone["items"]:
+                self.tone.addItem(item["label"], item["key"])
+            self.tone.blockSignals(False)
+        index = next((position for position, item in enumerate(tone["items"]) if item["key"] == tone["selected"]), 0)
+        if index != self.tone.currentIndex():
+            self.tone.blockSignals(True)
+            self.tone.setCurrentIndex(index)
+            self.tone.blockSignals(False)
+        self.tone.setEnabled(bool(tone["enabled"]))
+        self.tone.setAccessibleDescription(tone["hint"])
+
     def _apply_ready(self, view):
         mode, ask, button, step = view["mode"], view["ask"], view["button"], view["step"]
         self.mode_row.setVisible(True)
         self._fill_mode(mode)
         self.mode_info.setVisible(True)
+        tone = view.get("tone") or {"items": [{"key": "", "label": T["assist_tone_none"]}], "selected": "", "hint": T["assist_tone_empty"], "enabled": False}
+        self.tone_row.setVisible(True)
+        self._fill_tone(tone)
+        self.tone_hint.set_text(tone["hint"])
+        self.tone_hint.setVisible(True)
         self.mode_reason.set_text(mode["reason"])
         self.mode_reason.setVisible(bool(mode["reason"]))
         asking = step in ("ready", "applied", "failed", "copy")
@@ -933,8 +981,8 @@ class AssistCard:
         return self.paste.toPlainText() if self.paste is not None else ""
 
     def stops(self):
-        """Tab 정거장의 읽는 순서 — 점검표 카드의 단추 둘 → 체크 → 보완 방식 → 되돌리기 → 프롬프트와 그 아래 단추들 → 보완하기 → 단계별 단추들. 숨은 칸은 Qt 가 건너뛴다(접근 이름은 모두 있다)."""
-        chain = [self.recheck, self.toggle, self.check, self.mode, self.undo_button, self.ask, *self.problem_buttons, self.run, *self.limit_buttons, self.working_cancel,
+        """Tab 정거장의 읽는 순서 — 점검표 카드의 단추 둘 → 체크 → 보완 방식 → 말투 프로필 → 되돌리기 → 프롬프트와 그 아래 단추들 → 보완하기 → 단계별 단추들. 숨은 칸은 Qt 가 건너뛴다(접근 이름은 모두 있다)."""
+        chain = [self.recheck, self.toggle, self.check, self.mode, self.tone, self.undo_button, self.ask, *self.problem_buttons, self.run, *self.limit_buttons, self.working_cancel,
                  *self.copy_first_buttons, self.preview_toggle, self.copy_button, *self.copy_message_buttons, self.paste, self.read_button, self.copy_cancel, *self.fail_buttons,
                  self.original_toggle, *self._pick_stops, *self.result_message_buttons, self.use_button, self.extra_button, self.result_undo]
         return [widget for widget in chain if widget is not None]

@@ -82,6 +82,10 @@ class AssistActionsMixin:
         self.state.assist.set_mode(key)
         self._live_assist()
 
+    def assist_set_tone_profile(self, key):
+        self.state.assist.set_tone_profile(key)
+        self._live_assist()
+
     def assist_ask_edited(self, text):
         """프롬프트 칸의 글이 바뀌었다 — 점검·저장을 합쳐서 한다(작업). 칸의 글·커서는 건드리지 않고 아래 글자 수·걸림 문장·단추 눌림만 그 자리에서 바꾼다."""
         self.state.assist.set_ask(text)
