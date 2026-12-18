@@ -272,7 +272,7 @@ class TablesTest(unittest.TestCase):
     def test_the_sample_marks_what_can_be_tested_and_why_not(self):
         by_key = {info.key: info for info in services.sample_connections()}
         self.assertEqual({key: (info.can_test, info.test_blocked) for key, info in by_key.items()},
-                         {"naver_apihub": (False, "terms"), "naver_searchad": (False, ""), "image_provider": (True, ""), "ai_assist": (False, ""), "blogger": (False, ""), "github_repo": (False, "")})
+                         {"naver_apihub": (False, "terms"), "naver_searchad": (False, ""), "image_provider": (True, ""), "ai_assist": (False, ""), "blogger": (False, ""), "telegram": (False, ""), "github_repo": (False, "")})
         self.assertEqual(by_key["github_repo"].providers, ())
         for info in by_key.values():
             for entry in info.entries:

@@ -240,7 +240,7 @@ class _Plan:
     host: str
     route: object
     method: str
-    target: str                       # 요청 줄에 쓰는 길 + 질의
+    target: str = field(repr=False)   # 요청 줄에 쓰는 길 + 질의 — 텔레그램처럼 토큰이 길에 드는 용도가 있어 `repr` 에 내지 않는다(D-1174)
     body: object                      # bytes 또는 None
     bearer: str = field(repr=False)   # 토큰·키 — `repr`(오류 문장·진단)에 새지 않게 뺀다(AI-2a)
     accept_encoding: str

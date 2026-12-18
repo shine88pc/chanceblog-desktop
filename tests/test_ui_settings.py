@@ -105,9 +105,9 @@ class Base(unittest.TestCase):
 
 
 class GroupsTest(Base):
-    def test_the_seven_purposes_fall_into_the_four_groups_with_no_gap_and_no_overlap(self):
+    def test_the_eight_purposes_fall_into_the_four_groups_with_no_gap_and_no_overlap(self):
         registry = cn.PURPOSES
-        self.assertEqual(len(registry), 7)
+        self.assertEqual(len(registry), 8)
         self.assertEqual(set(services.PURPOSE_GROUPS), set(registry), "묶음 표가 서비스 표와 어긋났다(빠졌거나 남는 용도)")
         self.assertEqual(services.GROUP_ORDER, ("data", "image", "ai", "publish"))
         self.assertEqual(set(services.PURPOSE_GROUPS.values()), set(services.GROUP_ORDER))
@@ -118,7 +118,7 @@ class GroupsTest(Base):
         self.assertEqual(sorted(flat), sorted(registry), "빠진 용도가 있다")
         self.assertEqual(len(flat), len(set(flat)), "두 묶음에 든 용도가 있다")
         self.assertEqual({key: [member.key for member in members] for key, members in groups},
-                         {"data": ["naver_apihub", "naver_searchad", "naver_openapi"], "image": ["image_provider"], "ai": ["ai_assist"], "publish": ["blogger", "github_repo"]})
+                         {"data": ["naver_apihub", "naver_searchad", "naver_openapi"], "image": ["image_provider"], "ai": ["ai_assist"], "publish": ["blogger", "telegram", "github_repo"]})
 
     def test_the_four_group_titles_and_every_purpose_has_its_own_sentence(self):
         view = view_of(*[info(key) for key, spec in cn.PURPOSES.items() if not spec.legacy_to])
@@ -148,19 +148,19 @@ class GroupsTest(Base):
         """통합 전달서 §34 — 검색광고는 '실제 연결 시에만' 보인다. 옛 용도처럼 키 항목이 있거나 실제로 연결돼 있을 때만 카드가 있고, 나머지 용도는 항목이 없어도 늘 보인다."""
         self.assertEqual(services.ON_DEMAND, ("naver_searchad",))
         bare = [info(key, on_demand=key in services.ON_DEMAND) for key in cn.PURPOSES]                                        # 키 항목이 하나도 없는 설치
-        self.assertEqual([member.key for _key, members in sv.grouped(bare) for member in members], ["naver_apihub", "image_provider", "ai_assist", "blogger", "github_repo"])
+        self.assertEqual([member.key for _key, members in sv.grouped(bare) for member in members], ["naver_apihub", "image_provider", "ai_assist", "blogger", "telegram", "github_repo"])
         ad = info("naver_searchad", on_demand=True)
         self.assertFalse(sv.visible(ad))
         self.assertTrue(sv.visible(dataclasses.replace(ad, entries=(services.EntryInfo("키", "off", True),))))                   # 항목이 있으면(꺼 두었어도) 보인다
         self.assertTrue(sv.visible(dataclasses.replace(ad, implemented=True, status="connected")))                               # 실제로 연결돼 있으면 보인다
         self.assertFalse(sv.visible(dataclasses.replace(ad, status="connected")))                                                # 호출 코드가 없어 '연결 확인 필요' 로 낮아진 것은 연결이 아니다
-        self.assertTrue(all(sv.visible(info(key)) for key in ("naver_apihub", "image_provider", "ai_assist", "blogger", "github_repo")))
-        self.assertEqual([group["summary"] for group in view_of(*bare)["groups"]], ["준비 중 1", "준비 중 1", "준비 중 1", "준비 중 1"])   # 안 보이는 용도는 묶음 머리 요약에도 안 센다
+        self.assertTrue(all(sv.visible(info(key)) for key in ("naver_apihub", "image_provider", "ai_assist", "blogger", "telegram", "github_repo")))
+        self.assertEqual([group["summary"] for group in view_of(*bare)["groups"]], ["준비 중 1", "준비 중 1", "준비 중 1", "준비 중 2"])   # 안 보이는 용도는 묶음 머리 요약에도 안 센다
         self.assertEqual(sv.default_open([dataclasses.replace(ad, status="auth_error"), info("blogger", status="auth_error")]), "publish")   # 안 보이는 용도의 상태는 '문제' 로 펼침을 정하지 못한다
 
     def test_the_real_adapter_lists_the_old_purpose_only_when_an_old_file_still_holds_its_entries(self):
         keys = [item.key for item in self.read().purposes]
-        self.assertEqual(keys, ["naver_apihub", "naver_searchad", "image_provider", "ai_assist", "blogger", "github_repo"])           # 옛 용도 없음
+        self.assertEqual(keys, ["naver_apihub", "naver_searchad", "image_provider", "ai_assist", "blogger", "telegram", "github_repo"])           # 옛 용도 없음
         registry = support.generic_registry()                                                                                        # 새 항목을 더할 수 있는 시험용 옛 용도
         cn.add_entry(self.ctx, "naver_openapi", name="옛 키", fields={"client_id": "oldclient001", "client_secret": "oldsecret0001"}, keystore=self.store, registry=registry)
         data = self.read()
@@ -181,7 +181,7 @@ class ChipsTest(unittest.TestCase):
     def test_every_group_summary_of_the_sample_matches_the_states_of_its_purposes(self):
         view = sv.build_settings_view(services.ConnectionsData(purposes=services.sample_connections("normal"), sample=True), "normal")
         summaries = {group["key"]: group["summary"] for group in view["groups"]}
-        self.assertEqual(summaries, {"data": "준비 중 2 · 요청 한도 도달 1 · 연결 확인 필요 1", "image": "연결됨 1", "ai": "준비 중 1", "publish": "준비 중 1 · 인증 정보 오류 1"})
+        self.assertEqual(summaries, {"data": "준비 중 2 · 요청 한도 도달 1 · 연결 확인 필요 1", "image": "연결됨 1", "ai": "준비 중 1", "publish": "준비 중 2 · 인증 정보 오류 1"})
         for group in view["groups"]:                                                                      # 칩 글자 = 카드의 배지 글자를 센 값
             ready = [card["ready"]["text"] for card in group["cards"]]
             statuses = [card["conn"]["text"] for card in group["cards"] if card["conn"]]
@@ -738,15 +738,15 @@ class SampleTagTest(unittest.TestCase):
         for status in FIVE:
             view = view_of(*services.sample_connections(status), sample=True)
             shown = [card["conn"]["text"] for card in cards_of(view).values() if card["conn"]]
-            self.assertEqual(len(shown), 4 if status == "not_connected" else 5, status)                    # 키 항목이 하나도 없는 처음 모습에서는 검색광고 카드가 안 보인다(§34)
+            self.assertEqual(len(shown), 5 if status == "not_connected" else 6, status)                    # 키 항목이 하나도 없는 처음 모습에서는 검색광고 카드가 안 보인다(§34)
             if status == "connected":                                                                      # 호출 코드가 있는 용도(예시의 이미지 공급자)만 '연결됨' — 나머지는 확인 필요
-                self.assertEqual(sorted(shown), sorted(["연결됨"] + ["연결 확인 필요"] * 4))
+                self.assertEqual(sorted(shown), sorted(["연결됨"] + ["연결 확인 필요"] * 5))
                 self.assertEqual([key for key, card in cards_of(view).items() if card["conn"] and card["conn"]["text"] == "연결됨"], ["image_provider"])
             else:
                 self.assertEqual(set(shown), {text.T["status_" + status]}, status)
         fresh = services.sample_connections("not_connected")
         self.assertEqual([item.entries for item in fresh], [()] * len(fresh))                              # 키를 하나도 넣지 않은 처음 모습
-        self.assertEqual({chip["text"] for group in view_of(*fresh)["groups"] for chip in group["chips"]}, {"준비 중 1"})
+        self.assertEqual({chip["text"] for group in view_of(*fresh)["groups"] for chip in group["chips"]}, {"준비 중 1", "준비 중 2"})   # 발행·연결 묶음은 준비 중이 둘(Blogger·텔레그램, D-1174)
 
     def test_the_partial_sample_cannot_know_whether_keys_exist_and_cannot_say_connected(self):
         data = services.FakeConnectionsProvider("partial").load_connections(lambda *a: None, lambda: False)
@@ -798,15 +798,15 @@ class AdapterTest(Base):
         self.assertEqual(support.tree_snapshot(self.ctx.workspace.root), before)
         self.assertEqual(self.store._blobs, blobs)
 
-    def test_an_empty_install_lists_six_purposes_all_not_connected_with_no_entries(self):
+    def test_an_empty_install_lists_seven_purposes_all_not_connected_with_no_entries(self):
         data = self.read()
         self.assertEqual([(item.key, item.status, item.entries, item.implemented) for item in data.purposes],
                          [("naver_apihub", "not_connected", (), False), ("naver_searchad", "not_connected", (), False), ("image_provider", "not_connected", (), False),
-                          ("ai_assist", "not_connected", (), False), ("blogger", "not_connected", (), False), ("github_repo", "", (), False)])
+                          ("ai_assist", "not_connected", (), False), ("blogger", "not_connected", (), False), ("telegram", "not_connected", (), False), ("github_repo", "", (), False)])
         view = view_of(*data.purposes)
-        self.assertEqual([item.key for item in data.purposes if item.on_demand], ["naver_searchad"])                       # 어댑터는 여섯을 읽어 오되 검색광고에 '필요할 때만 보임' 표시를 단다
-        self.assertEqual(sorted(cards_of(view)), ["ai_assist", "blogger", "github_repo", "image_provider", "naver_apihub"])   # 항목이 없는 검색광고는 카드가 없다(§34 '실제 연결 시에만')
-        self.assertEqual([group["summary"] for group in view["groups"]], ["준비 중 1", "준비 중 1", "준비 중 1", "준비 중 1"])
+        self.assertEqual([item.key for item in data.purposes if item.on_demand], ["naver_searchad"])                       # 어댑터는 일곱을 읽어 오되 검색광고에 '필요할 때만 보임' 표시를 단다
+        self.assertEqual(sorted(cards_of(view)), ["ai_assist", "blogger", "github_repo", "image_provider", "naver_apihub", "telegram"])   # 항목이 없는 검색광고는 카드가 없다(§34 '실제 연결 시에만')
+        self.assertEqual([group["summary"] for group in view["groups"]], ["준비 중 1", "준비 중 1", "준비 중 1", "준비 중 2"])
         self.assertEqual(sv.default_open(data.purposes), "data")
 
     def test_a_search_ad_entry_makes_its_card_appear_and_the_sample_flags_the_same_purpose(self):
@@ -988,7 +988,7 @@ class AdapterTest(Base):
         self.assertEqual(spy.gets, 0)
         self.assertGreaterEqual(len(spy.asked), 3)
         self.assertTrue(all(ref.split(":")[0] in ("naver_apihub", "image_provider", "ai_assist") for ref in spy.asked))
-        self.assertEqual(len(data.purposes), 6)
+        self.assertEqual(len(data.purposes), 7)
 
 
 class KeyHygieneTest(Base):
@@ -1036,7 +1036,7 @@ class KeyHygieneTest(Base):
         self.add("naver_apihub", "내 키", HUB)
         data = self.read()
         shown = sv.diag_text(data, datetime.datetime(2026, 11, 6, 10, 0, 0))
-        self.assertEqual(shown, "time: 2026-11-06 10:00:00\npurposes: 6\nentries: 1\nkeystore: ok\nusage: ok")
+        self.assertEqual(shown, "time: 2026-11-06 10:00:00\npurposes: 7\nentries: 1\nkeystore: ok\nusage: ok")
         partial = dataclasses.replace(data, partial=("keystore", "usage"))
         self.assertTrue(sv.diag_text(partial).endswith("keystore: unavailable\nusage: unavailable"))
         self.assertNotRegex(shown, r"내 키|hubclient|AIza")
@@ -1145,7 +1145,7 @@ class AppStateTest(unittest.TestCase):
         with no_file, no_folder:
             data = provider.load_connections(lambda *a: None, lambda: False)
         self.assertTrue(data.sample)
-        self.assertEqual(len(data.purposes), 6)
+        self.assertEqual(len(data.purposes), 7)
 
 
 class BadgeColorsTest(unittest.TestCase):

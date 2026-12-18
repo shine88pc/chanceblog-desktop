@@ -165,7 +165,7 @@ class CliTest(Base):
     def test_keys_purposes_shows_a_note_instead_of_the_input_fields_for_blogger(self):
         code, out, err = self.run_cli("keys", "purposes")
         self.assertEqual(code, 0, err)
-        block = out.split("[blogger]", 1)[1].split("[github_repo]", 1)[0]
+        block = out.split("[blogger]", 1)[1].split("[telegram]", 1)[0]
         self.assertIn("안내: 이 시험 버전에서는 Blogger 로그인 정보를 받지 않습니다", block)
         self.assertNotIn("받는 칸", block)
         for label in FIELD_LABELS + (REFRESH_LABEL,):

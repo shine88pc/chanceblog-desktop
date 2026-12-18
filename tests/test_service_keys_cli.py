@@ -128,12 +128,12 @@ class NoKeyTest(unittest.TestCase):
             self.assertEqual(run("keys", "list")[0], 0)
             self.assertTrue(opened, "항목이 있으면 키가 보관소에 있는지 보려고 보관소를 연다(값은 읽지 않는다)")
 
-    def test_the_purpose_list_names_the_six_purposes_and_the_image_provider_takes_one_access_key_only(self):
+    def test_the_purpose_list_names_the_seven_purposes_and_the_image_provider_takes_one_access_key_only(self):
         out, err = io.StringIO(), io.StringIO()
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(cli.main(["--json", "keys", "purposes", "--data-dir", str(Path(tmp) / "d")], out=out, err=err, env={}), 0)
         purposes = {item["purpose"]: item for item in json.loads(out.getvalue())["data"]["purposes"]}
-        self.assertEqual(list(purposes), ["naver_apihub", "naver_searchad", "image_provider", "ai_assist", "blogger", "github_repo"])           # 옛 용도(naver_openapi)는 목록에 올리지 않는다
+        self.assertEqual(list(purposes), ["naver_apihub", "naver_searchad", "image_provider", "ai_assist", "blogger", "telegram", "github_repo"])           # 옛 용도(naver_openapi)는 목록에 올리지 않는다
         self.assertEqual([item["name"] for item in purposes["image_provider"]["fields"]], ["access_key"])
         self.assertEqual(purposes["github_repo"]["fields"], [])
         self.assertFalse(purposes["github_repo"]["takes_keys"])
@@ -605,7 +605,7 @@ class ProcessTest(unittest.TestCase):
         results = [process.communicate(json.dumps(body).encode("utf-8"), timeout=180) for process, body in zip((first, second), bodies, strict=True)]
         self.assertEqual([process.returncode for process in (first, second)], [0, 0], results)
         listed = json.loads(self.run_module("--json", "list")[1])["data"]["purposes"]
-        self.assertEqual([len(group["entries"]) for group in listed], [1, 1, 0, 0, 0])
+        self.assertEqual([len(group["entries"]) for group in listed], [1, 1, 0, 0, 0, 0])
 
     def test_the_test_only_keystore_refuses_a_folder_without_the_marker_and_says_so_in_plain_korean(self):
         (self.keys / TEST_MARKER).unlink()

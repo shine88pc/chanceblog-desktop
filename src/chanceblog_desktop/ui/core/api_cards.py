@@ -4,7 +4,7 @@
 카드 모양으로 바꿀 뿐이고 키를 읽지도 쓰지도 않는다. 값은 어느 칸에도 없다: 제공처별 칸은 이름과 고정된 점(`••••••••`)만 보이고
 원문·일부 글자·길이는 보이지 않는다(점 개수는 값 길이와 상관없는 고정값이다).
 
-제공처는 지금 있는 다섯 가지뿐이다(`PROVIDERS` — 구글 블로그 연결·구글 Gemini·네이버 API HUB·네이버 검색광고·이미지 제공처).
+제공처는 지금 있는 여섯 가지뿐이다(`PROVIDERS` — 구글 블로그 연결·구글 Gemini·네이버 API HUB·네이버 검색광고·이미지 제공처·텔레그램 봇).
 옛 용도(`naver_openapi`)와 키를 받지 않는 용도(GitHub)는 카드가 되지 않고 기존 용도 카드(fallback)에 그대로 남는다.
 이 빌드가 키 입력을 받지 않는 제공처(구글 블로그 연결 — 입력 스위치가 꺼진 빌드)는 이미 있는 카드만 보이고 만들기·지우기·별칭 바꾸기 단추가 없다
 (기존 키 등록 화면과 같은 규칙 — 카드가 스위치를 우회하지 않는다). Gemini 카드는 키 보관만 하고 AI 직접 호출을 켜지 않는다.
@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from .services import _FIELD_TABLE
 from .text import T, display_text
 
-PROVIDERS = ("blogger", "ai_assist", "naver_apihub", "naver_searchad", "image_provider")      # 승인 범위(확인 079)의 다섯 제공처 — 이 밖의 용도는 카드가 되지 않는다
+PROVIDERS = ("blogger", "ai_assist", "naver_apihub", "naver_searchad", "image_provider", "telegram")      # 승인 범위(확인 079)의 다섯에 텔레그램 봇(D-1174)을 더한 여섯 제공처 — 이 밖의 용도는 카드가 되지 않는다
 GROUP_KEY = "api_cards"
 KST = timezone(timedelta(hours=9), "KST")
 CHECK_TEXT = {"ok": "keys_check_ok", "auth_failed": "keys_check_auth", "error": "keys_check_error"}
@@ -68,7 +68,7 @@ def _choice_reason(info, keys):
 
 
 def choices_vm(data, keys=None):
-    """'새 API 카드 만들기' 의 제공처 고르기 — 다섯 제공처를 승인 순서대로, 못 고르는 것은 까닭과 함께 꺼 둔다."""
+    """'새 API 카드 만들기' 의 제공처 고르기 — 여섯 제공처를 승인 순서대로, 못 고르는 것은 까닭과 함께 꺼 둔다."""
     out = []
     for purpose in PROVIDERS:
         reason = _choice_reason(_info_of(data, purpose), keys)

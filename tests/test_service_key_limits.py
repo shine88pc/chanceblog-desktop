@@ -30,8 +30,8 @@ from chanceblog_desktop.service import connections as c  # noqa: E402
 from chanceblog_desktop.service import context  # noqa: E402
 
 # 운영자 정책 표(2026-11-06) — 값을 이 시험이 직접 적는다. 바꾸려면 새 결정과 함께 여기도 고친다.
-ADD_CAPS = {("naver_apihub", ""): 1, ("naver_searchad", ""): 1, ("image_provider", "unsplash"): 1, ("image_provider", "pexels"): 1, ("image_provider", "pixabay"): 1, ("ai_assist", "gemini"): 1, ("blogger", ""): 2}      # 의도적 갱신(AI-2a): Gemini 3 → 1 (결정 D-1112)
-READ_CEILINGS = {"naver_apihub": 1, "naver_searchad": 3, "image_provider": 3, "ai_assist": 3, "blogger": 3, "github_repo": 3, "naver_openapi": 3}
+ADD_CAPS = {("naver_apihub", ""): 1, ("naver_searchad", ""): 1, ("image_provider", "unsplash"): 1, ("image_provider", "pexels"): 1, ("image_provider", "pixabay"): 1, ("ai_assist", "gemini"): 1, ("blogger", ""): 2, ("telegram", "telegram"): 1}      # 의도적 갱신(D-1174): 텔레그램 봇 하나
+READ_CEILINGS = {"naver_apihub": 1, "naver_searchad": 3, "image_provider": 3, "ai_assist": 3, "blogger": 3, "telegram": 3, "github_repo": 3, "naver_openapi": 3}
 ID1, ID2, ID3, ID4 = "abcdef01" * 4, "abcdef02" * 4, "abcdef03" * 4, "abcdef04" * 4
 
 
