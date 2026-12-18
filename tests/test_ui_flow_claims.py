@@ -153,6 +153,7 @@ class NoticeSourcesTest(unittest.TestCase):
         # Blogger
         "bg_review_done": "bg_review_done", "bg_approve_done": "bg_approve_done", "bg_revoke_done": "bg_revoke_done", "bg_revoke_still": "bg_revoke_still", "bg_saved_done": "bg_saved_done",
         "bg_saved_adopted": None, "bg_saved_unverified": None, "bg_saved_notes": None,   # 저장 알림 뒤에 덧붙는 문장 — 그 자체로는 상태를 말하지 않는다(`EXTENSIONS`)
+        "bg_switch_on_done": None, "bg_switch_off_done": None,    # 앱 토글(D-1176) 켜고 끈 순간의 일 — 상태 문장을 새로 말하지 않는다
         "bg_fail_other": None, "bg_login_done": None, "bg_login_notes": None, "bg_login_cancel_sent": None, "bg_check_done": None, "bg_check_changed": None, "bg_disc_done": None, "bg_disc_done_local": None,
     }
 
