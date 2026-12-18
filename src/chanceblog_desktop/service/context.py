@@ -332,6 +332,8 @@ def make_context(*, data_dir=None, repo=None, env=None, git=None, expected_origi
     workspace = Workspace.resolve(data_dir, env=env)
     git = git or external.refusing_git
     expected = expected_origin or gitrepo.EXPECTED_ORIGIN
+    from . import blogger_switch                                                                           # 늦게 가져온다 — 그 모듈이 쓰기 때 이 모듈을 가져오므로 맞물리지 않게
+    blogger_switch.apply_saved(workspace)                                                                  # Blogger 앱 토글(D-1176) 저장 값을 실행 중 값으로 옮긴다 — 없거나 깨졌으면 꺼짐(fail-closed)
     wiring.register_enabled()                                                                              # 켜진 스위치의 어댑터 종류만 꽂는다(모두 꺼진 이 빌드는 아무것도 꽂지 않는다 — `service/wiring.py`)
     backend = backend or external.pages_backend(git=git, expected_origin=expected, fetcher=fetcher, sleep=sleep, monotonic=monotonic)       # 꽂힌 외부 어댑터가 없으면(이 빌드는 늘 없다) 파일만 읽는 backend
     return Context(workspace, Settings(workspace.settings_path), backend, git, expected, clock or utc_now, repo or "", env)

@@ -21,7 +21,7 @@ import service_support as ss  # noqa: E402
 from chanceblog_desktop.service import cli  # noqa: E402
 from chanceblog_desktop.service.context import make_context  # noqa: E402
 from chanceblog_desktop.ui.adapters import ServiceHomeProvider  # noqa: E402
-from chanceblog_desktop.ui.core.blogger import ApproveRequest, CheckRequest, ListBlogsRequest, LoginRequest, ReviewRequest, RevokeRequest  # noqa: E402
+from chanceblog_desktop.ui.core.blogger import ApproveRequest, CheckRequest, ListBlogsRequest, LoginRequest, ReviewRequest, RevokeRequest, SwitchRequest  # noqa: E402
 from chanceblog_desktop.ui.core.blogger import DisconnectRequest as BloggerDisconnectRequest  # noqa: E402
 from chanceblog_desktop.ui.core.blogger import SaveRequest as SaveRequest_  # noqa: E402
 from chanceblog_desktop.ui.core.drafts import SaveRequest  # noqa: E402
@@ -184,6 +184,7 @@ class EveryScreenActionTest(unittest.TestCase):
                 ("blogger.disconnect", lambda: blogger.disconnect(BloggerDisconnectRequest("blogger_en", True, True, True), progress, cancelled)), ("blogger.review", lambda: blogger.review(ReviewRequest("0" * 8, "blogger_en", ("a",)), progress, cancelled)),
                 ("blogger.approve", lambda: blogger.approve(ApproveRequest("0" * 8, "blogger_en", 1, True), progress, cancelled)), ("blogger.revoke", lambda: blogger.revoke(RevokeRequest("0" * 8, "blogger_en"), progress, cancelled)),
                 ("blogger.save_draft", lambda: blogger.save_draft(SaveRequest_("0" * 8, "blogger_en", 1, True), progress, cancelled)),
+                ("blogger.set_switch", lambda: blogger.set_switch(SwitchRequest(False, False), progress, cancelled)),  # 앱 토글(D-1176) — 확인 없는 요청은 서비스를 부르지 않고 거절되며, 확인이 있어도 이 PC 파일 한 개만 쓴다
                 ("blogwiz.reread_state", lambda: blogwiz.reread_state(ReadStateRequest("blogger", "blogger_en"), progress, cancelled)),
                 ("blogwiz.login", lambda: blogwiz.login(WizardLoginRequest("blogger_en", lambda url: True, True), progress, cancelled)),
                 ("blogwiz.list_blogs", lambda: blogwiz.list_blogs(ReadStateRequest("blogger", "blogger_en"), progress, cancelled)),
@@ -225,7 +226,7 @@ class EveryScreenActionTest(unittest.TestCase):
                     "seeds.apply_import", "keys.add_key", "keys.remove_key", "keys.set_key_state", "keys.rename_key", "keys.move_key", "keys.test_key",
                     "backups.load_backups", "backups.create_backup", "backups.restore_backup", "backups.revert_interrupted",
                     "pages.load_connection", "pages.connect", "pages.disconnect", "pages.check_access", "pages.plan_publish", "pages.publish", "pages.merge_check", "pages.abandon", "pages.check_deploy", "pages.cancel_legacy",
-                    "blogger.load_state", "blogger.load_post_state", "blogger.login", "blogger.check_blog", "blogger.list_blogs", "blogger.disconnect", "blogger.review", "blogger.approve", "blogger.revoke", "blogger.save_draft",
+                    "blogger.load_state", "blogger.load_post_state", "blogger.login", "blogger.check_blog", "blogger.list_blogs", "blogger.disconnect", "blogger.review", "blogger.approve", "blogger.revoke", "blogger.save_draft", "blogger.set_switch",
                     "blogwiz.reread_state", "blogwiz.login", "blogwiz.list_blogs", "blogwiz.check_blog", "blogwiz.save_blog",
                     "assist.load_prefs", "assist.save_prefs", "assist.sync_ask", "assist.assess", "assist.prepare", "assist.recheck", "assist.read", "assist.ask", "assist.check_merged", "assist.summarize"}
         self.assertEqual(found, expected, "화면 어댑터의 공개 동작과 이 시험의 표가 달라졌다 — 새 동작을 표에 더한다")

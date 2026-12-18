@@ -96,8 +96,8 @@ T = {
     "keys_store_fake": "시험용 보관소 — 실제 키를 넣지 마세요", "keys_store_fake_why": "지금은 시험 전용 가짜 보관소를 쓰고 있어요. 여기에 넣은 키는 안전하게 보관되지 않아요.",          # PCSEC1 M2
     "nokey_note_off": "이 버전은 글을 GitHub 에 올리지 않아 Git 로그인도 안 써요.",                                  # 외부 게시가 꺼진 빌드(PCSEC1 H3) — 'Git 로그인을 써요' 라고 말하지 않는다
     "purpose_github_repo_off": "이 버전은 글을 GitHub 에 올리지 않아요(외부 게시가 꺼져 있어요).",
-    "purpose_blogger_off": "이 버전은 Blogger 로 글을 보내지 않아요.",
-    "blogger_off_note": "Blogger 로그인 정보는 받지 않아요. 준비 중이에요.",           # Blogger 입력이 꺼진 빌드(PCSEC1 — 운영자 결정 2026-11-11)
+    "purpose_blogger_off": "Blogger 연결이 꺼져 있어 지금은 글을 보내지 않아요.",
+    "blogger_off_note": "아래 Blogger 연결에서 켜면 로그인 정보를 넣을 수 있어요. 글은 초안으로만 저장해요.",           # 앱 토글 꺼짐(D-1176)
     "legacy_note": "호출하지 않아요. 새 키는 더할 수 없고 저장된 키는 지우지 않았어요.",
     "policy_single": "키는 1개만 써요 · 한도에 닿아도 다른 키로 넘어가지 않아요",
     "limit_naver_apihub": "한도 도달 시 저장된 데이터로 계속", "limit_desc_naver_apihub": "새 API 호출을 중지하고 Seed, 캘린더와 기존 발행 이력으로 후보를 생성합니다.",

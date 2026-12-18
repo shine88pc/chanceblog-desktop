@@ -22,6 +22,10 @@ Cookie·Session 사용·예약 게시·외부 초안 전송)을 **하지 않는�
 AI 보조 접속 스위치 하나(`NET_AI_ASSIST`, AI-2a, 운영자 확인 072 ①)도 같은 방식의 상수다 — 요청 내용(주제·키워드·소제목 이름·적어 둔 사실·시기 신호·세부 요청 글 — 글 문장은 넣지 않는다)을 Gemini 에 보내 보완 글을 받는 새 접속 용도 `ai_assist` 의 스위치이고 `NET_USES` 에 있어 `require_net` 이 관문이다.
 바깥 상태를 바꾸지 않는 읽기 비슷한 접속이라 `EXTERNAL_WRITE` 는 요구하지 않고 이 스위치 하나만 요구한다. 지금은 False 이고 켜는 것은 구현·독립 검증 뒤 새 번호로 따로 받는다.
 텔레그램 봇 접속 스위치 하나(`NET_TELEGRAM`, 결정 D-1174)도 같은 방식의 상수다 — 운영자 본인 봇으로 알림·승인 단추·규칙 명령을 주고받는 새 접속 용도 `telegram` 의 스위치이고 `NET_USES` 에 있어 `require_net` 이 관문이다. 발행·삭제 같은 바깥 쓰기는 하지 않고 허용 목록 chat id 에만 보내므로 `EXTERNAL_WRITE` 는 요구하지 않는다. 지금은 False 이고 켜는 것은 봇 토큰·허용 목록 등록 뒤 운영자 확인이다.
+
+**Blogger 앱 토글(결정 D-1176, 운영자 승인 2026-12-18·2026-12-19)** — 위 상수들은 모두 False 그대로다. 다만 Blogger 세 가지(입력 칸·로그인·읽기·초안 저장)만은 앱 설정에서 운영자가 확인창을 거쳐 명시로 켠 값(`_blogger_app_enabled`, 기본 꺼짐)이 함께 열 수 있다.
+그 값을 읽고 쓰는 곳은 `service/blogger_switch.py` 한 곳뿐이고(데이터 폴더의 별도 파일, 손상·모양 틀림은 꺼짐으로 읽는 fail-closed), 이 모듈은 파일·환경 변수를 읽지 않는다. 앱 토글은 `EXTERNAL_WRITE` 를 열지 않는다 —
+초안 저장 관문(`require_net("blogger_draft", …)`)만 외부 쓰기 상수 **또는** 앱 토글 중 하나를 요구하므로 GitHub Pages 올리기·공개 발행·자동 발행·AI 직접 호출·텔레그램은 그대로 닫혀 있고, Blogger 도 초안 저장까지만이다(공개 요청 자체가 없다).
 """
 from __future__ import annotations
 
@@ -44,6 +48,7 @@ NET_TELEGRAM = False              # 텔레그램 봇(알림·승인 단추·규�
 SWITCH_NAMES = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY", "NET_AI_ASSIST", "NET_TELEGRAM")
 # `require_net` 이 아는 용도 이름(이 밖의 이름은 거절한다)
 NET_USES = ("update_check", "pages_site", "pages_branch", "blogger_oauth", "blogger_read", "blogger_draft", "ai_assist", "telegram")
+_blogger_app_enabled = False      # Blogger 앱 토글(D-1176) — 기본 꺼짐. `service/blogger_switch.py` 만이 저장된 운영자 확인 값을 여기로 옮긴다(그 밖의 스위치는 이 값으로 열리지 않는다)
 
 
 def external_write_enabled():
@@ -57,9 +62,21 @@ def require_external_write(operation):
         raise AppError("EXTERNAL_WRITE_DISABLED", {"작업": operation})
 
 
+def blogger_app_enabled():
+    """운영자가 앱 설정에서 명시 확인 후 켠 Blogger 토글이 켜져 있는가(D-1176 — 기본 꺼짐, 글자 그대로 True 일 때만)."""
+    return _blogger_app_enabled is True
+
+
+def set_blogger_app_enabled(value):
+    """Blogger 앱 토글 값을 옮긴다 — 부르는 곳은 `service/blogger_switch.py` 한 곳뿐이다(시험이 소스에서 확인한다). 글자 그대로 True 일 때만 켜지고 그 밖의 값은 모두 꺼짐이다(fail-closed)."""
+    global _blogger_app_enabled
+    _blogger_app_enabled = value is True
+    return _blogger_app_enabled
+
+
 def blogger_oauth_input_enabled():
-    """Blogger OAuth 입력 칸을 받는가(이 빌드는 아니오)."""
-    return BLOGGER_OAUTH_INPUT is True
+    """Blogger OAuth 입력 칸을 받는가(소스 상수 또는 앱 토글 중 하나가 글자 그대로 True 일 때만)."""
+    return BLOGGER_OAUTH_INPUT is True or _blogger_app_enabled is True
 
 
 def local_ocr_enabled():
@@ -89,13 +106,13 @@ def pages_branch_push_enabled():
 
 
 def net_blogger_oauth_enabled():
-    """Blogger 로그인·읽기 접속이 열려 있는가."""
-    return NET_BLOGGER_OAUTH is True
+    """Blogger 로그인·읽기 접속이 열려 있는가(소스 상수 또는 앱 토글 중 하나가 글자 그대로 True 일 때만)."""
+    return NET_BLOGGER_OAUTH is True or _blogger_app_enabled is True
 
 
 def net_blogger_draft_enabled():
-    """Blogger 초안 저장이 열려 있는가(이 스위치만으로는 부족하다 — EXTERNAL_WRITE·NET_BLOGGER_OAUTH 도 함께 요구한다)."""
-    return NET_BLOGGER_DRAFT is True
+    """Blogger 초안 저장이 열려 있는가(이 값만으로는 부족하다 — `require_net` 은 로그인·읽기와 외부 쓰기 상수 또는 앱 토글도 함께 요구한다)."""
+    return NET_BLOGGER_DRAFT is True or _blogger_app_enabled is True
 
 
 def update_apply_enabled():
@@ -119,15 +136,22 @@ def require_update_apply(operation):
         raise AppError("UPDATE_DISABLED", {"작업": operation})
 
 
+def blogger_app_switch_names():
+    """앱 토글(D-1176)이 열 수 있는 스위치 이름 셋 — 출하 표와 견줄 때 운영자가 켠 몫을 빼는 데 쓴다."""
+    return ("BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT")
+
+
 def open_switch_names():
-    """지금 열려 있는(글자 그대로 True) 스위치 이름들 — 읽기만 하는 점검(`doctor` 같은 곳)이 쓴다. 기본 빌드는 빈 튜플이다."""
-    return tuple(name for name in SWITCH_NAMES if globals().get(name) is True)
+    """지금 열려 있는 스위치 이름들 — 읽기만 하는 점검(`doctor` 같은 곳)이 쓴다. 기본은 빈 튜플이고, Blogger 세 가지는 앱 토글(D-1176)로 열려 있어도 그 이름으로 센다(정보 카드가 거짓이 되지 않게)."""
+    effective = {"BLOGGER_OAUTH_INPUT": blogger_oauth_input_enabled(), "NET_BLOGGER_OAUTH": net_blogger_oauth_enabled(), "NET_BLOGGER_DRAFT": net_blogger_draft_enabled()}
+    return tuple(name for name in SWITCH_NAMES if effective.get(name, globals().get(name) is True))
 
 
 def require_net(use, operation):
     """인터넷 접속 진입점의 관문 — 용도 이름(`NET_USES`)마다 필요한 스위치가 **모두 글자 그대로 True** 일 때만 지난다(NET 설계서 3.3 진리표).
     모르는 용도 이름은 거절한다(안전한 쪽). 윗 스위치(`EXTERNAL_WRITE`)가 필요한 용도에서 그것이 꺼져 있으면 옛 문구 그대로 `EXTERNAL_WRITE_DISABLED`,
-    그 밖의 거절은 `NETWORK_DISABLED` 다. 아무것도 하지 않은 채 끝낸다: 소켓·하위 프로세스·파일 쓰기 전."""
+    그 밖의 거절은 `NETWORK_DISABLED` 다. 예외는 Blogger 초안 저장 하나뿐이다(D-1176) — 앱 토글이 켜져 있으면 외부 쓰기 상수 없이도 지나지만 다른 용도는 열리지 않는다.
+    아무것도 하지 않은 채 끝낸다: 소켓·하위 프로세스·파일 쓰기 전."""
     if use == "update_check":
         needs_write, ready = False, NET_UPDATE_CHECK is True
     elif use == "pages_site":
@@ -135,21 +159,21 @@ def require_net(use, operation):
     elif use == "pages_branch":
         needs_write, ready = True, PAGES_BRANCH_PUSH is True
     elif use == "blogger_oauth" or use == "blogger_read":
-        needs_write, ready = False, NET_BLOGGER_OAUTH is True
+        needs_write, ready = False, net_blogger_oauth_enabled()
     elif use == "blogger_draft":
-        needs_write, ready = True, NET_BLOGGER_OAUTH is True and NET_BLOGGER_DRAFT is True
+        needs_write, ready = True, net_blogger_oauth_enabled() and net_blogger_draft_enabled()
     elif use == "ai_assist":
         needs_write, ready = False, NET_AI_ASSIST is True
     elif use == "telegram":
         needs_write, ready = False, NET_TELEGRAM is True
     else:
         raise AppError("NETWORK_DISABLED", {"작업": operation})
-    if needs_write and EXTERNAL_WRITE is not True:
+    if needs_write and EXTERNAL_WRITE is not True and not (use == "blogger_draft" and _blogger_app_enabled is True):
         raise AppError("EXTERNAL_WRITE_DISABLED", {"작업": operation})
     if not ready:
         raise AppError("NETWORK_DISABLED", {"작업": operation})
 
 
 __all__ = ["BLOGGER_OAUTH_INPUT", "EXTERNAL_WRITE", "LOCAL_OCR", "NET_AI_ASSIST", "NET_BLOGGER_DRAFT", "NET_BLOGGER_OAUTH", "NET_PAGES_SITE", "NET_TELEGRAM", "NET_UPDATE_CHECK", "NET_USES", "PAGES_BRANCH_PUSH", "SWITCH_NAMES", "UPDATE_APPLY",
-           "blogger_oauth_input_enabled", "external_write_enabled", "local_ocr_enabled", "net_ai_assist_enabled", "net_blogger_draft_enabled", "net_blogger_oauth_enabled", "net_pages_site_enabled", "net_telegram_enabled", "net_update_check_enabled",
-           "open_switch_names", "pages_branch_push_enabled", "require_external_write", "require_local_ocr", "require_net", "require_update_apply", "update_apply_enabled"]
+           "blogger_app_enabled", "blogger_app_switch_names", "blogger_oauth_input_enabled", "external_write_enabled", "local_ocr_enabled", "net_ai_assist_enabled", "net_blogger_draft_enabled", "net_blogger_oauth_enabled", "net_pages_site_enabled", "net_telegram_enabled", "net_update_check_enabled",
+           "open_switch_names", "pages_branch_push_enabled", "require_external_write", "require_local_ocr", "require_net", "require_update_apply", "set_blogger_app_enabled", "update_apply_enabled"]

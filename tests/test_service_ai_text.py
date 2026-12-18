@@ -56,7 +56,7 @@ BLOCK_HASHES = {
     "naver_apihub": "1865dd2711260791475edd4bd80c2649c73091ca7c9c8a3d66749b9253154fb0",
     "naver_searchad": "84713f23c479c8888d504ec6040a56b2f1ffd8578804b52e479a18811b284845",
     "image_provider": "4842fa9c77a6fb94129508089b8a32ef855b9346a7f8004360f329ba4846b95f",
-    "blogger": "32a93ac4bc07e10f72b2e2d6306e3bd6b44b25d886bea4e21378c341331cb2a1",
+    "blogger": "ecebfe072433a2d4ea33e4284303abd449caac4f4b2343a06536ddff84018e84",   # 의도적 갱신(D-1176): 꺼짐 안내가 앱 설정 토글을 가리킨다
     "telegram": "4dc8a3c845e252db2926fa0deec0819688419b26ffbde58fadd4e25213cc0401",   # 의도적 갱신(D-1174): 새 용도 블록
     "github_repo": "ae72130893382b2ffe118b5d821d2b036de22c0540733fc31eb94e199f9fe1f6",
 }

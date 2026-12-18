@@ -2,7 +2,7 @@
 
 이 파일이 만들 수 있는 요청은 이 네 모양뿐이다(토큰 서버의 둘은 `blogger_auth.py`). 길·질의는 접속 틀의 소스 표(`net/endpoints.py`)가 정하고 여기서는 `url_for` 로만 주소를 만든다 —
 **초안 전용 질의는 그 표에 한 번 있고 이 파일 어디에도 글자로 없다.** 게시(`publish`)·되돌리기(`revert`)·수정(`update`·`patch`)·삭제(`delete`) 요청은 이 파일에도 표에도 **없다**(공개·삭제는 사람이 Blogger 에서 한다).
-공개 함수의 첫 문장은 관문이다 — 읽기(A·C·D)는 `require_net("blogger_read")`, 쓰기(B)는 `require_external_write` 와 `require_net("blogger_draft")` 둘이다.
+공개 함수의 첫 문장은 관문이다 — 읽기(A·C·D)는 `require_net("blogger_read")`, 쓰기(B)는 `require_net("blogger_draft")` 하나다(외부 쓰기 상수 또는 Blogger 앱 토글 D-1176 과 로그인·초안 스위치를 함께 본다).
 
 응답은 **쓰기 전에 모양을 본다**(NET R3): 객체인가 · 글 번호는 숫자 25자 이하 · 블로그 번호는 요청한 것과 같은가 · 상태는 `DRAFT` 인가(대문자로 바꿔 견준다 — 공개(`LIVE`)·예약(`SCHEDULED`)이면 즉시 `BLOGGER_NOT_DRAFT`로 멈춘다) ·
 주소는 https·500자 이하·사용자 정보 없음 · 블로그 이름은 태그를 지운 글자로만. 서버가 보낸 오류 문장(`message`)은 읽지도 않고 **사유 낱말**(`reason`)만 모양을 보고 쓴다.
@@ -221,8 +221,7 @@ def _not_draft(use):
 def insert_draft(client, token, blog_id, post):
     """`POST /blogger/v3/blogs/<번호>/posts` — **초안 저장**(쓰기 한 가지). 응답이 공개(LIVE)·예약 같은 초안이 아닌 상태면 `BLOGGER_NOT_DRAFT`(되돌리는 일은 사람),
     모양이 이상하면 `NET_RESPONSE_INVALID`(서버가 저장했을 수 있어 `outcome_unknown=True`). 자동으로 다시 보내지 않는다 — 한 번 부르면 요청 한 건이다."""
-    capabilities.require_external_write("Blogger 초안 저장")
-    capabilities.require_net(USE_DRAFT, "Blogger 초안 저장")
+    capabilities.require_net(USE_DRAFT, "Blogger 초안 저장")        # 관문 하나 — 외부 쓰기 상수 또는 Blogger 앱 토글(D-1176)과 로그인·초안 스위치를 함께 본다
     blog_id = check_number(blog_id, "블로그 번호(숫자)")
     body = encode_post(post)
     response = client.request(USE_DRAFT, "POST", url_for(USE_DRAFT, "POST", f"/blogger/v3/blogs/{blog_id}/posts"), body=body, bearer=token.reveal())
