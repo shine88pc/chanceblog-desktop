@@ -48,7 +48,7 @@ BLOG_WIZARD_T = {
     "blogwiz_kind_blogger_a11y": "Blogger 블로그 등록하기",
     "blogwiz_kind_github_a11y": "GitHub Pages 블로그 등록하기",
     "blogwiz_kind_full": "이 종류는 더 추가할 자리가 없어요. 블로그 관리에서 하나를 지우면 다시 추가할 수 있어요.",
-    "blogwiz_kind_off": "Blogger 연결 기능이 꺼져 있어요. 지금은 Blogger 블로그를 추가할 수 없어요. 다른 종류를 고르거나 나중에 다시 해 주세요.",
+    "blogwiz_kind_off": "Blogger 연결이 꺼져 있어요. 설정의 Blogger 카드에서 켠 뒤 다시 해 주세요. 다른 종류를 골라도 돼요.",
     "blogwiz_store_down": "이 PC 의 키 보관소를 열 수 없어요. 윈도 계정으로 로그인한 상태인지 확인하고 ‘다시 시도’ 를 눌러 주세요.",
     # ---- 단추 -----------------------------------------------------------------------------------------------------------------
     "blogwiz_act_back": "뒤로", "blogwiz_act_go_settings": "설정으로 가기",

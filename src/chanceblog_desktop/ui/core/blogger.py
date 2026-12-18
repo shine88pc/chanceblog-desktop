@@ -21,7 +21,7 @@ STATE_NOT_CONNECTED, STATE_LOGIN_NEEDED, STATE_NEEDS_CHECK, STATE_CONNECTED = "n
 LOGIN_SECONDS = 180                                                      # 로그인 창구가 코드를 기다리는 전체 시간(초) — 서비스 `net/loopback.py` 의 값과 같다(시험이 견준다)
 STATES = (STATE_NOT_CONNECTED, STATE_LOGIN_NEEDED, STATE_NEEDS_CHECK, STATE_CONNECTED)       # 서비스 `blogger_flow.STATE_*` 와 같다(시험이 견준다)
 KINDS_OF_FAILURE = ("retry", "wait", "fix_post", "fix_setup", "operator", "internal", "state", "off", "info", "notfound", "locked", "disk", "io", "corrupt", "newer", "needs_check", "secret", "check", "image")
-OUTCOMES = ("logged_in", "checked", "disconnected", "reviewed", "approved", "revoked", "saved")
+OUTCOMES = ("logged_in", "checked", "disconnected", "reviewed", "approved", "revoked", "saved", "switched")
 BLOCKING_CODES = ("BLOGGER_NOT_DRAFT", "BLOGGER_DRAFT_UNKNOWN")           # 알림 줄이 아니라 **한 단추 확인창**으로 막아 세우는 실패(공개로 샐 수 있거나 저장 여부를 모르는 경우)
 
 
@@ -112,6 +112,13 @@ class SaveRequest:
     slot: str
     revision: int = 0                                        # 확인창을 보인 판 — `hero` 와 라벨은 요청에 없다(대표 사진은 주지 않고 라벨은 검토 때 것을 어댑터가 읽어 넘긴다)
     confirmed: bool = False                                  # 저장 확인창을 보인 뒤에만 참 — 어댑터는 `is True` 가 아니면 서비스를 부르지 않는다
+
+
+@dataclass(frozen=True)
+class SwitchRequest:
+    """Blogger 앱 토글(D-1176) 요청 — 켜짐 여부와 확인 표식뿐이다. 확인창을 보인 뒤에만 `confirmed` 가 참이 되고, 어댑터는 참이 아니면 서비스를 부르지 않는다."""
+    on: bool = False
+    confirmed: bool = False
 
 
 @dataclass(frozen=True)
@@ -228,6 +235,9 @@ class BloggerProvider:
     def list_blogs(self, request, progress, cancelled):
         raise NotImplementedError
 
+    def set_switch(self, request, progress, cancelled):
+        raise NotImplementedError
+
 
 __all__ = ["BLOCKING_CODES", "LOGIN_SECONDS", "BlogChoice", "BlogInfo", "BlogList", "BloggerData", "BloggerFailure", "BloggerOutcome", "BloggerPost", "BloggerProvider", "CheckRequest", "DisconnectRequest", "ListBlogsRequest", "LoginRequest", "ReviewRequest",
-           "ReviewSummary", "RevokeRequest", "SLOTS", "SLOT_NAMES", "SaveRequest", "SlotPost", "SlotState", "STATES", "ApproveRequest"]
+           "ReviewSummary", "RevokeRequest", "SLOTS", "SLOT_NAMES", "SaveRequest", "SlotPost", "SlotState", "STATES", "ApproveRequest", "SwitchRequest"]

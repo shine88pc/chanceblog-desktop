@@ -180,11 +180,11 @@ class WorkflowDocsTest(unittest.TestCase):
 
     def test_the_off_switch_claims_in_the_readme_and_the_release_banner_are_true_exactly_while_the_switches_are_off(self):
         """A7(D-901, 점검표 A03·A04·A05·D01): '이 버전에서는 …이 꺼져 있다' 는 문장은 스위치 열하나가 모두 꺼진 동안의 사실이다 — 누군가 스위치를 켜면 이 시험이 빨개져 문서를 함께 고치게 한다.
-        (의도적 갱신: 텔레그램 접속 스위치 `NET_TELEGRAM` 이 열한째로 늘어 '열' 을 '열하나' 로, 수 10 을 11 로 고쳤다 — 모두 꺼짐이라는 사실은 그대로다.)"""
+        (의도적 갱신: 텔레그램 접속 스위치 `NET_TELEGRAM` 이 열한째로 늘어 '열' 을 '열하나' 로, 수 10 을 11 로 고쳤다. D-1176 앱 토글로 Blogger 문장은 '기본으로 받지 않습니다'로 바뀌었다 — 소스 상수 열하나가 모두 꺼진 채 나가고 기본 꺼짐이라는 사실은 그대로다.)"""
         from chanceblog_desktop import capabilities
         all_off = capabilities.open_switch_names() == ()
         readme = read("README.md")
-        for claim in ("이 버전에서는 외부 게시가 꺼져 있습니다", "스위치 열하나가 모두 꺼진 채 나갑니다", "이 버전에서는 어느 서비스도 실제로 부르지 않습니다", "Blogger 로그인 정보(OAuth)는 이 버전이 받지 않습니다"):
+        for claim in ("이 버전에서는 외부 게시가 꺼져 있습니다", "스위치 열하나가 모두 꺼진 채 나갑니다", "이 버전에서는 어느 서비스도 실제로 부르지 않습니다", "Blogger 로그인 정보(OAuth)는 기본으로 받지 않습니다"):
             with self.subTest(claim=claim):
                 self.assertEqual(claim in readme, all_off, "스위치 상태가 바뀌었다 — README 의 이 문장을 사실에 맞게 고친다")
         banner = "\n".join(self.release.splitlines()[1:5])

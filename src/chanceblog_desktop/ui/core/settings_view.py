@@ -229,7 +229,8 @@ def open_switches_vm(state, version):
     else:
         text = T["info_open_none"]
     listed = version is not None and bool(version.commit)
-    alert = T["info_open_mismatch"] if listed and sorted(version.open_switches) != sorted(state.names) else ""
+    shipped_names = [name for name in state.names if not (getattr(state, "blogger_app", False) and name in getattr(state, "blogger_app_names", ()))]          # 운영자가 앱 설정에서 켠 Blogger 몫(D-1176)은 출하 표와 다른 것이 아니다
+    alert = T["info_open_mismatch"] if listed and sorted(version.open_switches) != sorted(shipped_names) else ""
     return {"text": text, "alert": alert}
 
 

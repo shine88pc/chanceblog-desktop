@@ -68,22 +68,32 @@ def _slot_box(slot, shell):
     return frame
 
 
+def _switch_row(vm, shell):
+    """앱 토글(D-1176) 한 줄 — 지금 상태 글과 켜기·끄기 단추 하나. 확인창은 셸이 띄운다."""
+    switch = vm["switch"]
+    row = QHBoxLayout()
+    row.setSpacing(8)
+    row.addWidget(UI.label(switch["state_text"], "small", wrap=True), 1)
+    row.addWidget(action_button(switch["button"], "bg:switch", shell.blogger_switch))
+    return row
+
+
 def blogger_section(vm, shell):
-    """연결 구역 위젯 — `vm` 은 `BloggerController.connection_view()` 의 값(`visible` 이 참일 때만 부른다)."""
+    """연결 구역 위젯 — `vm` 은 `BloggerController.connection_view()` 의 값(`visible` 이 참일 때만 부른다). 맨 위 토글 줄은 꺼져 있어도 늘 있다."""
     box = QWidget()
     column = QVBoxLayout(box)
     column.setContentsMargins(0, 0, 0, 0)
     column.setSpacing(K.SPACE["2"])
     box.setAccessibleName(vm["a11y"])
     column.addWidget(UI.label(vm["title"], "small"))
+    column.addLayout(_switch_row(vm, shell))
+    if vm.get("notice"):
+        column.addWidget(NoticeBar(vm["notice"]["level"], vm["notice"]["text"]))
     if vm["state"] == "off":
-        column.addWidget(UI.label(vm["off"], "small", wrap=True))
         return box
     shell.blogger_wait_label = None
     shell.blogger_state_wanted()                                                   # 한 번만 — 파일만 읽는다(접속 0)
     column.addWidget(UI.label(vm["desc"], "caption", wrap=True))
-    if vm["notice"]:
-        column.addWidget(NoticeBar(vm["notice"]["level"], vm["notice"]["text"]))
     if vm["state"] == "loading":
         column.addWidget(UI.Skeleton(2, vm["loading"]["a11y"]))
         note = UI.label(vm["loading"]["text"], "sub")

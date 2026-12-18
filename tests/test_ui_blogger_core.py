@@ -220,9 +220,9 @@ class BloggerButtonTableTest(unittest.TestCase):
 
 
 class BloggerOffCoreTest(Case):
-    """꺼진 판에서는 단추를 만들지 않고 공급자를 한 번도 부르지 않는다(DQ-5)."""
+    """꺼진 판에서는 토글 구역만 보이고 로그인·저장 단추는 만들지 않으며 공급자를 한 번도 부르지 않는다(DQ-5, D-1176)."""
 
-    def test_with_every_switch_closed_nothing_is_drawn_or_called(self):
+    def test_with_every_switch_closed_only_the_switch_section_is_drawn_and_nothing_is_called(self):
         with opened(ALL_CLOSED):
             self.assertIsNone(self.ctl.start_load_state())
             self.assertIsNone(self.ctl.start_load_post("x", 1))
@@ -235,9 +235,13 @@ class BloggerOffCoreTest(Case):
             self.assertIsNone(self.ctl.login_dialog(EN))
             self.assertIsNone(self.ctl.disconnect_dialog(EN))
             self.assertIsNone(self.ctl.post_card_view("x", 1))
+            self.provider.sample = False  # 실제 공급자 모양 — 예시 화면에서는 토글 단추가 꺼져 있다(D-1176)
             view = self.ctl.connection_view()
-            self.assertFalse(view["visible"])
-            self.assertEqual(view["slots"], [])
+            self.assertTrue(view["visible"], "켜는 길이 보여야 한다(D-1176)")
+            self.assertEqual(view["slots"], [], "로그인 칸은 만들지 않는다")
+            self.assertFalse(view["switch"]["on"])
+            self.assertTrue(view["switch"]["button"]["enabled"])
+            self.assertEqual(view["switch"]["button"]["text"], T["bg_switch_on"])
         self.assertEqual(self.provider.calls, [])
 
     def test_with_only_the_input_switch_open_the_section_says_login_is_off_and_has_no_button(self):
@@ -1032,6 +1036,10 @@ class BloggerThreadRuleCoreTest(Case):
     """접속 호출은 화면 스레드가 아니라 작업 스레드에서만 일어난다(UT-18) — 소스는 `ThreadRuleSourceTest` 가, 동작은 여기서 본다."""
 
     def test_every_provider_method_is_called_from_a_job_thread_never_the_main_thread(self):
+        self.provider.sample = False  # 실제 공급자 모양 — 예시 화면에서는 토글을 시작하지 않는다(D-1176)
+        with opened(open_state.OpenState(blogger_input=True, blogger_login=True, blogger_draft=True, blogger_app=True)):  # 앱 토글(D-1176)도 작업 스레드에서만
+            self.assertIsNotNone(self.ctl.switch_dialog())
+            self.assertEqual(self.write(self.ctl.start_switch)[0], "started")
         self.connect(EN)
         importer = blog_import.BlogImportController(self.provider, self.runner)                                   # 내 블로그 가져오기(INPUTS-2 B) — 같은 공급자의 읽기 하나(`list_blogs`)도 작업 스레드에서만 불린다
         self.assertEqual(run(importer.start, EN, self.ctl)[0], "started")

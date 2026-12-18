@@ -10,7 +10,7 @@
   read_review       저장된 요약을 **읽기만** 한다(`ctx.reading_only()` 로 부를 수 있다 — 아무것도 바꾸지 않는다). 화면 카드가 부른다.
   preview_blogger   아무것도 저장하지 않는 미리 보기 — 검토와 같은 글 만들기·같은 검사를 하고 요약만 돌려준다(걸리면 검토와 같은 오류).
 
-**접속이 없다**: 이 모듈은 `capabilities.require_net`·`require_external_write` 를 부르지 않는다 — 스위치가 모두 꺼진 빌드에서도 승인까지는 된다(초안 저장은 `save_draft` 의 두 관문이 계속 막는다).
+**접속이 없다**: 이 모듈은 `capabilities.require_net`·`require_external_write` 를 부르지 않는다 — 스위치가 모두 꺼진 빌드에서도 승인까지는 된다(초안 저장은 `save_draft` 의 관문이 계속 막는다).
 접속 부품(`ssl`·`http.client`·`net.client`·`net.loopback`·`blogger_flow`)은 **맨 위에서 가져오지 않는다** — `blogger_flow` 는 맨 위에서 `net.loopback`(→ `socket`)을 가져오므로 `slot_key`·`SLOT_LANG`·`check_post` 는
 함수 안에서 늦게 가져온다(`_flow()` — 명령줄의 `_blogger_flow()` 와 같은 방식, 시험이 깨끗한 인터프리터에서 확인한다).
 
