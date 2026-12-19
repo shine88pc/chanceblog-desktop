@@ -344,7 +344,7 @@ def _plan(endpoint, method, url, body, bearer, accept_encoding, limit, *, downlo
     if not isinstance(limit, int) or isinstance(limit, bool) or limit < smallest or limit > cap or (accept_encoding != "identity" and limit != 0):
         raise program_error(use, "limit")
     return _Plan(endpoint.host, route, method, parts.path + ("?" + parts.query if parts.query else ""), body, bearer, accept_encoding, limit, endpoint.accept, endpoint.cache_control, endpoint.keep_headers,
-                 endpoint.send_version)
+                 endpoint.send_version, key_id)
 
 
 def _redirect_url(endpoint, current_url, location, hops):

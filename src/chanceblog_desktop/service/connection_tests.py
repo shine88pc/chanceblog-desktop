@@ -47,7 +47,9 @@ def _telegram(fields, net):
         BotApi(client, _values(fields).get("bot_token", "")).get_me()
     except AppError as error:
         status = str((error.slots or {}).get("상태", ""))
-        return connections.ProviderResult(_outcome(int(status)) if status.isdigit() else "error")
+        # 200 인데 ok 가 아닌 답·모양 오류는 성공이 아니다 — 상태만으로 ok 로 적지 않는다
+        outcome = _outcome(int(status)) if status.isdigit() and int(status) != 200 else "error"
+        return connections.ProviderResult(outcome)
     return connections.ProviderResult("ok")
 
 
