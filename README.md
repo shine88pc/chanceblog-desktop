@@ -2,7 +2,7 @@
 
 여러 블로그(GitHub Pages·Blogger·네이버)의 글을 **한 곳에서 쓰고·검수하고·플랫폼별로 내보내는 개인용 Windows 데스크톱 프로그램**입니다. 한국어 화면이 기본이고, **AI 없이도 모든 핵심 기능이 동작합니다**(무료 AI 는 선택 보조이고 기본은 꺼짐 — 글 품질 보완은 요청서를 복사해 쓰는 AI 에 붙여 넣는 방식으로 설계가 확정됐고, 글을 재는 점검표 계산과 요청서 만들기·답 읽기는 구현됐고 초안 화면의 점검표 카드·복사 길·결과 비교·`이대로 사용`·`되돌리기` 까지 이어졌고 글 고치기 화면의 연결만 후속입니다 — 켜기 전에는 앱이 AI 에게 부탁하는 일이 없습니다).
 
-> **상태: 정식판 1.3.0 입니다.** 설치 파일(Setup)과 휴대용 압축 파일(zip)은 [Releases](../../releases) 에 올라오는 대로 받을 수 있습니다. 코드 서명이 없어 처음 실행할 때 윈도 경고(SmartScreen)가 뜰 수 있습니다. 이 버전에서는 인터넷에 글을 올리는 기능과 새 버전 확인(업데이트)이 꺼져 있습니다([`docs/SECURITY.md`](docs/SECURITY.md) 의 스위치 표). 설치 파일과 휴대용 압축 파일을 만드는 법은 [`docs/PACKAGE.md`](docs/PACKAGE.md), 운영자가 개인 PC 에서 해 보는 순서는 [`docs/PERSONAL_PC_TEST.md`](docs/PERSONAL_PC_TEST.md) 에 있고, 버전을 올릴 때 내 데이터가 어떻게 되는지는 [`docs/MIGRATION_NOTES.md`](docs/MIGRATION_NOTES.md) 에 있습니다.
+> **상태: 정식판 1.4.0 입니다.** 설치 파일(Setup)과 휴대용 압축 파일(zip)은 [Releases](../../releases) 에 올라오는 대로 받을 수 있습니다. 코드 서명이 없어 처음 실행할 때 윈도 경고(SmartScreen)가 뜰 수 있습니다. 이 버전에서는 인터넷에 글을 올리는 기능과 새 버전 확인(업데이트)이 꺼져 있습니다([`docs/SECURITY.md`](docs/SECURITY.md) 의 스위치 표). 설치 파일과 휴대용 압축 파일을 만드는 법은 [`docs/PACKAGE.md`](docs/PACKAGE.md), 운영자가 개인 PC 에서 해 보는 순서는 [`docs/PERSONAL_PC_TEST.md`](docs/PERSONAL_PC_TEST.md) 에 있고, 버전을 올릴 때 내 데이터가 어떻게 되는지는 [`docs/MIGRATION_NOTES.md`](docs/MIGRATION_NOTES.md) 에 있습니다.
 
 ## 이 저장소와 `chanceblog` 의 관계
 
