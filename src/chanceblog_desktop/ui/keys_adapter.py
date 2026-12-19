@@ -159,4 +159,4 @@ class ServiceKeysProvider(ServiceConnectionsProvider, KeysWriter):
         found = self._run(purpose, cancelled, check)
         if not found.ran:
             return KeyOutcome("tested", {"too_soon": "too_soon", "no_value": "no_value"}.get(found.reason, "not_ready"), wait=int(found.wait_seconds or 0), ref=ref)
-        return KeyOutcome("tested", found.outcome if found.outcome in ("ok", "auth_failed", "rate_limited") else "error", ref=ref)
+        return KeyOutcome("tested", found.outcome if found.outcome in ("ok", "auth_failed", "rate_limited") else "error", ref=ref, detail=str(getattr(found, "detail", "") or ""))
