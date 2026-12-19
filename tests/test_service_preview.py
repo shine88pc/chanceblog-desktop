@@ -104,14 +104,17 @@ class PagesPreviewTest(Base):
 
 
 class NaverPreviewTest(Base):
-    def test_without_any_profile_it_says_which_is_missing(self):
-        error = ss.code_of(previews.preview_naver, self.ctx, self.project_id)
-        self.assertEqual((error.code, error.slots["블로그"]), ("NAVER_PROFILE_MISSING", "naver_a, naver_b"))
+    def test_without_any_profile_both_blogs_are_built_with_defaults_and_named_as_missing(self):
+        preview = previews.preview_naver(self.ctx, self.project_id)
+        self.assertEqual(([item.key for item in preview.items], preview.missing), (["naver_a", "naver_b"], ("naver_a", "naver_b")))
+        self.assertTrue(all(item.package.tags == () for item in preview.items))
 
-    def test_with_one_profile_only_that_blog_is_built_and_the_other_is_named_as_missing(self):
+    def test_with_one_profile_the_other_is_built_with_defaults_and_named_as_missing(self):
         ss.naver_profiles(self.ctx, both=False)
         preview = previews.preview_naver(self.ctx, self.project_id)
-        self.assertEqual(([item.key for item in preview.items], preview.missing, preview.similarity), (["naver_a"], ("naver_b",), None))
+        self.assertEqual(([item.key for item in preview.items], preview.missing), (["naver_a", "naver_b"], ("naver_b",)))
+        self.assertEqual(preview.items[0].package.tags, ("생활",), "등록된 블로그는 기존 그대로")
+        self.assertEqual(preview.items[1].package.tags, ())
 
     def test_with_both_profiles_the_same_manuscript_is_reported_as_very_similar(self):
         ss.naver_profiles(self.ctx)

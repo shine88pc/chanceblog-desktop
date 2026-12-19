@@ -112,22 +112,16 @@ def preview_pages(ctx, text_id, params):
 
 
 def preview_naver(ctx, text_id, options=None):
-    """프로필이 있는 네이버 블로그마다 패키지를 만들고, 둘 다 있으면 서로 얼마나 비슷한지 잰다. 프로필이 하나도 없으면 NAVER_PROFILE_MISSING."""
+    """네이버 블로그마다 패키지를 만들고 서로 얼마나 비슷한지 잰다. 등록 안 된 블로그는 기본 프로필로 만들고 `missing` 에 그 열쇠를 남긴다."""
     options = options or {}
     with ctx.store() as store:
         project = store.load(resolve_id(store, text_id))
     items, missing = [], []
     for key in NAVER_KEYS:
-        try:
-            profile = naver_profiles.profile_for(ctx, key)          # 설정 파일의 프로필이 먼저, 없으면 블로그 관리에 등록한 것에서 합쳐 읽는다(글 흐름 1b, D-648 — 읽기만)
-        except AppError as error:
-            if error.code != "NAVER_PROFILE_MISSING":
-                raise
+        profile = naver_profiles.profile_or_default(ctx, key)          # 등록 프로필이 먼저, 없으면 기본 프로필(연결·등록 없이 미리 보기)
+        if not profile.registered:
             missing.append(key)
-            continue
         items.append(NaverItem(key, naver_flow.build_for_blog(profile, project, options.get(key))))
-    if not items:
-        raise AppError("NAVER_PROFILE_MISSING", {"블로그": ", ".join(NAVER_KEYS)})
     report = None
     if len(items) == 2:
         today = naver_flow.kst_date(ctx.now())
