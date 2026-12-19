@@ -21,7 +21,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import service_support as ss  # noqa: E402
 
 from chanceblog_desktop.security.keystore import ENV_KEYSTORE, ENV_KEYSTORE_DIR, TEST_DIR_PREFIX, TEST_MARKER, TEST_STORE_VALUE, MemoryStore  # noqa: E402
-from chanceblog_desktop.service import cli  # noqa: E402
+from unittest import mock  # noqa: E402
+
+from chanceblog_desktop.service import cli, connection_tests, connections  # noqa: E402
 
 WORDS = ("needs_check", "not_connected", "auth_error", "rate_limited", "connected", "failover")
 HIDDEN_FLAG = 0x08000000                                       # CREATE_NO_WINDOW — 시험이 콘솔 창을 띄우지 않게(Windows 에서만 뜻이 있다)
@@ -518,14 +520,17 @@ class ManageTest(CliCase):
             self.assertIn(words, out)
         self.assertEqual(self.run_keys("policy", self.PURPOSE, "--on-limit", "maybe")[0], 2)
         self.assertEqual(self.run_keys("policy", self.PURPOSE, "--tier", "production")[0], 1)
-        code, out, err, _ = self.run_keys("test", "1")
+        with mock.patch.object(connection_tests, "test_connection", return_value=connections.ProviderResult("ok")) as tester:
+            code, out, err, _ = self.run_keys("test", "1")
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("시험 기능 준비 중", out)
+        self.assertEqual(tester.call_count, 1, "연결 시험은 최소 호출 한 번(D-1179) — 시험에서는 가짜로 대신한다")
+        self.assertIn("연결 시험을 마쳤습니다: ok", out)
 
     def test_read_commands_change_nothing_even_when_entries_exist(self):
         before = ss.tree_snapshot(self.ctx.workspace.root)
         blobs = dict(self.store._blobs)
-        for argv in (("list",), ("usage",), ("purposes",), ("policy", self.PURPOSE), ("test", "1"), ("list", "--purpose", self.PURPOSE), ("usage", "--purpose", "image_provider")):
+        # `test` 는 D-1179 부터 실제 연결 시험이라 읽기 명령이 아니다(결과를 기록한다) — 여기서 빼고 위 시험이 가짜로 본다
+        for argv in (("list",), ("usage",), ("purposes",), ("policy", self.PURPOSE), ("list", "--purpose", self.PURPOSE), ("usage", "--purpose", "image_provider")):
             with self.subTest(argv=argv):
                 self.assertEqual(self.run_keys(*argv)[0], 0)
         self.assertEqual(ss.tree_snapshot(self.ctx.workspace.root), before)
