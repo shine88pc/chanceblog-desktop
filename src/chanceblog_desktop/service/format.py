@@ -166,7 +166,7 @@ def naver_preview_lines(preview, *, full=False):
     lines = ["[네이버 복사 패키지 미리 보기 — 아무 파일도 쓰지 않았습니다]"]
     for item in preview.items:
         lines += naver_item_lines(item, full=full)
-    lines += [f"  프로필이 아직 없는 블로그: {', '.join(PLATFORM_KO[key] for key in preview.missing)} (`naver-profile set` 으로 정합니다)"] if preview.missing else []
+    lines += [f"  프로필이 아직 없는 블로그: {', '.join(PLATFORM_KO[key] for key in preview.missing)} (기본값으로 만들었습니다 — 등록하려면 `naver-profile set` 으로 정합니다)"] if preview.missing else []
     lines += similarity_lines(preview.similarity)
     return lines
 

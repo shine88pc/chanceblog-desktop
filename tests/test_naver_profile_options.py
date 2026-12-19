@@ -82,7 +82,7 @@ class StoredShapeTest(unittest.TestCase):
         self.assertEqual(set(profiles._KEYS), set(OLD_KEYS) | set(NEW_KEYS))
         self.assertEqual(len(profiles._KEYS), 17 + 8)
         self.assertEqual(set(profiles._NEW_KEYS), set(NEW_KEYS))
-        self.assertEqual({item.name for item in dataclasses.fields(NaverProfile)}, set(profiles._KEYS))
+        self.assertEqual({item.name for item in dataclasses.fields(NaverProfile)}, set(profiles._KEYS) | {"registered"}, "registered 는 저장 모양에 없는 기본 프로필 표시다")
 
     def test_a_new_option_appears_in_the_stored_shape_only_when_it_differs_from_its_default(self):
         for name, value in NON_DEFAULT.items():

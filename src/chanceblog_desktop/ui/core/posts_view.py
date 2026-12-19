@@ -492,7 +492,7 @@ class PostsController:
 
     @blocked_while_restoring
     def start_review(self, platform, raw=None, **callbacks):
-        """`검토 시작`·`다시 검토` — `(상태, 내용)`: `("busy", None)` · `("state", None)` 이 상태에서는 시작하지 않는다(올라간 글 …) · `("profile", None)` 네이버 프로필이 없다 · `("invalid", 문제들)` Pages 값에 문제가 있어 서비스를 부르지 않음 · `("started", 작업)`.
+        """`검토 시작`·`다시 검토` — `(상태, 내용)`: `("busy", None)` · `("state", None)` 이 상태에서는 시작하지 않는다(올라간 글 …) · `("invalid", 문제들)` Pages 값에 문제가 있어 서비스를 부르지 않음 · `("started", 작업)`.
         Pages 는 `raw`(분야·언어·대표 이미지 주소·태그·한 줄 설명 칸 글)가 있어야 한다."""
         detail = self.detail
         if detail is None or self.open_id is None or self.busy:
@@ -500,8 +500,6 @@ class PostsController:
         state = detail.platform(platform) if platform in PLATFORMS else None
         if state is None or state.status not in rules.REVIEWABLE:
             return "state", None
-        if platform in NAVER_PLATFORMS and platform not in self.profiles():
-            return "profile", None
         pages = None
         if platform == PAGES:
             problems = rules.pages_problems(raw or {})
@@ -1068,7 +1066,7 @@ class PostsController:
         restoring, busy = self.restoring(), self.busy
         can_approve, why = self.approval()
         again = status != st.NOT_STARTED and status != st.DRAFT_GENERATED
-        review_enabled = reviewable and not busy and not restoring and not profile_missing
+        review_enabled = reviewable and not busy and not restoring          # 등록 안 된 네이버 블로그도 기본값으로 검토할 수 있다(profile_missing 은 안내만)
         approve_visible = status == st.REVIEW_REQUIRED
         primary = "approve" if (approve_visible and can_approve) else "review" if (reviewable and review_enabled and not revokable) else ""
         approve_why = "" if can_approve else T[why] if (approve_visible and why) else ""

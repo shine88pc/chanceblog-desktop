@@ -222,8 +222,6 @@ class FakePostsProvider(PostsProvider):
     def _guard_platform(self, platform):
         if platform not in PLATFORMS:
             raise PostFailure(T["post_fail_input_plain"], code="CONTENT_INVALID", kind="input")
-        if platform in NAVER_PLATFORMS and platform not in self.profiles:
-            raise PostFailure(T["post_fail_profile"], code="NAVER_PROFILE_MISSING", kind="profile")
 
     def review_post(self, request, progress, cancelled):
         self._enter("review_post", cancelled)

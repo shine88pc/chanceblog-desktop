@@ -168,7 +168,7 @@ def _marker(image):
 
 
 def build_package(profile, *, title, body, tags=(), assets=(), category="", ai_assisted=True):
-    """원고 하나를 `profile`(네이버 A 또는 B)에 맞는 복사 패키지로. 제목·본문·태그가 비면 NAVER_PACKAGE_INCOMPLETE, 이미지 자료의 모양이 틀리면 CONTENT_INVALID."""
+    """원고 하나를 `profile`(네이버 A 또는 B)에 맞는 복사 패키지로. 제목·본문이 비면 NAVER_PACKAGE_INCOMPLETE, 태그가 없으면 막지 않고 주의·체크리스트로 알리며, 이미지 자료의 모양이 틀리면 CONTENT_INVALID."""
     if not isinstance(profile, NaverProfile):
         raise AppError("CONTENT_INVALID", {"항목": "블로그 프로필"})
     title_text = clean_line(title) if isinstance(title, str) else ""
@@ -186,7 +186,9 @@ def build_package(profile, *, title, body, tags=(), assets=(), category="", ai_a
         title_text = cut
     tag_tuple = _merge_tags(profile, tags, warnings)
     if not tag_tuple:
-        raise _incomplete("태그")
+        warnings.append("태그가 없어요. 네이버 글쓰기 화면에서 직접 정해 입력해 주세요.")
+    if not profile.registered:
+        warnings.append("이 네이버 블로그가 아직 등록되지 않아 기본값으로 만들었어요. 블로그 관리에 아이디나 주소를 적으면 그 블로그 기준으로 만들어요.")
     images = _images(assets, found, len(blocks), warnings)
 
     shaped, origin = [], []                                # 짧은 문단으로 나눈 블록과, 각 조각이 원고의 몇 번째 블록에서 왔는가
@@ -233,13 +235,14 @@ def build_package(profile, *, title, body, tags=(), assets=(), category="", ai_a
     if images:
         spec = f" — 대표 이미지 규격: {profile.image_spec}" if profile.image_spec else ""
         checklist.append(f"- [ ] 이미지 {len(images)}장을 올려 `[이미지 N]` 표시 자리에 놓고 표시 글을 지웁니다{spec}")
-    checklist.append(f"- [ ] 태그 {len(tag_tuple)}개를 입력합니다")
+    checklist.append(f"- [ ] 태그 {len(tag_tuple)}개를 입력합니다" if tag_tuple else "- [ ] 태그를 직접 정해 입력합니다(원고와 프로필에 태그가 없어요)")
     if mapped:
         checklist.append(f"- [ ] 카테고리 「{mapped}」 을(를) 고릅니다")
     if ai_assisted:
         checklist.append("- [ ] AI 활용 고지문을 확인합니다(이미지·영상을 AI 로 만들었거나 고쳤다면 그것도 표기하는 것을 권장합니다)")
     checklist.append("- [ ] 다른 네이버 블로그와 글이 겹치지 않는지 비교 결과를 확인합니다(많이 비슷하면 직접 승인해야 합니다)")
-    checklist.append(f"- [ ] 「{profile.display_name}」 에 글쓰기 화면을 열어 붙여 넣고 직접 발행한 뒤, 발행한 글의 주소를 입력합니다")
+    checklist.append(f"- [ ] 「{profile.display_name}」 에 글쓰기 화면을 열어 붙여 넣고 직접 발행한 뒤, 발행한 글의 주소를 입력합니다" if profile.registered
+                     else "- [ ] 이 네이버 블로그가 아직 등록되지 않았어요. 내 블로그 글쓰기 화면을 열어 붙여 넣고 직접 발행한 뒤, 발행한 글의 주소를 입력합니다")
 
     return NaverPackage(
         profile.key, title_text, mapped, tag_tuple, body_html, html_to_text(body_html), core_text, intro, images, chars, sum(1 for piece in shaped if piece.startswith("<p>")),

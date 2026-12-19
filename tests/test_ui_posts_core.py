@@ -1239,13 +1239,14 @@ class PostsReviewCoreTest(unittest.TestCase):
         self.assertNotIn(KEY[:10], repr(view) + repr(controller.view()["detail"]["preview"]))
         self.assertEqual(controller.approval(), (False, "post_approve_why_blocked"))
 
-    def test_naver_needs_a_profile_and_otherwise_shows_similarity_and_summary(self):
+    def test_naver_without_a_profile_still_reviews_and_otherwise_shows_similarity_and_summary(self):
         controller = self.opened(profiles=())
-        self.assertEqual(controller.start_review(posts.NAVER_A)[0], "profile")
         controller.select_platform(posts.NAVER_A)
         panel = controller.view()["detail"]["review"]["panel"]
         self.assertEqual(panel["profile_missing"], T["post_naver_profile_missing"])
-        self.assertFalse(panel["review"]["enabled"])
+        self.assertTrue(panel["review"]["enabled"], "등록 없이도 기본값으로 검토할 수 있다")
+        status, end, _ = drive(controller, lambda **cb: controller.start_review(posts.NAVER_A, **cb))
+        self.assertEqual((status, end), ("started", "ok"))
         both = self.opened()
         status, end, _ = drive(both, lambda **cb: both.start_review(posts.NAVER_A, **cb))
         self.assertEqual((status, end), ("started", "ok"))

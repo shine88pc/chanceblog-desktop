@@ -90,7 +90,7 @@ def request_review(ctx, text_id, platform, *, pages=None, naver_options=None):
             preview = pages_preview_of(ctx, project, pages)
             rendering = preview.text
         else:
-            profile = naver_profiles.profile_for(ctx, platform)          # 설정 파일의 프로필이 먼저, 없으면 블로그 관리에 등록한 것에서 합쳐 읽는다(D-648 — 읽기만)
+            profile = naver_profiles.profile_or_default(ctx, platform)          # 등록 프로필이 먼저, 없으면 주소 없는 기본 프로필 — 연결·등록 없이도 검토·복사가 된다(읽기만)
             package = naver_flow.build_for_blog(profile, project, naver_options)
             naver = NaverItem(platform, package)
             rendering = naver_flow.package_to_json(package)

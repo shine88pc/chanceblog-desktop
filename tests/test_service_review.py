@@ -177,12 +177,15 @@ class NaverReviewTest(Base):
         super().setUp()
         ss.naver_profiles(self.ctx)
 
-    def test_a_review_needs_the_blogs_profile(self):
+    def test_a_review_without_any_profile_uses_defaults_and_reaches_copy_ready(self):
         ctx = ss.make_ctx(self.tmp / "other")
         project_id = projects.new_project(ctx, "글", ss.ko_text()).project_id
-        error = ss.code_of(review.request_review, ctx, project_id, "naver_a")
-        self.assertEqual((error.code, error.slots["블로그"]), ("NAVER_PROFILE_MISSING", "naver_a"))
-        self.assertEqual(ss.status_of(ctx, project_id, "naver_a"), st.NOT_STARTED)
+        result = review.request_review(ctx, project_id, "naver_a")
+        self.assertEqual(result.status, st.REVIEW_REQUIRED)
+        self.assertEqual(result.naver.package.tags, ())
+        self.assertNotIn("blog.naver.com", result.naver.package.body_text + "\n".join(result.naver.package.checklist), "지어낸 블로그 주소를 넣지 않는다")
+        self.assertEqual(review.grant_approval(ctx, project_id, "naver_a").status, st.READY_TO_COPY)
+        self.assertIn("[제목]", review.read_naver_package(ctx, project_id, "naver_a").copy_text)
 
     def test_the_package_is_stored_as_json_and_read_back_equal_to_the_preview(self):
         project_id = self.new()
