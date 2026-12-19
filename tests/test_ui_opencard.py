@@ -38,13 +38,13 @@ if HAVE_QT:
     from chanceblog_desktop.ui.qt import screens as S
 
 VersionInfo = app_version.VersionInfo
-TEN = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY", "NET_AI_ASSIST", "NET_TELEGRAM")        # 의도적 갱신: 열한째 스위치 `NET_TELEGRAM`(D-1174)을 더했다(변수 이름 TEN 은 그대로)
+TEN = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY", "NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB")  # D-1179        # 의도적 갱신: 열한째 스위치 `NET_TELEGRAM`(D-1174)을 더했다(변수 이름 TEN 은 그대로)
 # 카드에 보이는 순서(= `open_state.KINDS`)와 쉬운 말 — 이 시험이 코드와 따로 적었다
-CARD_ORDER = ("PAGES_BRANCH_PUSH", "NET_PAGES_SITE", "BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "NET_UPDATE_CHECK", "UPDATE_APPLY", "LOCAL_OCR", "EXTERNAL_WRITE", "NET_AI_ASSIST", "NET_TELEGRAM")
+CARD_ORDER = ("PAGES_BRANCH_PUSH", "NET_PAGES_SITE", "BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "NET_UPDATE_CHECK", "UPDATE_APPLY", "LOCAL_OCR", "EXTERNAL_WRITE", "NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB")  # D-1179
 WORDS = {"PAGES_BRANCH_PUSH": "GitHub 에 글 올리기", "NET_PAGES_SITE": "공개 주소 확인", "BLOGGER_OAUTH_INPUT": "Blogger 로그인 정보 입력", "NET_BLOGGER_OAUTH": "Blogger 로그인",
          "NET_BLOGGER_DRAFT": "Blogger 초안 저장", "NET_UPDATE_CHECK": "업데이트 확인", "UPDATE_APPLY": "업데이트 설치", "LOCAL_OCR": "글자 읽기(이 PC 안에서만)",
          "EXTERNAL_WRITE": "글을 밖으로 보내는 일 허용(다른 기능과 함께일 때만 써요)", "NET_AI_ASSIST": "AI 에 요청 내용(주제나 키워드, 적어 둔 사실 등)을 보내 보완 받기(글 문장은 보내지 않아요)",
-         "NET_TELEGRAM": "텔레그램 봇으로 알림과 승인 단추 주고받기(허용 목록 채팅에만 보내요)"}      # 의도적 갱신(AI-2a 고침 라운드 1, D-1111): 이름표가 '글의 일부를 보낸다' 고 말하던 것을 승인 범위(요청 내용·글 문장은 안 보냄)대로 고쳤다
+         "NET_TELEGRAM": "텔레그램 봇으로 알림과 승인 단추 주고받기(허용 목록 채팅에만 보내요)", "NET_NAVER_APIHUB": "네이버 검색어 트렌드 조회(응답은 저장하지 않아요)"}  # D-1179      # 의도적 갱신(AI-2a 고침 라운드 1, D-1111): 이름표가 '글의 일부를 보낸다' 고 말하던 것을 승인 범위(요청 내용·글 문장은 안 보냄)대로 고쳤다
 NONE_LINE = "이 버전에서 열려 있는 인터넷 기능: 없음"
 SOME_PREFIX = "이 버전에서 열려 있는 기능: "
 MISMATCH = "묶음 정보와 다르게 열려 있어요. 알려 주세요"
@@ -82,7 +82,7 @@ def a_data():
 class OpenCardTruthTest(unittest.TestCase):
     def test_the_released_build_shows_exactly_one_none_line_and_no_alert(self):
         for version in (None, VersionInfo("v1.0.0", "file"), VersionInfo("개발 버전", "dev"), VersionInfo("v1.0.0", "file", COMMIT7, "코드 서명 없음", ())):
-            with self.subTest(version=version):
+            with self.subTest(version=version), opened(set()):  # D-1179: 출하 스위치가 켜져 있어 꺼진 상태로 확인
                 self.assertEqual(info_of(version)["open_switches"], {"text": NONE_LINE, "alert": ""})
         self.assertEqual(T["info_open_none"], NONE_LINE)
 
@@ -113,13 +113,15 @@ class OpenCardTruthTest(unittest.TestCase):
                 self.assertEqual(names_line, "open_switches: " + (", ".join(capabilities.open_switch_names()) if on else "none"))
                 self.assertEqual(shown["open_switches"]["alert"], "")
                 ran += 1
-        self.assertEqual(ran, 2048)
+        self.assertEqual(ran, 4096)  # D-1179: 스위치 열둘
 
     def test_the_card_reads_through_open_state_each_time_and_a_changed_switch_changes_the_next_card(self):
-        self.assertEqual(info_of()["open_switches"]["text"], NONE_LINE)
+        with opened(set()):  # D-1179
+            self.assertEqual(info_of()["open_switches"]["text"], NONE_LINE)
         with opened({"EXTERNAL_WRITE", "PAGES_BRANCH_PUSH"}):
             self.assertEqual(info_of()["open_switches"]["text"], SOME_PREFIX + WORDS["PAGES_BRANCH_PUSH"] + " · " + WORDS["EXTERNAL_WRITE"])
-        self.assertEqual(info_of()["open_switches"]["text"], NONE_LINE)
+        with opened(set()):
+            self.assertEqual(info_of()["open_switches"]["text"], NONE_LINE)
         fake = open_state.OpenState(names=("X_SWITCH",), kinds=("pages_site",))
         self.assertEqual(sv.info_vm(None, False, None, None, open_state=fake)["open_switches"]["text"], SOME_PREFIX + WORDS["NET_PAGES_SITE"], "시험이 읽은 값을 직접 줄 수 있다")
 
@@ -137,8 +139,9 @@ class OpenCardTruthTest(unittest.TestCase):
 
     def test_the_alert_shows_only_when_the_package_lists_something_else_than_what_is_open(self):
         listed = lambda *names: VersionInfo("v1.0.0", "file", COMMIT7, "코드 서명 없음", tuple(names))  # noqa: E731
-        self.assertEqual(info_of(listed())["open_switches"]["alert"], "", "묶음도 없음, 지금도 없음")
-        self.assertEqual(info_of(listed("EXTERNAL_WRITE"))["open_switches"]["alert"], MISMATCH, "묶음은 열렸다고 하는데 지금은 닫혀 있다")
+        with opened(set()):  # D-1179
+            self.assertEqual(info_of(listed())["open_switches"]["alert"], "", "묶음도 없음, 지금도 없음")
+            self.assertEqual(info_of(listed("EXTERNAL_WRITE"))["open_switches"]["alert"], MISMATCH, "묶음은 열렸다고 하는데 지금은 닫혀 있다")
         with opened({"EXTERNAL_WRITE", "NET_PAGES_SITE"}):
             self.assertEqual(info_of(listed())["open_switches"]["alert"], MISMATCH, "지금은 열려 있는데 묶음 정보에는 없다")
             self.assertEqual(info_of(listed("NET_PAGES_SITE", "EXTERNAL_WRITE"))["open_switches"]["alert"], "", "이름 순서는 상관없다")
@@ -149,7 +152,7 @@ class OpenCardTruthTest(unittest.TestCase):
 
     def test_the_line_is_in_every_state_of_the_settings_screen_including_the_error_state(self):
         for state in ("loading", "normal", "empty", "error", "partial", "offline"):
-            with self.subTest(state=state):
+            with self.subTest(state=state), opened(set()):  # D-1179
                 data = a_data() if state in ("normal", "partial", "offline") else None
                 view = sv.build_settings_view(data, state)
                 self.assertEqual(view["info"]["open_switches"], {"text": NONE_LINE, "alert": ""})
@@ -192,7 +195,7 @@ class PackageInfoOpenSwitchesTest(unittest.TestCase):
             with self.subTest(variant=variant):
                 info = packaged(None, variant)
                 self.assertEqual(info["open_switches"], sorted(ps.pkgcommon.SHIPPED_OPEN_SWITCHES))
-                self.assertEqual(info["open_switches"], [], "지금 출하 표는 비어 있다")
+                self.assertEqual(info["open_switches"], ["NET_AI_ASSIST", "NET_NAVER_APIHUB", "NET_TELEGRAM"], "D-1179 셋만 켜진 채 출하한다")
                 keys = list(info)
                 self.assertEqual(keys[keys.index("signing") + 1], "open_switches")
                 self.assertEqual(info["schema"], 1, "schema 번호는 올리지 않는다(D-833 의 선택 칸 규칙)")
@@ -220,9 +223,9 @@ class PackageInfoOpenSwitchesTest(unittest.TestCase):
         text = ps.make_manifest.render_markdown(info)
         self.assertEqual(len([line for line in text.splitlines() if "켜진 채 출하하는" in line]), 1)
         self.assertIn("`EXTERNAL_WRITE`", text)
-        none = ps.make_manifest.render_markdown(packaged(None, "outer"))
+        none = ps.make_manifest.render_markdown(packaged((), "outer"))
         self.assertIn("없음 — 모두 꺼진 채 출하해요", none)
-        old = {key: value for key, value in packaged(None, "outer").items() if key != "open_switches"}
+        old = {key: value for key, value in packaged((), "outer").items() if key != "open_switches"}
         self.assertNotIn("켜진 채 출하하는", ps.make_manifest.render_markdown(old), "칸이 없는 옛 정보는 줄을 더하지 않는다(예전과 글자까지 같다)")
         self.assertEqual([line for line in none.splitlines() if "켜진 채 출하하는" not in line], ps.make_manifest.render_markdown(old).splitlines(), "그 한 줄 말고는 같다")
         headings = [line for line in none.splitlines() if line.startswith("## ")]

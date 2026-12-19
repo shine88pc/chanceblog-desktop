@@ -36,6 +36,8 @@ PENDING = state.Pending("1.0.0", "1.0.1", 20261201030000, "full-20261201-040000"
 
 
 def switches(**values):
+    # D-1179 로 켜진 셋은 이 시험의 세계에서는 닫아 둔다(명시로 준 값은 그대로 쓴다)
+    values = {**{name: False for name in ("NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB")}, **values}
     stack = contextlib.ExitStack()
     for name, value in values.items():
         stack.enter_context(mock.patch.object(capabilities, name, value))

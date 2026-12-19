@@ -214,11 +214,11 @@ def _purposes():
                       "키는 하나만 쓰고 429 가 나도 다른 키로 넘어가지 않습니다",
                       ledger=True, fail_closed=True, console_limit=APIHUB_CONSOLE_MONTH, stages=APIHUB_STAGES, stop_text=APIHUB_STOP_TEXT, max_entries=1, saved_info=True)
     return (
-        Purpose("naver_apihub", "NAVER API HUB 검색어 트렌드", "네이버 데이터랩 '검색어 트렌드' 로 키워드의 관심도 변화를 조회해 후보의 지표를 보정하는 데 씁니다(준비 중 — 안전 장치만 있고 호출 코드는 아직 없습니다). "
+        Purpose("naver_apihub", "NAVER API HUB 검색어 트렌드", "네이버 데이터랩 '검색어 트렌드' 로 키워드의 관심도 변화를 조회하는 데 씁니다. 응답 원자료는 저장하거나 AI에 넣지 않습니다. "
                 "키는 하나만 두고 한도를 늘리려고 돌려 쓰지 않습니다.",
                 (Field("client_id", "클라이언트 ID", False, 8, 128, "영문·숫자·-·_ 8~128자(공식 문서에 모양이 없어 느슨하게 확인합니다)", "alnum"),
                  Field("client_secret", "클라이언트 시크릿", True, 8, 128, "영문·숫자·-·_ 8~128자(공식 문서에 모양이 없어 느슨하게 확인합니다)", "alnum")),
-                (apihub,), identity_field="client_id", max_entries=1),
+                (apihub,), identity_field="client_id", max_entries=1, implemented=True),
         Purpose("naver_searchad", "네이버 검색광고 API", "키워드 도구의 월간 검색 수 같은 지표를 조회하는 데 씁니다(준비 중).",
                 (Field("customer_id", "고객 ID", False, 3, 20, "숫자 7자리 안팎"), Field("access_license", "액세스 라이선스", True, 16, 128, "영문·숫자 40~64자"), Field("secret_key", "비밀 키", True, 16, 128, "영문·숫자·기호 40자 안팎")),
                 (Provider("", "네이버 검색광고", ROTATION_LIMITED, (("default", ()),), "default", "한도를 아직 확인하지 못했습니다 — 한도 오류 응답으로만 감지합니다", max_entries=1),), identity_field="customer_id"),
@@ -233,7 +233,7 @@ def _purposes():
                           f"프로그램 안 기준은 1분 {GEMINI_MINUTE_LIMIT}회·최근 24시간 {GEMINI_DAY_LIMIT}회입니다(시작값 — 구글의 무료 한도 수치는 AI Studio 화면에서만 보여 확인하지 못했습니다). 우선순위에 따라 실제로 쓸 수 있는 횟수는 이보다 적을 수 있습니다. "
                           "실패한 호출도 시도로 세고, 키는 하나만 쓰며 한도 오류가 나도 다른 키로 넘어가지 않고, 실패해도 같은 부탁을 다시 보내지 않습니다. "
                           "앱은 이 키가 무료인지 알 방법이 없어요 — 결제수단이 연결되지 않은 프로젝트의 키만 넣으세요",
-                          ledger=True, fail_closed=True, stop_text=GEMINI_STOP_TEXT, max_entries=1, no_retry=True),)),
+                          ledger=True, fail_closed=True, stop_text=GEMINI_STOP_TEXT, max_entries=1, no_retry=True),), implemented=True),
         Purpose("blogger", "Blogger", "Blogger 초안 저장에 씁니다 — 구글에서 로그인을 허용하면 앱이 받은 값을 자격 증명 관리자에만 보관해요(초안만 저장하고 공개는 사람이 Blogger 에서 해요).",
                 (Field("client_id", "클라이언트 ID", False, 20, 128, "영문·숫자·점·하이픈 70자 안팎"), Field("client_secret", "클라이언트 시크릿", True, 8, 128, "영문·숫자·하이픈 35자 안팎"),
                  Field("refresh_token", "갱신용 인증 값", True, 20, 512, "로그인 때 앱이 받아 보관하는 값 — 직접 넣지 않아요", entered=False)),
@@ -246,7 +246,7 @@ def _purposes():
                 (Provider("telegram", "Telegram", ROTATION_NEVER, (("default", ()),), "default",
                           "봇은 하나만 둡니다. 토큰은 자격 증명 관리자에만 있고, 허용 목록에 오른 1:1 채팅에만 보냅니다",
                           max_entries=1),),
-                note="텔레그램 BotFather에서 만든 본인 봇의 토큰을 넣어요. 토큰을 다른 곳(클라우드 자동 발행 등)과 같은 값으로 쓰지 않아요."),
+                note="텔레그램 BotFather에서 만든 본인 봇의 토큰을 넣어요. 토큰을 다른 곳(클라우드 자동 발행 등)과 같은 값으로 쓰지 않아요.", implemented=True),
         Purpose("github_repo", "GitHub 저장소", "글을 올릴 때 쓰는 저장소 권한입니다.", (), (Provider("", "GitHub", ROTATION_NEVER, (("default", ()),), "default"),), takes_keys=False,
                 note="이 앱은 키를 받지 않습니다 — 컴퓨터의 Git 로그인(Git 자격 증명 관리자)을 씁니다. 이 앱은 main 에 올리지 않고 새 가지에만 올려요. 로그인은 Git 을 쓰는 프로그램(Git Bash·GitHub Desktop 등)에서 이 저장소에 한 번 마쳐 두세요."),
         Purpose("naver_openapi", "옛 항목 — 네이버 오픈 API(검색·데이터랩)", "예전 버전이 만든 용도입니다. 이 용도의 항목은 읽기만 하고(새 항목은 더하지 못합니다) 키는 지우지 않았습니다. "
@@ -651,12 +651,19 @@ def check_slot_name(spec, name):
 
 
 TELEGRAM_PURPOSE = "telegram"
+AI_ASSIST_PURPOSE = "ai_assist"
+NAVER_APIHUB_PURPOSE = "naver_apihub"
+_SWITCH_GATED = {TELEGRAM_PURPOSE: "net_telegram_enabled", AI_ASSIST_PURPOSE: "net_ai_assist_enabled",
+                 NAVER_APIHUB_PURPOSE: "net_naver_apihub_enabled"}
 
 
 def is_implemented(spec):
-    """이 용도에 실제 호출 코드가 열려 있는가 — 표의 `implemented`, 또는 Blogger 는 로그인·읽기 스위치가, 텔레그램은 텔레그램 스위치가 켜져 있을 때(스위치는 관문 함수로만 읽는다). 이 빌드는 스위치가 꺼져 있어 늘 표의 값이다."""
-    return (spec.implemented or (spec.key == BLOGGER_PURPOSE and capabilities.net_blogger_oauth_enabled())
-            or (spec.key == TELEGRAM_PURPOSE and capabilities.net_telegram_enabled()))
+    """이 용도에 실제 호출 코드가 열려 있는가 — 표의 `implemented` 이고, 스위치로 여는 용도(텔레그램·AI 보조·네이버 API HUB, D-1179)는 그 스위치가 켜져 있을 때만이다.
+    Blogger 는 로그인·읽기 스위치(또는 앱 토글)가 켜져 있을 때 열린다(스위치는 관문 함수로만 읽는다)."""
+    gate = _SWITCH_GATED.get(spec.key)
+    if gate is not None:
+        return bool(spec.implemented and getattr(capabilities, gate)())
+    return bool(spec.implemented or (spec.key == BLOGGER_PURPOSE and capabilities.net_blogger_oauth_enabled()))
 
 
 def accepts_input(spec):
@@ -1017,7 +1024,7 @@ def test_entry(ctx, text, tester=None, *, keystore=None, guard=None, registry=PU
     data = load(ctx, registry)
     row = resolve(numbered(data.entries, registry), text)
     entry, spec = row.entry, registry[row.entry.purpose]
-    if tester is None or not spec.implemented:
+    if tester is None or not is_implemented(spec):
         return TestResult(False, "not_ready", entry=entry, message="시험 기능 준비 중 — 이 용도는 아직 실제 호출을 하지 않습니다")
     now = ctx.now()
     if entry.checked_at:

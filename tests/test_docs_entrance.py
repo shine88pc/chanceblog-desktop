@@ -182,14 +182,18 @@ class WorkflowDocsTest(unittest.TestCase):
         """A7(D-901, 점검표 A03·A04·A05·D01): '이 버전에서는 …이 꺼져 있다' 는 문장은 스위치 열하나가 모두 꺼진 동안의 사실이다 — 누군가 스위치를 켜면 이 시험이 빨개져 문서를 함께 고치게 한다.
         (의도적 갱신: 텔레그램 접속 스위치 `NET_TELEGRAM` 이 열한째로 늘어 '열' 을 '열하나' 로, 수 10 을 11 로 고쳤다. D-1176 앱 토글로 Blogger 문장은 '기본으로 받지 않습니다'로 바뀌었다 — 소스 상수 열하나가 모두 꺼진 채 나가고 기본 꺼짐이라는 사실은 그대로다.)"""
         from chanceblog_desktop import capabilities
-        all_off = capabilities.open_switch_names() == ()
+        # D-1179: 셋만 켜진 채 나간다 — README 문장은 그 사실과 같아야 한다.
+        self.assertEqual(capabilities.open_switch_names(), ("NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB"))
         readme = read("README.md")
-        for claim in ("이 버전에서는 외부 게시가 꺼져 있습니다", "스위치 열하나가 모두 꺼진 채 나갑니다", "이 버전에서는 어느 서비스도 실제로 부르지 않습니다", "Blogger 로그인 정보(OAuth)는 기본으로 받지 않습니다"):
+        for claim in ("이 버전에서는 외부 게시가 꺼져 있습니다", "스위치 열둘 가운데 텔레그램·AI 보조·네이버 API HUB 셋만 켜진 채 나갑니다", "Blogger 로그인 정보(OAuth)는 기본으로 받지 않습니다"):
             with self.subTest(claim=claim):
-                self.assertEqual(claim in readme, all_off, "스위치 상태가 바뀌었다 — README 의 이 문장을 사실에 맞게 고친다")
+                self.assertIn(claim, readme, "스위치 상태가 바뀌었다 — README 의 이 문장을 사실에 맞게 고친다")
+        for stale in ("스위치 열하나가 모두 꺼진 채 나갑니다", "이 버전에서는 어느 서비스도 실제로 부르지 않습니다"):
+            with self.subTest(stale=stale):
+                self.assertNotIn(stale, readme)
         banner = "\n".join(self.release.splitlines()[1:5])
-        self.assertEqual("인터넷 접속·업데이트 스위치가 모두 꺼진 채 나가서" in banner, all_off, "스위치 상태가 바뀌었다 — RELEASE.md 배너의 이 문장을 사실에 맞게 고친다")
-        self.assertEqual(len(capabilities.SWITCH_NAMES), 11, "README 의 '스위치 열하나' — 스위치 수가 바뀌면 문장도 고친다")
+        self.assertIn("이 버전(1.0.0)은 인터넷 접속·업데이트 스위치가 모두 꺼진 채 나가서", banner, "RELEASE.md 배너는 1.0.0 시점의 기록이다")
+        self.assertEqual(len(capabilities.SWITCH_NAMES), 12, "README 의 '스위치 열둘' — 스위치 수가 바뀌면 문장도 고친다")
 
     def test_package_section_10_states_the_merged_workflow_facts_that_the_workflow_file_really_has(self):
         facts = self.facts()

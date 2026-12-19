@@ -31,13 +31,13 @@ from chanceblog_desktop import capabilities  # noqa: E402
 from chanceblog_desktop.errors import AppError  # noqa: E402
 
 SRC = ROOT / "src" / "chanceblog_desktop"
-NEW_SWITCHES = ("NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "NET_AI_ASSIST", "NET_TELEGRAM")      # 의도적 갱신: 새 접속 스위치(`NET_AI_ASSIST` AI-2a, `NET_TELEGRAM` D-1174)를 더했다 — 아래 모든 조합 시험이 이 표를 쓰므로 새 스위치도 같은 그물에 걸린다
+NEW_SWITCHES = ("NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB")      # 의도적 갱신: 새 접속 스위치(`NET_AI_ASSIST` AI-2a, `NET_TELEGRAM` D-1174)를 더했다 — 아래 모든 조합 시험이 이 표를 쓰므로 새 스위치도 같은 그물에 걸린다
 OLD_SWITCHES = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR")
 APPLY_SWITCHES = ("UPDATE_APPLY",)                 # 접속이 아니라 설치 도구·시작 표식의 스위치(UPDATE 갈래) — 어떤 `require_net` 용도도 열지 않는다
 ALL_SWITCHES = OLD_SWITCHES + NEW_SWITCHES + APPLY_SWITCHES
 READERS = {"EXTERNAL_WRITE": "external_write_enabled", "BLOGGER_OAUTH_INPUT": "blogger_oauth_input_enabled", "LOCAL_OCR": "local_ocr_enabled", "NET_UPDATE_CHECK": "net_update_check_enabled",
            "NET_PAGES_SITE": "net_pages_site_enabled", "PAGES_BRANCH_PUSH": "pages_branch_push_enabled", "NET_BLOGGER_OAUTH": "net_blogger_oauth_enabled", "NET_BLOGGER_DRAFT": "net_blogger_draft_enabled", "UPDATE_APPLY": "update_apply_enabled",
-           "NET_AI_ASSIST": "net_ai_assist_enabled", "NET_TELEGRAM": "net_telegram_enabled"}                                         # AI-2a 의도적 갱신: 새 스위치의 읽는 함수 한 줄
+           "NET_AI_ASSIST": "net_ai_assist_enabled", "NET_TELEGRAM": "net_telegram_enabled", "NET_NAVER_APIHUB": "net_naver_apihub_enabled"}                                         # AI-2a 의도적 갱신: 새 스위치의 읽는 함수 한 줄
 LOOK_ALIKES = (1, "yes", "True", [1], object(), 2, "1")
 
 # 설계서 3.3 의 진리표 — 코드(`require_net`)와 따로 적은 값이다. 용도 → (윗 스위치 `EXTERNAL_WRITE` 가 필요한가, 켜져 있어야 하는 새 상수들)
@@ -50,7 +50,9 @@ TRUTH = {
     "blogger_draft": (True, ("NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT")),
     "ai_assist": (False, ("NET_AI_ASSIST",)),                      # AI-2a 의도적 갱신: 새 용도 한 줄 — 윗 스위치(`EXTERNAL_WRITE`)는 요구하지 않고 새 스위치 하나만 요구한다(바깥 상태를 바꾸지 않는 접속)
     "telegram": (False, ("NET_TELEGRAM",)),                        # D-1174 의도적 갱신: 새 용도 한 줄 — 본인 봇·허용 목록에만 보내고 발행은 하지 않아 윗 스위치는 요구하지 않는다
+    "naver_apihub": (False, ("NET_NAVER_APIHUB",)),                # D-1179 의도적 갱신: 검색어 트렌드 조회·연결 시험 한 줄 — 윗 스위치는 요구하지 않는다
 }
+OPEN_SWITCHES = ("NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB")   # D-1179 로 켜진 채 출하하는 셋
 
 
 def src_files():
@@ -86,23 +88,24 @@ def expected(use, on):
 
 class SwitchConstantsTest(unittest.TestCase):
     def test_every_switch_is_false_in_source_and_only_literal_true_opens_it(self):
-        """NT-01 — 출하 값은 모두 False 이고(출하 표가 비어 있다), 참 비슷한 값 일곱 가지로는 읽는 함수도 관문도 열리지 않는다."""
-        self.assertEqual(pkgcommon.SHIPPED_OPEN_SWITCHES, (), "지금 켜진 채 내보내도 되는 스위치는 0 이다 — 켜려면 갈래마다 새 번호를 받는다")
+        """NT-01 — 출하 값은 D-1179 의 셋만 True 이고 나머지는 False 다(출하 표와 같다), 참 비슷한 값 일곱 가지로는 읽는 함수도 관문도 열리지 않는다."""
+        self.assertEqual(pkgcommon.SHIPPED_OPEN_SWITCHES, OPEN_SWITCHES)
         for name in ALL_SWITCHES:
             with self.subTest(name=name):
-                self.assertIs(getattr(capabilities, name), False)
-                self.assertIs(getattr(capabilities, READERS[name])(), False)
-        self.assertEqual(capabilities.open_switch_names(), ())
+                self.assertIs(getattr(capabilities, name), name in OPEN_SWITCHES)
+                self.assertIs(getattr(capabilities, READERS[name])(), name in OPEN_SWITCHES)
+        self.assertEqual(capabilities.open_switch_names(), OPEN_SWITCHES)
+        closed = {name: False for name in ALL_SWITCHES}
         for name in ALL_SWITCHES:
             for value in LOOK_ALIKES:
-                with self.subTest(name=name, value=repr(value)[:20]), set_switches(**{name: value}):
+                with self.subTest(name=name, value=repr(value)[:20]), set_switches(**{**closed, name: value}):
                     self.assertIs(getattr(capabilities, READERS[name])(), False)
                     self.assertEqual(capabilities.open_switch_names(), ())
-            with self.subTest(name=name, value="True"), set_switches(**{name: True}):
+            with self.subTest(name=name, value="True"), set_switches(**{**closed, name: True}):
                 self.assertIs(getattr(capabilities, READERS[name])(), True)
                 self.assertEqual(capabilities.open_switch_names(), (name,))
         for name in ALL_SWITCHES:
-            self.assertIs(getattr(capabilities, name), False, "시험의 임시 켜기는 끝나면 원래대로다")
+            self.assertIs(getattr(capabilities, name), name in OPEN_SWITCHES, "시험의 임시 켜기는 끝나면 원래대로다")
 
     def test_look_alike_values_never_open_a_use_even_when_everything_else_is_open(self):
         """NT-01(참 비슷한 값) — 나머지가 모두 열려 있어도 한 상수만 참 비슷한 값이면 그 상수에 기대는 용도는 열리지 않는다(`is True` 를 `if 값:` 으로 바꾼 변이를 잡는다)."""
@@ -156,7 +159,7 @@ class NoWayToTurnThemOnTest(unittest.TestCase):
                     outside.append((rel, getattr(node, "lineno", 0)))           # 이름을 글자로 쓰는 길(setattr·환경 변수 이름)도 없다
         for name, found in stores.items():
             with self.subTest(name=name):
-                self.assertEqual([(rel, value) for rel, _line, value in found], [("capabilities.py", "False")], f"{name}: 소스 상수에 값을 넣는 곳은 capabilities.py 의 `{name} = False` 하나뿐이다")
+                self.assertEqual([(rel, value) for rel, _line, value in found], [("capabilities.py", "True" if name in OPEN_SWITCHES else "False")], f"{name}: 소스 상수에 값을 넣는 곳은 capabilities.py 한 곳뿐이다")
         self.assertEqual(outside, [], "capabilities.py 밖에서는 스위치 이름을 쓰지 않는다 — 부르는 것은 읽는 함수와 관문 함수뿐이다")
 
     def test_capabilities_still_reads_nothing_from_outside(self):
@@ -167,7 +170,7 @@ class NoWayToTurnThemOnTest(unittest.TestCase):
             self.assertNotIn(word, body, f"capabilities.py 는 바깥에서 값을 읽지 않고 접속하지도 않는다: {word}")
         code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
         for name in ALL_SWITCHES:
-            self.assertIn(f"{name} = False", code, name)
+            self.assertIn(f"{name} = {'True' if name in OPEN_SWITCHES else 'False'}", code, name)
         imports = [ast.unparse(node) for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom))]
         self.assertEqual(imports, ["from __future__ import annotations", "from .errors import AppError"], "capabilities.py 가 가져오는 것은 오류 클래스 하나뿐이다")
 
@@ -203,10 +206,10 @@ class UseTableTest(unittest.TestCase):
                 for use in TRUTH:
                     self.assertEqual(verdict(use), expected(use, on), f"{use} 켜진 것={sorted(on)}")
                     ran += 1
-        self.assertEqual(ran, 256 * 8)                                  # 의도적 갱신: 조합 128→256(새 스위치 하나)·용도 7→8(새 용도 하나) — 개수 단언은 표가 늘어난 만큼만 늘렸다
+        self.assertEqual(ran, 512 * 9)                                  # 의도적 갱신: 조합 128→256(새 스위치 하나)·용도 7→8(새 용도 하나) — 개수 단언은 표가 늘어난 만큼만 늘렸다
 
     def test_the_two_old_switches_that_are_not_net_uses_never_open_a_net_use(self):
-        with set_switches(BLOGGER_OAUTH_INPUT=True, LOCAL_OCR=True):
+        with set_switches(**{name: name in ("BLOGGER_OAUTH_INPUT", "LOCAL_OCR") for name in ("EXTERNAL_WRITE",) + NEW_SWITCHES + ("BLOGGER_OAUTH_INPUT", "LOCAL_OCR")}):
             for use in TRUTH:
                 self.assertEqual(verdict(use), expected(use, set()), use)
 
@@ -223,10 +226,10 @@ class UseTableTest(unittest.TestCase):
         """NT-07 — 한 스위치만 켜면 그 스위치에 기대는(그리고 나머지 조건이 이미 충족된) 용도만 열리고, 한 스위치만 끄면 그것에 기대는 용도만 닫힌다."""
         names = ("EXTERNAL_WRITE",) + NEW_SWITCHES
         for name in names:
-            with self.subTest(only=name), set_switches(**{name: True}):
+            with self.subTest(only=name), set_switches(**{item: item == name for item in names}):
                 opened = sorted(use for use in TRUTH if verdict(use) is None)
                 self.assertEqual(opened, sorted(use for use in TRUTH if expected(use, {name}) is None))
-        with set_switches(EXTERNAL_WRITE=True):
+        with set_switches(**{item: item == "EXTERNAL_WRITE" for item in names}):
             self.assertEqual([use for use in TRUTH if verdict(use) is None], [], "`EXTERNAL_WRITE` 만 켜서는 아무것도 열리지 않는다 — 좁은 스위치가 함께 있어야 한다")
         everything = {name: True for name in names}
         for name in names:
@@ -236,9 +239,10 @@ class UseTableTest(unittest.TestCase):
                 self.assertEqual(closed, depends)
 
     def test_the_gate_never_opens_with_no_open_switch_in_the_default_build(self):
-        for use in TRUTH:
-            self.assertIsNotNone(verdict(use), use)
-        self.assertEqual({verdict(use) for use in TRUTH}, {"NETWORK_DISABLED", "EXTERNAL_WRITE_DISABLED"})
+        """D-1179 — 기본 빌드에서 열리는 용도는 켜진 셋(ai_assist·telegram·naver_apihub)뿐이다."""
+        opened = sorted(use for use in TRUTH if verdict(use) is None)
+        self.assertEqual(opened, ["ai_assist", "naver_apihub", "telegram"])
+        self.assertEqual({verdict(use) for use in TRUTH if verdict(use) is not None}, {"NETWORK_DISABLED", "EXTERNAL_WRITE_DISABLED"})
 
 
 class SwitchTablesTest(unittest.TestCase):
@@ -303,7 +307,7 @@ class SwitchTablesTest(unittest.TestCase):
         section = text.split("### 스위치 표", 1)[1].split("\n### ", 1)[0]
         for name in ALL_SWITCHES:
             row = next(line for line in section.splitlines() if line.startswith(f"| `{name}` |"))
-            self.assertIn("False", row, name)
+            self.assertIn("True" if name in OPEN_SWITCHES else "False", row, name)
         for use in TRUTH:
             self.assertIn(f"`{use}`", text.split("### 용도 표", 1)[1].split("\n### ", 1)[0], use)
 

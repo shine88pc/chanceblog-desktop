@@ -59,7 +59,7 @@ def ready_kind(info):
 
 
 def unused_keys(info):
-    """아직 앱이 쓰지 않는 키 용도인가(INPUTS-1) — 키를 받고(`takes_keys`) 옛 용도가 아니고 호출 코드가 없고(`implemented` 거짓) '발행·연결' 묶음이 아닌 용도(NAVER API HUB·검색광고·이미지 공급자·AI 보조).
+    """아직 앱이 쓰지 않는 키 용도인가(INPUTS-1) — 키를 받고(`takes_keys`) 옛 용도가 아니고 호출 코드가 없고(`implemented` 거짓) '발행·연결' 묶음이 아닌 용도(검색광고·이미지 공급자 등).
     키 값을 꺼내 쓰는 코드가 아직 없어서 지금 넣어도 쓰임이 없다. 발행 용도(Blogger)는 호출 코드가 스위치로 켜지는 쪽이라 늘 제자리에 둔다. 카드 정의는 그대로이고 **키를 넣는 곳**만 접힌 구역으로 모인다."""
     return bool(info.takes_keys and not info.legacy and not info.implemented and group_of(info.key) != "publish")
 

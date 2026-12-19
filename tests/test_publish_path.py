@@ -2,6 +2,7 @@
 import json
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -41,8 +42,9 @@ class PlanTest(unittest.TestCase):
                 publish_path.plan_publish(*args)
 
     def test_switches_stay_off(self):
+        opened = {"NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB"}   # D-1179 연결 시험 셋만 켜져 있다
         for name in capabilities.SWITCH_NAMES:
-            self.assertIs(getattr(capabilities, name), False, name)
+            self.assertIs(getattr(capabilities, name), name in opened, name)
 
 
 class ExecuteTest(unittest.TestCase):
@@ -115,7 +117,7 @@ class TelegramLinkTest(unittest.TestCase):
         self.assertTrue(actions[0].command_id)
 
     def test_request_approval_refused_while_telegram_switch_off(self):
-        with self.assertRaises(AppError):
+        with mock.patch.object(capabilities, "NET_TELEGRAM", False), self.assertRaises(AppError):
             publish_path.request_publish_approval(None, "abc123", "blogger_ko")
 
 

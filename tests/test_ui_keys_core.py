@@ -265,14 +265,14 @@ class TablesTest(unittest.TestCase):
                          "글자로 보이는 키 칸은 비밀이 아닌 아이디 넷뿐이다 — 늘리려면 키 등록 창의 '비밀 모양 거르기'(INPUTS-1 fix1 F4)부터 확인해요")
 
     def test_the_terms_pending_purposes_are_the_service_ones_that_never_call_before_the_terms_are_known(self):
-        pending = {key for key, spec in cn.PURPOSES.items() if any(item.fail_closed for item in spec.providers) and key != "ai_assist"}      # 의도적 갱신(AI-2a, D-1111): AI 보조(Gemini)도 Fail-Closed 지만(켜기 번호 전 필수: AI 보조를 이 표에 넣거나 같은 효력의 확인 시험으로 닫는다 — D-1112 ③) 그것은 '사용량·인증을 확인할 수 없으면 멈춘다' 일 뿐 '약관 확인 전 호출 금지' 가 아니다 — 약관 확인 전 용도 표에 넣으면 연결 시험 단추가 막힌다
+        pending = {key for key, spec in cn.PURPOSES.items() if any(item.fail_closed for item in spec.providers) and key not in ("ai_assist", "naver_apihub")}  # D-1179      # 의도적 갱신(AI-2a, D-1111): AI 보조(Gemini)도 Fail-Closed 지만(켜기 번호 전 필수: AI 보조를 이 표에 넣거나 같은 효력의 확인 시험으로 닫는다 — D-1112 ③) 그것은 '사용량·인증을 확인할 수 없으면 멈춘다' 일 뿐 '약관 확인 전 호출 금지' 가 아니다 — 약관 확인 전 용도 표에 넣으면 연결 시험 단추가 막힌다
         self.assertEqual(set(services.TERMS_PENDING), pending)
-        self.assertEqual(services.TERMS_PENDING, ("naver_apihub",))
+        self.assertEqual(services.TERMS_PENDING, ())  # D-1179: 약관 범위 안 조회·시험만 열었다
 
     def test_the_sample_marks_what_can_be_tested_and_why_not(self):
         by_key = {info.key: info for info in services.sample_connections()}
         self.assertEqual({key: (info.can_test, info.test_blocked) for key, info in by_key.items()},
-                         {"naver_apihub": (False, "terms"), "naver_searchad": (False, ""), "image_provider": (True, ""), "ai_assist": (False, ""), "blogger": (False, ""), "telegram": (False, ""), "github_repo": (False, "")})
+                         {"naver_apihub": (True, ""), "naver_searchad": (False, ""), "image_provider": (True, ""), "ai_assist": (True, ""), "blogger": (False, ""), "telegram": (True, ""), "github_repo": (False, "")})  # D-1179
         self.assertEqual(by_key["github_repo"].providers, ())
         for info in by_key.values():
             for entry in info.entries:
@@ -422,7 +422,7 @@ class CardTest(unittest.TestCase):
         prep = {action["key"]: action for action in self.cards(env)["naver_searchad"]["rows"][0]["actions"]}["test"]
         self.assertEqual((prep["enabled"], prep["reason"]), (False, "아직 시험할 수 없어요(준비 중). 이 서비스는 아직 실제 연결 기능이 없어요."))
         terms = {action["key"]: action for action in self.cards(env)["naver_apihub"]["rows"][0]["actions"]}["test"]
-        self.assertEqual((terms["enabled"], terms["reason"]), (False, "이용 약관을 확인하기 전이라 연결 시험을 하지 않아요."))
+        self.assertEqual((terms["enabled"], terms["reason"]), (True, ""))  # D-1179: 약관 범위 안 조회·시험 열림
         ready = {action["key"]: action for action in self.cards(env)["image_provider"]["rows"][0]["actions"]}["test"]
         self.assertEqual((ready["enabled"], ready["reason"]), (True, ""))
 
@@ -598,8 +598,8 @@ class FlowTest(unittest.TestCase):
         env = Env()
         ref = env.info("naver_searchad").entries[0].ref
         self.assertEqual(env.controller.start_test("naver_searchad", ref)[0], "unavailable")
-        self.assertEqual(env.controller.start_test("naver_apihub", env.info("naver_apihub").entries[0].ref)[0], "unavailable")
-        self.assertEqual(env.provider.writes, [])
+        self.assertNotEqual(env.controller.start_test("naver_apihub", env.info("naver_apihub").entries[0].ref)[0], "unavailable")  # D-1179: 네이버는 시험이 시작된다
+        self.assertEqual(env.provider.writes, ["test"])
         outcome = env.provider.test_key("naver_searchad", ref, lambda *_: None, lambda: False)
         self.assertEqual((outcome.kind, outcome.result), ("tested", "not_ready"))
 

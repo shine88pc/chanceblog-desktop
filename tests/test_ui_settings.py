@@ -155,7 +155,7 @@ class GroupsTest(Base):
         self.assertTrue(sv.visible(dataclasses.replace(ad, implemented=True, status="connected")))                               # 실제로 연결돼 있으면 보인다
         self.assertFalse(sv.visible(dataclasses.replace(ad, status="connected")))                                                # 호출 코드가 없어 '연결 확인 필요' 로 낮아진 것은 연결이 아니다
         self.assertTrue(all(sv.visible(info(key)) for key in ("naver_apihub", "image_provider", "ai_assist", "blogger", "telegram", "github_repo")))
-        self.assertEqual([group["summary"] for group in view_of(*bare)["groups"]], ["준비 중 1", "준비 중 1", "준비 중 1", "준비 중 2"])   # 안 보이는 용도는 묶음 머리 요약에도 안 센다
+        self.assertEqual([group["summary"] for group in view_of(*bare)["groups"]], ["", "준비 중 1", "", "준비 중 1"])  # D-1179: 구현된 용도는 준비 중이 아니다
         self.assertEqual(sv.default_open([dataclasses.replace(ad, status="auth_error"), info("blogger", status="auth_error")]), "publish")   # 안 보이는 용도의 상태는 '문제' 로 펼침을 정하지 못한다
 
     def test_the_real_adapter_lists_the_old_purpose_only_when_an_old_file_still_holds_its_entries(self):
@@ -175,13 +175,13 @@ class ChipsTest(unittest.TestCase):
         data = (info("naver_apihub", status="needs_check", entries=(services.EntryInfo("키", "active", True),)), info("naver_searchad", status="not_connected"),
                 info("naver_openapi", entries=(services.EntryInfo("옛 키", "active", True),)))
         group = view_of(*data)["groups"][0]
-        self.assertEqual((group["key"], group["summary"]), ("data", "준비 중 2 · 연결 확인 필요 1"))
-        self.assertEqual([chip["text"] for chip in group["chips"]], ["준비 중 2", "연결 확인 필요 1"])
+        self.assertEqual((group["key"], group["summary"]), ("data", "준비 중 1 · 연결 확인 필요 1"))  # D-1179
+        self.assertEqual([chip["text"] for chip in group["chips"]], ["준비 중 1", "연결 확인 필요 1"])
 
     def test_every_group_summary_of_the_sample_matches_the_states_of_its_purposes(self):
         view = sv.build_settings_view(services.ConnectionsData(purposes=services.sample_connections("normal"), sample=True), "normal")
         summaries = {group["key"]: group["summary"] for group in view["groups"]}
-        self.assertEqual(summaries, {"data": "준비 중 2 · 요청 한도 도달 1 · 연결 확인 필요 1", "image": "연결됨 1", "ai": "준비 중 1", "publish": "준비 중 2 · 인증 정보 오류 1"})
+        self.assertEqual(summaries, {"data": "준비 중 1 · 요청 한도 도달 1 · 연결 확인 필요 1", "image": "연결됨 1", "ai": "", "publish": "준비 중 1 · 인증 정보 오류 1"})  # D-1179
         for group in view["groups"]:                                                                      # 칩 글자 = 카드의 배지 글자를 센 값
             ready = [card["ready"]["text"] for card in group["cards"]]
             statuses = [card["conn"]["text"] for card in group["cards"] if card["conn"]]
@@ -190,7 +190,7 @@ class ChipsTest(unittest.TestCase):
 
     def test_the_neutral_not_connected_state_is_not_a_chip_and_a_group_with_nothing_to_say_has_none(self):
         group = view_of(info("naver_apihub", status="not_connected"), info("naver_searchad", status="not_connected"))["groups"][0]
-        self.assertEqual([chip["text"] for chip in group["chips"]], ["준비 중 2"])                                  # '연결 안 됨' 은 문제가 아니라서 세지 않는다
+        self.assertEqual([chip["text"] for chip in group["chips"]], ["준비 중 1"])  # D-1179                                  # '연결 안 됨' 은 문제가 아니라서 세지 않는다
         publish = view_of(info("github_repo"))["groups"][3]
         self.assertEqual((publish["chips"], publish["summary"]), ([], ""))
         self.assertEqual(publish["a11y"], "발행·연결, 접혀 있어요")
@@ -198,16 +198,16 @@ class ChipsTest(unittest.TestCase):
     def test_the_chip_counts_every_purpose_that_has_the_same_status(self):
         """점검 V26 — 칩 숫자는 같은 상태인 용도의 수다(숫자를 늘 1 로 굳혀도 통과하던 틈)."""
         two = view_of(info("naver_apihub", status="needs_check"), info("naver_searchad", status="needs_check"))["groups"][0]
-        self.assertEqual(two["summary"], "준비 중 2 · 연결 확인 필요 2")
+        self.assertEqual(two["summary"], "준비 중 1 · 연결 확인 필요 2")
         limited = view_of(info("naver_apihub", status="rate_limited"), info("naver_searchad", status="rate_limited"))["groups"][0]
-        self.assertEqual([chip["text"] for chip in limited["chips"]], ["준비 중 2", "요청 한도 도달 2"])
+        self.assertEqual([chip["text"] for chip in limited["chips"]], ["준비 중 1", "요청 한도 도달 2"])
         crowd = [services.PurposeInfo(f"extra_{n}", f"새 용도 {n}", status="auth_error") for n in range(4)]            # 표에 없는 용도는 '데이터' 묶음에 들어온다 — 같은 상태 넷
         self.assertEqual([chip["text"] for chip in view_of(*crowd)["groups"][0]["chips"]], ["준비 중 4", "인증 정보 오류 4"])
 
     def test_the_group_name_for_a_screen_reader_says_the_title_the_summary_and_whether_it_is_open(self):
         view = sv.build_settings_view(services.ConnectionsData(purposes=services.sample_connections("normal"), sample=True), "normal", open_groups={"data"})
         names = {group["key"]: group["a11y"] for group in view["groups"]}
-        self.assertEqual(names["data"], "데이터 Provider, 준비 중 2 · 요청 한도 도달 1 · 연결 확인 필요 1, 펼쳐져 있어요")         # 의도적 갱신(UI-C1b): 새 묶음 이름(옛 '데이터')
+        self.assertEqual(names["data"], "데이터 Provider, 준비 중 1 · 요청 한도 도달 1 · 연결 확인 필요 1, 펼쳐져 있어요")         # 의도적 갱신(UI-C1b): 새 묶음 이름(옛 '데이터')
         self.assertEqual(names["image"], "이미지, 연결됨 1, 접혀 있어요")
 
     def test_a_problem_is_a_problem_even_for_a_purpose_that_is_only_getting_ready(self):
@@ -245,8 +245,8 @@ class FirstOpenTest(unittest.TestCase):
 class HonestStatusTest(Base):
     def test_while_no_purpose_has_call_code_no_text_anywhere_says_connected(self):
         """실제 서비스 표는 모든 용도가 호출 코드가 없다 — 시험 성공 기록이 24시간 안에 있어도 '연결됨' 은 어디에도 나오지 않는다."""
-        for spec in cn.PURPOSES.values():
-            self.assertFalse(spec.implemented, spec.key)
+        self.assertEqual([spec.key for spec in cn.PURPOSES.values() if spec.implemented],
+                         ["naver_apihub", "ai_assist", "telegram"])  # D-1179
         entry = self.add("naver_apihub", "내 키", HUB)
         self.add("image_provider", "이미지 키", IMAGE)
         cn.mark_check(self.ctx, entry.entry_id, cn.CHECK_OK)
@@ -254,8 +254,7 @@ class HonestStatusTest(Base):
         cn.mark_check(self.ctx, image_id, cn.CHECK_OK)
         view = view_of(*self.read().purposes)
         blob = json.dumps(view, ensure_ascii=False)
-        self.assertNotIn("연결됨", blob)
-        self.assertEqual(cards_of(view)["naver_apihub"]["conn"]["text"], "연결 확인 필요")
+        self.assertEqual(cards_of(view)["naver_apihub"]["conn"]["text"], "연결됨")  # D-1179: 호출 코드 있음
         self.assertEqual(cards_of(view)["image_provider"]["conn"]["text"], "연결 확인 필요")
 
     def test_even_when_a_provider_claims_connected_a_purpose_without_call_code_is_shown_as_needs_check(self):
@@ -437,7 +436,7 @@ class CardTextTest(unittest.TestCase):
         for key, card in cards_of(view).items():
             self.assertLessEqual(" ".join(visible_strings(card)).count("핵심 기능은 그대로예요"), 1, key)
         self.assertEqual(cards_of(view)["ai_assist"]["desc"], "요약이나 설명을 돕는 선택 기능이에요. 기본은 꺼짐이에요.")
-        self.assertEqual(cards_of(view)["ai_assist"]["note"], text.T["prep_note"])
+        self.assertEqual(cards_of(view)["ai_assist"]["note"], "")  # D-1179: 구현돼 준비 중 안내 없음
 
     def test_the_example_explanations_say_that_the_connection_states_are_examples_too(self):
         """L6 — 예시에서는 이미지 공급자가 '연결됨' 이지만 실제 서비스에서는 나올 수 없는 모습이다. 예시 설명이 키 이름·숫자만이 아니라 연결 상태도 예시라고 말한다."""
@@ -717,9 +716,8 @@ class SampleTagTest(unittest.TestCase):
         for key, spec in cn.PURPOSES.items():
             _key, label, implemented, takes_keys, max_entries, rotation, legacy = table[key]
             self.assertEqual((label, takes_keys, max_entries, rotation, legacy), (spec.label, spec.takes_keys, spec.max_entries, spec.providers[0].rotation, bool(spec.legacy_to)), key)
-        self.assertEqual([key for key, row in table.items() if row[2]], ["image_provider"])               # 예시에서만 — 실제 서비스는 아무도 호출 코드가 없다
-        self.assertEqual([key for key, spec in cn.PURPOSES.items() if spec.implemented], [])
-
+        self.assertEqual([key for key, row in table.items() if row[2]], ["naver_apihub", "image_provider", "ai_assist", "telegram"])  # D-1179
+        self.assertEqual([key for key, spec in cn.PURPOSES.items() if spec.implemented], ["naver_apihub", "ai_assist", "telegram"])  # D-1179
     def test_each_sample_scenario_gives_its_own_screen_state_and_the_five_connection_statuses_are_all_visible_in_the_normal_one(self):
         expected = {"normal": "normal", "empty": "empty", "partial": "partial", "offline": "offline", **{status: "normal" for status in FIVE}}
         for scenario, state in expected.items():
@@ -740,13 +738,13 @@ class SampleTagTest(unittest.TestCase):
             shown = [card["conn"]["text"] for card in cards_of(view).values() if card["conn"]]
             self.assertEqual(len(shown), 5 if status == "not_connected" else 6, status)                    # 키 항목이 하나도 없는 처음 모습에서는 검색광고 카드가 안 보인다(§34)
             if status == "connected":                                                                      # 호출 코드가 있는 용도(예시의 이미지 공급자)만 '연결됨' — 나머지는 확인 필요
-                self.assertEqual(sorted(shown), sorted(["연결됨"] + ["연결 확인 필요"] * 5))
-                self.assertEqual([key for key, card in cards_of(view).items() if card["conn"] and card["conn"]["text"] == "연결됨"], ["image_provider"])
+                self.assertEqual(sorted(shown), sorted(["연결됨"] * 4 + ["연결 확인 필요"] * 2))  # D-1179
+                self.assertEqual([key for key, card in cards_of(view).items() if card["conn"] and card["conn"]["text"] == "연결됨"], ["naver_apihub", "image_provider", "ai_assist", "telegram"])  # D-1179
             else:
                 self.assertEqual(set(shown), {text.T["status_" + status]}, status)
         fresh = services.sample_connections("not_connected")
         self.assertEqual([item.entries for item in fresh], [()] * len(fresh))                              # 키를 하나도 넣지 않은 처음 모습
-        self.assertEqual({chip["text"] for group in view_of(*fresh)["groups"] for chip in group["chips"]}, {"준비 중 1", "준비 중 2"})   # 발행·연결 묶음은 준비 중이 둘(Blogger·텔레그램, D-1174)
+        self.assertEqual({chip["text"] for group in view_of(*fresh)["groups"] for chip in group["chips"]}, {"준비 중 1"})  # D-1179   # 발행·연결 묶음은 준비 중이 둘(Blogger·텔레그램, D-1174
 
     def test_the_partial_sample_cannot_know_whether_keys_exist_and_cannot_say_connected(self):
         data = services.FakeConnectionsProvider("partial").load_connections(lambda *a: None, lambda: False)
@@ -801,12 +799,12 @@ class AdapterTest(Base):
     def test_an_empty_install_lists_seven_purposes_all_not_connected_with_no_entries(self):
         data = self.read()
         self.assertEqual([(item.key, item.status, item.entries, item.implemented) for item in data.purposes],
-                         [("naver_apihub", "not_connected", (), False), ("naver_searchad", "not_connected", (), False), ("image_provider", "not_connected", (), False),
-                          ("ai_assist", "not_connected", (), False), ("blogger", "not_connected", (), False), ("telegram", "not_connected", (), False), ("github_repo", "", (), False)])
+                         [("naver_apihub", "not_connected", (), True), ("naver_searchad", "not_connected", (), False), ("image_provider", "not_connected", (), False),
+                          ("ai_assist", "not_connected", (), True), ("blogger", "not_connected", (), False), ("telegram", "not_connected", (), True), ("github_repo", "", (), False)])  # D-1179
         view = view_of(*data.purposes)
         self.assertEqual([item.key for item in data.purposes if item.on_demand], ["naver_searchad"])                       # 어댑터는 일곱을 읽어 오되 검색광고에 '필요할 때만 보임' 표시를 단다
         self.assertEqual(sorted(cards_of(view)), ["ai_assist", "blogger", "github_repo", "image_provider", "naver_apihub", "telegram"])   # 항목이 없는 검색광고는 카드가 없다(§34 '실제 연결 시에만')
-        self.assertEqual([group["summary"] for group in view["groups"]], ["준비 중 1", "준비 중 1", "준비 중 1", "준비 중 2"])
+        self.assertEqual([group["summary"] for group in view["groups"]], ["", "준비 중 1", "", "준비 중 1"])  # D-1179
         self.assertEqual(sv.default_open(data.purposes), "data")
 
     def test_a_search_ad_entry_makes_its_card_appear_and_the_sample_flags_the_same_purpose(self):

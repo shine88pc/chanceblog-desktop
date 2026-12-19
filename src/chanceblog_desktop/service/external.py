@@ -26,7 +26,9 @@ KIND_BLOGGER = "blogger"                      # Blogger API 어댑터(공장은 
 KIND_NAVER_PUBLISH = "naver_publish"          # 네이버 자동 로그인·게시 어댑터(만들지 않는다 — 네이버는 사람이 직접 글쓰기 페이지에서 올린다)
 KIND_UPDATE = "update"                        # 업데이트 확인·내려받기의 접속 클라이언트 공장(`service/update_flow.py` 가 쓴다 — `NET_UPDATE_CHECK` 스위치가 켜졌을 때만 꽂힌다, UPDATE 갈래)
 KIND_TELEGRAM = "telegram"                    # 텔레그램 봇 접속 클라이언트 공장(`service/telegram.py` 가 쓴다 — 텔레그램 스위치가 켜졌을 때만 꽂힌다, 결정 D-1174)
-KINDS = (KIND_PAGES_GIT, KIND_BLOGGER, KIND_NAVER_PUBLISH, KIND_UPDATE, KIND_TELEGRAM)
+KIND_AI_ASSIST = "ai_assist"                  # Gemini 접속 클라이언트 공장(연결 시험이 쓴다 — AI 보조 스위치가 켜졌을 때만 꽂힌다, 결정 D-1179)
+KIND_NAVER_APIHUB = "naver_apihub"            # 네이버 API HUB 접속 클라이언트 공장(연결 시험·트렌드 조회가 쓴다 — 스위치가 켜졌을 때만 꽂힌다, 결정 D-1179)
+KINDS = (KIND_PAGES_GIT, KIND_BLOGGER, KIND_NAVER_PUBLISH, KIND_UPDATE, KIND_TELEGRAM, KIND_AI_ASSIST, KIND_NAVER_APIHUB)
 _ADAPTERS = {}
 
 
@@ -90,6 +92,22 @@ def telegram_adapter(**parts):
     factory = _ADAPTERS.get(KIND_TELEGRAM)
     if factory is None:
         raise AppError("NETWORK_DISABLED", {"작업": "텔레그램 연결"})
+    return factory(**parts)
+
+
+def ai_assist_adapter(**parts):
+    """꽂힌 `ai_assist` 어댑터 공장으로 접속 클라이언트를 만든다. **꽂힌 것이 없으면 `NETWORK_DISABLED`**."""
+    factory = _ADAPTERS.get(KIND_AI_ASSIST)
+    if factory is None:
+        raise AppError("NETWORK_DISABLED", {"작업": "AI 보조 연결"})
+    return factory(**parts)
+
+
+def naver_apihub_adapter(**parts):
+    """꽂힌 `naver_apihub` 어댑터 공장으로 접속 클라이언트를 만든다. **꽂힌 것이 없으면 `NETWORK_DISABLED`**."""
+    factory = _ADAPTERS.get(KIND_NAVER_APIHUB)
+    if factory is None:
+        raise AppError("NETWORK_DISABLED", {"작업": "네이버 API HUB 연결"})
     return factory(**parts)
 
 

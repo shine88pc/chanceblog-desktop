@@ -1347,7 +1347,7 @@ class TestEntryTest(Base):
         result = c.test_entry(self.ctx, "1", None, registry=self.registry)                    # 시험 함수가 없으면 구현된 용도여도 준비 중
         self.assertEqual((result.ran, result.reason), (False, "not_ready"))
         for purpose, spec in c.PURPOSES.items():
-            self.assertIs(spec.implemented, False, purpose)
+            self.assertIs(spec.implemented, purpose in ("naver_apihub", "ai_assist", "telegram"), purpose)   # D-1179 셋만 호출 코드가 있다
 
     def test_a_success_is_recorded_and_makes_the_entry_connected_for_a_day(self):
         result = self.run_test(self.make_tester("ok"))

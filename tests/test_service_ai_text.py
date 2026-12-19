@@ -53,11 +53,11 @@ POLICY_HASHES = {
 }
 PURPOSES_HEAD_HASH = "d922052f08a6d458180169e7a9e2c616533f8b12e86070807c84c4e6818160cf"
 BLOCK_HASHES = {
-    "naver_apihub": "1865dd2711260791475edd4bd80c2649c73091ca7c9c8a3d66749b9253154fb0",
+    "naver_apihub": "ba4fbf6b594919d6e43a6938376d5cf077b8afcdac3b04ba289eb58b8fb3136e",   # 의도적 갱신(D-1179): 준비 상태가 연결 시험 가능으로 바뀐다
     "naver_searchad": "84713f23c479c8888d504ec6040a56b2f1ffd8578804b52e479a18811b284845",
     "image_provider": "4842fa9c77a6fb94129508089b8a32ef855b9346a7f8004360f329ba4846b95f",
     "blogger": "ecebfe072433a2d4ea33e4284303abd449caac4f4b2343a06536ddff84018e84",   # 의도적 갱신(D-1176): 꺼짐 안내가 앱 설정 토글을 가리킨다
-    "telegram": "4dc8a3c845e252db2926fa0deec0819688419b26ffbde58fadd4e25213cc0401",   # 의도적 갱신(D-1174): 새 용도 블록
+    "telegram": "cad290e6ce246831dc90f906c9fee0a74d474fd5ad434c6a92d9f8e0b4de2c22",   # 의도적 갱신(D-1179): 준비 상태가 연결 시험 가능으로 바뀐다
     "github_repo": "ae72130893382b2ffe118b5d821d2b036de22c0540733fc31eb94e199f9fe1f6",
 }
 LEDGER_BASE = dict(day_attempts=12, day_successes=10, month_attempts=340, month_successes=300, day_limit=100, month_limit=27000, console_limit=30000, last_success="2026-11-02T01:30:12Z",
@@ -402,7 +402,7 @@ class NoPartOfThePostTest(unittest.TestCase):
         ("src/chanceblog_desktop/net/endpoints.py", "# AI 보조(`ai_assist`, AI-2a", "Gemini 에 요청 내용(주제·키워드·적어 둔 사실 등, 글 문장은 넣지 않는다)을 보내 보완 글을 받는"),
         ("src/chanceblog_desktop/net/endpoints.py", "# AI 보조(AI-2a, D-1110)", "Gemini 에 요청 내용(글 문장은 넣지 않는다)을 보내 보완 글을 받는다"),
         ("src/chanceblog_desktop/capabilities.py", "AI 보조 접속 스위치 하나(`NET_AI_ASSIST`", "요청 내용(주제·키워드·소제목 이름·적어 둔 사실·시기 신호·세부 요청 글 — 글 문장은 넣지 않는다)을 Gemini 에 보내 보완 글을 받는"),
-        ("src/chanceblog_desktop/capabilities.py", "NET_AI_ASSIST = False", "요청 내용을 Gemini 에 보내 보완 글 받기 — 글 문장은 보내지 않는다"),
+        ("src/chanceblog_desktop/capabilities.py", "NET_AI_ASSIST = True", "요청 내용을 Gemini 에 보내 보완 글 받기 — 글 문장은 보내지 않는다"),
     )
     D1110_PROMISE = "이 길로 밖에 나가는 것은 사용자가 쓴 내용이다 — 주제·키워드·소제목 이름·적어 둔 사실·앱이 만든 시기 신호·세부 요청 글(글 문장은 넣지 않는다 — 072 승인 범위)"       # D-1110 ④ — 화면 글은 tests/test_ui_opencard.py 가 이미 같은 약속을 못박는다
     AI_WORDS = re.compile(r"ai_assist|NET_AI_ASSIST|AI 보조|Gemini|(?<![A-Za-z])AI(?![A-Za-z])|제미나이|구글|요청서")                      # AI 를 말하는 줄(접속 틀 이름·'AI' 한 낱말·제미나이·구글·요청서) — 요청서 문서는 모든 줄을 본다

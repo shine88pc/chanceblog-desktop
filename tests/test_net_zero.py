@@ -31,6 +31,8 @@ from chanceblog_desktop.service.context import make_context  # noqa: E402
 ROOT = HERE.parent
 NEW = ("NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT")
 EVERYTHING = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT") + NEW
+SHIPPED_SWITCHES = ("NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB")   # D-1179 로 켜진 채 나가는 셋
+SHIPPED_KINDS = ("ai_assist", "naver_apihub", "telegram")
 
 
 def unregister_all():
@@ -76,15 +78,15 @@ class EverySwitchAloneTest(unittest.TestCase):
         return dataclasses.replace(ctx, keystore=keystore) if keystore is not None else ctx
 
     def test_default_build_every_subcommand_and_adapter_makes_zero_calls(self):
-        """NT-50 — 기본 빌드(스위치 모두 꺼짐): 새 부명령이 생겨도 자동으로 훑고, 어댑터는 하나도 꽂히지 않는다."""
+        """NT-50 — 기본 빌드(D-1179 셋만 켜짐): 새 부명령이 생겨도 자동으로 훑고, 어댑터는 그 셋만 꽂힌다."""
         leaves = zero.leaf_commands(cli.build_parser())
         self.assertGreaterEqual(len(leaves), 50)
-        self.assertEqual(capabilities.open_switch_names(), ())
+        self.assertEqual(capabilities.open_switch_names(), SHIPPED_SWITCHES)
         with tempfile.TemporaryDirectory() as tmp, og.Tripwire() as wire:
             ran, problems = sweep_commands(self, self.fresh_ctx(tmp))
         self.assertEqual((wire.calls, problems), ([], []))
         self.assertGreaterEqual(ran, 50)
-        self.assertEqual(external.registered_kinds(), ())
+        self.assertEqual(external.registered_kinds(), SHIPPED_KINDS)
 
     def test_each_switch_alone_without_user_action_makes_zero_calls(self):
         """NT-51 — 스위치를 하나씩만 켠 채(그리고 모두 켠 채) 모든 부명령(확인 없이)이 바깥 호출 0 이고, 켜진 스위치의 어댑터 종류만 꽂힌다."""
@@ -95,7 +97,8 @@ class EverySwitchAloneTest(unittest.TestCase):
                     kinds = external.registered_kinds()
                 self.assertEqual((wire.calls, problems), ([], []), f"스위치 {names} 를 켠 채 바깥 호출이 있었다")
                 self.assertGreaterEqual(ran, 50)
-                self.assertEqual(kinds, ("blogger", "pages_git", "update") if names == EVERYTHING else {"NET_BLOGGER_OAUTH": ("blogger",), "NET_UPDATE_CHECK": ("update",)}.get(names[0], ()), names)
+                extra = ("blogger", "pages_git", "update") if names == EVERYTHING else {"NET_BLOGGER_OAUTH": ("blogger",), "NET_UPDATE_CHECK": ("update",)}.get(names[0], ())
+                self.assertEqual(kinds, tuple(sorted(SHIPPED_KINDS + extra)), names)
                 unregister_all()
 
     def test_each_switch_with_credentials_but_without_confirmation_makes_zero_calls(self):
@@ -136,21 +139,21 @@ class EverySwitchAloneTest(unittest.TestCase):
         self.assertEqual(wire.calls, [])
 
     def test_doctor_without_online_makes_zero_calls_and_lists_open_switches(self):
-        """NT-54 — `doctor`(`--online` 없이)는 접속하지 않고 열려 있는 스위치 이름을 알린다(기본은 '없음')."""
+        """NT-54 — `doctor`(`--online` 없이)는 접속하지 않고 열려 있는 스위치 이름을 알린다(기본은 D-1179 셋)."""
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(usage, "SESSION", usage.Usage()):         # 같은 프로세스의 다른 시험이 남긴 전역 세션 기록과 무관하게(CI 는 시험 전부를 한 프로세스로 돈다)
             ctx = self.fresh_ctx(tmp)
             with og.Tripwire() as wire:
                 results = doctor.run_doctor(ctx)
             line = next(item for item in results if item.name == "인터넷 접속")
-            self.assertEqual((line.status, line.code), ("ok", ""))
-            self.assertIn("열려 있는 스위치가 없어요", line.message)
+            self.assertEqual((line.status, line.code), ("warn", ""))
+            self.assertIn("NET_AI_ASSIST, NET_TELEGRAM, NET_NAVER_APIHUB", line.message)
             self.assertIn("0건", line.message)
             self.assertNotIn("\n", line.message)
             with switches("NET_UPDATE_CHECK", "PAGES_BRANCH_PUSH"), og.Tripwire() as wire2:
                 results = doctor.run_doctor(ctx)
             line = next(item for item in results if item.name == "인터넷 접속")
             self.assertEqual(line.status, "warn")
-            self.assertIn("NET_UPDATE_CHECK, PAGES_BRANCH_PUSH", line.message)
+            self.assertIn("NET_UPDATE_CHECK, PAGES_BRANCH_PUSH, NET_AI_ASSIST, NET_TELEGRAM, NET_NAVER_APIHUB", line.message)
             self.assertEqual((wire.calls, wire2.calls), ([], []))
             out, err = io.StringIO(), io.StringIO()
             with og.Tripwire() as wire3:
@@ -181,22 +184,23 @@ class RegistrationFollowsSwitchesTest(unittest.TestCase):
         for bits in itertools.product((False, True), repeat=4):
             unregister_all()
             opened = {name for name, bit in zip(names, bits) if bit}
-            expected = tuple(sorted(kind for kind, wanted in (("pages_git", {"EXTERNAL_WRITE", "PAGES_BRANCH_PUSH"} <= opened), ("blogger", "NET_BLOGGER_OAUTH" in opened), ("update", "NET_UPDATE_CHECK" in opened)) if wanted))
+            expected = tuple(sorted(SHIPPED_KINDS + tuple(kind for kind, wanted in (("pages_git", {"EXTERNAL_WRITE", "PAGES_BRANCH_PUSH"} <= opened), ("blogger", "NET_BLOGGER_OAUTH" in opened), ("update", "NET_UPDATE_CHECK" in opened)) if wanted)))
             with self.subTest(open=sorted(opened)), switches(*opened):
                 self.assertEqual(wiring.register_enabled(), expected)
                 self.assertEqual(external.registered_kinds(), expected)
                 self.assertNotIn("naver_publish", external.registered_kinds())
         unregister_all()
-        self.assertEqual(external.registered_kinds(), (), "스위치를 모두 끄면 등록도 없다(기본 빌드)")
-        self.assertEqual(wiring.register_enabled(), ())
+        self.assertEqual(external.registered_kinds(), (), "등록을 모두 빼면 없다")
+        self.assertEqual(wiring.register_enabled(), SHIPPED_KINDS, "기본 빌드는 D-1179 셋만 다시 꽂힌다")
 
     def test_the_wiring_never_overwrites_an_adapter_a_test_plugged_and_never_removes_anything(self):
         marker = object()
         with external.registered(external.KIND_PAGES_GIT, lambda **parts: marker), switches("EXTERNAL_WRITE", "PAGES_BRANCH_PUSH"):
-            self.assertEqual(wiring.register_enabled(), ("pages_git",))
+            self.assertEqual(wiring.register_enabled(), tuple(sorted(SHIPPED_KINDS + ("pages_git",))))
             self.assertIs(external.pages_backend(), marker)
+        unregister_all()
         with external.registered(external.KIND_BLOGGER, lambda **parts: marker):
-            self.assertEqual(wiring.register_enabled(), ("blogger",), "스위치가 꺼져 있어도 이미 꽂힌 것을 빼지 않는다")
+            self.assertEqual(wiring.register_enabled(), tuple(sorted(SHIPPED_KINDS + ("blogger",))), "스위치가 꺼져 있어도 이미 꽂힌 것을 빼지 않는다")
 
     def test_the_placeholder_adapters_open_nothing(self):
         """PUBPR — 가지 올리기 어댑터(`pages_git`)는 이제 진짜이지만 만들기·올리기 함수는 입력이 올바르지 않으면 하위 프로세스를 띄우기 전에 거절한다(자리표시자 `LocalOnlyBackend` 의 '무엇이든 거절' 은 꽂히지 않은 빌드가 계속 한다)."""

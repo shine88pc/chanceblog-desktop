@@ -3,7 +3,7 @@
 봇 토큰은 Bot API 규칙상 주소 길(`/bot<토큰>/<메서드>`)에 들어간다. 그래서:
   · 토큰은 이 객체의 `repr` 에 없고, 오류 문구·세부에도 넣지 않는다(상태 코드만 적는다).
   · 접속 기록에는 표의 길 이름(`/bot<토큰>/getUpdates` 같은 자리표시)만 남는다 — 실제 길은 기록되지 않는다.
-  · 메서드는 셋뿐이다: `getUpdates`(긴 폴링)·`sendMessage`(알림·확인 단추)·`answerCallbackQuery`(단추 응답).
+  · 메서드는 넷뿐이다: `getUpdates`(긴 폴링)·`sendMessage`(알림·확인 단추)·`answerCallbackQuery`(단추 응답)·`getMe`(연결 시험, D-1179).
 스위치가 꺼져 있으면 접속 틀 관문(`require_net`)이 접속 전에 거절한다. 재시도는 하지 않는다.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from .core import MAX_SUMMARY_CHARS
 TOKEN_SHAPE = re.compile(r"[0-9]{5,16}:[A-Za-z0-9_-]{20,64}")
 POLL_TIMEOUT_SECONDS = 25                   # 긴 폴링 대기 — 접속 틀 총 시간(40초)보다 짧다
 MAX_TEXT_CHARS = 3500                       # 텔레그램 메시지 상한(4096자)보다 짧게 자른다
-_METHODS = ("getUpdates", "sendMessage", "answerCallbackQuery")
+_METHODS = ("getUpdates", "sendMessage", "answerCallbackQuery", "getMe")
 
 
 @dataclass(repr=False)
@@ -49,6 +49,13 @@ class BotApi:
             # 서버가 보낸 설명 글은 옮기지 않는다(토큰·개인정보가 섞일 수 있다) — 상태 코드만 적는다
             raise AppError("TELEGRAM_API_FAILED", {"상태": str(response.status)}, detail=f"{method}:ok 아님")
         return data["result"]
+
+    def get_me(self):
+        """연결 시험 한 번 — 봇 정보 dict 를 돌려준다(호출하는 쪽은 성공 여부만 쓰고 내용은 버린다)."""
+        result = self._call("getMe", {})
+        if not isinstance(result, dict):
+            raise AppError("TELEGRAM_API_FAILED", {"상태": "200"}, detail="getMe:객체가 아니다")
+        return result
 
     def get_updates(self, offset):
         """긴 폴링 한 번 → 업데이트 목록(원본 dict 목록, 읽기는 `core.parse_update`)."""

@@ -856,7 +856,8 @@ def cmd_keys_policy(ctx, args):
 
 
 def cmd_keys_test(ctx, args):
-    result = connections.test_entry(ctx, args.ref)
+    from . import connection_tests
+    result = connections.test_entry(ctx, args.ref, connection_tests.test_connection, guard=quota.QuotaGuard(ctx))
     return Output(fmt.keys_test_lines(result), {"ran": result.ran, "reason": result.reason, "entry_id": result.entry.entry_id if result.entry else ""})
 
 
@@ -902,7 +903,7 @@ def _add_keys_parser(add, common):
     found.add_argument("purpose", choices=order, metavar="용도")
     found.add_argument("--on-limit", choices=connections.ON_LIMIT, metavar="save|failover", help="failover: 한도·일시 오류일 때 허용된 다음 키로 전환(기본) · save: 절약 모드만(다른 키로 넘어가지 않음)")
     found.add_argument("--tier", metavar="등급", help="한도 등급(예: 이미지 공급자 demo·production — 서비스가 승인한 뒤에만 production)")
-    found = leaf("test", cmd_keys_test, "연결 시험(최소 호출 1번) — 지금은 어느 용도도 실제 호출을 하지 않아 준비 중이라고만 알립니다")
+    found = leaf("test", cmd_keys_test, "연결 시험(최소 호출 1번) — 텔레그램·AI 보조·네이버 API HUB는 실제로 한 번 부르고, 그 밖의 용도는 준비 중이라고 알립니다")
     found.add_argument("ref", metavar="항목", help="항목의 순번이나 번호(앞 4자 이상)")
 
 
