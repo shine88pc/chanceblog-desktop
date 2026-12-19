@@ -436,6 +436,7 @@ class FetchLimitTest(tf.FlowCase):
 # 6) 실제 접속 클라이언트 공장 — wiring._update_factory 의 본문
 # ======================================================================================================================================================
 class FactoryBodyTest(tf.FlowCase):
+    switches = ("NET_UPDATE_CHECK", "NET_TELEGRAM", "NET_AI_ASSIST", "NET_NAVER_APIHUB")  # D-1179 셋이 켜진 빌드 전제
     def test_the_production_factory_that_the_switch_plugs_builds_a_client_that_runs_a_whole_check_over_the_fake_wire(self):
         external.unregister(external.KIND_UPDATE)                # setUp 이 꽂은 시험 공장을 빼고, 스위치가 켜진 빌드가 꽂는 진짜 공장만 쓴다
         self.assertEqual(wiring.register_enabled(), ("ai_assist", "naver_apihub", "telegram", "update"), "D-1179 셋과 업데이트 스위치가 켜진 빌드")
