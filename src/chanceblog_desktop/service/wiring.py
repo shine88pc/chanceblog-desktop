@@ -41,6 +41,20 @@ def _telegram_factory(*, version=None, usage=None):
     return NetClient(version=version or app_version(), usage=usage)
 
 
+def _ai_assist_factory(*, version=None, usage=None):
+    """`ai_assist` 어댑터 공장 — Gemini 접속 클라이언트(`NetClient`). 스위치가 켜져 꽂혔을 때만 불린다(D-1179)."""
+    from ..net.client import NetClient
+    from ..net.endpoints import app_version
+    return NetClient(version=version or app_version(), usage=usage)
+
+
+def _naver_apihub_factory(*, version=None, usage=None):
+    """`naver_apihub` 어댑터 공장 — 네이버 API HUB 접속 클라이언트(`NetClient`). 스위치가 켜져 꽂혔을 때만 불린다(D-1179)."""
+    from ..net.client import NetClient
+    from ..net.endpoints import app_version
+    return NetClient(version=version or app_version(), usage=usage)
+
+
 def register_enabled():
     """켜진 스위치에 해당하는 어댑터 종류를 꽂는다 → 지금 꽂힌 종류들. **더하기만 한다**(이미 꽂힌 것을 빼거나 덮어쓰지 않는다 — 시험이 `external.registered` 로 꽂은 것을 지우지 않게)."""
     if capabilities.external_write_enabled() and capabilities.pages_branch_push_enabled():
@@ -55,6 +69,12 @@ def register_enabled():
     if capabilities.net_telegram_enabled():
         if external.KIND_TELEGRAM not in external.registered_kinds():
             external.register(external.KIND_TELEGRAM, _telegram_factory)
+    if capabilities.net_ai_assist_enabled():
+        if external.KIND_AI_ASSIST not in external.registered_kinds():
+            external.register(external.KIND_AI_ASSIST, _ai_assist_factory)
+    if capabilities.net_naver_apihub_enabled():
+        if external.KIND_NAVER_APIHUB not in external.registered_kinds():
+            external.register(external.KIND_NAVER_APIHUB, _naver_apihub_factory)
     return external.registered_kinds()
 
 

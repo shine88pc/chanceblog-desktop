@@ -30,13 +30,13 @@ from chanceblog_desktop.ui.core.text import T  # noqa: E402
 
 SOURCE = ROOT / "src" / "chanceblog_desktop" / "ui" / "core" / "open_state.py"
 SIX = ("EXTERNAL_WRITE", "PAGES_BRANCH_PUSH", "NET_PAGES_SITE", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "BLOGGER_OAUTH_INPUT")
-TEN = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY", "NET_AI_ASSIST", "NET_TELEGRAM")        # 의도적 갱신: 열한째 스위치 `NET_TELEGRAM`(D-1174)을 더했다(변수 이름 TEN 은 그대로 둔다)
+TEN = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY", "NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB")        # 의도적 갱신: 열둘째 스위치 `NET_NAVER_APIHUB`(D-1179)를 더했다(변수 이름 TEN 은 그대로 둔다)
 # 스위치 → 그 용도 이름(이 시험이 코드와 따로 적은 표)
 KIND_OF = {"PAGES_BRANCH_PUSH": "pages_branch", "NET_PAGES_SITE": "pages_site", "BLOGGER_OAUTH_INPUT": "blogger_input", "NET_BLOGGER_OAUTH": "blogger_oauth", "NET_BLOGGER_DRAFT": "blogger_draft",
-           "NET_UPDATE_CHECK": "update_check", "UPDATE_APPLY": "update_apply", "LOCAL_OCR": "local_ocr", "EXTERNAL_WRITE": "external_write", "NET_AI_ASSIST": "ai_assist", "NET_TELEGRAM": "telegram"}
+           "NET_UPDATE_CHECK": "update_check", "UPDATE_APPLY": "update_apply", "LOCAL_OCR": "local_ocr", "EXTERNAL_WRITE": "external_write", "NET_AI_ASSIST": "ai_assist", "NET_TELEGRAM": "telegram", "NET_NAVER_APIHUB": "naver_apihub"}
 LOOK_ALIKES = (1, "yes", "True", [1], object(), 2, "1")
 READERS = ("external_write_enabled", "pages_branch_push_enabled", "net_pages_site_enabled", "net_blogger_oauth_enabled", "net_blogger_draft_enabled", "blogger_oauth_input_enabled",
-           "net_update_check_enabled", "update_apply_enabled", "local_ocr_enabled", "net_ai_assist_enabled", "net_telegram_enabled", "blogger_app_enabled", "blogger_app_switch_names")
+           "net_update_check_enabled", "update_apply_enabled", "local_ocr_enabled", "net_ai_assist_enabled", "net_telegram_enabled", "net_naver_apihub_enabled", "blogger_app_enabled", "blogger_app_switch_names")
 FIELDS = ["pages_push", "pages_site", "blogger_input", "blogger_login", "blogger_draft", "blogger_app", "blogger_app_names", "names", "kinds"]
 
 
@@ -88,10 +88,11 @@ def github_card():
 
 class OpenStateTruthTableTest(unittest.TestCase):
     def test_the_released_build_reads_everything_closed(self):
-        """1.0.0 은 스위치가 모두 꺼진 채다 — 읽은 값도 모두 닫힘이고 이름·용도 이름이 없다(스위치를 켜는 갈래가 이 시험도 함께 바꾼다)."""
+        """D-1179 로 텔레그램·AI 보조·네이버 API HUB 셋만 켜진 채 출하한다 — 나머지는 닫힘이고 이름·용도 이름은 셋뿐이다."""
         state = open_state.read_open_state()
-        self.assertEqual(state, open_state.OpenState())
-        self.assertEqual((state.pages_push, state.pages_site, state.blogger_input, state.blogger_login, state.blogger_draft, state.names, state.kinds), (False, False, False, False, False, (), ()))
+        self.assertEqual((state.pages_push, state.pages_site, state.blogger_input, state.blogger_login, state.blogger_draft), (False, False, False, False, False))
+        self.assertEqual(state.names, ("NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB"))
+        self.assertEqual(state.kinds, ("ai_assist", "telegram", "naver_apihub"))
 
     def test_the_64_combinations_of_the_six_switches_match_the_table_and_the_real_gates(self):
         """설계서 DQ-4 — 여섯 상수의 64가지 조합 전부에서 읽은 다섯 값 = 이 시험의 진리표 = 실제 관문의 통과·거절."""
@@ -149,14 +150,14 @@ class OpenStateTruthTableTest(unittest.TestCase):
                 self.assertEqual(len(state.kinds), len(state.names), "열린 스위치 하나에 용도 이름 하나")
                 self.assertEqual(shown(state), table(on))
                 ran += 1
-        self.assertEqual(ran, 2048)
+        self.assertEqual(ran, 4096)
 
     def test_the_kind_table_covers_every_switch_exactly_once(self):
         self.assertEqual(sorted(TEN), sorted(capabilities.SWITCH_NAMES), "스위치가 늘었다 — 용도 이름 표와 이 시험의 표를 함께 늘린다")
         self.assertEqual(sorted(KIND_OF), sorted(capabilities.SWITCH_NAMES))
         self.assertEqual(sorted(KIND_OF.values()), sorted(open_state.KINDS))
         self.assertEqual(len(set(open_state.KINDS)), len(open_state.KINDS))
-        self.assertEqual(open_state.KINDS, ("pages_branch", "pages_site", "blogger_input", "blogger_oauth", "blogger_draft", "update_check", "update_apply", "local_ocr", "external_write", "ai_assist", "telegram"),
+        self.assertEqual(open_state.KINDS, ("pages_branch", "pages_site", "blogger_input", "blogger_oauth", "blogger_draft", "update_check", "update_apply", "local_ocr", "external_write", "ai_assist", "telegram", "naver_apihub"),
                          "카드에 보이는 순서가 바뀌었다 — 일부러 바꿨다면 이 시험의 글도 고친다")
         for kind in open_state.KINDS:
             self.assertNotIn(kind, capabilities.SWITCH_NAMES, "용도 이름은 스위치 이름과 겹치지 않는다")
@@ -260,7 +261,7 @@ class OpenStateSourceTest(unittest.TestCase):
                 self.assertEqual(node.decorator_list, [], "캐시 장식자가 없다")
         names = {node.targets[0].id for node in self.tree.body if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)}
         self.assertEqual(names, {"KIND_PAGES_BRANCH", "KIND_PAGES_SITE", "KIND_BLOGGER_INPUT", "KIND_BLOGGER_OAUTH", "KIND_BLOGGER_DRAFT", "KIND_UPDATE_CHECK", "KIND_UPDATE_APPLY", "KIND_LOCAL_OCR",
-                                 "KIND_EXTERNAL_WRITE", "KIND_AI_ASSIST", "KIND_TELEGRAM", "KINDS", "__all__"}, "모듈 맨 위에 읽은 값을 담아 두는 변수가 없다(용도 이름 표뿐)")
+                                 "KIND_EXTERNAL_WRITE", "KIND_AI_ASSIST", "KIND_TELEGRAM", "KIND_NAVER_APIHUB", "KINDS", "__all__"}, "모듈 맨 위에 읽은 값을 담아 두는 변수가 없다(용도 이름 표뿐)")
 
     def code_only(self):
         """설명 글(머리글)을 뺀 코드 — 설명이 금지 낱말을 '쓰지 않는다' 고 말해도 걸리지 않게 이름·글자열만 본다."""

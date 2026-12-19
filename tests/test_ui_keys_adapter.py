@@ -146,7 +146,7 @@ class ReadTest(Base):
         self.assertEqual((entry.name, entry.state, entry.key_found, entry.provider, entry.check, entry.last_ok, entry.order), ("가", "active", True, "gemini", "", "", 1))
         self.assertRegex(entry.ref, "^[0-9a-f]{32}$")
         self.assertEqual({key: (info.can_test, info.test_blocked) for key, info in by_key.items()},
-                         {"naver_apihub": (False, "terms"), "naver_searchad": (False, ""), "image_provider": (False, ""), "ai_assist": (False, ""), "blogger": (False, ""), "telegram": (False, ""), "github_repo": (False, "")})
+                         {"naver_apihub": (True, ""), "naver_searchad": (False, ""), "image_provider": (False, ""), "ai_assist": (True, ""), "blogger": (False, ""), "telegram": (True, ""), "github_repo": (False, "")})   # D-1179 셋은 연결 시험 가능
 
     def test_the_read_leaves_every_file_and_every_stored_key_as_it_was(self):
         for case in ("빈 폴더", "항목 둘"):
@@ -397,15 +397,15 @@ class TestKeyTest(Base):
     def test_a_purpose_without_calling_code_says_getting_ready_and_calls_nothing(self):
         calls = []
         provider = self.make_provider(tester=lambda spec, entry, fields: calls.append(entry.ref))
-        self.add("ai_assist", "가")
-        ref = self.info("ai_assist", provider).entries[0].ref
-        outcome = provider.test_key("ai_assist", ref, lambda *_: None, lambda: False)
+        self.add("image_provider", "언스", provider="unsplash")
+        ref = self.info("image_provider", provider).entries[0].ref
+        outcome = provider.test_key("image_provider", ref, lambda *_: None, lambda: False)
         self.assertEqual((outcome.kind, outcome.result), ("tested", "not_ready"))
         self.assertEqual(calls, [])
-        self.assertFalse(self.info("ai_assist", provider).can_test)
+        self.assertFalse(self.info("image_provider", provider).can_test)
 
     def test_with_no_tester_at_all_an_implemented_purpose_still_says_getting_ready(self):
-        provider = self.make_provider(registry=self.registry("image_provider"))
+        provider = self.make_provider(registry=self.registry("image_provider"), tester=None)
         self.add("image_provider", "언스", provider="unsplash")
         ref = self.info("image_provider", provider).entries[0].ref
         self.assertEqual(provider.test_key("image_provider", ref, lambda *_: None, lambda: False).result, "not_ready")
@@ -453,13 +453,14 @@ class TestKeyTest(Base):
         self.assertEqual(leak.graph_hits(outcome, NEEDLES), [])
 
     def test_terms_pending_purposes_never_call_the_tester_even_when_implemented(self):
+        # D-1179 의도적 갱신: 네이버 API HUB 는 약관 범위 안 조회·시험만 열어 더는 약관 확인 전 용도가 아니다 — 시험 함수가 한 번 불린다
         calls = []
         provider = self.make_provider(registry=self.registry("naver_apihub"), tester=lambda *_args: calls.append(1) or cn.ProviderResult("ok"))
         provider.add_key("naver_apihub", "", "허브", box_of("naver_apihub", ALNUM), False, lambda *_: None, lambda: False)
         info = next(item for item in provider.load_connections(lambda *_: None, lambda: False).purposes if item.key == "naver_apihub")
-        self.assertEqual((info.implemented, info.can_test, info.test_blocked), (True, False, "terms"))
+        self.assertEqual((info.implemented, info.can_test, info.test_blocked), (True, True, ""))
         outcome = provider.test_key("naver_apihub", info.entries[0].ref, lambda *_: None, lambda: False)
-        self.assertEqual((outcome.result, calls), ("not_ready", []))
+        self.assertEqual((outcome.result, calls), ("ok", [1]))
 
     def test_a_missing_stored_key_is_reported_before_any_call(self):
         calls = []
@@ -496,6 +497,7 @@ class FullFlowTest(Base):
         return status, (kind, value)
 
     def test_a_whole_session_leaves_the_key_only_in_the_store(self):
+        self.provider._tester = lambda *_args: cn.ProviderResult("ok")   # 실제 네트워크를 부르지 않는 가짜 시험 함수(D-1179 뒤 기본은 실제 함수다)
         runner, state = self.env()
         controller = state.keys
         self.assertTrue(controller.writable and controller.store_ready())
@@ -510,7 +512,7 @@ class FullFlowTest(Base):
         self.drive(state, lambda **cb: controller.start_move("ai_assist", second, -1, **cb))
         self.drive(state, lambda **cb: controller.start_rename("ai_assist", first, "새 별칭", **cb))
         self.drive(state, lambda **cb: controller.start_state("ai_assist", first, "standby", **cb))
-        self.assertEqual(self.drive(state, lambda **cb: controller.start_test("ai_assist", first, **cb))[0], "unavailable")            # 호출 코드가 없는 용도 — 시험은 시작되지 않는다
+        self.assertEqual(self.drive(state, lambda **cb: controller.start_test("ai_assist", first, **cb))[0], "started")            # D-1179 연결 시험이 시작된다(가짜 시험 함수)
         shown += [state.settings_view(), controller.notice, controller.row_notes]
         self.drive(state, lambda **cb: controller.start_remove("ai_assist", second, **cb))
         runner.join_all(5)

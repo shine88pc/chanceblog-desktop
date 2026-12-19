@@ -77,11 +77,13 @@ class FolderCase(unittest.TestCase):
         self.addCleanup(stack.close)
         stack.enter_context(fs.switches_on("UPDATE_APPLY"))                 # 접속 스위치는 일부러 켜지 않는다
         self.wire = stack.enter_context(og.Tripwire())
+        self.registered_before = external.registered_kinds()                # D-1179 로 켜진 셋이 앞 시험에서 꽂혀 있을 수 있다 — 폴더 업데이트가 새로 꽂는지만 본다
 
     def tearDown(self):
         self.assertEqual(self.wire.calls, [], "진짜 바깥 호출이 일어났다")
         self.assertFalse(capabilities.NET_UPDATE_CHECK)
-        self.assertEqual(external.registered_kinds(), (), "폴더에서 업데이트는 접속 어댑터를 꽂지 않는다")
+        self.assertEqual(external.registered_kinds(), self.registered_before, "폴더에서 업데이트는 접속 어댑터를 새로 꽂지 않는다")
+        self.assertNotIn("update", external.registered_kinds(), "폴더에서 업데이트는 update 어댑터를 꽂지 않는다")
 
     def check(self, **overrides):
         options = dict(current_version="1.0.0", install_kind="inno", keyring=fs.RING)

@@ -246,8 +246,9 @@ class ApplyTest(unittest.TestCase):
             db.build_body(candidate, None, None, today="2026-11-07", blog="naver_a", tone_profile=BODY_A)
 
     def test_ai_switch_stays_off(self):
+        # D-1179 로 연결 시험까지만 열렸다 — 말투 적용이 AI 를 부르는 길은 여전히 없다
         from chanceblog_desktop import capabilities
-        self.assertIs(capabilities.NET_AI_ASSIST, False)
+        self.assertIs(capabilities.NET_AI_ASSIST, True)
 
     def test_prefs_round_trip_and_v1_read(self):
         from chanceblog_desktop.service import assist_prefs

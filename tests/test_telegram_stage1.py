@@ -89,11 +89,12 @@ def telegram_on():
 
 class SwitchOffTest(unittest.TestCase):
     def test_switch_ships_off_and_public_functions_refuse_before_touching_anything(self):
-        self.assertIs(capabilities.NET_TELEGRAM, False)
-        self.assertFalse(capabilities.net_telegram_enabled())
+        # D-1179: 운영자 지시로 출하 스위치가 켜졌다 — 꺼진 상태 거절은 스위치를 끄고 확인한다
+        self.assertIs(capabilities.NET_TELEGRAM, True)
+        self.assertTrue(capabilities.net_telegram_enabled())
         self.assertIn("NET_TELEGRAM", capabilities.SWITCH_NAMES)
         self.assertIn("telegram", capabilities.NET_USES)
-        with tempfile.TemporaryDirectory() as tmp:
+        with mock.patch.object(capabilities, "NET_TELEGRAM", False), tempfile.TemporaryDirectory() as tmp:
             ctx = ss.make_ctx(tmp)
             bot = FakeBot([message(1, "/상태")])
             for call in (lambda: tg.poll_once(ctx, bot=bot), lambda: tg.notify(ctx, "알림", bot=bot),
@@ -105,18 +106,18 @@ class SwitchOffTest(unittest.TestCase):
             self.assertFalse((Path(tmp) / "data" / tg.FILE_NAME).exists(), "꺼져 있으면 상태 파일도 만들지 않는다")
 
     def test_other_switches_stay_off(self):
-        for name in ("NET_AI_ASSIST", "EXTERNAL_WRITE", "NET_BLOGGER_DRAFT"):
+        for name in ("EXTERNAL_WRITE", "NET_BLOGGER_DRAFT"):  # D-1179: NET_AI_ASSIST·NET_NAVER_APIHUB 도 켜졌다
             self.assertIs(getattr(capabilities, name), False, name)
 
 
 class EndpointAndPurposeTest(unittest.TestCase):
-    def test_endpoint_table_has_one_host_and_three_routes(self):
+    def test_endpoint_table_has_one_host_and_three_routes(self):  # D-1179: getMe 가 더해져 길 넷
         endpoint = endpoints.ENDPOINTS["telegram"]
         self.assertEqual(endpoint.host, "api.telegram.org")
         self.assertEqual([route.shown for route in endpoint.routes],
-                         ["/bot<토큰>/getUpdates", "/bot<토큰>/sendMessage", "/bot<토큰>/sendMessage".replace("sendMessage", "answerCallbackQuery")])
+                         ["/bot<토큰>/getUpdates", "/bot<토큰>/sendMessage", "/bot<토큰>/sendMessage".replace("sendMessage", "answerCallbackQuery"), "/bot<토큰>/getMe"])
         self.assertEqual(endpoints.table_problems(), [])
-        for method in ("getUpdates", "sendMessage", "answerCallbackQuery"):
+        for method in ("getUpdates", "sendMessage", "answerCallbackQuery", "getMe"):
             route = next(item for item in endpoint.routes if item.shown.endswith(method))
             self.assertTrue(route.matches(f"/bot{TOKEN}/{method}"))
             self.assertFalse(route.matches(f"/bot{TOKEN}/deleteMessage"))
@@ -127,9 +128,9 @@ class EndpointAndPurposeTest(unittest.TestCase):
         self.assertEqual([field.name for field in spec.fields], ["bot_token"])
         self.assertTrue(spec.fields[0].secret)
         self.assertEqual(connections.entry_limit(spec), 1)
-        self.assertFalse(connections.is_implemented(spec), "스위치가 꺼져 있으면 구현됨이 아니다")
-        with telegram_on():
-            self.assertTrue(connections.is_implemented(spec))
+        self.assertTrue(connections.is_implemented(spec), "D-1179: 스위치가 켜져 구현됨이다")
+        with mock.patch.object(capabilities, "NET_TELEGRAM", False):
+            self.assertFalse(connections.is_implemented(spec), "스위치가 꺼져 있으면 구현됨이 아니다")
 
 
 class ClientTest(unittest.TestCase):

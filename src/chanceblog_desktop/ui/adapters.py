@@ -474,7 +474,7 @@ class ServiceConnectionsProvider(ConnectionsProvider):
                 status = guard.purpose_status(key, keystore=store) if accepts and not spec.legacy_to else ""
                 providers = tuple(ProviderInfo(item.key, item.label, spec.entry_cap(item.key), item.second_key_needs_terms) for item in spec.providers) if accepts else ()
                 fields = tuple(FieldInfo(item.name, item.label, item.min_len, item.secret, item.example) for item in spec.entered_fields()) if accepts else ()          # 비밀 여부·모양 안내도 함께(INPUTS-1) — 값은 없다
-                infos.append(PurposeInfo(key, spec.label, spec.implemented, accepts, spec.max_entries, spec.providers[0].rotation, bool(spec.legacy_to), status, tuple(entries),
+                infos.append(PurposeInfo(key, spec.label, connection_service.is_implemented(spec), accepts, spec.max_entries, spec.providers[0].rotation, bool(spec.legacy_to), status, tuple(entries),
                                          usage_of(spec, usages.get(key)), key in ON_DEMAND, providers, fields, self._can_test(spec), "terms" if key in TERMS_PENDING else "",
                                          tuple(connection_service.BLOGGER_SLOT_NAMES) if (key == connection_service.BLOGGER_PURPOSE and accepts) else ()))
         except AppError as error:

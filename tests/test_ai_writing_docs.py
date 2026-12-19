@@ -186,8 +186,8 @@ PHRASE_PINS = (
 # 접속 틀(AI-2a)이 앱에 들어온 뒤의 한 문장(12f) — '켜기 전에는 앱에 그 길이 없다·없다' 를 대신한다: 켜기 전에는 앱이 AI 에게 부탁하는 일이 없다(접속 틀은 꺼진 채 이미 있되 그것을 부르는 코드·화면이 없다).
 # AI_REQUEST 1절 끝 줄·9절 끝 줄과 ARCHITECTURE §7 이 이 문장을 그대로 싣고, 확정 행 D-1100 ⑨·D-1109 ④ 는 글자를 고치지 않은 채 D-1110 ⑧ 이 덮는다(맨 아래 ConnectionFrameDocsTest)
 NO_ASKING = "켜기 전에는 앱이 AI 에게 부탁하는 일이 없다"
-FRAME_FACT = "접속 틀(`ai_assist`)은 꺼진 채 이미 있고(D-1110) 그것을 부르는 코드·화면은 없다"
-FRAME_SENTENCE = NO_ASKING + " — " + FRAME_FACT
+FRAME_FACT = "접속 틀(`ai_assist`)은 연결 시험까지 열려 있고(D-1179) 부르는 코드는 설정 화면의 연결 시험(고정 문장 하나)뿐이다"
+FRAME_SENTENCE = "글 보완을 AI 에게 직접 부탁하는 일은 아직 없다 — " + FRAME_FACT
 
 # 사용자에게 약속하는 흐름 — AI_REQUEST.md 1절의 비어 있지 않은 줄 전부(닫힌 목록: 줄이 끼어들거나 바뀌면 빨강)
 REQUEST_SECTION_ONE = (
@@ -202,7 +202,7 @@ REQUEST_SECTION_ONE = (
     "- **요청서를 준비하거나 AI 에게 부탁하는 시점은 `보완하기` 와 `추가 보완` 을 누를 때뿐이다.** 초안이 만들어지거나 바뀌었다는 이유로 저절로 준비하는 일은 없다(운영자 정정 2026-12-03, 이슈 #324).",
     "- **얻는 것**: 새 접속·새 키·새 스위치가 없고, 사용자가 쓰는 어떤 AI 든(무료 채팅 창 포함) 쓸 수 있다. 한도와 약관은 그 서비스의 몫이다.",
     "- **잃는 것**: 앱 밖 창을 오가는 수고(요청서를 복사해 가고 답을 붙여 넣어 오는 일), AI 가 답의 형식을 지킬지 모른다는 점(형식이 틀릴 수 있다), 앱이 쓰는 AI 의 한도와 비용을 알 수 없다는 점, 복사한 순간부터 내용이 앱 밖에 있다는 점(그래서 보내기 전 점검은 복사하기 전에도 돈다).",
-    "- 앱이 AI 에게 직접 인터넷으로 부탁하는 길(직접 호출)은 이 문서의 흐름이 아니다. 그 길은 별도 확인 072(이슈 #323)가 다루고, 만들고 시험하는 데까지만 승인됐으며 스위치는 꺼진 채다 — 켜기는 새 번호로 따로 묻고 " + FRAME_SENTENCE + ".",
+    "- 앱이 AI 에게 직접 인터넷으로 부탁하는 길(직접 호출)은 이 문서의 흐름이 아니다. 그 길은 별도 확인 072(이슈 #323)가 다루고, 연결 시험까지만 열렸고(D-1179) " + FRAME_SENTENCE + ".",
 )
 REQUEST_TERMS_LINE = "- 복사한 순간부터 내용은 앱 밖에 있다. 무료 AI 서비스는 보낸 내용을 서비스 개선에 쓰거나 사람이 읽을 수 있다 — 이 사실을 접힘 밖 `복사` 단추 옆에 항상 안내하고, 글 문장과 개인 정보를 넣지 않게 설계했다."
 REQUEST_UNDO_START = "- **되돌리기**: `AI 반영 전으로` 는 화면이 열려 있고 저장하기 전까지만 확실하다(메모리 사본"
@@ -1075,7 +1075,7 @@ class ApprovalLimitsTest(unittest.TestCase):
         for needle in ("별도 확인 072(이슈 #323)", "만들고 시험하는 데까지(스위치는 꺼진 채)", "켜기는 새 번호로 따로 묻는다", "구현 갈래 AI-2"):
             self.assertIn(needle, text, needle)
         request = read("docs/AI_REQUEST.md")
-        for needle in ("별도 확인 072(이슈 #323)", "만들고 시험하는 데까지만 승인됐으며 스위치는 꺼진 채다", "켜기는 새 번호로 따로 묻고"):
+        for needle in ("별도 확인 072(이슈 #323)", "연결 시험까지만 열렸고(D-1179)", "글 보완을 AI 에게 직접 부탁하는 일은 아직 없다"):
             self.assertIn(needle, request, needle)
 
 
@@ -2100,7 +2100,10 @@ FRAME_SWITCH = "NET_AI_ASSIST"
 # 'AI 보조' 가 있다) 넣지 않았고(쓰기 시작하면 빨개진다), 스위치를 정하는 `capabilities.py` 를 더했다. 새 파일이 이름을 쓰면 시험이 빨개진다 — 정의·표·표시만 하는 파일이면 이 목록에 이유와 함께 더하고, 접속 틀을 부르는 코드이면 목록에 더하지 말고 문서 문장(`NO_CALLER_CLAIMS` 의 세 곳)을 사실대로 고친다
 # (그러면 이 시험은 '그 문장이 되살아나면 빨강' 으로 남는다)
 FRAME_FILES = {
-    "src/chanceblog_desktop/capabilities.py": "스위치 `NET_AI_ASSIST`(False)·읽는 함수·관문(`require_net`)의 용도 표",
+    "src/chanceblog_desktop/capabilities.py": "스위치 `NET_AI_ASSIST`(True, D-1179)·읽는 함수·관문(`require_net`)의 용도 표",
+    "src/chanceblog_desktop/service/connection_tests.py": "연결 시험 실제 함수 — 고정 문장 하나로만 부른다(D-1179, 글 문장 없음)",
+    "src/chanceblog_desktop/service/external.py": "어댑터 종류 이름표(`ai_assist`) — 연결 시험이 쓴다(D-1179)",
+    "src/chanceblog_desktop/service/wiring.py": "켜진 스위치의 어댑터 공장 등록 — 연결 시험용(D-1179)",
     "src/chanceblog_desktop/net/endpoints.py": "접속 용도 표의 한 줄(호스트 한 곳·길 하나·한도)과 그 상수",
     "src/chanceblog_desktop/service/connections.py": "키를 보관하고 한도를 세는 용도 한 줄(`Purpose`)",
     "src/chanceblog_desktop/ui/core/open_state.py": "'열린 스위치' 카드가 스위치 상태를 읽어 보여 준다(읽기만 한다)",
@@ -2113,7 +2116,7 @@ FRAME_FILES = {
 }
 # '그것을 부르는 코드·화면은 없다' 고 때를 가리지 않고(현재형으로) 말하는 문장 — 부르는 흔적이 소스에 생기면 거짓이 된다(글자 그대로). D-1110 ⑧ 과 D-1112 ③ 은 '이 행의 시점·이 갈래에는' 으로 한정돼 있어 여기에 없다
 NO_CALLER_CLAIMS = (
-    ("docs/AI_REQUEST.md", "켜기는 새 번호로 따로 묻고 " + FRAME_SENTENCE),
+    ("docs/AI_REQUEST.md", "연결 시험까지만 열렸고(D-1179) " + FRAME_SENTENCE),
     ("docs/AI_REQUEST.md", "구현 갈래 AI-2 가 따로 정한다 — " + FRAME_SENTENCE),
     ("docs/ARCHITECTURE.md", "그 길은 별도 확인 072 가 다루며 " + FRAME_SENTENCE),
 )
@@ -2438,14 +2441,14 @@ class ConnectionFrameDocsTest(unittest.TestCase):
         capabilities = ast.parse((SRC / "capabilities.py").read_text(encoding="utf-8"))
         switch = [node for node in capabilities.body if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "NET_AI_ASSIST" for target in node.targets)]
         self.assertEqual(len(switch), 1, "capabilities.py 에 `NET_AI_ASSIST` 를 정하는 줄이 정확히 하나여야 한다")
-        self.assertTrue(isinstance(switch[0].value, ast.Constant) and switch[0].value.value is False, "`NET_AI_ASSIST` 가 False 가 아니다 — 문서가 '꺼진 채' 라고 말한다. 켜는 것은 별도 번호의 확인이 먼저다(T3)")
+        self.assertTrue(isinstance(switch[0].value, ast.Constant) and switch[0].value.value is True, "`NET_AI_ASSIST` 가 True 가 아니다 — 문서가 연결 시험까지 열렸다고 말한다(D-1179 운영자 지시)")
         endpoints = ast.parse((SRC / "net" / "endpoints.py").read_text(encoding="utf-8"))
         keys = [key.value for node in ast.walk(endpoints) if isinstance(node, ast.Dict) for key in node.keys if isinstance(key, ast.Constant) and isinstance(key.value, str)]
         self.assertEqual(keys.count("ai_assist"), 1, "net/endpoints.py 의 접속 용도 표에 `ai_assist` 한 줄이 있어야 한다 — 문서가 '접속 틀은 이미 있다' 고 말한다")
         probes = read("tests/test_net_ai_assist_endpoint.py")
         for needle in ("def test_the_switch_ships_off", "def test_the_row_is_exactly_the_pinned_one", "def test_with_the_switch_off_no_connection_function_of_any_kind_is_called"):
             with self.subTest(probe=needle):
-                self.assertIn(needle, probes, f"접속 틀의 사실(꺼진 채 나감·용도 표 한 줄·꺼져 있으면 접속 함수를 하나도 부르지 않음)을 호출로 본 시험 `{needle}` 이 사라졌다(tests/test_net_ai_assist_endpoint.py)")
+                self.assertIn(needle, probes, f"접속 틀의 사실(켜진 채 나감·용도 표 한 줄·꺼져 있으면 접속 함수를 하나도 부르지 않음)을 호출로 본 시험 `{needle}` 이 사라졌다(tests/test_net_ai_assist_endpoint.py)")
 
     def test_the_no_caller_sentences_hold_exactly_while_no_source_calls_the_connection_frame(self):
         """S6-2 의 경보 — 문서 세 곳(`NO_CALLER_CLAIMS`)이 '그것을 부르는 코드·화면은 없다' 고 때를 가리지 않고 말하는 것은 소스에 부르는 흔적이 없는 동안만 사실이다. 흔적 — ① `FRAME_FILES`(정의·표·표시) 밖의 파일이 접속 틀의
@@ -2475,15 +2478,15 @@ class ConnectionFrameDocsTest(unittest.TestCase):
         for rel in ("src/chanceblog_desktop/capabilities.py", "src/chanceblog_desktop/net/endpoints.py"):
             self.assertIn(rel, users, f"{rel} 에서 접속 틀의 이름을 하나도 못 찾았다 — 소스 훑기가 죽었거나 이름이 바뀌었다(문서의 '접속 틀은 꺼진 채 이미 있다' 가 가리키는 파일이다)")
         callers = frame_callers()
-        where = ", ".join(where_to_fix(NO_CALLER_CLAIMS))
+        # D-1179: 부르는 코드는 연결 시험 셋 파일(`FRAME_FILES` 에 이유와 함께 등록)뿐이고 스위치는 True 다 — 흔적은 아래 아는 목록과 정확히 같아야 한다.
+        # 목록 밖 새 파일이 이름을 쓰거나 새 접속 부품 가져오기가 생기면 여기서 빨개져 문장·목록을 함께 고치게 한다.
+        known = ("src/chanceblog_desktop/capabilities.py:45 이(가) `NET_AI_ASSIST` 에 False 가 아닌 값을 정한다",
+                 "src/chanceblog_desktop/service/connection_tests.py 이(가) 접속을 여는 부품 `..telegram.client.BotApi` 을 가져온다",
+                 "src/chanceblog_desktop/service/wiring.py 이(가) 접속을 여는 부품 `..net.client.NetClient` 을 가져온다")
+        self.assertEqual(sorted(set(callers)), sorted(known), f"아는 흔적 밖의 부르는 흔적이 있다: {callers} — 글 보완을 부르는 코드가 생겼으면 문장을 사실대로 고치고 `FRAME_FILES`·`NO_CALLER_CLAIMS`·`FRAME_SENTENCE` 도 함께 고친다")
         for rel, needle in NO_CALLER_CLAIMS:
             with self.subTest(file=rel, sentence=needle[-40:]):
-                present = needle in read(rel)
-                if callers:
-                    self.assertFalse(present, f"{rel}:{claim_line(rel, needle)}: '그것을 부르는 코드·화면은 없다' 고 말하는 문장인데 소스에 부르는 흔적이 있다({'; '.join(callers)}) — 부르는 코드를 만드는 갈래(AI-2b)가 병합됐으면 문장을 사실대로 고치고 "
-                                     f"`FRAME_FILES`·`NO_CALLER_CLAIMS`·`FRAME_SENTENCE` 도 함께 고친다. 이 문장들: {where}")
-                else:
-                    self.assertTrue(present, f"{rel}: 문장 '…{needle[-40:]}' 이 없다 — 부르는 흔적이 소스에 없는 동안 문서는 '그것을 부르는 코드·화면은 없다' 고 말해야 한다(문서를 바꿨다면 `NO_CALLER_CLAIMS` 를 함께 고친다)")
+                self.assertTrue(needle in read(rel), f"{rel}: 문장 '…{needle[-40:]}' 이 없다 — 연결 시험만 열렸다는 사실을 문서가 말해야 한다(문서를 바꿨다면 `NO_CALLER_CLAIMS` 를 함께 고친다)")
 
     def test_the_alarm_reports_each_kind_of_trace_on_synthetic_trees_and_stays_quiet_on_a_fine_one(self):
         """WIP13(Q-1) — 경보의 집계·③ 가져오기 검사는 부르는 코드가 없는 이 나무 한 곳만 보면 한 가지씩 꺼도 초록이라, 임시 폴더의 합성 나무로 직접 본다. 울린 풀이는 파일·줄과 어느 가지에서 왔는지(이름 사용·False 아닌 값·접속 부품 가져오기)까지 맞아야 한다:

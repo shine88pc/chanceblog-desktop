@@ -3,7 +3,7 @@
 운영자 원칙: "이 칸에는 무엇을 키인하라고 놔둔 거지? 어떤 형식으로 적어야 하는 게 맞을까? 라는 고민이 있어서는 안 된다." — 지금 쓰임이 없는 칸은 한 곳에 접어 두고, 쓰는 칸은 무엇을 어떻게 적는지 칸이 말한다.
 
 지키는 것:
-  1) '아직 앱이 쓰지 않는 연결(준비 중)' 구역: 호출 코드가 없는 키 용도(NAVER API HUB·이미지 공급자·AI 보조, 검색광고는 키가 있을 때만)의 **키 구역만** 접힌 한 구역으로 모인다. 카드 정의·묶음 넷·카드 순서는 그대로고 Blogger·GitHub 는 제자리다.
+  1) '아직 앱이 쓰지 않는 연결(준비 중)' 구역: 호출 코드가 없는 키 용도(이미지 공급자, 검색광고는 키가 있을 때만)의 **키 구역만** 접힌 한 구역으로 모인다(D-1179 로 NAVER API HUB·AI 보조는 연결 시험이 생겨 빠졌다). 카드 정의·묶음 넷·카드 순서는 그대로고 Blogger·GitHub 는 제자리다.
      접힌 채 시작하고 폈다 접은 것을 기억하며, 키를 읽기만 하는 화면·연결 정보가 없는 상태에는 구역이 없다. 보이는 위치만 바뀌고 저장된 것은 그대로다(읽기가 파일을 바꾸지 않는다).
   2) 비밀이 아닌 칸(클라이언트 ID·고객 ID)은 점이 아니라 글자로 보인다 — 서비스 표(`Field.secret`)가 정한다. 나머지는 가린 채 그대로. 칸마다 서비스 표의 모양 안내(`Field.example`)가 보이고, Blogger 클라이언트 ID 에는 어디서 만든 값인지 한 줄이 더 붙는다.
      예시 세계(가짜 공급자)는 모두 가린다.
@@ -63,7 +63,7 @@ class PrepAreaTest(Base):
     def test_only_the_services_without_calling_code_are_unused_and_the_publish_group_is_never_in_it(self):
         data = self.load()
         unused = {info.key for info in data.purposes if sv.unused_keys(info)}
-        self.assertEqual(unused, {"naver_apihub", "naver_searchad", "image_provider", "ai_assist"})
+        self.assertEqual(unused, {"naver_searchad", "image_provider"}, "D-1179 로 연결 시험이 생긴 용도는 준비 중이 아니다")
         for info in data.purposes:
             if info.key in ("blogger", "github_repo"):
                 self.assertFalse(sv.unused_keys(info), info.key)
@@ -79,7 +79,7 @@ class PrepAreaTest(Base):
         prep = view["prep"]
         self.assertEqual(prep["key"], sv.PREP_GROUP)
         self.assertEqual((prep["title"], prep["desc"], prep["chips"]), (T["conn_group_prep"], T["conn_prep_desc"], []))
-        self.assertEqual([item["key"] for item in prep["items"]], ["naver_apihub", "image_provider", "ai_assist"], "검색광고는 필요할 때만 보이는 용도라 키가 있을 때 나타난다")
+        self.assertEqual([item["key"] for item in prep["items"]], ["image_provider"], "검색광고는 필요할 때만 보이는 용도라 키가 있을 때 나타난다")
         for item in prep["items"]:
             self.assertEqual(item["keys"], cards[item["key"]]["keys"], "키 등록·줄 단추는 카드와 같은 길이다")
             self.assertEqual(item["title"], T["conn_prep_item"].format(name=cards[item["key"]]["name"]))
@@ -94,15 +94,15 @@ class PrepAreaTest(Base):
         self.add("image_provider", "언스", provider="unsplash")
         env.reload()
         prep = env.state.settings_view()["prep"]
-        self.assertEqual(prep["summary"], T["conn_prep_summary"].format(n=2))
-        self.assertIn("2", prep["summary"], "등록된 키 개수가 글에 보인다(글 틀이 숫자를 빠뜨려도 두 쪽이 같아지는 시험이 되지 않게 숫자를 직접 본다 — 변이 M16)")
+        self.assertEqual(prep["summary"], T["conn_prep_summary"].format(n=1), "AI 보조는 D-1179 로 구역 밖이라 세지 않는다")
+        self.assertIn("1", prep["summary"], "등록된 키 개수가 글에 보인다(글 틀이 숫자를 빠뜨려도 두 쪽이 같아지는 시험이 되지 않게 숫자를 직접 본다 — 변이 M16)")
         self.assertIn(prep["summary"], prep["a11y"])
         self.provider.add_key("naver_searchad", services._PROVIDER_TABLE["naver_searchad"][0][0], "광고", searchad_box(), False, lambda *_: None, lambda: False)
         env.reload()
         prep = env.state.settings_view()["prep"]
-        self.assertEqual([item["key"] for item in prep["items"]], ["naver_apihub", "naver_searchad", "image_provider", "ai_assist"], "키가 생긴 검색광고도 같은 구역으로 들어온다")
-        self.assertEqual(prep["summary"], T["conn_prep_summary"].format(n=3))
-        self.assertIn("3", prep["summary"])
+        self.assertEqual([item["key"] for item in prep["items"]], ["naver_searchad", "image_provider"], "키가 생긴 검색광고도 같은 구역으로 들어온다")
+        self.assertEqual(prep["summary"], T["conn_prep_summary"].format(n=2))
+        self.assertIn("2", prep["summary"])
 
     def test_the_header_counts_only_the_keys_of_the_services_inside_the_area(self):
         """고침 라운드 1(Q R4 — 변이 QM22) — 구역 밖(게시 묶음)에 등록된 키는 머리 숫자에 들어가지 않는다."""

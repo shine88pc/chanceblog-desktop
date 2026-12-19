@@ -262,11 +262,13 @@ class GateOffTest(unittest.TestCase):
     def test_the_registered_factory_is_the_wiring_one_when_the_switch_is_on_and_absent_when_off(self):
         from chanceblog_desktop.service import wiring
         external.unregister(external.KIND_UPDATE)
-        self.assertEqual(wiring.register_enabled(), ())
+        self.assertEqual(wiring.register_enabled(), ("ai_assist", "naver_apihub", "telegram"))   # D-1179 로 켜진 셋만 꽂힌다(업데이트는 꺼진 채)
         with fs.switches_on("NET_UPDATE_CHECK"):
-            self.assertEqual(wiring.register_enabled(), ("update",))
+            self.assertEqual(wiring.register_enabled(), ("ai_assist", "naver_apihub", "telegram", "update"))
             self.assertIs(external.adapter_factory(external.KIND_UPDATE), wiring._update_factory)
         external.unregister(external.KIND_UPDATE)
+        for kind in ("ai_assist", "naver_apihub", "telegram"):
+            external.unregister(kind)
         self.assertIsNone(external.adapter_factory(external.KIND_UPDATE))
 
 

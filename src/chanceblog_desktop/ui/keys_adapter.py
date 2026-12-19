@@ -6,7 +6,7 @@
 **칸 문제 이름**(짧음·글자·키처럼 보임 …)으로만 바꿔 화면에 알린다 — 화면 문장은 `ui/core/text.py` 의 정해진 말이고 오류의 세부·경로·입력한 값은 화면에 나가지 않는다. 바꾼 뒤에는 서비스 오류의 호출 흔적(`__traceback__`)을 끊어
 키가 들어 있었을 수 있는 서비스 함수의 지역 변수가 실패 객체를 통해 오래 남지 않게 한다. 이 모듈은 PySide6 를 모른다.
 
-**연결 시험**: 호출 코드가 있는(`implemented`) 용도에 시험 함수(`tester`)를 넣었을 때만 시험하고, 이용 약관을 확인하기 전 용도(`TERMS_PENDING` — NAVER API HUB)는 시험 함수가 있어도 **호출하지 않는다**. 지금은 어느 용도도 호출 코드가 없어 늘 '준비 중' 이다.
+**연결 시험**: 호출 코드가 열린 용도(텔레그램·AI 보조·네이버 API HUB, 결정 D-1179)는 실제 시험 함수(`service/connection_tests.py`)로 최소 호출 한 번을 보낸다. 이용 약관 확인 전 용도(`TERMS_PENDING`)는 시험 함수가 있어도 **호출하지 않는다**.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import re
 
 from ..errors import AppError
 from ..service import connections as service
+from ..service import connection_tests
 from ..service import quota as quota_service
 from .adapters import ServiceConnectionsProvider, is_folder
 from .core.jobs import JobCancelled
@@ -65,15 +66,18 @@ def failure_of(error, spec=None):
     return make_failure(kind, error.code, problems=problems, leftover=leftover)
 
 
+_DEFAULT_TESTER = object()      # tester 를 아예 안 넘긴 경우(실제 함수)와 None 을 넘긴 경우(시험 함수 없음)를 가른다
+
+
 class ServiceKeysProvider(ServiceConnectionsProvider, KeysWriter):
     sample = False
 
-    def __init__(self, data_dir=None, *, context_factory=None, registry=None, keystore=None, tester=None):
+    def __init__(self, data_dir=None, *, context_factory=None, registry=None, keystore=None, tester=_DEFAULT_TESTER):
         super().__init__(data_dir, context_factory=context_factory, registry=registry, keystore=keystore)
-        self._tester = tester                                                          # 연결 시험 함수 `(용도, 항목, 값) → ProviderResult` — 시험이 가짜를 끼운다(지금 실제 함수는 없다)
+        self._tester = connection_tests.test_connection if tester is _DEFAULT_TESTER else tester   # 연결 시험 함수 `(용도, 항목, 값) → ProviderResult` — 기본은 실제 함수(D-1179), 시험이 가짜나 None 을 끼울 수 있다
 
     def _can_test(self, spec):
-        return bool(self._tester is not None and spec.implemented and spec.takes_keys and spec.key not in TERMS_PENDING)
+        return bool(self._tester is not None and service.is_implemented(spec) and spec.takes_keys and spec.key not in TERMS_PENDING)
 
     def _context(self):
         if self._data_dir is not None and not is_folder(self._data_dir):                  # 직접 정한 데이터 폴더가 없거나 파일이면 빈 화면이 아니라 쉬운 안내(홈·설정과 같다)

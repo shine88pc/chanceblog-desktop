@@ -66,7 +66,8 @@ HELP = {
     "draft plan": "dbf1d305ffa6eebda1b3a68bd24951787be9c13a5331584af8d029ff5b218e4a",
     "edit": "d2939a6c1b1b4a77b64d63993a48c94d8e7a53514a5466369a9508b5e0655794",
     "import-html": "17e0f4777e58c9198ced20074b8334e26068a83eb010cd6d346b1e7be66d97f7",
-    "keys": "7d33bee2ef9c3469402eb15b2f45f4ce6a4a399b262dfeb3414a27155faa194d",
+    # 의도적 갱신(D-1179): `keys test` 가 실제 연결 시험이 되어 `keys`·`keys test` 도움말 두 개만 바뀌었다.
+    "keys": "c6a2697c712a02be512f46a6425bc3262c146ec637d2adcdee3e5669e33a5c01",
     "keys add": "ff62fea9eda2dd385d81e79d271f51afba4ef692b7040443192a4aafa8c419e8",
     "keys list": "ad5fd9ae789c3c1e725b69bc20dd026e1b8c141734fea7cdf729e8dcbe0d504b",
     "keys order": "495760ef7b60425c4848b109bbfedb1cb7040f8893b30960e09ed650695ca8c1",
@@ -74,7 +75,7 @@ HELP = {
     "keys purposes": "9a6314f843de66f8f05a98554b9866727529fc61673c309c0e85472fd0d1bded",
     "keys remove": "59342fd115301645944d22dc35a1cf55b7333bdbf074bce1d06994067aae4d95",
     "keys state": "8d8b08e532e2a97f3dc5f49ca2074a573beadf5153ac1a9ab669bbb0bafdb9eb",
-    "keys test": "4ffd778f559ad6ea844070d8d9c54ef302a19faaabbb2262e1ae16205444a543",
+    "keys test": "1e7914d7bcb65dff68eeee905e51fe0132bb925a95ab8698c2d237b0dc8b5625",
     "keys usage": "29992f13287468fc1306289bdb161d9b6d25e8da6795e99d17b5f86c6a34c341",
     "list": "c623636f61cff9614fc785dd49ce7cbe2eae5ca414babb1af581b8c16c6462d3",
     "naver-done": "e3e9c5b9510d63746cb65dff8aaf90705609933a81236e36a3e3e4253ec499bf",
@@ -104,8 +105,8 @@ OUTPUTS = (
     # 이전 값(위 고침 라운드 1 앞부분 뒤 값): 일반 글 0588c56a412ec743701bce29d03498a4557688f802ef0ff0074edff1d8094e0e, `--json` 1a146ad6a17843faf198f21e5a474de2891585c1a87c952a1e09e0c76a707ecd.
     # 의도적 갱신(텔레그램 1단계, D-1174): 텔레그램 봇 용도 블록이 더해져 아래 세 출력(`keys purposes`·`--json`·`keys list`)에 그 용도만 늘었다 — 다른 용도는 그대로다.
     # 의도적 갱신(Blogger 앱 토글, D-1176): Blogger 용도 블록의 꺼짐 안내 한 줄이 앱 설정 토글을 가리켜 아래 두 출력에서 그 줄만 달라졌다.
-    (["keys", "purposes"], 0, "967349d93f1cf7c48e885792c151eaa7d2e12e62d4d2ff1a6c5d15026e848661"),                 # 의도적 갱신(BLOGGER D-775): Blogger 용도 블록의 '쓰임' 한 줄만 바뀌었다(옛 값 1915f05f…) — 나머지 용도는 한 글자도 안 바뀐다
-    (["keys", "purposes", "--json"], 0, "833e74cc40356d16a8bd4e42638c324a5593954c8985a4fab955eac53a0f9e0b"),         # 의도적 갱신(BLOGGER D-775): Blogger 블록의 summary·rotation(limited→never)·limits 셋만 바뀌었다(옛 값 c2f32633…)
+    (["keys", "purposes"], 0, "9b562c58ad6319f377012c44e7a1d6aa21d1235cbf797a3f0712c50ec68ed681"),                 # 의도적 갱신(D-1179): 텔레그램·Gemini·네이버 API HUB 용도의 연결 시험 안내만 바뀌었다
+    (["keys", "purposes", "--json"], 0, "1e631a93f07b94566a2eb9ecbded932f17cf94d6a56ae735227288c16d945bb0"),         # 의도적 갱신(D-1179): 같은 셋 용도의 implemented 칸만 바뀌었다
     (["keys", "list"], 0, "bcc63ec7733a18e21e4556e264168ca186e21a83fad8a3ad283d01b521e65939"),
     (["candidates", "list"], 0, "c64d2ea8fed0270ad2aad32467fa9bcfb614d55b6f904fbb67019f7d2f95071d"),
     (["candidates", "list", "--json"], 0, "1997486554adcbe7cfaf78337a3d7e9dd811522b1ddcd2408c34415301277abe"),

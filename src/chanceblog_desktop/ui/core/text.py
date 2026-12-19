@@ -141,7 +141,7 @@ T = {
     "open_kind_pages_branch": "GitHub 에 글 올리기", "open_kind_pages_site": "공개 주소 확인", "open_kind_blogger_input": "Blogger 로그인 정보 입력", "open_kind_blogger_oauth": "Blogger 로그인",
     "open_kind_blogger_draft": "Blogger 초안 저장", "open_kind_update_check": "업데이트 확인", "open_kind_update_apply": "업데이트 설치", "open_kind_local_ocr": "글자 읽기(이 PC 안에서만)",
     "open_kind_external_write": "글을 밖으로 보내는 일 허용(다른 기능과 함께일 때만 써요)", "open_kind_ai_assist": "AI 에 요청 내용(주제나 키워드, 적어 둔 사실 등)을 보내 보완 받기(글 문장은 보내지 않아요)",
-    "open_kind_telegram": "텔레그램 봇으로 알림과 승인 단추 주고받기(허용 목록 채팅에만 보내요)",
+    "open_kind_telegram": "텔레그램 봇으로 알림과 승인 단추 주고받기(허용 목록 채팅에만 보내요)", "open_kind_naver_apihub": "네이버 검색어 트렌드 조회(응답은 저장하지 않아요)",
     "diag_open": "open_switches", "diag_none": "none",                                  # 진단 정보 영역은 고정폭이라 영문·숫자만 둔다 — 실행 때 읽은 이름 그대로(없으면 none)
 }
 

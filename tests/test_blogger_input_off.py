@@ -74,7 +74,7 @@ class ConstantTest(unittest.TestCase):
         import pkgcommon
         self.assertEqual(capabilities.BLOGGER_OAUTH_INPUT is True, "BLOGGER_OAUTH_INPUT" in pkgcommon.SHIPPED_OPEN_SWITCHES)
         self.assertEqual(capabilities.blogger_oauth_input_enabled(), capabilities.BLOGGER_OAUTH_INPUT is True)
-        self.assertEqual(pkgcommon.SHIPPED_OPEN_SWITCHES, (), "이 빌드의 출하 표는 비어 있다 — 켜는 것은 별도 번호의 승인(D-722)")
+        self.assertEqual(pkgcommon.SHIPPED_OPEN_SWITCHES, ("NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB"), "D-1179 로 켜진 셋뿐이고 Blogger 입력은 표에 없다")
         self.assertIs(capabilities.BLOGGER_OAUTH_INPUT, False)
         for value in (1, "yes", object()):
             with mock.patch.object(capabilities, "BLOGGER_OAUTH_INPUT", value):

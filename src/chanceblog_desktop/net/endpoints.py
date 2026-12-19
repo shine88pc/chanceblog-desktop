@@ -37,8 +37,12 @@ RELEASE_ASSET_HOST = "release-assets.githubusercontent.com"    # 릴리스 자�
 MAX_UPDATE_FILE = 200 * MIB                 # 업데이트 파일 하나의 상한(매니페스트의 `size` 도 같은 상한이다)
 UPDATE_DOWNLOAD_SECONDS = 600.0             # 내려받기 전체 시간(10분)
 # AI 보조(`ai_assist`, AI-2a, 결정 D-1110·D-1111) — Gemini 에 요청 내용(주제·키워드·적어 둔 사실 등, 글 문장은 넣지 않는다)을 보내 보완 글을 받는 길의 상수들
-KEY_HEADER_NAMES = ("x-goog-api-key",)      # 키를 `Authorization: Bearer` 대신 실어도 되는 머리글 이름의 허용 목록(소문자 정확히 일치) — 이 하나뿐이다. 표 검사(`table_problems`)와 요청 계획(`client._plan`)이 둘 다 지킨다
+KEY_HEADER_NAMES = ("x-goog-api-key", "x-ncp-apigw-api-key")      # 키를 `Authorization: Bearer` 대신 실어도 되는 머리글 이름의 허용 목록(소문자 정확히 일치) — 이 하나뿐이다. 표 검사(`table_problems`)와 요청 계획(`client._plan`)이 둘 다 지킨다
 AI_ASSIST_HOST = "generativelanguage.googleapis.com"
+# 네이버 API HUB(`naver_apihub`, 결정 D-1179) — 검색어 트렌드 조회 한 길. 키 둘은 머리글 둘로만 나가고 주소·본문에 넣지 않는다.
+NAVER_APIHUB_HOST = "naverapihub.apigw.ntruss.com"
+MAX_NAVER_REQUEST = 16 * KIB
+MAX_NAVER_RESPONSE = 256 * KIB
 # 모델 이름 표 — 공식 문서(가격·모델 쪽, 읽은 날 2026-12-03)에서 '무료 단계에서 글을 만드는 모델' 가운데 안정(Stable) 표시가 있는 넷에, 안정 표시는 없지만 무료이고 미리보기·폐기 표시도 없는 `gemini-2.5-flash-lite` 를 더해 적었다(설계서의 표는 셋뿐이라 '모델 이름은 공식 가격 문서에서 다시 확인' 하기로 한 대로 이 다섯 모두 공식 문서에서 정했다. 미리보기·별칭·무료가 아닌 모델, 안정 표시가 없고 청구 문구가 모호한 `gemini-4-hydrogen` 은 뺐다 — D-1110). 표 밖 이름은 연결 전에 거절된다.
 # 모델 이름이 바뀌면 이 줄과 시험(`test_net_ai_assist_endpoint`)을 함께 고치는 코드 변경이다 — 표가 낡으면 거절되는 쪽(안전한 쪽)으로 어긋난다.
 AI_ASSIST_MODELS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")
@@ -71,7 +75,8 @@ class Route:
     content_type: str = ""           # 본문이 있는 길의 고정 Content-Type
     max_body: int = 0                # 보내는 본문의 상한(바이트) — 0 이면 본문 없음
     download: bool = False           # `request_to_file` 로 내려받아도 되는 길
-    key_header: str = ""             # 비어 있지 않으면 키(`bearer` 자리의 값)를 `Authorization: Bearer` 대신 이 이름의 머리글로 보낸다 — `KEY_HEADER_NAMES` 의 이름만, `bearer=True` 인 길에서만(AI-2a). 비어 있으면 기존 그대로
+    key_header: str = ""             # 비어 있지 않으면 키(`bearer` 자리의 값)를 `Authorization: Bearer` 대신 이 이름의 머리글로 보낸다 — `KEY_HEADER_NAMES` 의 이름만, `bearer=True` 인 길에서만. 비어 있으면 기존 그대로
+    key_id_header: str = ""          # 비어 있지 않으면 클라이언트 ID(`key_id` 자리의 값)를 이 이름의 머리글로 보낸다 — 네이버 API HUB 한 길만(D-1179)
 
     def matches(self, path):
         """요청 길이 이 길과 전체가 같은가(고정 길은 글이 정확히 같고, 모양이 있는 길은 정규식 전체 일치)."""
@@ -158,7 +163,7 @@ ENDPOINTS = {
         routes=_routes(Route("POST", re.compile(AI_ASSIST_PATH), "/v1beta/models/<모델>:generateContent", bearer=True, key_header="x-goog-api-key",
                              content_type="application/json; charset=UTF-8", max_body=MAX_AI_REQUEST)),
     ),
-    # 텔레그램 봇(결정 D-1174) — 메서드 셋뿐이다. 이동 거절(기본 0)·자체 재시도 0. 스위치가 꺼져 있으면 관문에서 끝난다.
+    # 텔레그램 봇(결정 D-1174·D-1179) — 메서드 넷뿐이다(getMe 연결 시험 포함). 이동 거절(기본 0)·자체 재시도 0. 스위치가 꺼져 있으면 관문에서 끝난다.
     "telegram": Endpoint(
         use="telegram", host=TELEGRAM_HOST, accept="application/json", max_response=MAX_TELEGRAM_RESPONSE, label="텔레그램 연결", total_timeout=TELEGRAM_TIMEOUT,
         routes=_routes(Route("POST", re.compile(rf"/bot{BOT_SEGMENT}/getUpdates"), "/bot<토큰>/getUpdates",
@@ -166,7 +171,15 @@ ENDPOINTS = {
                        Route("POST", re.compile(rf"/bot{BOT_SEGMENT}/sendMessage"), "/bot<토큰>/sendMessage",
                              content_type="application/json; charset=UTF-8", max_body=MAX_TELEGRAM_REQUEST),
                        Route("POST", re.compile(rf"/bot{BOT_SEGMENT}/answerCallbackQuery"), "/bot<토큰>/answerCallbackQuery",
+                             content_type="application/json; charset=UTF-8", max_body=MAX_TELEGRAM_REQUEST),
+                       Route("POST", re.compile(rf"/bot{BOT_SEGMENT}/getMe"), "/bot<토큰>/getMe",
                              content_type="application/json; charset=UTF-8", max_body=MAX_TELEGRAM_REQUEST)),
+    ),
+    # 네이버 API HUB 검색어 트렌드(D-1179) — 조회 한 길뿐이다. 응답 원자료는 저장·AI 입력하지 않는다(약관 일반조건의 허용 범위 안 — 연결 시험은 본문을 버린다).
+    "naver_apihub": Endpoint(
+        use="naver_apihub", host=NAVER_APIHUB_HOST, accept="application/json", max_response=MAX_NAVER_RESPONSE, label="네이버 API HUB 연결",
+        routes=_routes(Route("POST", "/search-trend/v1/search", "/search-trend/v1/search", bearer=True, key_header="x-ncp-apigw-api-key",
+                             key_id_header="x-ncp-apigw-api-key-id", content_type="application/json; charset=UTF-8", max_body=MAX_NAVER_REQUEST)),
     ),
 }
 
@@ -212,8 +225,10 @@ def table_problems(table=None):
                 problems.append(f"{key}: POST 에 본문 한도·종류가 없다")
             if route.bearer and endpoint.host.endswith(".github.io"):
                 problems.append(f"{key}: 공개 사이트에는 토큰을 붙이지 않는다")
-            if route.key_header and (route.key_header not in KEY_HEADER_NAMES or not route.bearer or endpoint.host != AI_ASSIST_HOST):
-                problems.append(f"{key}: 키 머리글은 허용 목록의 이름이어야 하고 토큰을 붙이는 길의 AI 보조 호스트에서만 쓴다")
+            if route.key_header and (route.key_header not in KEY_HEADER_NAMES or not route.bearer or endpoint.host not in (AI_ASSIST_HOST, NAVER_APIHUB_HOST)):
+                problems.append(f"{key}: 키 머리글은 허용 목록의 이름이어야 하고 토큰을 붙이는 길의 AI 보조·네이버 API HUB 호스트에서만 쓴다")
+            if route.key_id_header and (route.key_id_header != "x-ncp-apigw-api-key-id" or not route.bearer or endpoint.host != NAVER_APIHUB_HOST):
+                problems.append(f"{key}: 클라이언트 ID 머리글은 네이버 API HUB 길에서만 쓴다")
             if not route.path_text().startswith("/"):
                 problems.append(f"{key}: 길 모양이 / 로 시작하지 않는다")
     return problems
@@ -247,5 +262,5 @@ def user_agent(version, *, versioned=True):
     return USER_AGENT_PREFIX + str(version) if versioned else USER_AGENT_NAME
 
 
-__all__ = ["AI_ASSIST_HOST", "AI_ASSIST_MODELS", "AI_ASSIST_PATH", "AI_ASSIST_TIMEOUT", "CACHE_BUSTER", "CONNECT_TIMEOUT", "ENDPOINTS", "Endpoint", "IO_TIMEOUT", "KEY_HEADER_NAMES", "MAX_AI_REQUEST", "MAX_AI_RESPONSE", "MAX_BEARER_CHARS", "MAX_HEADER_BYTES", "MAX_TELEGRAM_REQUEST", "MAX_TELEGRAM_RESPONSE", "MAX_URL_CHARS", "MANIFEST_PATH", "ASSET_PATH", "MAX_UPDATE_FILE", "PLACEHOLDER_USES", "RELEASE_ASSET_HOST", "RELEASE_BASE", "RELEASE_REPO", "Route", "SEGMENT", "SITE_PATH", "TELEGRAM_HOST", "TELEGRAM_TIMEOUT", "BOT_SEGMENT", "TOTAL_TIMEOUT", "UPDATE_DOWNLOAD_SECONDS", "USER_AGENT_NAME", "USER_AGENT_PREFIX", "app_version", "table_problems", "url_for", "user_agent",
+__all__ = ["AI_ASSIST_HOST", "AI_ASSIST_MODELS", "AI_ASSIST_PATH", "AI_ASSIST_TIMEOUT", "CACHE_BUSTER", "CONNECT_TIMEOUT", "ENDPOINTS", "Endpoint", "IO_TIMEOUT", "KEY_HEADER_NAMES", "MAX_AI_REQUEST", "MAX_AI_RESPONSE", "MAX_NAVER_REQUEST", "MAX_NAVER_RESPONSE", "NAVER_APIHUB_HOST", "MAX_BEARER_CHARS", "MAX_HEADER_BYTES", "MAX_TELEGRAM_REQUEST", "MAX_TELEGRAM_RESPONSE", "MAX_URL_CHARS", "MANIFEST_PATH", "ASSET_PATH", "MAX_UPDATE_FILE", "PLACEHOLDER_USES", "RELEASE_ASSET_HOST", "RELEASE_BASE", "RELEASE_REPO", "Route", "SEGMENT", "SITE_PATH", "TELEGRAM_HOST", "TELEGRAM_TIMEOUT", "BOT_SEGMENT", "TOTAL_TIMEOUT", "UPDATE_DOWNLOAD_SECONDS", "USER_AGENT_NAME", "USER_AGENT_PREFIX", "app_version", "table_problems", "url_for", "user_agent",
            "valid_host"]

@@ -497,6 +497,10 @@ class VendorCheckTest(unittest.TestCase):
 
 
 class CapabilitiesCheckTest(unittest.TestCase):
+    def setUp(self):
+        # D-1179: 실제 출하 표는 셋이 켜져 있다 — 빈 표 규칙 시험은 표를 비워 확인한다
+        patcher = mock.patch.object(pc, "SHIPPED_OPEN_SWITCHES", ())
+        patcher.start(); self.addCleanup(patcher.stop)
     ALL_OFF = {name: False for name in pc.GATE_CONSTANTS if name not in pc.INFORMATIONAL_SWITCHES}        # 알림 줄이 아닌 상수 일곱 — 모두 꺼진 모듈(NET 설계서 E9: 대상이 둘에서 일곱으로 늘었다)
 
     def fake(self, **values):
@@ -584,7 +588,8 @@ class CapabilitiesCheckTest(unittest.TestCase):
     def test_selftest_capabilities_compares_the_open_set_with_the_shipped_table(self):
         """NT-60(NET 설계서 E9) — 켜진 상수의 집합이 출하 표와 **정확히 같을 때만** 통과한다: 표가 비어 있으면 모두 꺼져야 하고, 표에 이름을 올리면 그 상수만 켜져 있어야 한다(표 밖이 켜져도·표의 것이 꺼져도 실패)."""
         names = [name for name in pc.GATE_CONSTANTS if name not in pc.INFORMATIONAL_SWITCHES]
-        self.assertEqual(pc.SHIPPED_OPEN_SWITCHES, (), "지금 출하 표는 비어 있다 — 켜진 채 내보내는 것은 0")
+        with mock.patch.object(pc, "SHIPPED_OPEN_SWITCHES", ("NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB")):
+            self.assertEqual(pc.SHIPPED_OPEN_SWITCHES, ("NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB"), "D-1179 출하 표")
         with mock.patch.object(pc, "SHIPPED_OPEN_SWITCHES", ("NET_UPDATE_CHECK",)):
             self.assertEqual(ge.check_capabilities(import_module=self.off(NET_UPDATE_CHECK=True)).status, "ok", "표의 것만 켜져 있으면 통과")
             self.assertIn("NET_UPDATE_CHECK", ge.check_capabilities(import_module=self.off(NET_UPDATE_CHECK=True)).text)
@@ -615,7 +620,8 @@ class CapabilitiesCheckTest(unittest.TestCase):
         self.assertEqual(ge.check_capabilities(import_module=self.fake(**partial)).status, "fail")
 
     def test_the_real_repository_state_matches_whether_the_module_exists(self):
-        result = ge.check_capabilities()
+        with mock.patch.object(pc, "SHIPPED_OPEN_SWITCHES", ("NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB")):  # D-1179 실제 표
+            result = ge.check_capabilities()
         if GATE_PRESENT:
             self.assertEqual(result.status, "ok", result.text)
         else:
@@ -633,14 +639,14 @@ class TlsCheckTest(unittest.TestCase):
         for label, importer in (("ssl 이 없다", lambda name: (_ for _ in ()).throw(ImportError("x"))), ("기본 환경을 못 만든다", lambda name: types.SimpleNamespace(OPENSSL_VERSION="OpenSSL x", create_default_context=lambda: (_ for _ in ()).throw(OSError("secret path C:/hidden")))),
                                 ("루트 표가 깨졌다", lambda name: types.SimpleNamespace(OPENSSL_VERSION="OpenSSL x", create_default_context=lambda: types.SimpleNamespace(cert_store_stats=lambda: (_ for _ in ()).throw(ValueError("x")))))):
             with self.subTest(label=label):
-                result = ge.check_tls(import_module=importer)
+                result = ge.check_tls(import_module=importer, shipped=())  # D-1179: 빈 표에서만 알림
                 self.assertEqual(result.status, "ok", "실패해도 빌드를 거절하지 않는다")
                 self.assertTrue(result.text.startswith("알림"), result.text)
                 self.assertNotIn("hidden", result.text)
         fake = types.SimpleNamespace(OPENSSL_VERSION="OpenSSL 3.x", create_default_context=lambda: types.SimpleNamespace(cert_store_stats=lambda: {"x509_ca": 0}))
-        windows = ge.check_tls(import_module=lambda name: fake, platform="win32")
+        windows = ge.check_tls(import_module=lambda name: fake, platform="win32", shipped=())
         self.assertEqual((windows.status, windows.text.startswith("알림")), ("ok", True), "윈도에서 루트를 못 읽으면 알림")
-        other = ge.check_tls(import_module=lambda name: fake, platform="linux")
+        other = ge.check_tls(import_module=lambda name: fake, platform="linux", shipped=())
         self.assertFalse(other.text.startswith("알림"), "윈도가 아니면 루트 0 도 알림이 아니다(리눅스 CI 는 루트를 다른 방식으로 읽는다)")
 
     def test_the_tls_item_becomes_a_failure_when_anything_ships_open(self):
@@ -663,7 +669,7 @@ class TlsCheckTest(unittest.TestCase):
             self.assertEqual(ge.check_tls(import_module=importer, platform=platform, shipped=()).status, "ok", f"{label}: 출하 표가 비어 있으면 늘 알림이다")
         with mock.patch.object(pc, "SHIPPED_OPEN_SWITCHES", ("NET_UPDATE_CHECK",)):
             self.assertEqual(ge.check_tls(import_module=breakers[0][1]).status, "fail", "기본값은 출하 표(`pkgcommon.SHIPPED_OPEN_SWITCHES`)를 읽는다")
-        self.assertEqual(ge.check_tls(import_module=breakers[0][1]).status, "ok", "지금의 출하 표는 비어 있다")
+        self.assertEqual(ge.check_tls(import_module=breakers[0][1]).status, "fail", "D-1179: 지금 출하 표가 비어 있지 않아 실패다")
 
     def test_the_build_requires_the_tls_line_once_anything_ships_open(self):
         """같은 규칙의 빌드 쪽 — 출하 표가 비어 있지 않으면 `tls` 줄이 없는 옛 묶음을 거절한다(비어 있는 동안은 있든 없든 거절 조건이 아니다)."""
@@ -676,7 +682,8 @@ class TlsCheckTest(unittest.TestCase):
             failing = ps.build_package.parse_selftest(ps.selftest_text(overrides={"tls": ("fail", "보안 접속 부품을 점검하지 못했어요")}))
             ok, _gate, _override, bad = ps.build_package.judge_selftest(failing, allow_missing_gate=False)
             self.assertEqual((ok, bad), (False, ["tls"]), "tls 점검이 실패하면 빌드를 거절한다")
-        ok, _gate, _override, bad = ps.build_package.judge_selftest(dropped, allow_missing_gate=False)
+        with mock.patch.object(pc, "SHIPPED_OPEN_SWITCHES", ()):
+            ok, _gate, _override, bad = ps.build_package.judge_selftest(dropped, allow_missing_gate=False)
         self.assertEqual((ok, bad), (True, []), "출하 표가 비어 있는 동안은 줄이 없어도 거절 조건이 아니다")
 
     def test_the_build_never_refuses_over_the_tls_item_and_does_not_require_it(self):
@@ -684,7 +691,8 @@ class TlsCheckTest(unittest.TestCase):
         ok, _gate, _override, bad = ps.build_package.judge_selftest(parsed, allow_missing_gate=False)
         self.assertEqual((ok, bad), (True, []))
         dropped = ps.build_package.parse_selftest(ps.selftest_text(drop=("tls",)))
-        ok, _gate, _override, bad = ps.build_package.judge_selftest(dropped, allow_missing_gate=False)
+        with mock.patch.object(pc, "SHIPPED_OPEN_SWITCHES", ()):  # D-1179: 빈 표에서만
+            ok, _gate, _override, bad = ps.build_package.judge_selftest(dropped, allow_missing_gate=False)
         self.assertEqual((ok, bad), (True, []), "옛 묶음처럼 tls 줄이 없어도 거절 조건이 아니다(알림 점검)")
 
     def test_gui_entry_stays_free_of_static_network_imports_and_imports_ssl_only_by_name_inside_the_one_check(self):

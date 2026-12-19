@@ -1,10 +1,10 @@
 """Blogger 앱 토글(결정 D-1176) 시험 — 기본 꺼짐, 운영자 확인 뒤에만 켜짐, 손상 파일은 꺼짐(fail-closed), 초안 저장까지만.
 
 지키는 것:
-  1) 소스 상수는 모두 False 그대로이고 출하 표도 비어 있다. 앱 토글 기본값도 꺼짐이다.
+  1) Blogger 소스 상수는 False 그대로이고, 출하 표에는 D-1179 로 켜진 셋만 있다. 앱 토글 기본값도 꺼짐이다.
   2) 켜고 끄기는 확인(`confirmed is True`)이 있어야만 파일(`blogger_switch.json`, 두 칸뿐)에 쓰고, 확인이 없거나 값이 참/거짓이 아니면 아무것도 바꾸지 않는다.
   3) 파일 없음·깨짐·모양 틀림·너무 큼·`on` 이 1 같은 참 비슷한 값은 모두 꺼짐으로 읽고 파일을 고치지 않는다.
-  4) 켜면 Blogger 입력·로그인·읽기·초안 저장 관문만 지나고, 전역 외부 쓰기·Pages·공개 주소·업데이트·AI 직접 호출·텔레그램은 그대로 막힌다.
+  4) 켜면 Blogger 입력·로그인·읽기·초안 저장 관문이 열리고, 전역 외부 쓰기·Pages·공개 주소·업데이트는 그대로 막힌다(D-1179 셋은 Blogger 토글과 무관하게 켜져 있다).
   5) 컨텍스트를 만들 때 저장 값을 읽어 옮기고, 깨진 파일이면 꺼짐으로 되돌린다(이전 값이 새지 않는다).
   6) 실행 중 값을 옮기는 함수(`capabilities.set_blogger_app_enabled`)를 부르는 곳은 `service/blogger_switch.py` 한 곳뿐이다.
   7) 설정 화면 연결 구역은 꺼져 있어도 토글 단추가 보이고, 확인창은 초안까지만·공개와 자동 발행은 켜지지 않음을 말한다. 예시 화면에서는 단추가 꺼져 있다.
@@ -56,17 +56,21 @@ class SwitchCase(unittest.TestCase):
 
 class DefaultOffTest(SwitchCase):
     def test_source_constants_and_shipped_table_stay_off(self):
+        opened = {"NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB"}   # D-1179 연결 시험 셋
         for name in capabilities.SWITCH_NAMES:
-            self.assertIs(getattr(capabilities, name), False, name)
-        self.assertEqual(pkgcommon.SHIPPED_OPEN_SWITCHES, ())
+            self.assertIs(getattr(capabilities, name), name in opened, name)
+        self.assertEqual(set(pkgcommon.SHIPPED_OPEN_SWITCHES), opened)
         self.assertFalse(capabilities.blogger_app_enabled())
-        self.assertEqual(capabilities.open_switch_names(), ())
-        self.assertEqual(external.registered_kinds(), ())
+        self.assertEqual(set(capabilities.open_switch_names()), opened)
 
     def test_every_net_use_is_refused_while_off(self):
+        opened = {"ai_assist", "telegram", "naver_apihub"}              # D-1179 연결 시험 셋만 열려 있다
         for use in capabilities.NET_USES:
-            with self.subTest(use=use), self.assertRaises(AppError):
+            if use in opened:
                 capabilities.require_net(use, "시험")
+            else:
+                with self.subTest(use=use), self.assertRaises(AppError):
+                    capabilities.require_net(use, "시험")
 
 
 class SetSwitchTest(SwitchCase):
@@ -80,12 +84,12 @@ class SetSwitchTest(SwitchCase):
         self.assertTrue(blogger_switch.set_switch(self.ctx, True, confirmed=True))
         self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")), {"schema": 1, "on": True})
         self.assertTrue(capabilities.blogger_app_enabled())
-        self.assertEqual(external.registered_kinds(), ("blogger",))
+        self.assertIn("blogger", external.registered_kinds())
 
         self.assertFalse(blogger_switch.set_switch(self.ctx, False, confirmed=True))
         self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")), {"schema": 1, "on": False})
         self.assertFalse(capabilities.blogger_app_enabled())
-        self.assertEqual(external.registered_kinds(), (), "끄면 어댑터 등록도 거둔다")
+        self.assertNotIn("blogger", external.registered_kinds(), "끄면 Blogger 어댑터 등록도 거둔다")
 
     def test_non_bool_values_are_refused_without_writing(self):
         for value in (1, "yes", None, [True]):
@@ -98,14 +102,15 @@ class SetSwitchTest(SwitchCase):
         blogger_switch.set_switch(self.ctx, True, confirmed=True)
         for use in ("blogger_oauth", "blogger_read", "blogger_draft"):
             capabilities.require_net(use, "시험")                        # 예외 없음 — 초안 저장까지만
-        for use in ("update_check", "pages_site", "pages_branch", "ai_assist", "telegram"):
+        for use in ("update_check", "pages_site", "pages_branch"):
             with self.subTest(use=use), self.assertRaises(AppError):
                 capabilities.require_net(use, "시험")
         self.assertFalse(capabilities.external_write_enabled(), "전역 외부 쓰기는 열리지 않는다")
-        self.assertFalse(capabilities.net_ai_assist_enabled())
-        self.assertFalse(capabilities.net_telegram_enabled())
+        self.assertTrue(capabilities.net_ai_assist_enabled(), "D-1179 셋은 Blogger 토글과 무관하다")
+        self.assertTrue(capabilities.net_telegram_enabled(), "D-1179 셋은 Blogger 토글과 무관하다")
         self.assertFalse(capabilities.pages_branch_push_enabled())
-        self.assertEqual(set(capabilities.open_switch_names()), set(capabilities.blogger_app_switch_names()))
+        self.assertEqual(set(capabilities.open_switch_names()),
+                         {"NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB"} | set(capabilities.blogger_app_switch_names()))
         with self.assertRaises(AppError):
             capabilities.require_external_write("시험")
 

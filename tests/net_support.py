@@ -182,8 +182,8 @@ class Harness:
     def __enter__(self):
         self.stack = contextlib.ExitStack()
         neutral_environment(self.stack)                                                              # 신뢰 저장소 환경 변수가 걸린 PC·러너에서도 시험이 흔들리지 않게(Q 재검증 필수-2)
-        for name in self.switches:
-            self.stack.enter_context(mock.patch.object(capabilities, name, True))
+        for name in dict.fromkeys(ALL_NET_SWITCHES + self.switches):
+            self.stack.enter_context(mock.patch.object(capabilities, name, name in self.switches))   # 출하 값과 무관하게 이 시험이 정한 스위치만 켠다(D-1179). 접속 스위치 표 밖(`UPDATE_APPLY` 등)을 정한 시험도 그대로 켠다
         self.stack.enter_context(mock.patch.object(client, "_dial", self._dial))
         self.stack.enter_context(mock.patch.object(client, "_secure", lambda connection, raw: raw))
         self.stack.enter_context(mock.patch.object(client, "_make_context", shared_context))
@@ -204,8 +204,10 @@ USE_SWITCHES = {
     "blogger_read": ("NET_BLOGGER_OAUTH",),
     "blogger_draft": ("EXTERNAL_WRITE", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT"),
     "ai_assist": ("NET_AI_ASSIST",),                                # AI-2a — 바깥 상태를 바꾸지 않는 접속이라 `EXTERNAL_WRITE` 는 요구하지 않는다
+    "telegram": ("NET_TELEGRAM",),
+    "naver_apihub": ("NET_NAVER_APIHUB",),
 }
-ALL_NET_SWITCHES = ("EXTERNAL_WRITE", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "NET_AI_ASSIST")
+ALL_NET_SWITCHES = ("EXTERNAL_WRITE", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB")
 
 
 def verify_context_is_real(test):

@@ -153,7 +153,7 @@ class ApiHubSpecTest(unittest.TestCase):
         spec = c.PURPOSES[HUB]
         self.assertEqual(list(c.PURPOSES)[0], HUB)
         self.assertEqual((spec.key, spec.label), (HUB, HUB_LABEL))
-        self.assertEqual((spec.takes_keys, spec.implemented, spec.works_without_key, spec.optional), (True, False, True, True))
+        self.assertEqual((spec.takes_keys, spec.implemented, spec.works_without_key, spec.optional), (True, True, True, True))  # D-1179
         self.assertEqual((spec.max_entries, spec.legacy_to, spec.identity_field, spec.fallback_providers, spec.reset_hour), (1, "", "client_id", (), 0))
         self.assertEqual(spec.primary_secret(), "client_secret")
         self.assertIn("이 PC 전용", spec.client_scope)
@@ -760,7 +760,7 @@ class CliHubTest(Base):
         self.assertEqual((code, err), (0, ""))
         block = out[out.index("[naver_apihub]"):out.index("[naver_searchad]")]
         for text in ("하루 100회", "이번 달 27,000회", "서비스 콘솔 월 한도 30,000회", "한도 단계(이번 달 시도 수 기준):", "70%(21,000회)를 넘으면", "80%(24,000회)를 넘으면", "90%(27,000회)를 넘으면",
-                     "키를 1개만 둡니다", "어떤 오류에도 다른 키로 자동 전환하지 않음", "아직 실제 호출 코드가 없어"):
+                     "키를 1개만 둡니다", "어떤 오류에도 다른 키로 자동 전환하지 않음"):  # D-1179: 호출 코드 열림
             self.assertIn(text, block)
         self.assertEqual(out.rstrip().splitlines()[-1], "용도마다 키 항목은 3개까지입니다(예외: NAVER API HUB 검색어 트렌드 1개, 네이버 검색광고 API 1개, AI 보조(선택) 1개, Blogger 2개, 텔레그램 봇 1개).")      # 의도적 갱신(AI-2a 고침 라운드 1, D-1111): 예외 목록을 용도 정의에서 만들어 실제 예외(AI 보조 1·검색광고 1·Blogger 2)가 더해졌다
         for word in WORDS:
