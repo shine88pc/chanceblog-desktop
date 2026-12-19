@@ -412,8 +412,8 @@ _CONN_BASE = {            # 열쇠 → (연결 상태, 항목들, 한도 줄) �
     "naver_searchad": ("rate_limited", (EntryInfo("예시 키 A", "active", True), EntryInfo("예시 키 B", "standby", True)), UsageInfo(resume_text="오늘 18:00 이후 자동 재개")),
     "image_provider": ("connected", (EntryInfo("예시 키 1", "active", True),), UsageInfo((("최근 60분", 7, 50),))),
     "ai_assist": ("not_connected", (), None),
-    "blogger": ("auth_error", (EntryInfo("예시 키 1", "active", True),), None),
-    "telegram": ("not_connected", (), None),
+    "blogger": ("not_connected", (), None),  # D-1179: Blogger 제외 — 인증 오류 예시는 텔레그램으로
+    "telegram": ("auth_error", (EntryInfo("예시 키 1", "active", True),), None),
     "github_repo": ("", (), None),
 }
 
