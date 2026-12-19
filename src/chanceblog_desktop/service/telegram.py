@@ -210,7 +210,7 @@ def _handle(ctx, state, update, moment, interpreter, blog_ids, naver_blog_ids):
         try:
             plan = publish_path.plan_publish(result.param("draft_id"), result.param("target_blog"),
                                              result.param("publish_mode"))
-        except Exception:
+        except AppError:
             return [core.Action("send", chat_id=update.chat_id,
                                 text="발행 대상을 확인하지 못했어요. 글 번호와 블로그를 다시 알려 주세요.")], []
         payload, summary = plan.payload, plan.summary
