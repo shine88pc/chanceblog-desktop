@@ -381,16 +381,16 @@ class ConnectionsProvider:
 
 # 가짜 용도 표 — 서비스 표(`connections.PURPOSES`)와 같은 열쇠·이름·키 항목 수·전환 규칙이다(시험이 둘을 견준다). 예시에서만 이미지 공급자를 '호출 코드가 있는 용도' 로 두어 '연결됨' 모양을 보인다(실제 서비스는 모두 준비 중이다).
 _CONN_TABLE = (           # (열쇠, 이름, 호출 코드, 키를 받나, 항목 수 상한, 전환, 옛 용도)
-    ("naver_apihub", "NAVER API HUB 검색어 트렌드", False, True, 1, "never", False),
+    ("naver_apihub", "NAVER API HUB 검색어 트렌드", True, True, 1, "never", False),
     ("naver_searchad", "네이버 검색광고 API", False, True, 3, "limited", False),
     ("image_provider", "이미지 공급자", True, True, 3, "never", False),
-    ("ai_assist", "AI 보조(선택)", False, True, 3, "never", False),             # 전환 없음 — AI-2a(결정 D-1112)가 Gemini 를 키 하나·돌려쓰기 없음으로 좁혔다(읽을 때 천장 3은 옛 파일 때문에 그대로)
+    ("ai_assist", "AI 보조(선택)", True, True, 3, "never", False),             # 전환 없음 — AI-2a(결정 D-1112)가 Gemini 를 키 하나·돌려쓰기 없음으로 좁혔다(읽을 때 천장 3은 옛 파일 때문에 그대로)
     ("blogger", "Blogger", False, True, 3, "never", False),
-    ("telegram", "텔레그램 봇", False, True, 3, "never", False),
+    ("telegram", "텔레그램 봇", True, True, 3, "never", False),
     ("github_repo", "GitHub 저장소", False, False, 3, "never", False),
     ("naver_openapi", "옛 항목 — 네이버 오픈 API(검색·데이터랩)", False, True, 3, "limited", True),
 )
-TERMS_PENDING = ("naver_apihub",)                                                                    # 이용 약관을 확인하기 전에는 **실제 호출을 하지 않는** 용도 — 연결 시험 단추도 실제 호출을 하지 않는다(서비스 표와 같다 — 시험이 견준다)
+TERMS_PENDING = ()                                                                    # 이용 약관을 확인하기 전에는 **실제 호출을 하지 않는** 용도 — 지금은 없다(네이버 API HUB 는 D-1179 로 약관 범위 안 조회·시험만 열었다)
 _PROVIDER_TABLE = {       # 용도 → ((제공자 열쇠, 이름, 키를 더할 때 상한, 둘째 키 약관 확인), …) — 서비스 표(`connections.PURPOSES`)와 같은 값이다(시험이 둘을 견준다)
     "naver_apihub": (("", "NAVER API HUB", 1, True),),
     "naver_searchad": (("", "네이버 검색광고", 1, True),),

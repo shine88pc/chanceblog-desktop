@@ -35,7 +35,8 @@ KIND_LOCAL_OCR = "local_ocr"
 KIND_EXTERNAL_WRITE = "external_write"
 KIND_AI_ASSIST = "ai_assist"
 KIND_TELEGRAM = "telegram"
-KINDS = (KIND_PAGES_BRANCH, KIND_PAGES_SITE, KIND_BLOGGER_INPUT, KIND_BLOGGER_OAUTH, KIND_BLOGGER_DRAFT, KIND_UPDATE_CHECK, KIND_UPDATE_APPLY, KIND_LOCAL_OCR, KIND_EXTERNAL_WRITE, KIND_AI_ASSIST, KIND_TELEGRAM)
+KIND_NAVER_APIHUB = "naver_apihub"
+KINDS = (KIND_PAGES_BRANCH, KIND_PAGES_SITE, KIND_BLOGGER_INPUT, KIND_BLOGGER_OAUTH, KIND_BLOGGER_DRAFT, KIND_UPDATE_CHECK, KIND_UPDATE_APPLY, KIND_LOCAL_OCR, KIND_EXTERNAL_WRITE, KIND_AI_ASSIST, KIND_TELEGRAM, KIND_NAVER_APIHUB)
 
 
 @dataclass(frozen=True)
@@ -65,9 +66,10 @@ def read_open_state():
     local_ocr = capabilities.local_ocr_enabled()
     ai_assist = capabilities.net_ai_assist_enabled()
     telegram = capabilities.net_telegram_enabled()
+    naver_apihub = capabilities.net_naver_apihub_enabled()
     app = capabilities.blogger_app_enabled()
     on = {KIND_PAGES_BRANCH: branch, KIND_PAGES_SITE: site, KIND_BLOGGER_INPUT: entry, KIND_BLOGGER_OAUTH: oauth, KIND_BLOGGER_DRAFT: draft, KIND_UPDATE_CHECK: update_check,
-          KIND_UPDATE_APPLY: update_apply, KIND_LOCAL_OCR: local_ocr, KIND_EXTERNAL_WRITE: external, KIND_AI_ASSIST: ai_assist, KIND_TELEGRAM: telegram}
+          KIND_UPDATE_APPLY: update_apply, KIND_LOCAL_OCR: local_ocr, KIND_EXTERNAL_WRITE: external, KIND_AI_ASSIST: ai_assist, KIND_TELEGRAM: telegram, KIND_NAVER_APIHUB: naver_apihub}
     return OpenState(pages_push=external and branch, pages_site=external and site, blogger_input=entry, blogger_login=oauth, blogger_draft=(external or app) and oauth and draft, blogger_app=app, blogger_app_names=tuple(capabilities.blogger_app_switch_names()) if app else (),
                      names=tuple(capabilities.open_switch_names()), kinds=tuple(kind for kind in KINDS if on[kind]))
 

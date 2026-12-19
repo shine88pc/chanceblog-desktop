@@ -31,7 +31,7 @@ from chanceblog_desktop import capabilities  # noqa: E402
 from chanceblog_desktop.errors import CATALOG, AppError  # noqa: E402
 from chanceblog_desktop.publish import deploy, gitrepo, pages  # noqa: E402
 from chanceblog_desktop.render.pages import PagesPost  # noqa: E402
-from chanceblog_desktop.service import cli, connections, doctor, external, pages_flow, projects  # noqa: E402
+from chanceblog_desktop.service import cli, connections, doctor, external, pages_flow, projects, wiring  # noqa: E402
 from chanceblog_desktop.service.backend import GitBranchBackend  # noqa: E402
 from chanceblog_desktop.service.context import Context, Settings, make_context  # noqa: E402
 
@@ -107,7 +107,7 @@ class ConstantTest(unittest.TestCase):
         for name in capabilities.SWITCH_NAMES:
             self.assertIsInstance(getattr(capabilities, name), bool, name)
         self.assertEqual({name for name in capabilities.SWITCH_NAMES if getattr(capabilities, name) is True}, set(pkgcommon.SHIPPED_OPEN_SWITCHES))
-        self.assertEqual(pkgcommon.SHIPPED_OPEN_SWITCHES, (), "지금 켜진 채 내보내도 되는 스위치는 없다")
+        self.assertEqual(pkgcommon.SHIPPED_OPEN_SWITCHES, ("NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB"), "D-1179 로 켜진 채 내보내는 스위치는 셋뿐이다")
 
     def test_the_gate_refuses_with_the_catalog_code_and_names_the_operation(self):
         with self.assertRaises(AppError) as caught:
@@ -155,8 +155,8 @@ class NoWayToTurnItOnTest(unittest.TestCase):
                         for item in ast.walk(target):
                             if (isinstance(item, ast.Name) and item.id == switch) or (isinstance(item, ast.Attribute) and item.attr == switch):
                                 stores.append((path.relative_to(SRC).as_posix(), node.lineno, ast.unparse(node.value) if getattr(node, "value", None) is not None else ""))
-            self.assertEqual(len(stores), 1, f"소스 상수에 값을 넣는 곳은 capabilities.py 의 `{switch} = False` 하나뿐이다")
-            self.assertEqual((stores[0][0], stores[0][2]), ("capabilities.py", "False"), switch)
+            self.assertEqual(len(stores), 1, f"소스 상수에 값을 넣는 곳은 capabilities.py 한 곳뿐이다")
+            self.assertEqual((stores[0][0], stores[0][2]), ("capabilities.py", "True" if switch in pkgcommon.SHIPPED_OPEN_SWITCHES else "False"), switch)
 
     def test_no_other_module_even_names_the_constant_and_no_code_sets_it_by_string(self):
         found = []
@@ -177,8 +177,8 @@ class NoWayToTurnItOnTest(unittest.TestCase):
         for word in ("environ", "getenv", "argv", "settings", "json", "open(", "read_text", "import os", "import sys", "argparse"):
             self.assertNotIn(word, body, f"capabilities.py 는 바깥에서 값을 읽지 않는다: {word}")
         self.assertIn("EXTERNAL_WRITE = False", code)
-        for switch in capabilities.SWITCH_NAMES:                         # NET 설계서 E6 — 스위치 여덟 전부
-            self.assertIn(f"{switch} = False", code, switch)
+        for switch in capabilities.SWITCH_NAMES:                         # NET 설계서 E6 — 스위치 전부, 출하 표의 셋만 True(D-1179)
+            self.assertIn(f"{switch} = {'True' if switch in pkgcommon.SHIPPED_OPEN_SWITCHES else 'False'}", code, switch)
 
     def test_the_settings_file_has_no_field_for_it_and_still_refuses_unknown_fields(self):
         text = (SRC / "service" / "context.py").read_text(encoding="utf-8")
@@ -229,21 +229,23 @@ class NoWayToTurnItOnTest(unittest.TestCase):
                             if isinstance(cursor, ast.If) and re.search(r"capabilities\.\w+_enabled\(\)", ast.unparse(cursor.test)):
                                 guarded = True
                         calls.append((path.relative_to(SRC).as_posix(), name, guarded))
-        self.assertEqual(calls, [("service/wiring.py", "external.register", True)] * 4, "어댑터를 꽂는 코드는 wiring.py 의 스위치 `if` 안 네 줄뿐이다(D-1174 가 `telegram` 종류의 한 줄을 더했다)(시험은 `external.registered` 로 꽂는다)")
-        self.assertEqual(external.registered_kinds(), (), "이 빌드(스위치 모두 꺼짐)는 어떤 어댑터도 꽂지 않는다")
+        self.assertEqual(calls, [("service/wiring.py", "external.register", True)] * 6, "어댑터를 꽂는 코드는 wiring.py 의 스위치 `if` 안 여섯 줄뿐이다(D-1179 가 ai_assist·naver_apihub 두 줄을 더했다)(시험은 `external.registered` 로 꽂는다)")
+        wiring.register_enabled()
+        self.assertEqual(external.registered_kinds(), ("ai_assist", "naver_apihub", "telegram"), "D-1179 로 켜진 셋만 꽂힌다")
 
     def test_the_registry_only_knows_three_kinds_and_a_test_can_plug_one_temporarily(self):
         # 이름의 '셋' 은 옛 이름이다 — 시험 id 를 없애지 않으려고 그대로 두었다. UPDATE 갈래가 `update` 종류를 더해 지금은 넷이다(아래 단언이 계산이 아닌 손으로 적은 목록으로 견준다).
-        self.assertEqual(external.KINDS, ("pages_git", "blogger", "naver_publish", "update", "telegram"))
+        self.assertEqual(external.KINDS, ("pages_git", "blogger", "naver_publish", "update", "telegram", "ai_assist", "naver_apihub"))
         with self.assertRaises(ValueError):
             external.register("unknown_kind", lambda **parts: None)
         with self.assertRaises(ValueError):
             external.register("pages_git", "not callable")
+        wiring.register_enabled()
         marker = object()
         with external.registered(external.KIND_PAGES_GIT, lambda **parts: marker):
-            self.assertEqual(external.registered_kinds(), ("pages_git",))
+            self.assertEqual(external.registered_kinds(), ("ai_assist", "naver_apihub", "pages_git", "telegram"))
             self.assertIs(external.pages_backend(), marker)
-        self.assertEqual(external.registered_kinds(), ())
+        self.assertEqual(external.registered_kinds(), ("ai_assist", "naver_apihub", "telegram"))
         self.assertIsInstance(external.pages_backend(), external.LocalOnlyBackend)
 
 

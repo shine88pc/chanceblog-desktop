@@ -249,6 +249,7 @@ class _Plan:
     cache_control: str                # 표의 Cache-Control(없으면 빈 글)
     keep: tuple                       # 이 용도가 더 고르는 응답 머리글
     versioned: bool = True            # `User-Agent` 에 버전을 싣는가(표의 `send_version` — 업데이트 확인은 제품 이름만 보낸다)
+    key_id: str = field(default="", repr=False)   # 클라이언트 ID(네이버 API HUB) — `repr` 에 내지 않는다(D-1179)
 
 
 @dataclass(frozen=True)
@@ -291,7 +292,7 @@ def _clean_url_text(url):
     return isinstance(url, str) and 0 < len(url) <= MAX_URL_CHARS and url.isascii() and not any(ch <= " " or ch == "\x7f" for ch in url)
 
 
-def _plan(endpoint, method, url, body, bearer, accept_encoding, limit, *, download=False):
+def _plan(endpoint, method, url, body, bearer, accept_encoding, limit, *, download=False, key_id=None):
     """요청 한 건의 모양을 표와 견준다 — 틀리면 접속 전에 프로그램 오류(`UNEXPECTED_ERROR`, 세부에 용도와 짧은 이름뿐)로 끝낸다."""
     use = endpoint.use
     if not _clean_url_text(url):
@@ -327,6 +328,13 @@ def _plan(endpoint, method, url, body, bearer, accept_encoding, limit, *, downlo
             raise program_error(use, "bearer")
     else:
         bearer = ""
+    if key_id:
+        if not route.key_id_header or not isinstance(key_id, str) or re.fullmatch(r"[A-Za-z0-9_-]{8,128}", key_id) is None:
+            raise program_error(use, "key_id")
+    else:
+        key_id = ""
+        if route.key_id_header:
+            raise program_error(use, "key_id")
     if accept_encoding not in endpoint.accept_encodings:
         raise program_error(use, "encoding")
     cap = endpoint.max_download if download else endpoint.max_response
@@ -429,11 +437,11 @@ class NetClient:
         self.usage = SESSION if usage is None else usage
 
     # ---- 공개 함수 ---------------------------------------------------------------------------------------------------------------------
-    def request(self, use, method, url, *, body=None, bearer=None, accept_encoding="identity", limit=None):
+    def request(self, use, method, url, *, body=None, bearer=None, key_id=None, accept_encoding="identity", limit=None):
         """요청 한 건 → `NetResponse`(2xx 가 아니어도 돌려준다 — 호출하는 쪽이 `raise_for_status` 나 자기 코드로 바꾼다). 접속 전 실패·전송 실패·마감 초과는 `NetError`.
         `url` 은 표의 호스트·길·고정 질의를 가진 https 주소다(`endpoints.url_for` 가 만든다). `limit` 은 읽을 본문 상한(0 이면 상태만)."""
         capabilities.require_net(use, _LABELS.get(use, "인터넷 접속"))
-        return self._run(use, method, url, body, bearer, accept_encoding, limit, None)
+        return self._run(use, method, url, body, bearer, accept_encoding, limit, None, key_id=key_id)
 
     def request_to_file(self, use, method, url, dest, *, max_bytes, expected_sha256=None, bearer=None):
         """큰 파일 내려받기(UPDATE 가 쓴다, 3.14) — 같은 관문·표·시간 규칙이고 본문은 메모리에 모으지 않고 `dest`(**호출하는 쪽이 정한 새 파일 한 곳**, 이미 있으면 거절)에 쓴다.
@@ -448,7 +456,7 @@ class NetClient:
         return self._run(use, method, url, None, bearer, "identity", max_bytes, sink)
 
     # ---- 안쪽 ----------------------------------------------------------------------------------------------------------------------------
-    def _run(self, use, method, url, body, bearer, accept_encoding, limit, sink):
+    def _run(self, use, method, url, body, bearer, accept_encoding, limit, sink, *, key_id=None):
         endpoint = ENDPOINTS.get(use)
         if endpoint is None:
             raise program_error(use if isinstance(use, str) else "?", "use")
@@ -456,7 +464,7 @@ class NetClient:
         trace = _Trace(endpoint, method)
         started = _clock()
         try:
-            plan = _plan(endpoint, method, url, body, bearer, accept_encoding, limit, download=sink is not None)         # 3 모양 검사
+            plan = _plan(endpoint, method, url, body, bearer, accept_encoding, limit, download=sink is not None, key_id=key_id)         # 3 모양 검사
             trace.route = plan.route.shown
             if _trust_env_changed():
                 raise NetError("NET_TLS_FAILED", {}, detail=f"{use}:trust_env", use=use)
@@ -519,7 +527,7 @@ class NetClient:
             host = urlsplit(next_url).netloc.lower()
             if host == endpoint.host:
                 try:
-                    plan = _plan(endpoint, "GET", next_url, None, plan.bearer, plan.accept_encoding, plan.limit, download=sink is not None)
+                    plan = _plan(endpoint, "GET", next_url, None, plan.bearer, plan.accept_encoding, plan.limit, download=sink is not None, key_id=plan.key_id or None)
                 except NetError:
                     raise invalid(endpoint.use, REASON_REDIRECT, phase="redirect") from None          # 서버가 알려 준 같은 호스트 주소가 표의 길·질의와 다르다 — 우리 쪽 프로그램 오류가 아니라 틀린 답이다
             else:
@@ -534,6 +542,8 @@ class NetClient:
         headers = [("Host", plan.host), ("User-Agent", self._agent if plan.versioned else USER_AGENT_NAME), ("Accept", plan.accept), ("Accept-Encoding", plan.accept_encoding), ("Connection", "close")]
         if plan.body is not None:
             headers += [("Content-Type", plan.route.content_type), ("Content-Length", str(len(plan.body)))]
+        if plan.key_id:
+            headers.append((plan.route.key_id_header, plan.key_id))
         if plan.bearer:
             headers.append((plan.route.key_header, plan.bearer) if plan.route.key_header else ("Authorization", "Bearer " + plan.bearer))      # 키 머리글이 있는 길(AI 보조)만 키를 그 머리글로 — 나머지는 한 바이트도 그대로
         if plan.cache_control:

@@ -78,7 +78,7 @@ class TableTest(unittest.TestCase):
         route = row.routes[0]
         self.assertEqual((route.method, route.shown, route.query, route.bearer, route.content_type, route.max_body, route.download, route.key_header),
                          ("POST", "/v1beta/models/<모델>:generateContent", (), True, "application/json; charset=UTF-8", 64 * KIB, False, "x-goog-api-key"))
-        self.assertEqual(endpoints.KEY_HEADER_NAMES, ("x-goog-api-key",))
+        self.assertEqual(endpoints.KEY_HEADER_NAMES, ("x-goog-api-key", "x-ncp-apigw-api-key"))   # D-1179 네이버 키 머리글 추가
         self.assertEqual((endpoints.AI_ASSIST_HOST, endpoints.MAX_AI_REQUEST, endpoints.MAX_AI_RESPONSE, endpoints.AI_ASSIST_TIMEOUT), (HOST, 65536, 262144, 90.0))
         self.assertEqual(endpoints.TOTAL_TIMEOUT, 30.0, "다른 용도의 기본 총 시간은 그대로 30초다(AI 보조만 90초)")
 
@@ -398,14 +398,14 @@ class RetryAndCooldownTest(unittest.TestCase):
 
 class SwitchTest(unittest.TestCase):
     def test_the_switch_ships_off(self):
-        self.assertIs(capabilities.NET_AI_ASSIST, False)
+        self.assertIs(capabilities.NET_AI_ASSIST, True)   # D-1179 운영자 지시로 켜진 채 출하한다
         self.assertIn("ai_assist", capabilities.NET_USES)
         self.assertIn("NET_AI_ASSIST", capabilities.SWITCH_NAMES)
 
     def test_with_the_switch_off_no_connection_function_of_any_kind_is_called(self):
         """접속 시도 0 — 가짜 전송기를 끼우지 않은 채 진짜 연결 함수(소켓·`http.client`·`urllib`·하위 프로세스)를 막고 세는 장치 안에서 요청한다. 관문이 없어지면 막힌 호출이 `wire.calls` 에 남아 빨개진다."""
         fresh = usage.Usage(clock=ns.FakeClock(), wall=lambda: 1_700_000_000.0)
-        with og.Tripwire() as wire:
+        with mock.patch.object(capabilities, "NET_AI_ASSIST", False), og.Tripwire() as wire:
             for kwargs in ({"body": BODY, "bearer": KEY}, {"body": BODY}, {"body": b"x" * (64 * KIB + 1), "bearer": KEY}):
                 with self.assertRaises(AppError) as caught:
                     client.NetClient(version=ns.VERSION, usage=fresh).request("ai_assist", "POST", url(), **kwargs)
