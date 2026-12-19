@@ -195,7 +195,7 @@ class PackageInfoOpenSwitchesTest(unittest.TestCase):
             with self.subTest(variant=variant):
                 info = packaged(None, variant)
                 self.assertEqual(info["open_switches"], sorted(ps.pkgcommon.SHIPPED_OPEN_SWITCHES))
-                self.assertEqual(info["open_switches"], [], "지금 출하 표는 비어 있다")
+                self.assertEqual(info["open_switches"], ["NET_AI_ASSIST", "NET_NAVER_APIHUB", "NET_TELEGRAM"], "D-1179 셋만 켜진 채 출하한다")
                 keys = list(info)
                 self.assertEqual(keys[keys.index("signing") + 1], "open_switches")
                 self.assertEqual(info["schema"], 1, "schema 번호는 올리지 않는다(D-833 의 선택 칸 규칙)")
@@ -223,9 +223,9 @@ class PackageInfoOpenSwitchesTest(unittest.TestCase):
         text = ps.make_manifest.render_markdown(info)
         self.assertEqual(len([line for line in text.splitlines() if "켜진 채 출하하는" in line]), 1)
         self.assertIn("`EXTERNAL_WRITE`", text)
-        none = ps.make_manifest.render_markdown(packaged(None, "outer"))
+        none = ps.make_manifest.render_markdown(packaged((), "outer"))
         self.assertIn("없음 — 모두 꺼진 채 출하해요", none)
-        old = {key: value for key, value in packaged(None, "outer").items() if key != "open_switches"}
+        old = {key: value for key, value in packaged((), "outer").items() if key != "open_switches"}
         self.assertNotIn("켜진 채 출하하는", ps.make_manifest.render_markdown(old), "칸이 없는 옛 정보는 줄을 더하지 않는다(예전과 글자까지 같다)")
         self.assertEqual([line for line in none.splitlines() if "켜진 채 출하하는" not in line], ps.make_manifest.render_markdown(old).splitlines(), "그 한 줄 말고는 같다")
         headings = [line for line in none.splitlines() if line.startswith("## ")]

@@ -158,7 +158,7 @@ class EntryPointsAndRegistrationTest(unittest.TestCase):
             self.assertEqual(wiring.register_enabled(), shipped, "쓰기 스위치만으로는 Blogger 가 꽂히지 않는다")
         try:
             with mock.patch.object(capabilities, "NET_BLOGGER_OAUTH", True):
-                self.assertEqual(wiring.register_enabled(), shipped + ("blogger",))
+                self.assertEqual(wiring.register_enabled(), tuple(sorted(shipped + ("blogger",))), "등록 목록은 이름 순이다")
                 adapter = external.blogger_adapter()
                 from chanceblog_desktop.publish.blogger import BloggerAdapter
                 self.assertIsInstance(adapter, BloggerAdapter)
