@@ -494,15 +494,15 @@ class PostsAdapterReadsTest(Base):
         self.assertFalse(ctx.workspace.settings_path.exists(), "화면이 설정 파일을 만들지 않았다")
         self.assertEqual(provider.approve_post(posts.ApproveRequest(project_id, A, 1), SAFE, NEVER).detail.package(A).tags, "#생활")
 
-    def test_a_blog_without_any_tag_gets_a_package_sentence_that_names_the_missing_item(self):
+    def test_a_blog_without_any_tag_still_reviews_without_tags(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         ctx = ss.make_ctx(tmp.name, repo="")
         provider = posts_adapter.ServicePostsProvider(context_factory=lambda data_dir=None: ctx)
         blog_profiles.save_slot(ctx, "naver_a", {"display_name": "에이 블로그", "blog_ref": "exampleid"}, expected_version=blog_profiles.read_snapshot(ctx).version)
         project_id = provider.import_post(posts.ImportRequest("markdown", "에너지 절약 습관", ss.ko_text()), SAFE, NEVER).detail.project_id
-        failure = self.failure_of(provider.review_post, posts.ReviewRequest(project_id, A, None), SAFE, NEVER)
-        self.assertEqual((failure.kind, failure.code, failure.user_message), ("package", "NAVER_PACKAGE_INCOMPLETE", T["post_fail_package"].format(field="태그")))
+        outcome = provider.review_post(posts.ReviewRequest(project_id, A, None), SAFE, NEVER)
+        self.assertEqual(outcome.detail.platform(A).status, st.REVIEW_REQUIRED, "태그가 없어도 검토가 막히지 않는다")
 
 
 class PostsAdapterShapeTest(unittest.TestCase):

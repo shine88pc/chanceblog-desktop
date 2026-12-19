@@ -266,9 +266,9 @@ class ActionTableTest(unittest.TestCase):
             self.assertFalse(action.target.endswith(("_confirmed", "_start", "_cancel")), action.target)
 
 
-    def test_the_profile_step_points_at_the_blog_management_button(self):
-        """'프로필 없음' 안내에도 이동 단추가 있다(결정 D-1162) — Pages 연결 안내(`connect` → `settings`)와 같은 이동 패턴이고 새 쓰기는 없다."""
-        self.assertEqual(fr.STEPS["profile"], ("flow_next_profile", "blogs"))
+    def test_the_profile_step_points_at_the_review_button(self):
+        """'프로필 없음' 안내의 단추는 검토 단추다 — 등록 없이도 기본값으로 검토·복사가 되므로 블로그 관리로 보내지 않는다. 블로그 관리 이동 단추는 Blogger 번호 없음 안내가 계속 쓴다."""
+        self.assertEqual(fr.STEPS["profile"], ("flow_next_profile", "review"))
         action = fr.ACTIONS["blogs"]
         self.assertEqual((action.source, action.mode, action.target, action.args), ("nav", "call", "post_go_blogs", ()))
         self.assertEqual(T["flow_go_blogs"], "블로그 관리로 가기")

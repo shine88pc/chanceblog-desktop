@@ -1,7 +1,7 @@
 """네이버 발행 패키지 시험 — 원고 하나가 한 블로그(프로필)에 맞는 복사 패키지(제목·본문·태그·이미지 자리·체크리스트)가 되고, 점검이 규칙대로 알린다.
 
 지키는 것:
-  1) 제목은 한 줄로 정리하고 상한을 넘으면 줄이며, 제목·본문·태그가 비면 NAVER_PACKAGE_INCOMPLETE, 프로필·이미지 자료의 모양이 틀리면 CONTENT_INVALID 로 거절한다.
+  1) 제목은 한 줄로 정리하고 상한을 넘으면 줄이며, 제목·본문이 비면 NAVER_PACKAGE_INCOMPLETE, 태그가 비면 막지 않고 주의로 알리고, 프로필·이미지 자료의 모양이 틀리면 CONTENT_INVALID 로 거절한다.
   2) 긴 문단은 문장 끝에서 나뉘고(굵게·링크가 열린 곳·줄바꿈 문단은 나누지 않으며 글을 자르지도 않는다), 이미지는 정해진 자리에 번호 붙은 표시로 놓이고, 고지문은 글 끝에 한 번만 붙는다.
   3) 태그는 기본 태그가 먼저이고 `#`·공백·중복을 정리해 상한까지만 남는다. 금지 표현·글 길이·카테고리 매핑 없음은 warnings 로 알린다.
   4) 파일 이름·설명·주소·제목 속 HTML 은 글자로만 나온다(표시·미리보기 모두 허용 태그 밖의 것이 없다).
@@ -58,7 +58,7 @@ def refuses(test, code, *args, **kwargs):
 
 
 class IncompleteInputTest(unittest.TestCase):
-    def test_a_missing_title_body_or_tags_is_an_incomplete_package_naming_the_item(self):
+    def test_a_missing_title_or_body_is_an_incomplete_package_naming_the_item(self):
         for kwargs, item in (({"title": "", "body": "본문"}, "제목"), ({"title": "   ", "body": "본문"}, "제목"), ({"title": None, "body": "본문"}, "제목"), ({"title": 5, "body": "본문"}, "제목"),
                              ({"title": "제목", "body": ""}, "본문"), ({"title": "제목", "body": "  \n "}, "본문"), ({"title": "제목", "body": None}, "본문"), ({"title": "제목", "body": ["본문"]}, "본문"),
                              ({"title": "제목", "body": "# \n\n#"}, "본문"), ({"title": "제목", "body": "![](https://img.example/a.png)"}, "본문")):
@@ -66,10 +66,11 @@ class IncompleteInputTest(unittest.TestCase):
                 error = refuses(self, "NAVER_PACKAGE_INCOMPLETE", profile(), **kwargs)
                 self.assertEqual(error.slots["항목"], item)
                 self.assertIn(item, error.rendered().message)
-        error = refuses(self, "NAVER_PACKAGE_INCOMPLETE", profile(default_tags=()), title="제목", body="본문")
-        self.assertEqual(error.slots["항목"], "태그")
-        error = refuses(self, "NAVER_PACKAGE_INCOMPLETE", profile(default_tags=()), title="제목", body="본문", tags=["", "#", "  ", None, "가" * 31])
-        self.assertEqual(error.slots["항목"], "태그")
+        for tags in ((), ["", "#", "  ", None, "가" * 31]):
+            package = build_package(profile(default_tags=()), title="제목", body="본문", tags=tags)
+            self.assertEqual(package.tags, (), "태그가 없어도 패키지는 나온다(연결 없이 초안까지)")
+            self.assertTrue(any("태그가 없어요" in line for line in package.warnings))
+            self.assertTrue(any("태그를 직접 정해" in line for line in package.checklist))
 
     def test_the_title_is_checked_before_the_body(self):
         self.assertEqual(refuses(self, "NAVER_PACKAGE_INCOMPLETE", profile(), title="", body="").slots["항목"], "제목")

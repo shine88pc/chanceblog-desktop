@@ -16,6 +16,7 @@ from ..errors import AppError
 from .model import NAVER_HOSTS
 
 KEYS = ("naver_a", "naver_b")
+DEFAULT_NAMES = {"naver_a": "네이버 A", "naver_b": "네이버 B"}          # 등록 전 기본 프로필의 표시명 — 실제 블로그 이름이 아니라 자리 이름이다(지어낸 이름·주소를 패키지에 넣지 않는다)
 DEFAULT_DISCLOSURE = "이 글은 AI 도구의 도움을 받아 초안을 만들고, 사람이 읽고 고쳐서 올렸습니다."
 MAX_TEXT = 200
 MAX_NAME = 60
@@ -158,6 +159,7 @@ class NaverProfile:
     excluded_topics: tuple = ()                # 이 블로그에서 다루지 않을 주제(낱말·구)
     topic_reuse_days: int = DEFAULT_TOPIC_REUSE_DAYS   # 같은 핵심 키워드를 다시 고르기 전에 기다리는 날수(0 이면 경고하지 않는다)
     post_type: str = DEFAULT_POST_TYPE         # 기본 글 유형(POST_TYPES 중 하나)
+    registered: bool = True                    # False 는 등록 전 기본 프로필(`unregistered`)만 — 주소 없이 검토·복사 패키지를 만들기 위한 것이고 저장 모양에는 나타나지 않는다
 
     def __post_init__(self):
         def put(name, value):
@@ -166,7 +168,12 @@ class NaverProfile:
         if self.key not in KEYS:
             raise _invalid("블로그 구분")
         put("display_name", _text(self.display_name, "블로그 표시명", low=1, high=MAX_NAME))
-        _blog_url(self.blog_url)
+        if not isinstance(self.registered, bool):
+            raise _invalid("블로그 프로필")
+        if self.registered:
+            _blog_url(self.blog_url)
+        elif self.blog_url != "" or self.display_name != DEFAULT_NAMES[self.key]:
+            raise _invalid("블로그 프로필", detail="등록 전 기본 프로필은 주소가 비어 있고 표시명이 자리 이름이어야 한다")
         for name, item in (("topic", "주제"), ("audience", "대상 독자"), ("tone", "말투"), ("image_spec", "대표 이미지 규격"), ("publish_cycle", "발행 주기")):
             put(name, _text(getattr(self, name), item))
         put("disclosure", _text(self.disclosure, "AI 활용 고지문", high=300))
@@ -203,6 +210,13 @@ class NaverProfile:
             out.append((source, target))
         return tuple(out)
 
+    @classmethod
+    def unregistered(cls, key):
+        """등록 전 기본 프로필 — 블로그 주소·이름을 지어내지 않고 기본값만으로 검토·복사 패키지를 만든다. 저장할 수 없다(`to_dict` 거절)."""
+        if key not in KEYS:
+            raise _invalid("블로그 구분")
+        return cls(key, DEFAULT_NAMES[key], "", registered=False)
+
     def category_for(self, source):
         """원고의 분류 이름에 맞는 이 블로그의 카테고리(대소문자 무시). 매핑이 없으면 빈 글."""
         wanted = clean_line(source).casefold()
@@ -216,6 +230,8 @@ class NaverProfile:
 
     def to_dict(self):
         """저장 모양. 글을 만들 때 쓰는 선택 항목은 기본값에서 벗어난 것만 적는다 — 그 항목을 쓰지 않는 프로필의 저장 모양은 예전과 한 글자도 다르지 않다."""
+        if not self.registered:
+            raise _invalid("블로그 프로필", detail="등록 전 기본 프로필은 저장하지 않는다")
         data = {
             "key": self.key, "display_name": self.display_name, "blog_url": self.blog_url, "topic": self.topic, "audience": self.audience, "tone": self.tone,
             "categories": [list(pair) for pair in self.categories], "default_tags": list(self.default_tags), "forbidden_phrases": list(self.forbidden_phrases),

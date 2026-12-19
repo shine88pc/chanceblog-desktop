@@ -64,7 +64,7 @@ BLOGGER_T = {
     "bg_save_warn3": "이 PC 의 사진은 보내지 않아요(사진이 든 글은 검토에서 멈춰요).",
     "bg_save_lang_ko": "이 글은 한글이 많이 들어 있어요. 영문 블로그가 맞나요?", "bg_save_lang_en": "이 글은 영문이 많이 들어 있어요. 한글 블로그가 맞나요?",
     "bg_save_ok": "초안으로 저장", "bg_save_cancel": "취소", "bg_save_working": "Blogger 에 초안으로 저장하는 중이에요.",
-    "bg_save_off": "Blogger 연결이 꺼져 있어요. 설정의 Blogger 카드에서 켤 수 있어요. 검토·승인까지는 지금도 할 수 있어요.",
+    "bg_save_off": "Blogger 연결이 꺼져 있어요. 설정의 Blogger 카드에서 켜고 로그인하면 초안으로 저장할 수 있어요. 검토·승인까지는 지금도 할 수 있고, 글은 이 PC 에 그대로 저장돼 있어요.",
     "bg_save_need_check": "연결 확인이 필요해요(마지막 확인이 24시간이 지났거나 아직 안 했어요). 설정의 Blogger 카드에서 연결 확인을 눌러 주세요.",
     "bg_p_saved": "초안으로 저장했어요. 공개는 Blogger 의 초안 목록에서 직접 해 주세요.", "bg_saved_done": "초안으로 저장했어요. 공개는 Blogger 의 초안 목록에서 직접 해 주세요.",
     "bg_saved_adopted": "이미 Blogger 에 같은 제목의 초안이 있어서 그것을 이어받았어요.", "bg_saved_unverified": "Blogger 가 초안인지 알려 주지 않았어요 — Blogger 의 초안 목록에서 확인해 주세요.",
