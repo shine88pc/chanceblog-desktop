@@ -4,11 +4,12 @@
 (`topic_engine/channel_profiles.json`)에 쓴다. 네이버 검토·복사(`review.request_review`)는 설정 파일의 프로필만 읽어서 **화면만 쓰는 사람은 네이버 검토를 켤 수 없었다**.
 
   · `profile_for(ctx, 블로그)` — **설정 파일의 프로필이 먼저**다(명령줄로 정한 값이 우선). 없을 때만 블로그 관리에 **블로그 ID 나 주소가 등록된** 슬롯에서 표시 이름·블로그 주소·주제·대상 독자·말투와
-    기본 태그(주요 주제 낱말 — 복사 패키지는 태그가 하나는 있어야 한다)를 가져와 프로필을 만든다(나머지 칸은 프로필의 기본값이다). 주요 주제가 없으면 태그가 없어 검토가 NAVER_PACKAGE_INCOMPLETE 로 멈춘다. 만들 수 없으면(등록 안 됨·네이버 블로그 주소가 아님·채널 파일을 읽을 수 없음) 예전처럼 NAVER_PROFILE_MISSING 이다.
+    기본 태그(주요 주제 낱말)를 가져와 프로필을 만든다(나머지 칸은 프로필의 기본값이다). 주요 주제가 없어도 태그 없이 패키지를 만들고 주의·체크리스트로 알린다. 만들 수 없으면(등록 안 됨·네이버 블로그 주소가 아님·채널 파일을 읽을 수 없음) `profile_for` 는 NAVER_PROFILE_MISSING 이다.
     **블로그 관리의 우선 키워드·제외 키워드·선호 글 유형은 읽지 않는다** — 그 화면이 세 칸을 '지금 저장만 해요' 라고 말하고(결정 D-241, `tests/test_ui_blogs_topic.py` 의 꼬리표 시험이 엔진 코드의 읽기를 막는다) 프로필의 '제외 주제' 는 복사 패키지의 주의 문장을 만들므로,
     이 세 칸에서 값을 가져오면 그 말이 거짓이 된다. 합친 프로필의 '제외 주제' 는 늘 비어 있다(설정 파일의 프로필을 쓰는 사람만 이 칸을 채운다).
     설정 파일이 깨져 있으면(SETTINGS_INVALID) 합치지 않고 그대로 멈춘다 — 깨진 파일을 숨기지 않는다.
-  · `profile_keys(ctx)` — 지금 검토할 수 있는(프로필이 읽히는) 네이버 블로그 열쇠들.
+  · `profile_or_default(ctx, 블로그)` — 검토·복사 패키지용. 등록 프로필이 없으면 주소·이름을 지어내지 않은 기본 프로필(`NaverProfile.unregistered`)로 돌려줘 연결·등록 없이도 검토→승인→복사가 된다. 설정 파일이 깨졌으면 그대로 멈춘다.
+  · `profile_keys(ctx)` — 등록된(프로필이 읽히는) 네이버 블로그 열쇠들. 검토 가능 여부가 아니라 등록 여부다.
 **읽기만 한다**: 파일도 폴더도 만들지 않고 두 파일의 모양·위치·쓰는 길은 그대로다(이관 없음). 화면에서 프로필을 만들고 고치는 일은 이 묶음에 없다(1b-2).
 """
 from __future__ import annotations
@@ -86,3 +87,13 @@ def profile_keys(ctx):
             raise
         found.append(key)
     return tuple(found)
+
+
+def profile_or_default(ctx, key):
+    """검토·복사 패키지용 프로필 — 등록된 것이 있으면 그대로, 없으면 기본 프로필. 네이버 복사는 네트워크 없는 로컬 변환이라 등록이 전제가 아니다."""
+    try:
+        return profile_for(ctx, key)
+    except AppError as error:
+        if error.code != "NAVER_PROFILE_MISSING" or key not in NAVER_KEYS:
+            raise
+    return NaverProfile.unregistered(key)

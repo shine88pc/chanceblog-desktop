@@ -565,7 +565,7 @@ def exemptions(seen):
         out.add(("bar", T["bg_check"]))
     if step in ("legacy", "legacy_off"):                                          # '기록만 되돌린 뒤 ‘다시 검토’ 로 …' — 정리가 끝난 뒤에 생기는 단추를 미리 부른다
         out |= {("area.lines", T["post_review_again"]), ("area.notes", T["post_review_again"])}
-    if panel and panel["profile_missing"]:                                        # 네이버 블로그가 등록되지 않아 검토 단추가 꺼져 있다 — 같은 카드의 한 줄이 그 까닭을 적고, 고정 줄도 '먼저 등록' 을 말한다
+    if panel and panel["profile_missing"]:                                        # 네이버 블로그가 등록되지 않았음을 같은 카드의 한 줄과 고정 줄이 알린다(검토 단추는 켜져 있다)
         out |= {(place, T[key]) for place in ("card.after", "card.result") for key in ("post_review_start", "post_review_again")}
     return out
 

@@ -281,15 +281,16 @@ class NaverProfilesMergeTest(unittest.TestCase):
         result = review.request_review(self.ctx, project_id, "naver_a")
         self.assertEqual((result.status, result.naver.package.profile_key, result.naver.package.tags), (st.REVIEW_REQUIRED, "naver_a", ("생활", "절약")), "주요 주제 낱말이 기본 태그다")
         shown = previews.preview_naver(self.ctx, project_id)
-        self.assertEqual(([item.key for item in shown.items], list(shown.missing)), (["naver_a"], ["naver_b"]))
-        self.assertEqual(ss.code_of(review.request_review, self.ctx, project_id, "naver_b").code, "NAVER_PROFILE_MISSING", "등록하지 않은 블로그는 예전처럼 막힌다")
+        self.assertEqual(([item.key for item in shown.items], list(shown.missing)), (["naver_a", "naver_b"], ["naver_b"]), "등록 안 된 블로그도 기본값으로 미리 본다")
+        unregistered = review.request_review(self.ctx, project_id, "naver_b")
+        self.assertEqual((unregistered.status, unregistered.naver.package.tags), (st.REVIEW_REQUIRED, ()), "등록하지 않은 블로그도 기본값으로 검토된다")
 
-    def test_without_any_main_topic_there_is_no_tag_and_the_review_stops_with_the_missing_item_named(self):
+    def test_without_any_main_topic_the_review_still_works_without_tags(self):
         ChannelFile.register(self.ctx, "naver_a", display_name="에이 블로그", blog_ref="exampleid")
         project_id = projects.new_project(self.ctx, "에너지 절약 습관", ss.ko_text()).project_id
-        error = ss.code_of(review.request_review, self.ctx, project_id, "naver_a")
-        self.assertEqual((error.code, error.slots["항목"]), ("NAVER_PACKAGE_INCOMPLETE", "태그"))
-        self.assertEqual(projects.show_project(self.ctx, project_id).variant("naver_a").status, st.NOT_STARTED, "멈추면 아무것도 저장하지 않는다")
+        result = review.request_review(self.ctx, project_id, "naver_a")
+        self.assertEqual((result.status, result.naver.package.tags), (st.REVIEW_REQUIRED, ()))
+        self.assertTrue(any("태그가 없어요" in line for line in result.naver.package.warnings))
 
     def test_the_three_saved_only_fields_of_the_blog_screen_never_reach_the_naver_profile(self):
         """CI 빨강 고치기(GUI1b): 블로그 관리 화면은 우선 키워드·제외 키워드·선호 글 유형을 '지금 저장만 해요' 라고 말한다(결정 D-241 — `test_ui_blogs_topic` 의 꼬리표 시험이 엔진 코드의 읽기를 막는다).

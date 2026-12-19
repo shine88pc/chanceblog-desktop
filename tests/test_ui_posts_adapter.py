@@ -330,10 +330,11 @@ class PostsAdapterReviewTest(Base):
         self.assertNotIn(KEY[:10], repr(self.provider.load_posts(SAFE, NEVER)), "목록 값에는 원래 제목이 있어도 repr 에 글이 나오지 않는다")
         self.assertEqual(len(listing.rows), 1)
 
-    def test_a_naver_review_needs_a_profile_then_reports_warnings_and_a_package_summary(self):
+    def test_a_naver_review_without_a_profile_uses_defaults_then_reports_warnings_and_a_package_summary(self):
         project_id = self.do_import().detail.project_id
-        failure = self.failure_of(self.do_review, project_id, posts.NAVER_A)
-        self.assertEqual((failure.kind, failure.code, failure.user_message), ("profile", "NAVER_PROFILE_MISSING", T["post_fail_profile"]))
+        unregistered = self.do_review(project_id, posts.NAVER_A)
+        self.assertEqual(unregistered.review.status, st.REVIEW_REQUIRED, "등록 없이도 기본값으로 검토된다")
+        self.assertTrue(any("등록되지 않아" in line for line in unregistered.review.warnings))
         ss.naver_profiles(self.ctx)
         outcome = self.do_review(project_id, posts.NAVER_A)
         report = outcome.review

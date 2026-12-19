@@ -80,7 +80,7 @@ def stage_items(family, status):
 STEPS = {
     "review_start": ("flow_next_review_start", "review"), "review_running": ("flow_next_review_running", ""), "review_lost": ("flow_next_review_lost", "review"), "review_stale": ("flow_next_review_stale", "review"),
     "approve": ("flow_next_approve", "approve"), "similarity": ("flow_next_similarity", "approve_similarity"), "blocked_fix": ("flow_next_blocked_fix", "edit"), "blocked": ("flow_next_blocked", ""),
-    "profile": ("flow_next_profile", "blogs"), "failed": ("flow_next_failed", "review"), "editing": ("flow_next_editing", ""),   # `editing` 은 글 고치기 중에 표가 아니라 화면이 고른다(`EDITING`)
+    "profile": ("flow_next_profile", "review"), "failed": ("flow_next_failed", "review"), "editing": ("flow_next_editing", ""),   # `editing` 은 글 고치기 중에 표가 아니라 화면이 고른다(`EDITING`)
     "publish": ("flow_next_publish", "publish"), "publish_off": ("flow_next_publish_off", ""), "connect": ("flow_next_connect", "settings"), "reading": ("flow_next_reading", ""), "limit": ("flow_next_limit", ""),
     "merge": ("flow_next_merge", "merge_check"), "merge_off": ("flow_next_merge_off", ""), "deploy": ("flow_next_deploy", "deploy"), "deploy_off": ("flow_next_deploy_off", ""), "published": ("flow_next_published", ""),
     "legacy": ("flow_next_legacy", "legacy"), "legacy_off": ("flow_next_legacy_off", ""),

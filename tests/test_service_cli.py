@@ -672,11 +672,12 @@ class NaverCommandsTest(Base):
         self.assertIn("산책", issued["package"]["tags"])
         self.assertNotIn("AI 도구의 도움", issued["copy_text"])
 
-    def test_without_a_profile_the_command_says_how_to_set_one(self):
+    def test_without_a_profile_review_approve_and_package_still_work(self):
         project_id = self.new_post()
-        _out, err = self.fails("review", project_id, "--platform", "naver_a")
-        self.assertIn("코드: NAVER_PROFILE_MISSING", err)
-        self.assertIn("naver-profile set", err)
+        self.ok("review", project_id, "--platform", "naver_a")
+        self.ok("approve", project_id, "--platform", "naver_a")
+        self.assertEqual(self.status(project_id, "naver_a"), st.READY_TO_COPY)
+        self.assertIn("복사용 글입니다", self.ok("naver-package", project_id, "--blog", "naver_a"))
 
 
 class StorageAndSetupTest(Base):
