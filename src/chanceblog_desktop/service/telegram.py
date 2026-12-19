@@ -203,8 +203,19 @@ def _handle(ctx, state, update, moment, interpreter, blog_ids, naver_blog_ids):
                                                      text="/취소", date=update.date), now=moment, status_text=STATUS_TEXT)
     # 쓰기 의도 — 승인/반려 단추를 거치기 전에는 실행하지 않는다.
     payload = (("intent", result.intent),) + result.params
+    summary = nlp.confirm_text(result)
+    if result.intent == "publish_prepare":
+        # 발행 경로는 계획으로 정규화한다(D-1177): 네이버 반자동, Blogger·Pages 초안/새 가지까지만.
+        from . import publish_path
+        try:
+            plan = publish_path.plan_publish(result.param("draft_id"), result.param("target_blog"),
+                                             result.param("publish_mode"))
+        except AppError:
+            return [core.Action("send", chat_id=update.chat_id,
+                                text="발행 대상을 확인하지 못했어요. 글 번호와 블로그를 다시 알려 주세요.")], []
+        payload, summary = plan.payload, plan.summary
     try:
-        pending = core.new_pending(state, kind=result.intent, summary=_clean(nlp.confirm_text(result)),
+        pending = core.new_pending(state, kind=result.intent, summary=_clean(summary),
                                    now=moment, payload=payload)
     except ValueError as error:
         return [core.Action("send", chat_id=update.chat_id, text=str(error))], []
@@ -263,14 +274,14 @@ def notify(ctx, text, *, bot=None, net=None, keystore=None):
     return len(state.allowed_chat_ids)
 
 
-def request_approval(ctx, *, kind, summary, bot=None, net=None, keystore=None, now=None):
+def request_approval(ctx, *, kind, summary, payload=(), bot=None, net=None, keystore=None, now=None):
     """확인 메시지(요약 + 승인/반려 단추)를 보내고 확인 대기를 남긴다 → command_id. 실행은 단추 결정 뒤 호출하는 쪽 몫이다."""
     capabilities.require_net("telegram", "텔레그램 승인 요청")
     bot = bot if bot is not None else make_bot(ctx, net=net, keystore=keystore)
     state = load_state(ctx)
     moment = ctx.now().timestamp() if now is None else float(now)
     try:
-        pending = core.new_pending(state, kind=kind, summary=_clean(str(summary)), now=moment)
+        pending = core.new_pending(state, kind=kind, summary=_clean(str(summary)), now=moment, payload=tuple(payload))
     except ValueError as error:
         raise AppError("TELEGRAM_NOT_CONNECTED", detail=str(error)) from None
     save_state(ctx, state)

@@ -157,7 +157,7 @@ def confirm_text(command):
     if command.param("publish_mode") == "semi_auto":
         lines.append("네이버는 반자동이에요. 채우기까지만 하고 발행 버튼은 직접 누르셔야 해요.")
     elif command.param("publish_mode") == "approve_then_publish":
-        lines.append("승인하시면 프로그램이 발행해요.")
+        lines.append("승인하시면 초안 저장/새 가지 올리기까지만 하고 공개 발행은 하지 않아요.")
     if command.downgraded:
         lines.append("네이버 자동 게재는 하지 않아 반자동으로 낮췄어요.")
     return "\n".join(lines)
