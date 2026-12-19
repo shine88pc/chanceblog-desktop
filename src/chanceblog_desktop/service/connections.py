@@ -1004,6 +1004,7 @@ def mark_call_ok(ctx, entry_id, *, registry=PURPOSES):
 class ProviderResult:
     outcome: str               # ok · auth_failed · rate_limited · error
     headers: object = None     # 응답 머리글(남은 횟수 보정용) — 없을 수 있다
+    detail: str = ""           # 화면용 안전 상세(HTTP 상태·제공처 오류 이름만, 키·본문 문장 없음)
 
 
 @dataclass(frozen=True)
@@ -1015,6 +1016,7 @@ class TestResult:
     entry: object = None
     wait_seconds: int = 0
     message: str = ""
+    detail: str = ""
 
 
 def test_entry(ctx, text, tester=None, *, keystore=None, guard=None, registry=PURPOSES):
@@ -1052,7 +1054,7 @@ def test_entry(ctx, text, tester=None, *, keystore=None, guard=None, registry=PU
     if lease is not None:
         guard.report(lease, {"ok": "ok", "auth_failed": "auth_failed", "rate_limited": "rate_limited"}.get(outcome, "other_error"), headers=getattr(found, "headers", None))
     changed = mark_check(ctx, entry.entry_id, result, registry=registry)
-    return TestResult(True, "", outcome, changed, message=detail)
+    return TestResult(True, "", outcome, changed, message=detail, detail=str(getattr(found, "detail", "") or ""))
 
 
 # ---- 진단 정보(비밀·끝 4자 없음) -------------------------------------------------------------------------------------------------------

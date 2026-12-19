@@ -12,14 +12,16 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, timedelta
 
 from .. import capabilities
 from ..errors import AppError
 from . import connections, external
 
-GEMINI_TEST_MODEL = "gemini-2.5-flash-lite"     # 접속 표(`AI_ASSIST_MODELS`)에 든 안정·무료 모델
+GEMINI_TEST_MODEL = "gemini-3.5-flash-lite"     # 새 프로젝트도 쓸 수 있는 접속 표의 안정·무료 경량 모델(2.5 계열은 기존 사용 프로젝트만 허용돼 새 키에서 404가 될 수 있다)
 GEMINI_TEST_TEXT = "연결 시험입니다. 한 글자로만 답하세요."
+_PROVIDER_ERROR_NAMES = frozenset({"INVALID_ARGUMENT", "FAILED_PRECONDITION", "PERMISSION_DENIED", "UNAUTHENTICATED", "NOT_FOUND", "RESOURCE_EXHAUSTED", "UNAVAILABLE", "INTERNAL", "DEADLINE_EXCEEDED", "ABORTED", "ALREADY_EXISTS", "OUT_OF_RANGE", "UNIMPLEMENTED", "DATA_LOSS", "UNKNOWN", "CANCELLED"})
 
 
 def _values(fields):
@@ -27,6 +29,23 @@ def _values(fields):
     if hasattr(fields, "to_dict"):
         return dict(fields.to_dict())
     return dict(fields)
+
+
+def _detail(response):
+    """화면에 보여도 되는 실패 상세 — HTTP 상태와 제공처 오류 이름만. 본문 문장·키는 싣지 않는다."""
+    status = getattr(response, "status", None)
+    if not isinstance(status, int) or isinstance(status, bool):
+        return ""
+    name = ""
+    try:
+        data = response.json()
+    except Exception:
+        data = None
+    if isinstance(data, dict) and isinstance(data.get("error"), dict):
+        raw = data["error"].get("status", "")
+        if isinstance(raw, str) and raw in _PROVIDER_ERROR_NAMES:
+            name = raw
+    return f"HTTP {status}" + (f" · {name}" if name else "")
 
 
 def _outcome(status):
@@ -56,12 +75,12 @@ def _telegram(fields, net):
 def _gemini(fields, net):
     capabilities.require_net("ai_assist", "AI 보조 연결 시험")
     client = net if net is not None else external.ai_assist_adapter()
-    body = json.dumps({"contents": [{"parts": [{"text": GEMINI_TEST_TEXT}]}],
+    body = json.dumps({"contents": [{"role": "user", "parts": [{"text": GEMINI_TEST_TEXT}]}],
                        "generationConfig": {"maxOutputTokens": 1}},
                       ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_TEST_MODEL}:generateContent"
     response = client.request("ai_assist", "POST", url, body=body, bearer=_values(fields).get("key", ""))
-    return connections.ProviderResult(_outcome(response.status), headers=getattr(response, "headers", None))
+    return connections.ProviderResult(_outcome(response.status), headers=getattr(response, "headers", None), detail=_detail(response))
 
 
 def _naver(fields, net, *, today=None):
@@ -84,7 +103,7 @@ def _naver(fields, net, *, today=None):
             return connections.ProviderResult("error")
         if not isinstance(data, dict) or not isinstance(data.get("results"), list):
             return connections.ProviderResult("error")
-    return connections.ProviderResult(outcome, headers=getattr(response, "headers", None))
+    return connections.ProviderResult(outcome, headers=getattr(response, "headers", None), detail=_detail(response))
 
 
 def test_connection(spec, entry, fields, *, net=None):

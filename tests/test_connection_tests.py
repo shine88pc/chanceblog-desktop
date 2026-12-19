@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import net_support as ns  # noqa: E402
 
 from chanceblog_desktop import capabilities
-from chanceblog_desktop.net.endpoints import ENDPOINTS, table_problems
+from chanceblog_desktop.net.endpoints import AI_ASSIST_MODELS, ENDPOINTS, table_problems
 from chanceblog_desktop.service import connection_tests, connections
 
 
@@ -83,6 +83,17 @@ class ConnectionTestTest(unittest.TestCase):
         body = json.loads(net.calls[0]["body"].decode("utf-8"))
         self.assertEqual(body["generationConfig"]["maxOutputTokens"], 1)
         self.assertIn(connection_tests.GEMINI_TEST_TEXT, json.dumps(body, ensure_ascii=False))
+
+    def test_gemini_uses_new_project_model_and_safe_error_detail(self):
+        net = FakeNet(404, {"error": {"code": 404, "message": "secret-looking detail must not show", "status": "NOT_FOUND"}})
+        found = connection_tests.test_connection(spec("ai_assist"), None, {"key": "fake-key-value-123456"}, net=net)
+        self.assertEqual(found.outcome, "error")
+        self.assertEqual(found.detail, "HTTP 404 · NOT_FOUND")
+        self.assertNotIn("secret-looking", repr(found))
+        self.assertIn(connection_tests.GEMINI_TEST_MODEL, AI_ASSIST_MODELS)
+        self.assertIn("/models/gemini-3.5-flash-lite:generateContent", net.calls[0]["url"])
+        body = json.loads(net.calls[0]["body"].decode("utf-8"))
+        self.assertEqual(body["contents"][0]["role"], "user")
 
     def test_gemini_rate_limited(self):
         net = FakeNet(429)

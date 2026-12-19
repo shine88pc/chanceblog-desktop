@@ -7,10 +7,11 @@
   · 쓰는 공급자(`KeysWriter`)가 아닌 공급자(읽기 전용)에서는 키 행동이 하나도 없다 — 카드는 이전과 같다(`writable` 이 거짓이면 `card_keys` 는 None).
   · 키 저장소(Windows 자격 증명 관리자)를 못 쓰는 환경은 오류가 아니라 상태다: 등록·삭제·별칭·시험 단추가 꺼지고 '이 컴퓨터에서는 키 저장소를 쓸 수 없어요' 가 보인다.
   · 연결 시험은 호출 코드가 있는 용도에서만 켜진다(`can_test`) — 없으면 '아직 시험할 수 없어요(준비 중)' 로 꺼 두고 까닭을 보인다. 이용 약관을 확인하기 전 용도(`test_blocked`)는 호출하지 않는다.
-  · 오류 문장은 종류별로 정해진 쉬운 말뿐이다 — 서비스 오류의 세부·경로·오류 코드·입력한 값은 화면 글에 없다(코드는 진단 정보에만).
+  · 오류 문장은 종류별로 정해진 쉬운 말에 연결 시험의 HTTP 상태·제공처 오류 이름만 덧붙인다 — 서비스 오류의 세부·경로·입력한 값·응답 본문 문장은 화면 글에 없다.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 
 from . import key_rules as rules
@@ -533,6 +534,9 @@ class KeysController:
         if outcome.kind == "tested":
             level, key = TEST_TEXT.get(outcome.result, ("info", "keys_test_error"))
             text = T["keys_test_soon"].format(n=max(1, int(outcome.wait))) if outcome.result == "too_soon" else T[key]
+            detail = str(getattr(outcome, "detail", "") or "")
+            if outcome.result != "ok" and re.fullmatch(r"HTTP [0-9]{3}( · [A-Z][A-Z_]{2,39})?", detail):
+                text += f" ({detail})"
             self.row_notes[ref] = ("info" if outcome.result == "too_soon" else level, text)
             self.notice = None
         else:
