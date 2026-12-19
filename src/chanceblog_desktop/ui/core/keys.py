@@ -53,6 +53,7 @@ class KeyOutcome:
     result: str = ""                  # tested 일 때 `TEST_RESULTS` 중 하나
     wait: int = 0                     # too_soon 일 때 다시 시험할 수 있기까지 남은 초
     ref: str = ""                     # 행동의 대상 항목 번호(글이 아니다)
+    detail: str = ""                  # 연결 시험 안전 상세(HTTP 상태·오류 이름만)
 
 
 class SecretBox:
