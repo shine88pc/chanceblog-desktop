@@ -182,8 +182,8 @@ class Harness:
     def __enter__(self):
         self.stack = contextlib.ExitStack()
         neutral_environment(self.stack)                                                              # 신뢰 저장소 환경 변수가 걸린 PC·러너에서도 시험이 흔들리지 않게(Q 재검증 필수-2)
-        for name in ALL_NET_SWITCHES:
-            self.stack.enter_context(mock.patch.object(capabilities, name, name in self.switches))   # 출하 값과 무관하게 이 시험이 정한 스위치만 켠다(D-1179)
+        for name in dict.fromkeys(ALL_NET_SWITCHES + self.switches):
+            self.stack.enter_context(mock.patch.object(capabilities, name, name in self.switches))   # 출하 값과 무관하게 이 시험이 정한 스위치만 켠다(D-1179). 접속 스위치 표 밖(`UPDATE_APPLY` 등)을 정한 시험도 그대로 켠다
         self.stack.enter_context(mock.patch.object(client, "_dial", self._dial))
         self.stack.enter_context(mock.patch.object(client, "_secure", lambda connection, raw: raw))
         self.stack.enter_context(mock.patch.object(client, "_make_context", shared_context))

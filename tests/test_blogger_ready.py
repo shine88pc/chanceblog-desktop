@@ -46,12 +46,12 @@ class ShippedTableTest(unittest.TestCase):
         return lambda name: module
 
     def test_nothing_is_open_and_the_table_is_empty_in_this_build(self):
-        self.assertEqual(pc.SHIPPED_OPEN_SWITCHES, ())
+        self.assertEqual(pc.SHIPPED_OPEN_SWITCHES, ("NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB"))   # D-1179 로 켜진 셋뿐 — Blogger 는 제외
         for name in BLOGGER_SWITCHES + ("EXTERNAL_WRITE",):
             self.assertIs(getattr(capabilities, name), False, name)
             self.assertIn(name, capabilities.SWITCH_NAMES)
             self.assertIn(name, pc.GATE_CONSTANTS)
-        self.assertEqual(capabilities.open_switch_names(), ())
+        self.assertEqual(capabilities.open_switch_names(), ("NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB"))
 
     def test_the_two_stages_pass_the_package_check_only_with_exactly_their_switches_open(self):
         """켜는 변경은 상수 한 줄 + 출하 표 한 줄 — 둘이 어긋나면 묶음이 만들어지지 않는다. 1단계와 2단계의 모양을 표를 임시로 바꿔 확인한다."""
@@ -150,17 +150,22 @@ class EntryPointsAndRegistrationTest(unittest.TestCase):
         self.assertFalse(any("require_net" in line or "require_external_write" in line for line in flow_body))
 
     def test_the_blogger_adapter_is_registered_only_when_the_login_switch_is_open_and_the_factory_is_the_real_one(self):
+        for kind in external.KINDS:
+            external.unregister(kind)
         self.assertEqual(external.registered_kinds(), ())
+        shipped = ("ai_assist", "naver_apihub", "telegram")   # D-1179 로 켜진 셋
         with mock.patch.object(capabilities, "NET_BLOGGER_DRAFT", True), mock.patch.object(capabilities, "EXTERNAL_WRITE", True):
-            self.assertEqual(wiring.register_enabled(), (), "쓰기 스위치만으로는 아무것도 꽂히지 않는다")
+            self.assertEqual(wiring.register_enabled(), shipped, "쓰기 스위치만으로는 Blogger 가 꽂히지 않는다")
         try:
             with mock.patch.object(capabilities, "NET_BLOGGER_OAUTH", True):
-                self.assertEqual(wiring.register_enabled(), ("blogger",))
+                self.assertEqual(wiring.register_enabled(), shipped + ("blogger",))
                 adapter = external.blogger_adapter()
                 from chanceblog_desktop.publish.blogger import BloggerAdapter
                 self.assertIsInstance(adapter, BloggerAdapter)
         finally:
             external.unregister(external.KIND_BLOGGER)
+            for kind in shipped:
+                external.unregister(kind)
         self.assertEqual(external.registered_kinds(), ())
         with self.assertRaises(Exception) as caught:
             external.blogger_adapter()

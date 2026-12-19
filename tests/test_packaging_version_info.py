@@ -222,10 +222,10 @@ class InfoViewModelTest(unittest.TestCase):
         self.assertEqual((only_notice["text"], only_notice["notice"]), ("v1", "알림"))
 
     def test_the_rest_of_the_info_group_is_unchanged(self):
-        view = sv.info_vm(None, True, None, VersionInfo("v1", "file", "abcdef0", "알림"))
-        self.assertEqual(set(view), {"key", "title", "open", "chips", "summary", "a11y", "version", "open_switches", "diag", "copy"})         # 의도적 갱신(UI1C-BASE, D-946): 새 칸 `open_switches` — 닫힌 판의 줄은 아래와 같다 · 의도적 갱신(L3, D-539): `진단 정보 복사` 단추의 글 칸 `copy` 가 더해졌다 — 그 밖의 칸은 그대로다
+        view = sv.info_vm(None, True, None, VersionInfo("v1", "file", "abcdef0", "알림", ("NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB")))
+        self.assertEqual(set(view), {"key", "title", "open", "chips", "summary", "a11y", "version", "open_switches", "diag", "copy"})         # 의도적 갱신(UI1C-BASE, D-946): 새 칸 `open_switches` — D-1179 셋이 열린 판의 줄은 아래와 같다 · 의도적 갱신(L3, D-539): `진단 정보 복사` 단추의 글 칸 `copy` 가 더해졌다 — 그 밖의 칸은 그대로다
         self.assertEqual((view["key"], view["title"], view["open"], view["chips"]), ("info", "정보", True, []))
-        self.assertEqual(view["open_switches"], {"text": "이 버전에서 열려 있는 인터넷 기능: 없음", "alert": ""})              # 강화(UI1C-BASE, D-946): 새 줄의 닫힌 판 모양
+        self.assertEqual(view["open_switches"], {"text": "이 버전에서 열려 있는 기능: AI 에 요청 내용(주제나 키워드, 적어 둔 사실 등)을 보내 보완 받기(글 문장은 보내지 않아요) · 텔레그램 봇으로 알림과 승인 단추 주고받기(허용 목록 채팅에만 보내요) · 네이버 검색어 트렌드 조회(응답은 저장하지 않아요)", "alert": ""})              # D-1179: 출하 표와 같으면 경보 없음
 
     def test_the_view_never_contains_more_than_seven_commit_characters(self):
         raw = ps.make_manifest.render_json(ps.sample_info("inner"))

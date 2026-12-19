@@ -42,7 +42,7 @@ PAGES_BRANCH_PUSH = False         # git 으로 새 가지에 올리기·병합 �
 NET_BLOGGER_OAUTH = False         # Blogger 로그인·토큰 갱신·연결 해제와 읽기 요청 — 함께 켜져 있어야 하는 것 없음
 NET_BLOGGER_DRAFT = False         # Blogger 초안 저장(쓰기 한 가지) — EXTERNAL_WRITE·NET_BLOGGER_OAUTH 와 함께
 UPDATE_APPLY = False              # 내려받은 업데이트를 설치 도구에 넘겨 적용하는 일과 시작 때의 점검 표식 — 켜는 확인은 구현·독립 검증 뒤 새 번호로(UPDATE 갈래)
-NET_AI_ASSIST = True              # AI 보조 접속 — 운영자 지시로 켰다(D-1179). 연결 시험은 고정 문장만 보내고, 글 문장은 보내지 않는다
+NET_AI_ASSIST = True              # AI 보조 접속 — 운영자 지시로 켰다(D-1179). 요청 내용을 Gemini 에 보내 보완 글 받기 — 글 문장은 보내지 않는다. 지금 부르는 코드는 연결 시험(고정 문장 하나)뿐이다
 NET_TELEGRAM = True               # 텔레그램 봇 접속 — 운영자 지시로 켰다(D-1179). 본인 봇·허용 목록 chat id 에만 보내고 발행은 하지 않는다
 NET_NAVER_APIHUB = True           # 네이버 API HUB 검색어 트렌드 조회·연결 시험(결정 D-1179) — 응답 원자료 저장·AI 입력 없음, 함께 켜져 있어야 하는 것 없음
 
