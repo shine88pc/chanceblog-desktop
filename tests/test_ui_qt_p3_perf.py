@@ -4,6 +4,7 @@
 지키는 것:
   · 화면 캐시 — 다른 화면에서 돌아왔을 때 그 화면의 뷰모델이 그대로면 지난 위젯을 QStackedWidget 에서 그대로 쓴다.
   · 바뀐 화면(dirty)·같은 화면의 render() 는 그대로 SCREEN_BUILDERS 로 전부 새로 만든다(전체 재생성 경로 유지).
+  · Track D 후속 고침 — 캐시 재사용도 맨 위에서 시작하고(L1), 뷰모델 밖의 상태(블로그 추가 단계·Pages 연결·이어서 보기 줄)가 바뀌면 옛 캐시 위젯을 쓰지 않는다(M2).
   · 시작 배경 읽기 셋(홈 불러오기 → 블로그 별명 → 연결 상태)은 첫 화면이 그려진 뒤 하나씩 차례로 시작한다.
   · 앱 창을 닫으면 사진 미리보기 공유 캐시를 비운다.
 """
@@ -16,13 +17,15 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 from chanceblog_desktop.ui.core import photo_preview_cache, services  # noqa: E402
+from chanceblog_desktop.ui.core import nav_root, post_fake  # noqa: E402
+from chanceblog_desktop.ui.core.open_state import OpenState  # noqa: E402
 
 HAVE = importlib.util.find_spec("PySide6") is not None
 if HAVE:
     sys.path.insert(0, str(ROOT / "scripts"))
     import ui_offscreen  # noqa: E402
     ui_offscreen.prepare_environment()
-    from PySide6.QtWidgets import QStackedWidget  # noqa: E402
+    from PySide6.QtWidgets import QStackedWidget, QWidget  # noqa: E402
     from chanceblog_desktop.ui.qt import app as qapp  # noqa: E402
     from chanceblog_desktop.ui.qt import shell as shell_module  # noqa: E402
 
@@ -115,6 +118,114 @@ class ScreenCacheTest(P3PerfBase):
         self.assertEqual(window.state.page, "drafts")
         self.assertTrue(window.nav_buttons["write"].isChecked())
         self.assertFalse(window.nav_buttons["today"].isChecked())
+
+    def test_returning_to_a_cached_screen_resets_the_scroll_to_the_top(self):
+        """L1 — 다른 화면에서 스크롤을 내린 위치를 돌아온 화면이 물려받지 않고 맨 위(0)에서 시작한다."""
+        window = self.make()
+        window.go("settings")
+        self.idle(window)
+        self.settle()
+        first = window.screen_widget
+        self.assertEqual(window.state.page, "settings")
+        window.go("home")
+        self.idle(window)
+        self.settle()
+        bar = window.scroll.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0, "떠나는 화면이 스크롤될 만큼 길어야 한다")
+        bar.setValue(min(150, bar.maximum()))
+        self.assertGreater(bar.value(), 0, "떠나는 화면의 스크롤을 내려 둔다")
+        window.go("settings")                                                    # 캐시 재사용
+        self.assertIs(window.screen_widget, first, "바뀐 것 없음 → 캐시 위젯을 쓴다")
+        self.assertEqual(window.scroll.verticalScrollBar().value(), 0, "돌아온 화면은 맨 위에서 시작한다")
+
+    def test_changing_the_blog_wizard_state_rebuilds_the_cached_blogs_screen(self):
+        """M2 — `blog_wizard_open` 이 바뀌면 blogs 캐시 지문이 달라져 옛 위젯을 다시 쓰지 않는다."""
+        window = self.make()
+        window._wizard_fallback = True                                            # 자동 열림을 막고 카드 화면을 먼저 캐시한다
+        window.blog_wizard_open = False
+        window.go("blogs")
+        self.idle(window)
+        self.settle()
+        first = window.screen_widget
+        self.assertIsNone(first.blogs_ui.wizard_panel)
+        window.go("home")
+        self.idle(window)
+        self.settle()
+        window._wizard_fallback = False
+        window.blog_wizard_open = True
+        window.blog_wizard.send("restart")
+        window.go("blogs")
+        self.assertIsNot(window.screen_widget, first, "단계 판 상태가 바뀌면 옛(닫힘) 캐시 위젯을 쓰지 않는다")
+        self.idle(window)
+        self.settle()
+        self.assertIsNotNone(window.screen_widget.blogs_ui.wizard_panel)
+
+    def wait_wizard_step(self, window, step):
+        return ui_offscreen.wait_until(self.app, lambda: window.blog_wizard_open and getattr(getattr(window.screen_widget, "blogs_ui", None), "wizard_panel", None) is not None
+                                       and window.blog_wizard_view()["current"] == step and window.screen_widget.blogs_ui.wizard_panel.view["current"] == step
+                                       and not window.blog_wizard_view()["working"], 10)
+
+    def test_returning_to_blogs_after_wizard_progress_shows_the_first_step_again(self):
+        """M2 — 단계 판을 제자리 갱신(panel.update)으로 진행한 뒤 돌아와도 이전 단계가 남지 않는다(캐시 지문을 지운다)."""
+        window = self.make()
+        window.go("blogs")
+        self.idle(window)
+        self.settle()
+        window.screen_widget.blogs_ui.add_card.activated.emit()                  # `블로그 추가` 카드 → 단계 판을 연다
+        self.assertTrue(self.wait_wizard_step(window, "kind"), "단계 판 첫 단계가 열려야 한다")
+        self.settle()
+        panel = window.screen_widget.blogs_ui.wizard_panel
+        panel.action_buttons["blogwiz:act:choose_kind:github"].click()            # 다음 단계로 — 화면을 다시 만들지 않고 제자리에서 바꾼다
+        self.assertTrue(self.wait_wizard_step(window, "address"), "종류를 고르면 주소 단계로 간다")
+        self.settle()
+        self.assertEqual(window.screen_widget.blogs_ui.wizard_panel.view["current"], "address")
+        window.go("home")
+        self.idle(window)
+        self.settle()
+        window.go("blogs")                                                        # 떠나면 restart — 돌아오면 첫 단계부터
+        self.settle()
+        self.assertTrue(self.wait_wizard_step(window, "kind"), "돌아온 블로그 관리 첫 프레임에 이전 단계가 남지 않는다")
+        self.assertEqual(window.screen_widget.blogs_ui.wizard_panel.view["current"], "kind")
+
+    def test_changing_the_pages_connection_state_rebuilds_the_cached_settings_screen(self):
+        """M2 — 화면 밖 상태(`pages.connection_view()`)가 바뀌면 settings 캐시 지문이 달라져 새로 그린다."""
+        window = self.make()
+        window.state.pages.read_open = lambda: OpenState(pages_push=False)
+        window.go("settings")
+        self.idle(window)
+        self.settle()
+        first = window.screen_widget
+        self.assertEqual([w for w in first.findChildren(QWidget) if str(w.property("pages_part") or "").startswith("connection:")], [], "닫힌 판이라 연결 구역이 없다")
+        window.go("home")
+        self.idle(window)
+        self.settle()
+        window.state.pages.read_open = lambda: OpenState(pages_push=True)         # 올리기 스위치가 열렸다 — 연결 카드 상태가 생긴다
+        window.go("settings")
+        self.assertIsNot(window.screen_widget, first, "Pages 연결 상태가 바뀌면 옛 설정 캐시 위젯을 쓰지 않는다")
+        sections = [w for w in window.screen_widget.findChildren(QWidget) if str(w.property("pages_part") or "").startswith("connection:")]
+        self.assertTrue(sections, "새로 그린 설정 화면에 연결 구역이 있어야 한다")
+        self.idle(window)
+        self.settle()
+
+    def test_the_posts_cache_fingerprint_includes_the_resume_row(self):
+        """M2 — 글 검토 캐시 지문에 `resume_view()`(이어서 보기 줄)가 들어간다."""
+        window = self.make(posts=post_fake.FakePostsProvider("normal"))
+        window.go("posts")
+        self.idle(window)
+        self.settle()
+        first = window.screen_widget
+        self.assertIsNone(getattr(first.posts_ui, "resume", None))
+        rows = window.state.posts.data.rows
+        self.assertTrue(rows, "예시 글 목록이 있어야 한다")
+        window.go("home")
+        self.idle(window)
+        self.settle()
+        window.state.resume = nav_root.ResumePost(rows[0].project_id, "", None, window.state.posts.epoch)
+        window.go("posts")
+        self.assertIsNot(window.screen_widget, first, "이어서 보기 줄이 생기면 옛 캐시 위젯을 쓰지 않는다")
+        self.assertIsNotNone(getattr(window.screen_widget.posts_ui, "resume", None))
+        self.idle(window)
+        self.settle()
 
 
 class StartupStagingTest(P3PerfBase):
