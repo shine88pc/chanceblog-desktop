@@ -279,7 +279,7 @@ def build_settings_view(data, state, *, failure=None, error_diag="", loaded_at=N
     elif state == "offline":
         banners = [("cloud_off", T["conn_offline"])]
     return {
-        "title": T["settings_title"], "sub": T["settings_sub"], "sample": sample, "sample_tag": T["sample_tag"], "state": state,
+        "title": T["settings_title"], "sub": "", "sample": sample, "sample_tag": T["sample_tag"], "state": state,
         "fetched": T["last_fetch"].format(when=data.fetched) if data and data.fetched else "", "banners": banners, "refresh": T["conn_refresh"],
         "section": {"title": T["conn_title"], "desc": T["conn_desc_write" if writable else "conn_desc"]}, "groups": groups, "keys_note": T["conn_keys_note_write" if writable else "conn_keys_note"],
         "writable": writable, "notice": {"level": keys.notice[0], "text": keys.notice[1]} if writable and keys.notice else None, "busy": bool(writable and keys.busy),

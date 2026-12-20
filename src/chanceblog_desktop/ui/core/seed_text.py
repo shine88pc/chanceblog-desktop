@@ -7,7 +7,7 @@ from __future__ import annotations
 
 SEED_T = {
     # 화면 머리
-    "seeds_title": "Seed 관리", "seeds_sub": "후보 주제를 만드는 출발 낱말(Seed)을 승인하고 정리해요. 제안 파일(.json)이 있으면 불러오고, 없으면 ‘새 Seed 등록’ 으로 하나씩 만들어요.",
+    "seeds_title": "Seed 관리",
     "seeds_refresh": "Seed 다시 불러오기", "seeds_import": "제안 파일 불러오기", "seeds_new": "새 Seed 등록",
     # 개수 요약
     "seeds_sum_proposed": "승인 전 {n}개 — 승인하기 전에는 후보 생성에 쓰이지 않습니다", "seeds_sum_no_proposed": "승인을 기다리는 Seed 는 없어요.",

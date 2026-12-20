@@ -440,7 +440,7 @@ class AppState:
         """홈 뷰모델 — 제목·설명·상태·안내 띠·읽는 중·오류·다시 불러오기와 새 구역(`board`: KPI 넷·추천 둘·작성 중 초안·최근 발행·연결 요약). 구역마다 따로 상태를 가진다(`board_view.py`)."""
         data, state = self.data, self.list_state
         return {
-            "title": T["home_title"], "sub": T["home_sub"], "sample": bool(data and data.sample), "sample_tag": T["sample_tag"], "state": state,
+            "title": T["home_title"], "sub": "", "sample": bool(data and data.sample), "sample_tag": T["sample_tag"], "state": state,
             "fetched": T["last_fetch"].format(when=data.fetched) if data and data.fetched else "", "refresh": T["refresh"], "banner": self._banner(data, state),
             "loading": {"text": T["loading"], "cancel": T["load_cancel"], "a11y": T["loading_a11y"]},
             "error": {"title": T["error_title"], "desc": T["error_desc"], "button": T["retry"], "diag": diagnostic_text(self.failure, self.failed_at) if self.failure else "",

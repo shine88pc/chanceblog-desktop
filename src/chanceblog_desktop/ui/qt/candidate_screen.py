@@ -1,5 +1,5 @@
 """주제 후보 화면(P4d) — 뷰모델(`ui/core/candidates_view.py` 가 만든 딕셔너리)을 공통 부품(`components.py`·`gauges.py`·`candidate_parts.py`)으로 조립하기만 한다.
-화면: 위 머리(제목·예시 표시·**후보 만들기**(주요 행동 하나)·다시 읽기) → 알림 줄들 → (후보를 만들 수 없을 때) 준비 안내 카드 → **한 카드**(채널·작업 상태·점수 구간 칩·글 검색·더 거르기의 주제 묶음 칩·결과 개수) → **카드 격자**(3열·2열은 규칙이 정한다) —
+화면: 위 머리(제목·예시 표시·**후보 만들기**(주요 행동 하나)·다시 읽기) → 알림 줄들 → (후보를 만들 수 없을 때) 준비 안내 카드 → **1줄 필터 바**(글 검색·채널·작업 상태·점수 구간·주제 묶음 드롭다운·결과 개수) → **카드 격자**(3열·2열은 규칙이 정한다) —
 오른쪽에는 **고정 상세 창**(셸이 창 오른쪽에 붙이는 `DetailPane`, 논리 폭 1366 이상) 또는 서랍(그보다 좁을 때)이 같은 상세 내용(`detail_content`)을 보인다.
 화면은 읽기·고르기까지만 하고 **파일에 쓰는 일은 하지 않는다** — `후보 만들기` 를 누르면 셸(`shell.cand_*`)이 상태(`CandidatesController`)를 거쳐 미리 보기 → 확인창 → 서비스를 부른다(이 파일에는 쓰기 호출이 없다 — 시험이 소스를 훑는다).
 글자를 치는 동안에는 화면 전체를 다시 그리지 않고(`refilter_candidates_live`) 입력 중이던 자리가 사라지지 않는다. 가로 스크롤은 없다.
@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QVBoxLayout, QWidget
 
 from ..core import tokens as K
 from ..core.text import T
@@ -29,38 +29,29 @@ class CandidatesUi:
         self.reset = None
 
 
-def _chips(items, focus_prefix, on_click):
-    group = []
+def _filter_combo(title, items, focus_key, on_pick):
+    """거르기 드롭다운 하나 — 항목은 `이름 (개수)`, 접근 이름은 거르기 제목이다. 고르면 열쇠로 알린다."""
+    combo = QComboBox()
+    combo.setProperty("focus_key", focus_key)
+    combo.setAccessibleName(title)
+    combo.setMinimumHeight(K.SIZE["input_h"])
+    combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    combo.setMinimumContentsLength(6)
     for item in items:
-        chip = UI.FilterChip(item["label"], item["count"], item["active"], focus_key=f"{focus_prefix}:{item['key']}", full=item.get("tip") or None)
-        chip.setAccessibleName(item["a11y"] if item["key"] != "all" else f"{item['label']} {item['count']}")
-        chip.clicked.connect(lambda _=False, key=item["key"]: on_click(key))
-        group.append(chip)
-    return UI.chip_row(group)
-
-
-def _labeled(title, widget):
-    box = QWidget()
-    row = QHBoxLayout(box)
-    row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(K.SPACE["3"])
-    label = UI.label(title, "small")
-    label.setMinimumWidth(K.SIZE["control"] + K.SPACE["8"])
-    label.setMinimumHeight(K.SIZE["chip_h"])
-    label.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
-    row.addWidget(label, 0, Qt.AlignTop)
-    row.addWidget(widget, 1)
-    return box
+        combo.addItem(f"{item['label']} ({item['count']})", item["key"])
+        if item.get("tip"):
+            combo.setItemData(combo.count() - 1, item["tip"], Qt.ToolTipRole)  # 줄인 이름의 전체 이름은 항목 툴팁으로
+        if item["active"]:
+            combo.setCurrentIndex(combo.count() - 1)
+    combo.currentIndexChanged.connect(lambda index: on_pick(combo.itemData(index)))
+    return combo
 
 
 def _filter_card(shell, vm, ui):
-    """위쪽 한 카드 — 채널·작업 상태 칩 → 글 검색과 `더 거르기`(점수 구간·주제 묶음 칩) → 결과 개수와 거르기 풀기. 세로 칸을 아껴 1366×768 에서도 카드 격자가 보이게 한 카드로 묶었고, 덜 쓰는 거르기(점수 구간·주제 묶음)는 `더 거르기` 뒤에 둔다."""
+    """1줄 필터 바(clean-editorial-ui, D-1182) — 검색 + 채널·상태·점수 구간·주제 묶음 드롭다운 + 결과 개수·거르기 풀기를 한 줄에 둔다. 칩을 여러 줄로 감지 않는다."""
     filters = vm["filters"]
     frame, inner = UI.Card((16, 12, 16, 12))
-    inner.setSpacing(K.SPACE["2"])
     frame.setAccessibleName(filters["a11y"])
-    inner.addWidget(_labeled(filters["channel_title"], _chips(filters["channel"], "cand:channel", shell.cand_channel)))
-    inner.addWidget(_labeled(filters["status_title"], _chips(filters["status"], "cand:status", shell.cand_status)))
     row = QHBoxLayout()
     row.setSpacing(K.SPACE["2"])
     edit = UI.TextInput(filters["query"]["label"], filters["query"]["placeholder"])
@@ -68,24 +59,18 @@ def _filter_card(shell, vm, ui):
     edit.setText(filters["query"]["value"])
     edit.textEdited.connect(shell.cand_query)
     row.addWidget(edit, 1)
-    if filters["more"]["available"]:
-        more = UI.Button("ghost", filters["more"]["text"], "chevron_up" if filters["more"]["open"] else "chevron_down", focus_key="cand-filter-more")
-        more.clicked.connect(shell.cand_toggle_filters)
-        row.addWidget(more)
-    inner.addLayout(row)
-    if filters["more"]["open"] and filters["more"]["available"]:                                          # 점수 구간·주제 묶음 — 조건이 걸려 있으면 열린 채
-        inner.addWidget(_labeled(filters["band_title"], _chips(filters["band"], "cand:band", shell.cand_band)))
-        if len(filters["cluster"]) > 1:
-            inner.addWidget(_labeled(filters["cluster_title"], _chips(filters["cluster"], "cand:cluster", shell.cand_cluster)))
-    foot = QHBoxLayout()
-    foot.setSpacing(K.SPACE["2"])
+    row.addWidget(_filter_combo(filters["channel_title"], filters["channel"], "cand:channel", shell.cand_channel))
+    row.addWidget(_filter_combo(filters["status_title"], filters["status"], "cand:status", shell.cand_status))
+    row.addWidget(_filter_combo(filters["band_title"], filters["band"], "cand:band", shell.cand_band))
+    if len(filters["cluster"]) > 1:
+        row.addWidget(_filter_combo(filters["cluster_title"], filters["cluster"], "cand:cluster", shell.cand_cluster))
     ui.result = UI.label(filters["result"], "caption", wrap=True)
-    foot.addWidget(ui.result, 1)
+    row.addWidget(ui.result)
     ui.reset = UI.Button("ghost", filters["reset"], size="sm", focus_key="cand-filter-reset")
     ui.reset.clicked.connect(shell.cand_reset_filters)
     ui.reset.setVisible(bool(filters["active"]))
-    foot.addWidget(ui.reset)
-    inner.addLayout(foot)
+    row.addWidget(ui.reset)
+    inner.addLayout(row)
     return frame
 
 

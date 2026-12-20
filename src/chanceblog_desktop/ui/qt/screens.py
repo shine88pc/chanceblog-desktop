@@ -82,12 +82,13 @@ class FlowGrid(QWidget):
 
 
 def page_head(title, sub, rights=(), role="display", note=""):
-    """화면 머리 — 제목(역할 `role`: 설정은 `display` 28px, 홈은 `h1` 24px)·설명·(있으면) 작은 글 한 줄(`note` — 마지막 조회) + 오른쪽 위젯들."""
+    """화면 머리 — 제목(역할 `role`)·(있으면) 짧은 안전 안내·(있으면) 작은 글 한 줄(`note` — 마지막 조회) + 오른쪽 위젯들."""
     row = QHBoxLayout()
     left = QVBoxLayout()
     left.setSpacing(2)
     left.addWidget(UI.label(title, role, wrap=True))
-    left.addWidget(UI.label(sub, "sub", wrap=True))
+    if sub:                                                                 # Zero-Noise(D-1182): 제목 아래 부제 문장은 두지 않는다(안전 안내만 짧게 남긴다)
+        left.addWidget(UI.label(sub, "sub", wrap=True))
     if note:
         left.addWidget(UI.label(note, "caption"))
     row.addLayout(left, 1)

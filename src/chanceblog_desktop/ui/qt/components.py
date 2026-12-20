@@ -10,7 +10,7 @@ import html
 
 from PySide6 import QtGui                                                                  # `Qt.mightBeRichText` 는 QtGui 쪽에 있다(`plain_tooltip`)
 from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAccessible, QAccessibleEvent, QColor, QDesktopServices, QLinearGradient, QPainter, QPainterPath, QPalette, QPen
+from PySide6.QtGui import QAccessible, QAccessibleEvent, QColor, QDesktopServices, QPainter, QPainterPath, QPalette, QPen
 from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit, QPushButton, QScrollArea, QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
 from ..core import tokens as K
@@ -318,7 +318,7 @@ def Card(padding=(24, 20, 24, 20), kind="true"):
 
 
 def set_card_state(frame, state, layout=None):
-    """카드 틀에 상태(`default` 기본·`hover` 가리킴·`selected` 선택 — 선택은 2px 파란 테두리)와 그림자를 입힌다. 값은 `theme.card_look`(토큰)에서만 온다 — 상태를 정하는 한 곳.
+    """카드 틀에 상태(`default` 기본·`hover` 가리킴·`selected` 선택 — 선택은 2px 포레스트 그린 테두리)와 그림자를 입힌다. 값은 `theme.card_look`(토큰)에서만 온다 — 상태를 정하는 한 곳.
     테두리가 두꺼워진 만큼 안쪽 여백을 줄여(`layout` 을 주면) 안의 글이 밀리지 않게 한다. 그림자는 틀 하나에만 입힌다(번짐이 잘리지 않게 부모에 여백이 있어야 한다)."""
     look = theme.card_look(state)
     frame.setProperty("card", "true")
@@ -402,7 +402,7 @@ def chip_row(widgets):
 
 # ---- 아이콘 바탕·이미지 자리 표시 -------------------------------------------------------------------------------------------------
 class ToneSwatch(QWidget):
-    """색 계열 바탕(둥근 사각형) 가운데에 아이콘 — 요약 카드·빠른 작업의 아이콘."""
+    """아이콘 하나 — 파스텔 아이콘 박스 없이 아이콘만 그린다(clean-editorial-ui, D-1182). 자리는 예전과 같은 크기를 유지한다."""
 
     def __init__(self, icon_name, tone_name, glyph=None, box=None):
         super().__init__()
@@ -418,18 +418,15 @@ class ToneSwatch(QWidget):
 
     def paintEvent(self, _event):
         c = theme.colors()
-        strong, soft, _text, _end = K.tone(c, self._tone)
+        strong, _soft, _text, _end = K.tone(c, self._tone)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(soft))
-        painter.drawRoundedRect(QRectF(self.rect()), K.ICON["box_radius"], K.ICON["box_radius"])
         side = self._glyph
         theme.renderer(self._icon, strong).render(painter, QRectF((self.width() - side) / 2, (self.height() - side) / 2, side, side))
 
 
 class ImagePlaceholder(QWidget):
-    """주제 이미지 자리 표시 — 주제 색 그라디언트 + 아이콘. 실제 사진이 없거나 못 불러와도 깨진 그림 대신 이 부품이 나온다.
+    """주제 이미지 자리 표시 — 단색 옅은 면 + 아이콘(그라디언트 없음, D-1182). 실제 사진이 없거나 못 불러와도 깨진 그림 대신 이 부품이 나온다.
     `wide` 는 16:9(패널용, 폭에 맞춰 높이가 정해진다). 설명은 접근 이름과 툴팁에 있다."""
 
     def __init__(self, thumb, wide=False):
@@ -462,11 +459,8 @@ class ImagePlaceholder(QWidget):
         w, h, radius = self.width(), self.height(), K.SIZE["thumb_radius"]
         path = QPainterPath()
         path.addRoundedRect(QRectF(0, 0, w, h), radius, radius)
-        strong, soft, _text, end = K.tone(c, self._t["tone"])
-        gradient = QLinearGradient(0, 0, w, h)
-        gradient.setColorAt(0, QColor(soft))
-        gradient.setColorAt(1, QColor(end))
-        painter.fillPath(path, gradient)
+        painter.fillPath(path, QColor(c["surface_2"]))
+        strong = c["primary"]
         side = 44 if self._wide else 28
         theme.renderer(self._t["icon"], strong).render(painter, QRectF((w - side) / 2, (h - side) / 2, side, side))
 

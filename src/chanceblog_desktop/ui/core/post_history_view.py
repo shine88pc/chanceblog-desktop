@@ -218,7 +218,7 @@ class HistoryController:
         listing = data is not None and bool(data.rows) and state not in ("loading", "error")
         newest = self.order == ORDERS[1]
         return {
-            "title": T["hist_title"], "sub": T["hist_sub"], "sample": sample, "sample_tag": T["sample_tag"], "sample_tip": T["hist_sample_tip"], "state": state,
+            "title": T["hist_title"], "sub": "", "sample": sample, "sample_tag": T["sample_tag"], "sample_tip": T["hist_sample_tip"], "state": state,
             "reload": {"text": T["hist_reload"], "a11y": T["hist_reload_a11y"], "enabled": state != "loading" and not self.loading},
             "order": {"current": self.order, "visible": listing, "text": T["hist_order_to_oldest"] if newest else T["hist_order_to_newest"], "now": T["hist_order_now_newest"] if newest else T["hist_order_now_oldest"],
                       "a11y": T["hist_order_a11y_newest"] if newest else T["hist_order_a11y_oldest"]},

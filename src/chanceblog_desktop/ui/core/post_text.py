@@ -8,7 +8,7 @@ POST_T = {
     # 메뉴·머리
     "nav_posts": "글 검토",
     "post_title": "글 검토",
-    "post_sub": "가져온 글을 안전하게 미리 보고, 검사 결과를 읽은 뒤 승인해요. 승인은 '이대로 내보내도 좋다' 는 내 표시일 뿐이고, 이 앱은 글을 어디에도 올리지 않아요.",
+    "post_sub": "이 앱은 글을 어디에도 올리지 않아요.",
     "post_import": "글 가져오기", "post_import_a11y": "새 글을 가져오는 창 열기",
     "post_reload": "다시 읽기", "post_reload_a11y": "글 목록 다시 읽기",
     "post_back": "목록으로", "post_back_a11y": "글 목록으로 돌아가기",
@@ -43,7 +43,7 @@ POST_T = {
     "post_preview_empty": "보여 줄 글이 없어요.", "post_preview_a11y": "글 미리보기",
     "post_block_heading": "소제목", "post_block_quote": "인용", "post_block_list": "목록", "post_block_paragraph": "문단",
     # 상세 — 검토
-    "post_review_title": "내보내기 전 검토", "post_review_sub": "플랫폼마다 따로 검토하고 승인해요. 승인한 뒤에 글을 고치면 승인이 풀려요.",
+    "post_review_title": "내보내기 전 검토", "post_review_sub": "승인한 뒤에 글을 고치면 승인이 풀려요.",
     "post_platform_pick_a11y": "검토할 플랫폼 고르기", "post_chip": "{name} · {status}", "post_chip_a11y": "{name}, 지금 상태 {status}",
     "post_status_line": "지금 상태: {status}",
     "post_review_start": "검토 시작", "post_review_again": "다시 검토",
