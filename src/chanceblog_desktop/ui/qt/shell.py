@@ -331,18 +331,25 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         row.addWidget(widget, 1000)
         row.addStretch(1)
         widget.setMaximumWidth(K.LAYOUT["content_max"] + 2 * K.LAYOUT["page_margin"])
-        old = self.scroll.takeWidget()                                        # 옛 화면은 바로 지우지 않고 다음 차례에 지운다 — 눌린 단추가 자기 눌림 처리 안에서 지워지면 안 된다
-        self.scroll.setWidget(holder)
-        if old is not None:
-            old.deleteLater()
-        self.scroll.verticalScrollBar().setValue(previous if same_page else 0)
-        self._rendered_page = state.page
-        for nav_key, button in self.nav_buttons.items():
-            button.setChecked(nav_key == state.page)
-        self._sync_detail()
-        self._sync_overlays(key)
-        if key and self._modal() is None:
-            self._restore_focus(key)
+        updates_were_enabled = self.scroll.updatesEnabled()
+        if updates_were_enabled:
+            self.scroll.setUpdatesEnabled(False)                               # 화면을 바꾸는 동안 중간 그리기를 막고, 마지막 한 번만 다시 그린다
+        try:
+            old = self.scroll.takeWidget()                                    # 옛 화면은 바로 지우지 않고 다음 차례에 지운다 — 눌린 단추가 자기 눌림 처리 안에서 지워지면 안 된다
+            self.scroll.setWidget(holder)
+            if old is not None:
+                old.deleteLater()
+            self.scroll.verticalScrollBar().setValue(previous if same_page else 0)
+            self._rendered_page = state.page
+            for nav_key, button in self.nav_buttons.items():
+                button.setChecked(nav_key == state.page)
+            self._sync_detail()
+            self._sync_overlays(key)
+            if key and self._modal() is None:
+                self._restore_focus(key)
+        finally:
+            if updates_were_enabled:
+                self.scroll.setUpdatesEnabled(True)
         self._relayout_timer.start(0)                                         # 새 위젯이 보이고 글꼴이 입혀진 다음 한 번 더 배치를 맞춘다
 
     def _relayout(self):
