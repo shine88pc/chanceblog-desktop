@@ -159,7 +159,9 @@ class MenuSourceRulesTest(unittest.TestCase):
         render = method_named(shell, "AppShell", "render")
         attrs = [node.attr for node in ast.walk(render) if isinstance(node, ast.Attribute)]
         self.assertIn("menu_tabs", attrs, "render 가 화면 바깥 틀에 메뉴 탭 줄을 놓는다")
-        self.assertIn("menu_key", attrs, "사이드바의 눌림 표시는 지금 화면이 속한 메뉴로 정한다")
+        self.assertIn("_finish_render", attrs, "render 가 화면을 바꾼 뒤 공통 마무리(눌림 표시·상세 창·포커스)를 부른다 · 의도적 갱신(P3, D-1188): 화면 캐시를 쓸 때와 새로 그릴 때가 같은 마무리를 함께 쓰도록 `_finish_render` 로 옮겼다")
+        finish_attrs = [node.attr for node in ast.walk(method_named(shell, "AppShell", "_finish_render")) if isinstance(node, ast.Attribute)]
+        self.assertIn("menu_key", finish_attrs, "사이드바의 눌림 표시는 지금 화면이 속한 메뉴로 정한다")
         go = method_named(shell, "AppShell", "go")
         self.assertIn("resolve_key", [node.attr for node in ast.walk(go) if isinstance(node, ast.Attribute)], "메뉴 열쇠는 그 메뉴의 첫 화면 열쇠로 바꿔 부른다")
         self.assertIn("open_settings_tab", [method.name for cls in shell.body if isinstance(cls, ast.ClassDef) and cls.name == "AppShell" for method in cls.body if isinstance(method, ast.FunctionDef)])
