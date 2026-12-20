@@ -418,7 +418,7 @@ class ReadAndFilterTest(unittest.TestCase):
         self.assertEqual(rows["github_pages"]["chip"]["text"], "GitHub Pages · 0개 · 후보 생성 꺼짐")
         self.assertEqual((rows["naver_a"]["generation"]["text"], rows["github_pages"]["generation"]["text"]), ("후보 생성 켜짐", "후보 생성 꺼짐"))
         self.assertEqual((rows["naver_a"]["chip"]["tone"], rows["github_pages"]["chip"]["tone"]), ("ok", "muted"))
-        self.assertIn("쓸 수 있는 Seed 3개", rows["naver_a"]["a11y"])
+        self.assertIn("쓸 수 있는 관심 주제 3개", rows["naver_a"]["a11y"])
         self.assertEqual(summary["channels"]["unknown"], "")
         empty = new_controller("empty").view()
         self.assertEqual(empty["summary"]["proposed"]["text"], T["seeds_sum_no_proposed"])
@@ -877,7 +877,7 @@ class BulkTest(unittest.TestCase):
     def test_the_dialog_says_the_count_the_first_names_what_changes_and_that_it_can_be_undone(self):
         controller = self.picked("EX001", "EX002", "EX003", "EX004", "EX005", "EX006", "EX009")
         dialog = controller.bulk_dialog("activate")
-        self.assertEqual(dialog["title"], "고른 Seed 6개를 바꿀까요?")
+        self.assertEqual(dialog["title"], "고른 관심 주제 6개를 바꿀까요?")
         body = dialog["body"]
         self.assertIn("승인 전 6개를 사용 중으로 바꿉니다.", body)
         self.assertIn("처음 5개: ‘예시 낱말 가’, ‘예시 낱말 나’, ‘예시 낱말 다’, ‘예시 낱말 라’, ‘예시 낱말 마’ 외 1개", body)
@@ -1066,9 +1066,9 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(controller.provider.calls.count("apply_import"), 0)
         dialog = controller.import_dialog()
         self.assertEqual((dialog["title"], dialog["ok"], dialog["cancel"], dialog["can_apply"]), (T["seeds_imp_title"], T["seeds_imp_ok"], T["seeds_imp_cancel"], True))
-        self.assertIn("파일 안 Seed 4개 · 새로 등록할 Seed 3개 · 이미 있어 건너뜀 1개 · 읽을 수 없어 뺀 Seed 0개(지금 등록된 Seed 16개)", dialog["body"], "파일 안 개수 = 새로 + 건너뜀 + 읽을 수 없어 뺌")
+        self.assertIn("파일 안 관심 주제 4개 · 새로 등록할 관심 주제 3개 · 이미 있어 건너뜀 1개 · 읽을 수 없어 뺀 관심 주제 0개(지금 등록된 관심 주제 16개)", dialog["body"], "파일 안 개수 = 새로 + 건너뜀 + 읽을 수 없어 뺌")
         self.assertIn("‘EX001’ 같은 씨앗 번호가 이미 등록되어 있어 건너뜁니다(덮어쓰지 않습니다)", dialog["body"])
-        self.assertIn("새로 등록하는 Seed 는 모두 승인 전이에요. 승인하기 전에는 후보 생성에 쓰이지 않아요.", dialog["body"])
+        self.assertIn("새로 등록하는 관심 주제는 모두 승인 전이에요. 승인하기 전에는 후보 생성에 쓰이지 않아요.", dialog["body"])
         self.assertIn("네이버 블로그 1: 2개(후보 생성 켜짐)", dialog["body"])
         self.assertIn("github_pages" if False else "GitHub Pages: 0개(후보 생성 꺼짐)", dialog["body"])
 
@@ -1367,8 +1367,8 @@ class TextTest(unittest.TestCase):
                 self.assertIn(prefix + name, seed_text.SEED_T, prefix + name)
         self.assertEqual(set(seed_text.SEED_T) & set(text.T), set(seed_text.SEED_T))
         self.assertTrue(all(text.T[key] == value for key, value in seed_text.SEED_T.items()), "합친 값이 그대로다")
-        self.assertEqual(T["seeds_title"], "Seed 관리")
-        self.assertEqual(T["nav_seed"], "Seed 관리")
+        self.assertEqual(T["seeds_title"], "관심 주제 관리", "의도적 갱신(P2-2, D-1187): Seed→관심 주제")
+        self.assertEqual(T["nav_seed"], "관심 주제 관리", "의도적 갱신(P2-2, D-1187): Seed→관심 주제")
 
     def test_the_view_models_never_contain_python_lists_enum_codes_or_the_words_none_and_true(self):
         controller = new_controller()

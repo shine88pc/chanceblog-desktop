@@ -122,7 +122,7 @@ class GroupsTest(Base):
 
     def test_the_four_group_titles_and_every_purpose_has_its_own_sentence(self):
         view = view_of(*[info(key) for key, spec in cn.PURPOSES.items() if not spec.legacy_to])
-        self.assertEqual([group["title"] for group in view["groups"]], ["데이터 Provider", "이미지", "AI 보조", "발행·연결"])         # 의도적 갱신(UI-C1b): 새 기준 이름 — 운영자 2026-11-06 확인 요청 004 의 답 7 (옛 이름 '데이터'·'AI'). 마지막 묶음 이름은 그대로 '발행·연결'(통합 전달서 §34 — Blogger·GitHub)
+        self.assertEqual([group["title"] for group in view["groups"]], ["데이터 연결", "이미지", "AI 보조", "발행·연결"])         # 의도적 갱신(UI-C1b): 새 기준 이름 — 운영자 2026-11-06 확인 요청 004 의 답 7 (옛 이름 '데이터'·'AI'). 마지막 묶음 이름은 그대로 '발행·연결'(통합 전달서 §34 — Blogger·GitHub)
         for key in cn.PURPOSES:
             self.assertTrue(text.T.get("purpose_" + key), f"{key} 의 한 줄 설명이 문구표에 없다")
         self.assertEqual({key: card["desc"] for key, card in cards_of(view).items()}, {**{key: text.T["purpose_" + key] for key in cards_of(view)}, "github_repo": text.T["purpose_github_repo_off"]})        # 의도적 갱신(PCSEC1 H3): 외부 게시가 꺼진 빌드의 GitHub 카드 설명
@@ -207,7 +207,7 @@ class ChipsTest(unittest.TestCase):
     def test_the_group_name_for_a_screen_reader_says_the_title_the_summary_and_whether_it_is_open(self):
         view = sv.build_settings_view(services.ConnectionsData(purposes=services.sample_connections("normal"), sample=True), "normal", open_groups={"data"})
         names = {group["key"]: group["a11y"] for group in view["groups"]}
-        self.assertEqual(names["data"], "데이터 Provider, 준비 중 1 · 요청 한도 도달 1 · 연결 확인 필요 1, 펼쳐져 있어요")         # 의도적 갱신(UI-C1b): 새 묶음 이름(옛 '데이터')
+        self.assertEqual(names["data"], "데이터 연결, 준비 중 1 · 요청 한도 도달 1 · 연결 확인 필요 1, 펼쳐져 있어요")         # 의도적 갱신(UI-C1b): 새 묶음 이름(옛 '데이터') · 의도적 갱신(P2-2, D-1187): 데이터 Provider→데이터 연결
         self.assertEqual(names["image"], "이미지, 연결됨 1, 접혀 있어요")
 
     def test_a_problem_is_a_problem_even_for_a_purpose_that_is_only_getting_ready(self):
@@ -357,7 +357,7 @@ class SingleKeyRuleTest(unittest.TestCase):
     def test_the_api_hub_card_says_what_happens_at_the_limit_in_the_handoff_words(self):
         """통합 전달서 §34 — '한도 도달 시 저장된 데이터로 계속' + 보조 설명. 다른 용도 카드에는 이 문장이 없다(Seed·캘린더로 후보를 만드는 일은 NAVER API HUB 이야기다)."""
         cards = cards_of(view_of(*[info(key) for key in ("naver_apihub", "naver_searchad", "image_provider", "ai_assist", "blogger", "github_repo")]))
-        self.assertEqual(cards["naver_apihub"]["limit"], {"title": "한도 도달 시 저장된 데이터로 계속", "desc": "새 API 호출을 중지하고 Seed, 캘린더와 기존 발행 이력으로 후보를 생성합니다."})
+        self.assertEqual(cards["naver_apihub"]["limit"], {"title": "한도 도달 시 저장된 데이터로 계속", "desc": "새 조회를 멈추고 관심 주제, 캘린더와 기존 발행 이력으로 후보를 만들어요."})
         self.assertEqual([key for key, card in cards.items() if card["limit"]], ["naver_apihub"])
         self.assertNotIn("절약 모드", json.dumps(cards, ensure_ascii=False))                                              # 전달서가 바꾸라고 한 옛 말
         self.assertNotIn("저장된 정보와 기본 규칙으로 계속해요", json.dumps(cards["naver_apihub"], ensure_ascii=False))       # 같은 말을 두 가지로 하지 않는다
@@ -427,7 +427,7 @@ class CardTextTest(unittest.TestCase):
                          ("키 없음", None, text.T["nokey_note_off"], None, "", False))                  # 의도적 갱신(PCSEC1 H3): 외부 게시가 꺼진 빌드는 'Git 로그인을 써요' 라고 말하지 않는다
         with mock.patch.object(capabilities, "EXTERNAL_WRITE", True), mock.patch.object(capabilities, "PAGES_BRANCH_PUSH", True):          # 켜면(시험에서만) 예전 문장 그대로다 — 의도적 갱신(UI1C-BASE, D-945): GitHub 에 올리는 길은 외부 쓰기와 가지 올리기가 **함께** 열릴 때다(외부 쓰기만 열려도 닫힌 문장 그대로 — `OpenStateTruthTableTest`)
             card = cards_of(view_of(info("github_repo")))["github_repo"]
-        self.assertEqual(card["note"], "키를 받지 않고 컴퓨터의 Git 로그인을 써요. 로그인 확인은 아직 못 해요.")      # 연결 상태를 말하지 않는 대신 '확인은 아직 못 한다' 고 알린다(L5). 의도적 갱신(UI-C1b, D-183): 앞 두 문장을 하나로 줄였다 — 뜻은 같다
+        self.assertEqual(card["note"], "키를 받지 않고 GitHub 로그인을 써요. 로그인 확인은 아직 못 해요.")      # 연결 상태를 말하지 않는 대신 '확인은 아직 못 한다' 고 알린다(L5). 의도적 갱신(P2-2, D-1187): Git 로그인→GitHub 로그인-C1b, D-183): 앞 두 문장을 하나로 줄였다 — 뜻은 같다
         self.assertEqual(card["entries"], [])
 
     def test_no_card_says_the_core_features_stay_the_same_twice(self):
@@ -473,7 +473,7 @@ class CardTextTest(unittest.TestCase):
         keys = [key for key in text.T if key.startswith(self.CARD_SENTENCES) and key not in self.OPERATOR_WORDS]
         self.assertGreater(len(keys), 14)
         self.assertEqual({key: len(text.T[key]) for key in keys if len(text.T[key]) > 44}, {"policy_never": 49})
-        must = {"prep_note": ("연결 기능이 없어요", "핵심 기능은 그대로예요"), "nokey_note": ("키를 받지 않", "Git 로그인", "로그인 확인은 아직 못 해요"), "legacy_note": ("호출하지 않아요", "새 키는 더할 수 없고", "저장된 키는 지우지 않았어요"),
+        must = {"prep_note": ("연결 기능이 없어요", "핵심 기능은 그대로예요"), "nokey_note": ("키를 받지 않", "GitHub 로그인", "로그인 확인은 아직 못 해요"), "legacy_note": ("호출하지 않아요", "새 키는 더할 수 없고", "저장된 키는 지우지 않았어요"),
                 "policy_single": ("키는 1개만", "다른 키로 넘어가지 않아요"), "policy_never": ("자동으로 다른 키로 넘어가지 않아요", "한도에 닿으면", "저장된 값", "기본 값"),
                 "policy_failover": ("한도·일시 오류일 때만", "다음 키로 넘어가요"), "purpose_image_provider": ("이미지", "원본 주소로만"),
                 "usage_unreadable": ("확인할 수 없어요",), "usage_unreadable_closed": ("확인할 수 없어요", "새 조회를 멈추고 저장된 정보로 계속해요"),
@@ -482,7 +482,7 @@ class CardTextTest(unittest.TestCase):
             for word in words:
                 self.assertIn(word, text.T[key], (key, word))
         self.assertEqual(text.T["limit_naver_apihub"], "한도 도달 시 저장된 데이터로 계속")                        # 운영자 문장은 그대로
-        self.assertEqual(text.T["limit_desc_naver_apihub"], "새 API 호출을 중지하고 Seed, 캘린더와 기존 발행 이력으로 후보를 생성합니다.")
+        self.assertEqual(text.T["limit_desc_naver_apihub"], "새 조회를 멈추고 관심 주제, 캘린더와 기존 발행 이력으로 후보를 만들어요.")
 
 
 class InfoGroupTest(unittest.TestCase):
@@ -492,7 +492,7 @@ class InfoGroupTest(unittest.TestCase):
 
     def test_there_are_five_groups_in_the_agreed_order_four_for_services_and_the_info_group_last(self):
         view = sv.build_settings_view(self.DATA, "normal", loaded_at=self.WHEN)
-        self.assertEqual([group["title"] for group in view["groups"]] + [view["info"]["title"]], ["데이터 Provider", "이미지", "AI 보조", "발행·연결", "정보"])
+        self.assertEqual([group["title"] for group in view["groups"]] + [view["info"]["title"]], ["데이터 연결", "이미지", "AI 보조", "발행·연결", "정보"])
         self.assertEqual([group["key"] for group in view["groups"]] + [view["info"]["key"]], ["data", "image", "ai", "publish", "info"])
         self.assertNotIn(sv.INFO_GROUP, services.GROUP_ORDER)                                              # 정보는 서비스(용도) 묶음이 아니다
         self.assertNotIn(sv.INFO_GROUP, services.PURPOSE_GROUPS.values())

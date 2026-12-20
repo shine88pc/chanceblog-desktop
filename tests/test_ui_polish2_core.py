@@ -74,7 +74,7 @@ class ChannelLineTest(unittest.TestCase):
         body = controller.import_dialog()["body"]
         header = T["seeds_imp_channels"].split("{rows}")[0]
         line = self.line_of(body, header)
-        self.assertEqual(header, "승인하면 채널마다 쓸 수 있게 되는 Seed 수 — ")
+        self.assertEqual(header, "승인하면 채널마다 쓸 수 있게 되는 관심 주제 수 — ")
         self.assert_one_colon_per_row(line, header, len(controller.import_info.per_channel))
         self.assertIn("네이버 블로그 1: 2개(후보 생성 켜짐)", line, "줄의 모양은 그대로다")
 
@@ -85,7 +85,7 @@ class ChannelLineTest(unittest.TestCase):
         body = controller.bulk_dialog("activate")["body"]
         header = T["seeds_bulk_counts"].split("{rows}")[0]
         line = self.line_of(body, header)
-        self.assertEqual(header, "바꾼 뒤 채널마다 쓸 수 있는 Seed 수 — ")
+        self.assertEqual(header, "바꾼 뒤 채널마다 쓸 수 있는 관심 주제 수 — ")
         rows = line.count("→")
         self.assertGreaterEqual(rows, 1)
         self.assert_one_colon_per_row(line, header, rows)
