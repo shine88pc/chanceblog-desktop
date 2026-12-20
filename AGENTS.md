@@ -21,6 +21,7 @@
 2. `git fetch origin` 뒤 최신 `origin/main` 에서 시작한다. **낡은 사본에서 작업·push 하지 않는다.**
 3. 새 PC·새 세션이면 [`docs/MIGRATION.md`](docs/MIGRATION.md)(환경 만들기·push 가 되는지 `git push --dry-run` 으로 미리 점검).
 4. 개인 PC에서 직접 해야 하는 확인 작업은 [`docs/PC_CHECK_REQUESTS.md`](docs/PC_CHECK_REQUESTS.md) 를 먼저 읽는다 — Muse든 다른 AI 에이전트든, PC에 닿을 수 있는 쪽이 대기 중 요청을 순서대로 실행해 결과를 그 파일에 기록하고, 닿을 수 없는 쪽은 요청만 추가한다(결정 D-1164).
+5. 여러 AI 가 동시에 일하면 [`인수인계/작업현황판.md`](인수인계/작업현황판.md) 를 먼저 읽고 자기 작업 한 줄을 적는다(§5).
 
 ## 2. 절대 규칙 (어기면 사고)
 
@@ -55,3 +56,11 @@
 - 한 PR = 한 가지 일. PR 본문에 **바꾼 곳 / 바꾸지 않은 곳 / 검증 출력 / 운영자가 할 일**을 적는다.
 - **`vendor/` 는 고치지 않는다.** `chanceblog` 의 핵심 코드를 원본 그대로 가져온 것이라, 고칠 일은 `chanceblog` 에서 고쳐 병합한 뒤 `python scripts/sync_core.py --source <chanceblog 폴더> --ref <커밋>` 로 다시 가져온다. 시험이 해시를 확인한다([`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §4).
 - 모르면 운영자에게 묻는다: 정책, 비용, 계정, 삭제, 새 플랫폼, 라이선스.
+
+## 5. 동시 작업(여러 AI 가 같은 저장소에서 일할 때)
+
+- 시작 전 [`인수인계/작업현황판.md`](인수인계/작업현황판.md) 를 읽고 **자기 작업 한 줄을 추가**한다. 끝나면 상태를 바꾼다. 같은 파일을 다른 AI 가 잡고 있으면 그쪽 병합을 기다리거나 운영자에게 순서를 묻는다.
+- `src/chanceblog_desktop/ui/qt/shell.py`·`screens.py`·`src/chanceblog_desktop/ui/core/text.py`·`packaging/`·`.github/`·`docs/DECISIONS.md`·`AGENTS.md` 는 겹치기 쉬우므로 착수 전에 현황판에 먼저 적는다(`.github/`·빌드 설정·릴리스 관련은 T3).
+- `docs/DECISIONS.md` 와 결정 색인이 충돌하면 색인을 손으로 합치지 말고, 최신 `origin/main` 위 새 `-v2` 가지에서 결정 행을 다시 넣은 뒤 `python scripts/gen_decision_index.py` 로 색인을 다시 만든다(force push 금지).
+- 병합 후보는 최신 `origin/main` 위 한 커밋이다. push 직전에 `git fetch` 로 기준을 다시 확인하고, 낡았으면 새 `-v2` 가지로 다시 만든다(force push 금지).
+- 버전 올리기·태그·Publish 는 현황판 §3 처럼 **모아서 한 번에** 한다.
