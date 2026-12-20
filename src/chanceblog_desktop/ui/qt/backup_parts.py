@@ -97,7 +97,7 @@ class BackupRow(QFrame):
 class BackupSection(QFrame):
     """백업·복원 카드 하나 — 위젯 참조(`create_button`·`rows`·`progress`·`notice`·`excluded`)를 들고 있어 시험·포커스 복귀가 찾는다."""
 
-    def __init__(self, vm, shell):
+    def __init__(self, vm, shell, primary=True):
         super().__init__()
         self.setProperty("card", "true")
         self.setAccessibleName(vm["a11y"])
@@ -117,7 +117,7 @@ class BackupSection(QFrame):
         left.addWidget(UI.label(vm["desc"], "sub", wrap=True))
         head.addLayout(left, 1)
         info = vm["create"]
-        self.create_button = UI.Button("primary", info["text"], "shield", accessible=info["a11y"], focus_key="backup-create")
+        self.create_button = UI.Button("primary" if primary else "secondary", info["text"], "shield", accessible=info["a11y"], focus_key="backup-create")
         self.create_button.setEnabled(info["enabled"])
         if not info["enabled"] and info["reason"]:
             UI.with_tooltip(self.create_button, info["reason"])
@@ -205,6 +205,6 @@ class BackupSection(QFrame):
         return next((item for item in self.rows if item.name == name), None)
 
 
-def backup_section(vm, shell):
-    """설정 화면에 붙이는 백업·복원 카드 — 뷰모델 하나로 만든다."""
-    return BackupSection(vm, shell)
+def backup_section(vm, shell, primary=True):
+    """설정 화면에 붙이는 백업·복원 카드 — 뷰모델 하나로 만든다. `primary` 가 거짓이면 `지금 백업` 을 보조 단추로 그린다(설정 화면의 주 행동은 `새 연결 키 등록` 하나 — Track A P2-2)."""
+    return BackupSection(vm, shell, primary=primary)

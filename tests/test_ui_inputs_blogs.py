@@ -353,7 +353,7 @@ class AdvancedFoldTest(RealBase):
         self.assertEqual((sections["topic"]["title"], sections["topic"]["open"]), ("고급(선택)", False))
         self.assertEqual((sections["topic"]["fold_a11y"], sections["topic"]["fold_a11y_open"]), ("고급(선택) 펼치거나 접기", "고급(선택) 접기"), "접근 이름이 닫힌 때와 열린 때 다르다(S 검증 F2) — 닫힌 이름은 그대로")
         self.assertEqual([field["name"] for field in sections["topic"]["fields"]], ["priority_keywords", "exclude_keywords", "preferred_post_types", "home_regions", "day_trip_regions"])
-        self.assertIn("지역은 기준 지역 Seed", sections["topic"]["desc"], "지역 칸은 엔진이 쓴다는 것을 접힌 곳의 설명이 말한다(D1-7)")
+        self.assertIn("지역은 ‘기준 지역’ 관심 주제", sections["topic"]["desc"], "지역 칸은 엔진이 쓴다는 것을 접힌 곳의 설명이 말한다(D1-7) · 의도적 갱신(P2-2, D-1187): Seed→관심 주제")
         self.assertTrue(all(sections[key]["open"] for key in ("basic", "more", "look")))
 
     def test_opening_and_closing_only_remembers_the_fold_and_never_touches_the_data(self):
@@ -400,7 +400,7 @@ class AdvancedFoldTest(RealBase):
         for claim in ("점수", "가산", "거르", "걸러", "반영돼요", "추천해"):
             self.assertNotIn(claim, T["blogs_sec_topic_desc"], claim)
         self.assertIn("지금 저장만 해요", T["blogs_sec_topic_desc"])
-        self.assertIn("지역은 기준 지역 Seed", T["blogs_sec_topic_desc"])
+        self.assertIn("지역은 ‘기준 지역’ 관심 주제", T["blogs_sec_topic_desc"], "의도적 갱신(P2-2, D-1187): Seed→관심 주제")
 
 
 # ---- 6) 결정표와 화면 ---------------------------------------------------------------------------------------------------------------------

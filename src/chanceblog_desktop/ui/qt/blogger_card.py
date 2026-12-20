@@ -34,7 +34,7 @@ def action_button(item, focus_key, handler, kind=None):
     return button
 
 
-def _slot_box(slot, shell):
+def _slot_box(slot, shell, emphasize=True):
     frame, inner = UI.Card((14, 12, 14, 12), kind="plain")
     inner.setSpacing(6)
     frame.setAccessibleName(slot["a11y"])
@@ -49,7 +49,8 @@ def _slot_box(slot, shell):
         if slot[key]:
             inner.addWidget(UI.label(slot[key], "small", wrap=True))
     key = slot["slot"]
-    buttons = [action_button(slot["login"], "bg:login:" + key, lambda: shell.blogger_login(key)), action_button(slot["check"], "bg:check:" + key, lambda: shell.blogger_check(key)),
+    soft = None if emphasize else "secondary"                                      # 설정 화면에 이미 주 단추가 있으면(새 연결 키 등록) 이 구역의 주요 단추도 보조로 그린다(Track A P2-2)
+    buttons = [action_button(slot["login"], "bg:login:" + key, lambda: shell.blogger_login(key), kind=soft), action_button(slot["check"], "bg:check:" + key, lambda: shell.blogger_check(key), kind=soft),
                action_button(slot["disconnect"], "bg:disc:" + key, lambda: shell.blogger_disconnect(key), kind="ghost")]
     inner.addWidget(UI.chip_row(buttons))
     if slot["wait"]["visible"]:
@@ -68,25 +69,25 @@ def _slot_box(slot, shell):
     return frame
 
 
-def _switch_row(vm, shell):
+def _switch_row(vm, shell, emphasize=True):
     """앱 토글(D-1176) 한 줄 — 지금 상태 글과 켜기·끄기 단추 하나. 확인창은 셸이 띄운다."""
     switch = vm["switch"]
     row = QHBoxLayout()
     row.setSpacing(8)
     row.addWidget(UI.label(switch["state_text"], "small", wrap=True), 1)
-    row.addWidget(action_button(switch["button"], "bg:switch", shell.blogger_switch))
+    row.addWidget(action_button(switch["button"], "bg:switch", shell.blogger_switch, kind=None if emphasize else "secondary"))
     return row
 
 
-def blogger_section(vm, shell):
-    """연결 구역 위젯 — `vm` 은 `BloggerController.connection_view()` 의 값(`visible` 이 참일 때만 부른다). 맨 위 토글 줄은 꺼져 있어도 늘 있다."""
+def blogger_section(vm, shell, emphasize=True):
+    """연결 구역 위젯 — `vm` 은 `BloggerController.connection_view()` 의 값(`visible` 이 참일 때만 부른다). 맨 위 토글 줄은 꺼져 있어도 늘 있다. `emphasize` 가 거짓이면 이 구역의 주요 단추도 보조로 그린다(Track A P2-2)."""
     box = QWidget()
     column = QVBoxLayout(box)
     column.setContentsMargins(0, 0, 0, 0)
     column.setSpacing(K.SPACE["2"])
     box.setAccessibleName(vm["a11y"])
     column.addWidget(UI.label(vm["title"], "small"))
-    column.addLayout(_switch_row(vm, shell))
+    column.addLayout(_switch_row(vm, shell, emphasize))
     if vm.get("notice"):
         column.addWidget(NoticeBar(vm["notice"]["level"], vm["notice"]["text"]))
     if vm["state"] == "off":
@@ -103,7 +104,7 @@ def blogger_section(vm, shell):
         column.addWidget(UI.label(vm["error"]["text"], "small", wrap=True))
     else:
         for slot in vm["slots"]:
-            column.addWidget(_slot_box(slot, shell))
+            column.addWidget(_slot_box(slot, shell, emphasize))
         column.addWidget(UI.label(vm["pair_note"], "caption", wrap=True))
         column.addWidget(UI.label(vm["disc_note"], "caption", wrap=True))
     reload = vm["reload"]

@@ -7,8 +7,8 @@ from __future__ import annotations
 
 NAV_T = {
     # 세 갈래 확인창 — 처음 포커스는 `계속 쓰기`(아무것도 바꾸지 않는 쪽). `저장 안 하고 나가기` 는 서랍·폼에 적은 내용을 버리고 첫 화면으로 간다.
-    "navroot_seed_title": "저장하지 않은 Seed 입력이 있어요",
-    "navroot_seed_body": "열려 있는 서랍에 적은 내용을 아직 저장하지 않았어요. Seed 관리의 첫 화면으로 가면 서랍이 닫히고, 저장하지 않은 내용은 사라져요. 저장하고 갈까요?",
+    "navroot_seed_title": "저장하지 않은 관심 주제 입력이 있어요",
+    "navroot_seed_body": "열려 있는 서랍에 적은 내용을 아직 저장하지 않았어요. 관심 주제 관리의 첫 화면으로 가면 서랍이 닫히고, 저장하지 않은 내용은 사라져요. 저장하고 갈까요?",
     "navroot_blogs_title": "저장하지 않은 블로그 정보가 있어요",
     "navroot_blogs_body": "열려 있는 블로그 폼에 고친 내용을 아직 저장하지 않았어요. 블로그 관리의 첫 화면으로 가면 저장하지 않은 내용은 사라져요. 저장하고 갈까요?",
     "navroot_choice_save": "저장", "navroot_choice_discard": "저장 안 하고 나가기", "navroot_choice_stay": "계속 쓰기",

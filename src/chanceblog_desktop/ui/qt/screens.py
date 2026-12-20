@@ -266,7 +266,7 @@ def badge_line(caption, badge):
     return row
 
 
-def purpose_card(card, shell=None, blogger=None, keys_apart=False):
+def purpose_card(card, shell=None, blogger=None, keys_apart=False, emphasize=True):
     """용도 카드 — 이름·한 줄 설명·배지 두 줄·안내·한도에 닿았을 때 계속하는 방법·키 항목·사용량(기간마다 막대 한 줄 + 작은 글). 준비 중인 용도는 회색 톤이다.
     **쓰는 공급자일 때만**(`card["keys"]` 가 있을 때 — P4f) 키 구역이 단추(등록·삭제·시험·사용/예비·별칭·우선순위)를 가진다. 읽기만 하는 공급자에서는 누르는 것이 하나도 없다(이전과 같다).
     `keys_apart` 가 참이면(아직 앱이 쓰지 않는 용도 — INPUTS-1) 키 구역은 이 카드에 없고 '아직 앱이 쓰지 않는 연결(준비 중)' 구역에 있다. 이미 등록한 항목이 있으면 이 카드에는 이름·상태 줄만 읽기 전용으로 남는다."""
@@ -288,7 +288,7 @@ def purpose_card(card, shell=None, blogger=None, keys_apart=False):
     if card["choices"]:
         inner.addWidget(UI.label(f"{card['choices']['label']}: {' · '.join(card['choices']['items'])}", "caption", wrap=True))
     if card["key"] == "github_repo" and shell is not None:                                   # 'GitHub 저장소' 카드의 연결 구역(UI1C-PAGES B1) — 올리기 스위치가 닫힌 판은 아무것도 더하지 않는다
-        add_pages_connection(inner, shell)
+        add_pages_connection(inner, shell, emphasize=emphasize)
     if card.get("keys") is not None and shell is not None and not keys_apart:
         inner.addSpacing(K.SPACE["1"])
         inner.addWidget(key_section(card["keys"], shell, card["key"]))
@@ -302,7 +302,7 @@ def purpose_card(card, shell=None, blogger=None, keys_apart=False):
                 inner.addWidget(UI.label(entry["missing"], "caption", wrap=True))
     if blogger is not None and blogger["visible"] and shell is not None:                       # Blogger 연결 구역(UI1C-BLOGGER) — 설정 뷰모델의 `blogger` 칸을 Blogger 카드에 붙인다. 로그인 스위치가 열려 있을 때만 단추가 있고, 입력만 열린 판은 꺼짐 한 줄뿐이다
         inner.addSpacing(K.SPACE["1"])
-        inner.addWidget(blogger_section(blogger, shell))
+        inner.addWidget(blogger_section(blogger, shell, emphasize=emphasize))
     if card["usage"]:
         inner.addSpacing(K.SPACE["1"])
         inner.addWidget(UI.label(card["usage"]["title"], "small"))
@@ -440,12 +440,13 @@ def settings_screen(shell, vm):
         info = vm["info"]                                                           # 연결 설정을 못 읽어도 버전·`진단 정보 복사` 는 보인다(L3 F022·F040, D-540) — 접힌 묶음이 아니라 오류 카드 바로 아래의 카드 하나, 진단 정보(코드·시각)는 위 오류 카드의 것 하나뿐
         inner.addWidget(info_card(info, shell, with_diag=False))
     else:
+        lead = bool(vm.get("api_cards") and vm["api_cards"].get("create"))            # 화면의 주 행동은 `새 연결 키 등록` 하나 — 그 단추가 있으면 다른 구역들의 주요 단추는 보조로 그린다(Track A P2-2)
         if vm.get("api_cards") is not None:                                          # 'API 카드' 구역(확인 079 ①) — 용도 묶음 위에 늘 펼쳐 보인다. 아래 용도 카드는 fallback 으로 그대로 있다
             inner.addWidget(api_card_section(vm["api_cards"], shell))
         prep = vm.get("prep")
         apart = {item["key"] for item in prep["items"]} if prep else set()          # 키 구역이 '준비 중' 구역으로 간 용도(INPUTS-1)
         for group in vm["groups"]:
-            grid = FlowGrid([purpose_card(card, shell, vm.get("blogger") if card["key"] == "blogger" else None, card["key"] in apart) for card in group["cards"]], (2, 1), 440)
+            grid = FlowGrid([purpose_card(card, shell, vm.get("blogger") if card["key"] == "blogger" else None, card["key"] in apart, emphasize=not lead) for card in group["cards"]], (2, 1), 440)
             accordion = UI.Accordion(group["key"], group["title"], group["chips"], grid, group["open"], T["conn_group_open"], T["conn_group_closed"], group["summary"])
             accordion.toggled.connect(shell.set_group_open)                         # 펴고 접은 것은 기억만 한다(다시 그리지 않는다)
             inner.addWidget(accordion)
@@ -461,7 +462,7 @@ def settings_screen(shell, vm):
     if state in ("normal", "partial", "offline"):
         outer.addWidget(UI.label(vm["keys_note"], "sub", wrap=True))
     if vm.get("backup"):                                                                    # 백업·복원 카드(BACKUPUI) — 연결 정보와 따로 읽고 그리므로 연결 정보를 못 읽은 상태에서도 보인다
-        outer.addWidget(backup_section(vm["backup"], shell))
+        outer.addWidget(backup_section(vm["backup"], shell, primary=not (state in ("normal", "partial", "offline") and bool(vm.get("api_cards") and vm["api_cards"].get("create")))))
     outer.addWidget(style_entry_card(shell))                                           # 맨 아래의 작은 카드 — 내 글 문체 참고값 보기(N-3a)를 여는 읽기 전용 대화상자의 진입점(연결 상태와 상관없이 늘 있다)
     outer.addStretch(1)
     return page
