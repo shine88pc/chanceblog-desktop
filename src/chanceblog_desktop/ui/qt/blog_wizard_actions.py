@@ -180,6 +180,7 @@ class BlogWizardActionsMixin:
         panel = getattr(ui, "wizard_panel", None) if ui is not None else None
         if panel is not None:
             panel.update(view)                                               # 칸 편집 중이면 그 자리에서만 바꾼다(글·커서 유지)
+            self._forget_cached_fingerprint("blogs")                         # 제자리에서 바꾼 위젯 — 캐시 지문을 지워 돌아왔을 때 옛 단계가 남지 않게 한다(Track D 후속, M2)
         else:
             self.render()
 
