@@ -33,17 +33,17 @@ class AccessibilityColorsTest(unittest.TestCase):
 
     def test_the_operator_colors_are_exactly_these(self):
         colors = tokens.palette()
-        self.assertEqual({kind: tokens.badge_colors(colors, kind)[1] for kind in ("recommend", "price_change", "caution")}, {"recommend": "#9D5F07", "price_change": "#437B28", "caution": "#9F6003"})
-        self.assertEqual((colors["danger_fill"], colors["on_primary"]), ("#CE4646", "#FFFFFF"))
+        self.assertEqual({kind: tokens.badge_colors(colors, kind)[1] for kind in ("recommend", "price_change", "caution")}, {"recommend": "#173B30", "price_change": "#173B30", "caution": "#8A5A14"})  # D-1182
+        self.assertEqual((colors["danger_fill"], colors["on_primary"]), ("#9E3A33", "#FFFFFF"))
         self.assertEqual(tokens.badge_label("recommend"), "추천")                         # 글자(이름)는 그대로 — 색만 바뀌었다
         self.assertEqual((tokens.badge_label("price_change"), tokens.badge_label("caution")), ("가격변화", "주의"))
 
     def test_the_backgrounds_of_those_badges_and_the_status_colors_stay_as_the_document_says(self):
         colors = tokens.palette()
-        self.assertEqual({kind: tokens.badge_colors(colors, kind)[0] for kind in ("recommend", "price_change", "caution")}, {"recommend": "#FFF0CA", "price_change": "#E8F7DF", "caution": "#FFF2D6"})
-        self.assertEqual(colors["danger"], "#D94A4A")                                    # 상태색(아이콘·사용량 막대·점수 구간)은 문서 값 그대로 — 위험 '단추' 배경만 새 토큰
-        self.assertEqual(colors["score_low"], "#D94A4A")
-        self.assertNotEqual(colors["danger_fill"], colors["danger"])
+        self.assertEqual({kind: tokens.badge_colors(colors, kind)[0] for kind in ("recommend", "price_change", "caution")}, {"recommend": "#E8EFEA", "price_change": "#E8EFEA", "caution": "#F7EFE1"})
+        self.assertEqual(colors["danger"], "#9E3A33")
+        self.assertEqual(colors["score_low"], "#9E3A33")
+        self.assertEqual(colors["danger_fill"], colors["danger"])  # D-1182: 위험 단추와 상태색이 같은 값
 
     def test_every_changed_pair_reaches_4_5_on_its_own_background_and_on_white(self):
         colors = tokens.palette()
@@ -58,7 +58,7 @@ class AccessibilityColorsTest(unittest.TestCase):
         colors = tokens.palette()
         table = {"default": (colors["danger_fill"], colors["on_primary"]), "hover": (colors["danger_text"], colors["on_primary"]), "pressed": (colors["danger_text"], colors["on_primary"]),
                  "disabled": (colors["disabled_fill"], colors["on_primary"])}
-        self.assertEqual(table, {"default": ("#CE4646", "#FFFFFF"), "hover": ("#BA4247", "#FFFFFF"), "pressed": ("#BA4247", "#FFFFFF"), "disabled": ("#C5D0E0", "#FFFFFF")})
+        self.assertEqual(table, {"default": ("#9E3A33", "#FFFFFF"), "hover": ("#9E3A33", "#FFFFFF"), "pressed": ("#9E3A33", "#FFFFFF"), "disabled": ("#C9C2B6", "#FFFFFF")})
         for state in ("default", "hover", "pressed"):
             self.assertGreaterEqual(tokens.contrast(table[state][1], table[state][0]), 4.5, state)
         self.assertGreaterEqual(tokens.contrast(table["disabled"][1], table["disabled"][0]), 1.5)     # 꺼짐: 4.5 제외 항목 — 구별은 됨(실제 1.56)
@@ -72,7 +72,7 @@ class AccessibilityColorsTest(unittest.TestCase):
 
     def test_the_next_steps_color_is_the_55_percent_mix_token_and_its_opacity_is_inside_50_to_60(self):
         colors = tokens.palette()
-        self.assertEqual(colors["soon_text"], "#A3ABB4")
+        self.assertEqual(colors["soon_text"], "#9F9B95")
         self.assertEqual(tokens.mix(colors["bg_sidebar"], colors["text_secondary"], tokens.SOON_OPACITY), colors["soon_text"])      # 글자 색 55% + 바탕 45%
         self.assertEqual(tokens.SOON_OPACITY, 0.55)
         self.assertTrue(0.50 <= tokens.SOON_OPACITY <= 0.60)                                           # 운영자의 50~60%
@@ -81,7 +81,7 @@ class AccessibilityColorsTest(unittest.TestCase):
 
     def test_new_sidebar_colors_are_the_document_values_and_the_current_menu_is_readable(self):
         colors = tokens.palette()
-        self.assertEqual((colors["nav_current_bg"], colors["nav_current_text"], colors["sidebar_border"]), ("#DCEAFF", "#1F61BC", "#E3E9F2"))
+        self.assertEqual((colors["nav_current_bg"], colors["nav_current_text"], colors["sidebar_border"]), ("#E8EFEA", "#15352B", "#E5E2DC"))
         self.assertGreaterEqual(tokens.contrast(colors["nav_current_text"], colors["nav_current_bg"]), 4.5)
         self.assertGreaterEqual(tokens.contrast(colors["nav_current_text"], colors["bg_sidebar"]), 4.5)
 

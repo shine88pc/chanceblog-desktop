@@ -260,9 +260,10 @@ class ValuesTest(unittest.TestCase):
         """승인 때의 3.2(흐린 글)·5.4(보조 글)·1.7(입력 칸 테두리)은 토큰 값을 WCAG 식으로 직접 계산한 값이다."""
         colors = tokens.palette()
         muted, secondary, border = (tokens.contrast(colors[key], colors["surface"]) for key in ("text_muted", "text_secondary", "border_strong"))
-        self.assertTrue(3.19 < muted < 3.21, muted)
-        self.assertTrue(5.42 < secondary < 5.43, secondary)
-        self.assertTrue(1.71 < border < 1.73, border)
+        # clean-editorial-ui(D-1182): 흐린 글도 4.5 이상, 컨트롤 테두리는 3 이상
+        self.assertTrue(5.58 < muted < 5.60, muted)
+        self.assertTrue(7.74 < secondary < 7.76, secondary)
+        self.assertTrue(3.50 < border < 3.52, border)
 
     def test_the_sentence_color_is_an_existing_text_token_and_reads_as_normal_text_on_every_ground_the_cards_use(self):
         colors = tokens.palette()
@@ -274,8 +275,8 @@ class ValuesTest(unittest.TestCase):
     def test_the_hint_color_and_the_input_border_colors_keep_their_approved_values(self):
         """승인한 것은 문장 색 바꾸기뿐 — 흐린 글 토큰도 입력 칸 테두리(새 진한 색을 더하지 않는다)도 그대로다."""
         colors = tokens.palette()
-        self.assertEqual((colors["text_muted"], colors["text_secondary"]), ("#8491A3", "#5F6B7A"))
-        self.assertEqual((colors["border"], colors["border_strong"], colors["secondary_border"]), ("#DCE4F0", "#B8C7DA", "#AFC1D8"))
+        self.assertEqual((colors["text_muted"], colors["text_secondary"]), ("#6E675C", "#575249"))
+        self.assertEqual((colors["border"], colors["border_strong"], colors["secondary_border"]), ("#E5E2DC", "#8F887C", "#8F887C"))
         self.assertEqual(tokens.ROLE_TEXT["muted"], "text_muted", "흐린 글 역할은 그대로 흐린 글 색이다 — 바꾼 것은 문장 쪽 역할이다")
 
     def test_the_two_roles_differ_only_in_the_color_so_the_swap_cannot_move_the_layout(self):
