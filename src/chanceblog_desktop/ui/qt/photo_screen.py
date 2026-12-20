@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
+from ..core import photo_preview_cache as preview_cache
 from ..core import photo_rules as rules
 from ..core import tokens as K
 from ..core.text import T
@@ -42,7 +43,7 @@ class PhotoSheet(QWidget):
         super().__init__()
         self.shell, self.board = shell, board
         self.rows = {}                                                            # 사진 번호 → 줄 부품(사진이 지워질 때까지 같은 부품)
-        self._previews = {}                                                       # 사진 번호 → (그때의 위치, 그림 또는 None) — 위치는 비교에만 쓰고 어디에도 보이지 않는다
+        self._previews = {}                                                       # 사진 번호 → (그때의 위치, 그림 또는 None) — 이 창이 들고 있는 참조(닫으면 비운다). 그림 자체는 공유 LRU 캐시(`photo_preview_cache`)에 남아 다시 열 때 쓴다(P3)
         self._queue = []
         self._making = False
         self._rejected_seen = ()                                                  # 마지막으로 그린 못 넣은 파일 목록(같은 목록이면 다시 스크롤하지 않는다 — 검증 Q N-5)
@@ -427,6 +428,11 @@ class PhotoSheet(QWidget):
             if known is not None and known[0] == path:
                 card.set_preview(known[1])
                 continue
+            found, pixmap = preview_cache.shared().lookup(path)                      # 창 바깥 공유 LRU 캐시(P3) — 다시 열면 여기서 바로 꺼내 쓴다
+            if found:
+                self._previews[photo_id] = (path, pixmap)
+                card.set_preview(pixmap)
+                continue
             if photo_id not in self._queue:
                 self._queue.append(photo_id)
                 card.show_waiting()
@@ -451,6 +457,7 @@ class PhotoSheet(QWidget):
                 except Exception:                                                    # 읽기 도구가 터져도 이 줄만 안내한다
                     pixmap = None
                 self._previews[photo_id] = (path, pixmap)
+                preview_cache.shared().put(path, pixmap)                             # 공유 LRU 캐시에 둔다(64장을 넘으면 가장 오래 안 쓴 것부터 버린다 — P3)
                 card.set_preview(pixmap)
             if self._queue:
                 self._making = True
@@ -533,7 +540,8 @@ class PhotoSheet(QWidget):
 
     # ---- 버리기 ----
     def discard(self):
-        """대화상자가 닫히거나 바뀔 때(어느 길로든) — 줄·그림·대기열을 모두 비운다. 여러 번 불러도 같다."""
+        """대화상자가 닫히거나 바뀔 때(어느 길로든) — 줄·그림·대기열을 모두 비운다. 여러 번 불러도 같다.
+        이 창이 들고 있던 그림 참조는 버리지만 공유 LRU 캐시(`photo_preview_cache`, 최대 64장)의 항목은 남아 다시 열 때 재사용한다(P3)."""
         self.board = None
         self._queue = []
         self._previews = {}

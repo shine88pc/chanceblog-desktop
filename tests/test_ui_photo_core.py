@@ -1206,7 +1206,7 @@ class SourceRulesTest(unittest.TestCase):
     PHOTO_FILES = {
         "assist/request.py": "AI 보완 요청서 만들기(결정 D-1102·D-1118) — 사진 정리의 주민·카드 번호 모양 검사 함수(`personal_number_problem`) 하나를 읽기만 하고 요청서 재료의 번호 모양 점검(P3)에 재사용한다(사진 정리와 무관 — 사진 목록·파일은 모른다)",
         "content/photo_manifest.py": "1단계 — 사진 정보 규칙", "service/photo_manifest.py": "1단계 — 사진 정보 보관·사진 파일 읽기 확인", "ui/core/photo_rules.py": "2단계 — 화면의 규칙표", "ui/core/photo_text.py": "2단계 — 화면 문구",
-        "ui/core/photo_view.py": "2단계 — 사진 정리 컨트롤러", "ui/photo_adapter.py": "2단계 — 실제 사진 공급자(읽기만)", "ui/qt/photo_parts.py": "2단계 — 줄 부품", "ui/qt/photo_screen.py": "2단계 — 사진 정리 창",
+        "ui/core/photo_view.py": "2단계 — 사진 정리 컨트롤러", "ui/core/photo_preview_cache.py": "Track A P3(D-1188) — 사진 미리보기 그림의 공유 LRU 캐시(최대 64장)", "ui/photo_adapter.py": "2단계 — 실제 사진 공급자(읽기만)", "ui/qt/photo_parts.py": "2단계 — 줄 부품", "ui/qt/photo_screen.py": "2단계 — 사진 정리 창",
         "ui/adapters.py": "홈 공급자의 짝 사진 공급자(읽기만)", "ui/core/app_state.py": "짝 공급자를 초안 컨트롤러의 사진 목록에 연결", "ui/core/drafts_view.py": "초안 컨트롤러가 사진 목록(메모리)을 들고 카드 뷰모델을 낸다",
         "check/garbage.py": "글 모양 점검이 본문의 정확한 `{{사진 N}}` 자리를 걸지 않는다(3단계 본문 연결) — 다른 모양의 `{{ }}` 와 제목은 그대로 건다", "ui/core/draft_rules.py": "복사 전 확인창(관문)이 사진 자리 어긋남·올릴 사진 줄을 받는다(3단계) — 줄 글은 컨트롤러가 만들고 이 파일은 묶음 이름만 안다",
         "content/draft_body.py": "본문 생성기가 확정한 사진(`DraftPhoto`)을 받아 사진 줄을 끼운다(3단계 본문 연결) — 사진을 안 주면 지금과 같다", "content/photo_flow.py": "사진 줄을 본문 블록에 끼우는 순수 함수(3단계 본문 연결)", "service/draft_engine.py": "엔진 후보로 초안을 만들 때 확정한 사진을 본문 생성기에 넘긴다(3단계 본문 연결)",
