@@ -32,6 +32,7 @@ from test_ui_drafts_core import APPLIANCE, GENERIC, OTHER_CHANNEL, SOFTWARE, STO
 from test_ui_drafts_service import NoNetwork  # noqa: E402
 
 from chanceblog_desktop.ui.core import imagerules as R  # noqa: E402
+from chanceblog_desktop.ui.core import photo_preview_cache  # noqa: E402
 from chanceblog_desktop.ui.core import photo_rules as rules  # noqa: E402
 from chanceblog_desktop.ui.core import photo_text, services, text, tokens  # noqa: E402
 from chanceblog_desktop.ui.core import photo_view as pv  # noqa: E402
@@ -179,6 +180,7 @@ class PhotoBase(qd.Base):
 
     def setUp(self):
         super().setUp()
+        photo_preview_cache.clear_shared()                                            # 공유 미리보기 캐시(P3)는 창 바깥 모듈에 하나다 — 앞 시험이 남긴 그림이 이 시험에 섞이지 않게 비운다
         self.picks, self.pick_calls = [], []                                          # 사진 여러 장 선택기(가짜) — 차례로 돌려줄 목록과 부른 기록
         self.relinks, self.relink_calls = [], []                                      # 사진 하나 선택기(가짜 — 다시 찾기)
         self.maker_calls = []                                                         # 미리보기 만들기(가짜)를 부른 위치
@@ -795,6 +797,7 @@ class PreviewTest(PhotoBase):
         self.assertEqual(window.photos_close(), "closed")
         provider.states[fake_path(3)] = "missing"                                       # 사진 파일이 그 사이 사라졌다 — 창을 다시 열면 파일 상태를 다시 읽는다
         self.maker_calls.clear()
+        photo_preview_cache.clear_shared()                                              # 의도적 갱신(P3, D-1188): 다시 열면 공유 캐시를 쓰므로, 새로 만들 때의 판정을 보려고 캐시를 비운다
         window, form = self.sheet(window)
         ui_offscreen.wait_until(self.app, lambda: len(self.maker_calls) >= 1, 5)
         self.settle(6)
@@ -856,7 +859,8 @@ class PreviewTest(PhotoBase):
         self.settle(3)
         self.assertEqual(board.photo("p001").local_path, fake_path(7, "png"))
 
-    def test_closing_clears_the_rows_the_previews_and_the_queue_and_reopening_makes_them_again(self):
+    def test_closing_clears_the_rows_the_previews_and_the_queue_and_reopening_reuses_the_shared_cache(self):
+        """의도적 갱신(P3, D-1188): 닫을 때 이 창의 참조는 비우되 그림은 창 바깥 공유 LRU 캐시에 남아 다시 열면 새로 만들지 않는다."""
         window, form = self.sheet()
         self.add_photos(form, fake_path(1), fake_path(2))
         ui_offscreen.wait_until(self.app, lambda: len(self.maker_calls) >= 2, 5)
@@ -869,13 +873,14 @@ class PreviewTest(PhotoBase):
         self.assertFalse(board.is_open)
         self.assertEqual((form.rows, form._previews, form._queue, form.board), ({}, {}, [], None))
         self.assertEqual(board.count, 2, "사진 목록은 남는다")
+        self.assertEqual(len(photo_preview_cache.shared()), 2, "그림은 창 바깥 공유 캐시에 남는다")
         before = len(self.maker_calls)
         window, again = self.sheet(window)
-        ui_offscreen.wait_until(self.app, lambda: len(self.maker_calls) >= before + 2, 5)
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: len(again.rows) == 2 and all(not card.preview.pixmap().isNull() for card in again.rows.values()), 5))
         self.settle(4)
         self.assertEqual(list(again.rows), ["p001", "p002"])
         self.assertIsNot(again, form)
-        self.assertEqual(len(self.maker_calls), before + 2, "다시 열면 미리보기를 새로 만든다(그림은 닫을 때 버렸다)")
+        self.assertEqual(len(self.maker_calls), before, "다시 열면 공유 캐시의 미리보기를 그대로 쓴다 — 새로 만들지 않는다")
 
 
     def test_a_dialog_closed_by_another_path_still_cleans_up_closes_the_board_and_never_warns(self):

@@ -8,12 +8,13 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 
 from PySide6.QtCore import QTimer, QUrl, Qt
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QKeySequence, QShortcut
-from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QHBoxLayout, QMainWindow, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QHBoxLayout, QMainWindow, QScrollArea, QStackedWidget, QVBoxLayout, QWidget
 
-from ..core import channel_names, diagnostics, draft_rules, part_rules
+from ..core import channel_names, diagnostics, draft_rules, part_rules, photo_preview_cache
 from ..core import tokens as K
 from ..core.app_state import AppState, report_unexpected
 from ..core.backup_view import WRITE_KEY as BACKUPS_WRITE_KEY
@@ -61,6 +62,31 @@ RELAYOUT_AFTER_RESIZE_MS = 30                                                   
 CHOICE_DIALOG_WIDTH = 560                                                            # 세 갈래 확인창의 폭(논리 픽셀) — 단추 셋(`저장`·`저장 안 하고 나가기`·`계속 고치기`)이 한 줄에 들어간다
 WRITE_CLOSE_WAIT = 10.0                                                           # 창을 닫을 때 저장·복제·삭제가 돌고 있으면 끝나기를 기다리는 최대 시간(초) — 쓰기는 중간에 끊을 수 없다
 IMAGE_FILTER = "(*.png *.jpg *.jpeg *.webp)"                                       # 이미지 고르기 대화상자의 파일 종류(JPG·JPEG·PNG·WebP)
+STARTUP_FIRST_PAINT_MS = 50                                                     # 앱이 열린 뒤 첫 화면을 그린 다음 첫 배경 읽기(홈 불러오기)를 시작할 때까지의 지연(P3)
+STARTUP_NEXT_READ_MS = 120                                                     # 배경 읽기 하나와 다음 배경 읽기 사이의 간격(첫 화면 그리기 뒤 차례로 — P3)
+
+
+class PageStack(QStackedWidget):
+    """화면 캐시를 담는 스택(P3 — Track A 성능 개선). 화면 하나가 한 쪽이고 `AppShell.render()` 가 바뀐 화면만 다시 만들어 그 자리를 바꾼다.
+    크기 힌트는 **지금 보이는 쪽**만 따른다 — 숨은 쪽의 키가 더 크다고 스크롤 영역이 빈 자리를 만들지 않게."""
+
+    def sizeHint(self):
+        current = self.currentWidget()
+        return current.sizeHint() if current is not None else super().sizeHint()
+
+    def minimumSizeHint(self):
+        current = self.currentWidget()
+        return current.minimumSizeHint() if current is not None else super().minimumSizeHint()
+
+    def hasHeightForWidth(self):
+        current = self.currentWidget()
+        return bool(current is not None and current.hasHeightForWidth())
+
+    def heightForWidth(self, width):
+        current = self.currentWidget()
+        if current is None:
+            return -1
+        return current.heightForWidth(width) if current.hasHeightForWidth() else current.sizeHint().height()
 
 
 def _same_clipboard_text(read, wanted):
@@ -159,6 +185,10 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setFocusPolicy(Qt.NoFocus)                                      # Tab 정거장이 아니다 — 포커스가 간 단추가 보이도록 스크롤은 Qt 가 해 준다
         self.scroll.setAccessibleName(T["body_area"])
+        self.screen_pages = PageStack()                                                  # 화면 캐시(P3) — 화면 열쇠마다 한 쪽, 바뀐 화면만 다시 만든다
+        self.screen_pages.setObjectName("screens")
+        self.scroll.setWidget(self.screen_pages)
+        self._screen_cache = {}                                                          # 화면 열쇠 → {row, screen, fingerprint, layout, refresh_button, cancel_button}
         column = QVBoxLayout()                                                           # 본문 열 — 글 상세 위의 진행 안내 고정 줄(`flow_bar.py`)이 스크롤 영역 **바로 위**에 붙는다(스크롤해도 움직이지 않는다). 글 상세가 아니면 자리째 숨는다
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
@@ -268,10 +298,27 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         self.setMinimumSize(*K.LAYOUT["window_min"])
         self.resize(*self.default_size())
         self.render()
+        self._startup_step = 0 if autoload else None                                          # 시작 배경 읽기(P3) — 첫 화면을 그린 뒤 하나씩 차례로 시작한다
+        self._startup_timer = QTimer(self)
+        self._startup_timer.setSingleShot(True)
+        self._startup_timer.timeout.connect(self._startup_next_read)
         if autoload:
-            QTimer.singleShot(0, self.reload)
-            QTimer.singleShot(0, self._load_blog_names)                                       # 다른 화면이 사용자가 정한 별명으로 블로그를 부르도록 블로그 정보도 앱이 열릴 때 한 번 읽는다(읽기만)
-            QTimer.singleShot(0, self.read_connections)                                       # 앱이 열릴 때 홈의 `연결 상태` 한 줄이 값을 갖도록 설정 화면과 같은 읽기를 한 번 한다(UI-C1d, D-203)
+            self._startup_timer.start(STARTUP_FIRST_PAINT_MS)
+
+    def _startup_next_read(self):
+        """시작 배경 읽기(P3) — 첫 화면을 그린 뒤 홈 불러오기 → 블로그 별명 → 연결 상태 순서로 간격을 두고 하나씩 시작한다.
+        처음에는 셋을 `QTimer.singleShot(0, …)` 으로 한꺼번에 걸어 첫 화면이 그려지기 전에 화면을 다시 그리고 작업 스레드를 띄웠다."""
+        step, self._startup_step = self._startup_step, (self._startup_step or 0) + 1
+        if step is None or step > 2:
+            return
+        if step == 0:
+            self.reload()
+        elif step == 1:
+            self._load_blog_names()                                                           # 다른 화면이 사용자가 정한 별명으로 블로그를 부르도록 블로그 정보도 앱이 열릴 때 한 번 읽는다(읽기만)
+        else:
+            self.read_connections()                                                           # 앱이 열릴 때 홈의 `연결 상태` 한 줄이 값을 갖도록 설정 화면과 같은 읽기를 한 번 한다(UI-C1d, D-203)
+        if step < 2:
+            self._startup_timer.start(STARTUP_NEXT_READ_MS)
 
     @staticmethod
     def default_size():
@@ -310,20 +357,73 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
                 widget.setFocus(Qt.OtherFocusReason)
                 return
 
-    def render(self):
-        """뷰모델로 본문을 다시 만든다. 포커스가 있던 곳(`focus_key`)과 스크롤 위치를 지켜서, 키보드로 칩을 눌러도 자리를 잃지 않는다."""
+    def _page_view_model(self, page):
+        """그 화면의 뷰모델 — 화면을 다시 만들지 않아도 되는지 견주는 지문에 쓴다(SCREEN_BUILDERS 가 쓰는 것과 같은 함수)."""
         state = self.state
+        getters = {"home": state.home_view, "topics": state.candidates_view, "drafts": state.drafts_view, "posts": state.posts_view,
+                   "history": state.history_view, "seed": state.seeds_view, "blogs": state.blogs_view, "settings": state.settings_view}
+        getter = getters.get(page)
+        return getter() if getter is not None else None
+
+    def _view_fingerprint(self, page):
+        """뷰모델 지문 — 값이 그대로면(낡음·바뀜 없음) 화면 캐시를 그대로 쓴다. 못 내면 None(다시 그린다)."""
+        vm = self._page_view_model(page)
+        if vm is None:
+            return None
+        return hashlib.blake2b(repr(vm).encode("utf-8", "replace"), digest_size=16).digest()
+
+    def _finish_render(self, key):
+        """화면을 바꾼 뒤 공통 마무리 — 사이드바 선택 표시·상세 창·서랍/대화상자·포커스 복원·다음 차례 배치."""
+        menu = self.state.menu_key()                                             # 사이드바에는 일상 메뉴 넷만 있다 — 지금 화면이 속한 메뉴가 눌린다(오늘 할 일의 탭이면 `today`, 설정의 하위 화면이면 `settings`)
+        for nav_key, button in self.nav_buttons.items():
+            button.setChecked(nav_key == menu)
+        self._sync_detail()
+        self._sync_overlays(key)
+        if key and self._modal() is None:
+            self._restore_focus(key)
+
+    def _show_cached_page(self, cached, key, previous):
+        """다시 만들지 않고 캐시한 화면 쪽을 보인다(P3 — 화면 캐시). 화면 위젯·단추 참조만 캐시에서 되살린다."""
+        updates_were_enabled = self.scroll.updatesEnabled()
+        if updates_were_enabled:
+            self.scroll.setUpdatesEnabled(False)                                   # 화면을 바꾸는 동안 중간 그리기를 막고, 마지막 한 번만 다시 그린다
+        try:
+            self.screen_widget = cached["screen"]
+            self.refresh_button, self.cancel_button = cached["refresh_button"], cached["cancel_button"]
+            self.screen_pages.setCurrentWidget(cached["row"])
+            self.screen_pages.updateGeometry()
+            self.scroll.verticalScrollBar().setValue(previous)
+            self._rendered_page = self.state.page
+            self._finish_render(key)
+        finally:
+            if updates_were_enabled:
+                self.scroll.setUpdatesEnabled(True)
+        self._relayout_timer.start(0)                                         # 새 위젯이 보이고 글꼴이 입혀진 다음 한 번 더 배치를 맞춘다
+
+    def render(self):
+        """뷰모델로 본문을 다시 만든다. 포커스가 있던 곳(`focus_key`)과 스크롤 위치를 지켜서, 키보드로 칩을 눌러도 자리를 잃지 않는다.
+        화면 캐시(P3): 다른 화면에서 돌아왔을 때 그 화면의 뷰모델 지문이 지난번과 같으면(바뀐 것 없음) `screen_pages`(QStackedWidget)에 둔 지난 위젯을 다시 만들지 않고 보인다.
+        같은 화면의 다시 그리기와 바뀐 화면은 그대로 `SCREEN_BUILDERS` 로 전부 새로 만든다(전체 재생성 경로 유지)."""
+        state = self.state
+        page = state.page
         key, previous = self._focus_key(), self.scroll.verticalScrollBar().value()
-        same_page = getattr(self, "_rendered_page", None) == state.page
+        previous_page = getattr(self, "_rendered_page", None)
+        same_page = previous_page == page
         self._detail_layout = self.detail_layout() if state.page == "topics" else None   # 주제 후보 화면은 창의 논리 폭이 상세 창 방식(고정·서랍)과 카드 열 수를 정한다 — 고른 후보는 방식이 바뀌어도 컨트롤러에 그대로 있다
         if self._detail_layout is not None:
             state.candidates.set_layout(self._detail_layout.mode)
         self._drafts_side = draft_rules.side_by_side(self.width()) if state.page == "drafts" else None        # 초안 화면은 창의 논리 폭이 오른쪽 칸을 옆에 둘지 아래로 내릴지 정한다
-        self.refresh_button = self.cancel_button = None
         if state.page != "posts":
             self.sync_flow_bar(None)                                          # 글 상세 위 고정 줄은 글 검토에서만 있다 — 다른 화면에서는 줄을 치우고 자리를 숨긴다(글 검토는 아래 화면 만드는 함수가 본문보다 먼저 맞춘다)
+        layout_key = (self._detail_layout, self._drafts_side) if page in ("topics", "drafts") else None
+        cached = self._screen_cache.get(page)
+        if cached is not None and previous_page is not None and not same_page and cached["layout"] == layout_key:
+            fingerprint = self._view_fingerprint(page)
+            if fingerprint is not None and fingerprint == cached["fingerprint"]:         # 바뀐 것 없음(dirty 아님) → 지난 화면을 그대로 쓴다
+                self._show_cached_page(cached, key, previous)
+                return
+        self.refresh_button = self.cancel_button = None
         widget = S.SCREEN_BUILDERS[state.page](self)                          # 화면 → 화면 만드는 함수 표(`screens.SCREEN_BUILDERS`)
-        self.screen_widget = widget
         holder = QWidget()                                                    # 넓은 창에서는 본문 폭을 제한하고 가운데에 둔다
         column = QVBoxLayout(holder)
         column.setContentsMargins(0, 0, 0, 0)
@@ -340,30 +440,31 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         page_row = QWidget()
         page_row.setLayout(row)
         holder.setMaximumWidth(K.LAYOUT["content_max"] + 2 * K.LAYOUT["page_margin"])
+        old_cached = self._screen_cache.get(page)
         updates_were_enabled = self.scroll.updatesEnabled()
         if updates_were_enabled:
             self.scroll.setUpdatesEnabled(False)                               # 화면을 바꾸는 동안 중간 그리기를 막고, 마지막 한 번만 다시 그린다
         try:
-            old = self.scroll.takeWidget()                                    # 옛 화면은 바로 지우지 않고 다음 차례에 지운다 — 눌린 단추가 자기 눌림 처리 안에서 지워지면 안 된다
-            self.scroll.setWidget(page_row)
-            if old is not None:
-                old.deleteLater()
+            self.screen_widget = widget
+            self.screen_pages.addWidget(page_row)
+            self.screen_pages.setCurrentWidget(page_row)
+            self.screen_pages.updateGeometry()
+            if old_cached is not None and old_cached["row"] is not page_row: # 옛 화면은 바로 지우지 않고 다음 차례에 지운다 — 눌린 단추가 자기 눌림 처리 안에서 지워지면 안 된다
+                self.screen_pages.removeWidget(old_cached["row"])
+                old_cached["row"].setParent(None)                             # 스택의 자식에서 떼어 `findChildren`·레이아웃에 옛 화면이 남지 않게(Qt 는 removeWidget 만으로 부모를 떼지 않는다)
+                old_cached["row"].deleteLater()
             self.scroll.verticalScrollBar().setValue(previous if same_page else 0)
-            self._rendered_page = state.page
-            menu = state.menu_key()                                           # 사이드바에는 일상 메뉴 넷만 있다 — 지금 화면이 속한 메뉴가 눌린다(오늘 할 일의 탭이면 `today`, 설정의 하위 화면이면 `settings`)
-            for nav_key, button in self.nav_buttons.items():
-                button.setChecked(nav_key == menu)
-            self._sync_detail()
-            self._sync_overlays(key)
-            if key and self._modal() is None:
-                self._restore_focus(key)
+            self._rendered_page = page
+            self._screen_cache[page] = {"row": page_row, "screen": widget, "fingerprint": self._view_fingerprint(page), "layout": layout_key,
+                                        "refresh_button": self.refresh_button, "cancel_button": self.cancel_button}
+            self._finish_render(key)
         finally:
             if updates_were_enabled:
                 self.scroll.setUpdatesEnabled(True)
         self._relayout_timer.start(0)                                         # 새 위젯이 보이고 글꼴이 입혀진 다음 한 번 더 배치를 맞춘다
 
     def _relayout(self):
-        S.relayout_screen(self.scroll.widget())
+        S.relayout_screen(self.screen_pages.currentWidget())
 
     def detail_layout(self):
         """창의 **논리 폭**(Qt 가 윈도 배율을 이미 나눈 값 — 물리 해상도가 아니다)이 정하는 상세 창 방식(고정·서랍)과 카드 열 수 — 규칙은 `part_rules.detail_layout`(운영자 결정 2026-11-06 확인 요청 004)."""
@@ -905,7 +1006,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         """포커스를 받은 칸이 보이는 영역 안에 오게 페이지(바깥 스크롤)를 내린다 — 배치가 끝난 다음 차례에(최소 창에서는 폼이 목록 아래라 포커스만 가면 칸이 화면 밖이다)."""
         def reveal():
             widget = QApplication.focusWidget()
-            page = self.scroll.widget()
+            page = self.screen_pages.currentWidget()
             try:
                 if widget is not None and page is not None and page.isAncestorOf(widget):
                     self.scroll.ensureWidgetVisible(widget, 0, K.SPACE["5"])
@@ -3049,6 +3150,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
                     self.show_dialog(dialog["title"], dialog["body"], ok=dialog["ok"], cancel=dialog["cancel"], on_ok=after, safe_focus=True, on_cancel=self.state.drafts.discard_leave)
                 return
         channel_names.use(None)                                                   # 닫는 창의 채널 이름(별명)을 켜 둔 채 두지 않는다
+        photo_preview_cache.clear_shared()                                        # 사진 미리보기 공유 LRU 캐시를 비운다(메모리 해제 — P3, 결정 D-1188)
         self.hide()                                                               # 창은 바로 사라지게 — 끝나지 않은 작업을 잠깐(최대 1초) 기다리는 동안 멈춘 창처럼 보이지 않게
         self.dialog.dismiss()                                                     # 열려 있는 키 입력 대화상자의 칸을 비운다(정리 훅)
         if self.state.backups is not None and self.state.backups.busy:            # 백업·복원은 끝나기를 기다린다 — 복원은 중간에 끊으면 안전 사본으로 되돌리는 길을 타므로 마치게 두는 것이 가장 안전하다
