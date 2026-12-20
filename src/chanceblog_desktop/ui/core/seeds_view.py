@@ -939,7 +939,7 @@ class SeedsController:
         else:
             empty = None
         return {
-            "title": T["seeds_title"], "sub": T["seeds_sub"], "refresh": T["seeds_refresh"], "import": T["seeds_import"], "new": T["seeds_new"], "sample": bool(data and data.sample), "sample_tag": T["sample_tag"],
+            "title": T["seeds_title"], "sub": "", "refresh": T["seeds_refresh"], "import": T["seeds_import"], "new": T["seeds_new"], "sample": bool(data and data.sample), "sample_tag": T["sample_tag"],
             "sample_tip": T["seeds_sample_tip"], "state": state, "busy": self.busy, "loading": {"text": T["seeds_loading"], "a11y": T["seeds_loading_a11y"]},
             "error": {"title": T["seeds_error_title"], "desc": T["seeds_error_desc"], "button": T["seeds_error_btn"], "diag": diag_text, "user": ""},
             "banners": banners, "notice": {"level": self.notice[0], "text": self.notice[1]} if self.notice else None,

@@ -710,7 +710,6 @@ class PostsQtHistoryTest(Base):
         self.assertEqual(list(window.sidebar.group_titles), ["core", "data", "system"])
         self.assertIsNone(window.sidebar.soon_list)
         self.assertIn(T["hist_title"], self.labels(window.screen_widget))
-        self.assertIn(T["hist_sub"], self.labels(window.screen_widget))
 
     def test_the_rows_are_oldest_first_and_a_row_says_platform_state_and_time(self):
         ui = self.open_screen()

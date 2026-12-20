@@ -417,21 +417,17 @@ class ReadAndFilterTest(unittest.TestCase):
         self.assertEqual(status["HOLD"]["a11y"], "작업 상태 보류 1개")
         self.assertEqual({chip["key"]: chip["a11y"] for chip in filters["band"]}["mid"], "점수 구간 보류 2개", "같은 낱말(보류·제외)도 어느 묶음인지 접근 이름이 가른다")
 
-    def test_the_band_and_cluster_chips_are_hidden_behind_more_filters_until_one_is_active(self):
+    def test_the_band_and_cluster_filters_are_always_in_the_one_line_filter_bar(self):
+        # clean-editorial-ui(D-1182): 점수 구간·주제 묶음도 1줄 필터 바 드롭다운이라 접지 않는다
         controller = new_controller()
         filters = controller.view()["filters"]
-        self.assertEqual((filters["more"]["open"], filters["more"]["text"], filters["more"]["available"]), (False, "더 거르기", True))
+        self.assertEqual((filters["more"]["open"], filters["more"]["available"]), (True, False))
         controller.set_band("high")
         filters = controller.view()["filters"]
-        self.assertEqual((filters["more"]["open"], filters["more"]["text"]), (True, "더 거르기 닫기"), "점수 구간 조건이 걸려 있으면 열린 채")
+        self.assertTrue(any(chip["active"] for chip in filters["band"]))
         controller.reset_filters()
-        self.assertFalse(controller.view()["filters"]["more"]["open"])
-        controller.toggle_more_filters()
-        self.assertTrue(controller.view()["filters"]["more"]["open"])
-        controller.toggle_more_filters()
         controller.set_cluster("local-ai")
         filters = controller.view()["filters"]
-        self.assertEqual((filters["more"]["open"], filters["more"]["text"]), (True, "더 거르기 닫기"))
         self.assertTrue(all(row.candidate.topic_cluster == "local-ai" for row in controller.found()))
         self.assertEqual({chip["key"]: chip["label"] for chip in filters["cluster"]}["local-ai"], "로컬 AI")
         unknown = new_controller(data=data_of(ts.make(topic_cluster="brand-new-cluster", candidate_id="c-new")))
@@ -482,7 +478,7 @@ class ReadAndFilterTest(unittest.TestCase):
         controller.apply_loaded(controller.provider.load_candidates(SAFE, NEVER))
         self.assertEqual(controller.selected, first)
         controller.apply_loaded(data_of(ts.make(candidate_id="other")))
-        self.assertEqual((controller.selected, controller.opened), (None, False))
+        self.assertEqual((controller.selected, controller.opened), ("other", False), "사라지면 첫 카드가 자동 선택된다(D-1182), 서랍은 열리지 않는다")
 
 
 # ---- 4) 빈 화면 다섯 ----------------------------------------------------------------------------------------------------------------------
@@ -681,10 +677,14 @@ class DetailTest(unittest.TestCase):
         self.assertNotIn(row.candidate.candidate_id, shown)
         self.assertNotRegex(shown, r"tc-[a-z_]+-[a-z_]+-[0-9a-f]{16}")
 
-    def test_no_detail_without_a_selection_or_before_the_candidates_are_read(self):
+    def test_no_detail_before_the_candidates_are_read_and_first_card_is_auto_selected(self):
         controller = cv.CandidatesController(cd.FakeCandidatesProvider(), jobs.JobRunner())
         self.assertIsNone(controller.detail_view())
         controller.apply_loaded(controller.provider.load_candidates(SAFE, NEVER))
+        self.assertIsNotNone(controller.detail_view(), "첫 카드 자동 선택(D-1182)으로 상세 창이 처음부터 채워진다")
+        self.assertEqual(controller.selected, controller.view()["grid"]["cards"][0]["id"])
+        self.assertFalse(controller.opened, "자동 선택이 서랍을 열지는 않는다")
+        controller.close_detail()
         self.assertIsNone(controller.detail_view())
         self.assertEqual(controller.pane_empty()["title"], "후보를 골라 보세요")
 

@@ -490,16 +490,16 @@ class CardLookTest(QtBase):
 
 
 class HeadTest(QtBase):
-    def test_the_home_title_is_24px_and_the_settings_title_keeps_28px(self):
+    def test_the_home_and_settings_titles_are_22px_without_a_subtitle(self):
         """운영자 지시: 홈 제목 24px. 설정 화면의 제목은 그대로(UI-C1b 몫 — 이 묶음이 바꾸지 않는다)."""
         window = self.make()
         title = next(label for label in window.screen_widget.findChildren(UI.Label) if label.plain_text() == text.T["home_title"])
-        self.assertEqual((title.property("role"), tokens.type_style("h1").size), ("h1", 24))
-        self.assertEqual(next(label for label in window.screen_widget.findChildren(UI.Label) if label.plain_text() == text.T["home_sub"]).property("role"), "sub")
+        self.assertEqual((title.property("role"), tokens.type_style("h1").size), ("h1", 22))  # D-1182
+        self.assertFalse([label for label in window.screen_widget.findChildren(UI.Label) if label.property("role") == "sub"], "제목 아래 부제 없음(Zero-Noise, D-1182)")
         window.go("settings")
         self.assertTrue(ui_offscreen.wait_until(self.app, lambda: window.state.conn_state != "loading", 10))
         settings_title = next(label for label in window.screen_widget.findChildren(UI.Label) if label.plain_text() == text.T["settings_title"])
-        self.assertEqual((settings_title.property("role"), tokens.type_style("display").size), ("display", 28))
+        self.assertEqual((settings_title.property("role"), tokens.type_style("display").size), ("display", 22))
 
     def test_the_head_has_the_sample_badge_then_the_refresh_button_and_the_last_fetch_line(self):
         window = self.make()

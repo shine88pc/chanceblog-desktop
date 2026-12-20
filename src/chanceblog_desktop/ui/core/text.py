@@ -24,7 +24,7 @@ T = {
     "sample_dialog_body": "지금 보이는 주제와 숫자는 화면을 확인하려고 넣어 둔 예시예요. 내 블로그의 실제 후보를 불러오면 이 표시가 사라져요.",
     "ok": "확인", "cancel": "취소", "close": "닫기",
     # 홈
-    "home_title": "오늘은 어떤 주제로 써 볼까요?", "home_sub": "블로그에 어울리는 주제를 고르면 바로 초안까지 만들어 드려요.",
+    "home_title": "오늘은 어떤 주제로 써 볼까요?",
     "sum_topics": "추천 주제", "sum_done": "작성 완료", "sum_pub": "발행 완료", "sum_ideas": "저장된 아이디어",
     "sum_unavailable": "아직 집계하지 않아요",
     "blog_a": "블로그 A", "blog_b": "블로그 B",
@@ -80,7 +80,7 @@ T = {
     "img_local_too_big": "파일이 너무 커요(20MB 까지). 더 작게 줄여서 다시 골라 주세요.", "img_local_long_side": "사진이 아주 커요(긴 변 12,000px 초과). 쓸 수는 있지만 화면이 느려질 수 있어요.",
     "img_local_unreadable": "사진을 읽지 못했어요. 다른 파일로 다시 시도해 주세요.", "img_local_missing": "파일을 찾지 못했어요.",
     # 설정 — 연결 관리(P4a, 읽기만 한다). 용도 이름은 서비스 표(`connections.PURPOSES`)에서 오고, 여기에는 설명 문장만 둔다
-    "settings_title": "설정", "settings_sub": "키를 쓰는 서비스가 지금 어떤 상태인지 한눈에 볼 수 있어요.",
+    "settings_title": "설정",
     "conn_title": "연결 관리", "conn_desc": "서비스를 용도별로 묶어 보여 드려요. 이 화면은 읽기만 해요.", "conn_refresh": "연결 상태 다시 읽기",
     "conn_keys_note": "화면에서 키를 넣는 기능은 아직 없어요.",
     "conn_group_data": "데이터 Provider", "conn_group_image": "이미지", "conn_group_ai": "AI 보조", "conn_group_publish": "발행·연결", "conn_group_info": "정보", "info_version": "버전",       # 새 기준 이름(UI-C1b — 운영자 확인 요청 004 의 답 7)

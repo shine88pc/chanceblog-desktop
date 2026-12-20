@@ -1,6 +1,6 @@
-"""Qt 테마 — 토큰(`ui/core/tokens.py`)으로 스타일시트(QSS)를 만들고, 글꼴(시스템 기본)·SVG 아이콘을 준비한다. 색·크기·글자 값을 여기서 새로 정하지 않는다.
+"""Qt 테마 — 토큰(`ui/core/tokens.py`)으로 스타일시트(QSS)를 만들고, 글꼴·SVG 아이콘을 준비한다. 색·크기·글자 값을 여기서 새로 정하지 않는다.
 
-- 글꼴: `QFontDatabase.systemFont()` — 일반 글자는 `GeneralFont`, 로그·경로·개발 정보만 `FixedFont`. **글꼴 이름을 코드에 쓰지 않는다**(Family 는 시스템을 따르고, 크기·굵기는 Typography Token).
+- 글꼴: 토큰의 `FONT_STACK`(우선 글꼴, 없으면 시스템 글꼴로 폴백 — D-1182). 로그·경로·개발 정보만 `FixedFont`. 크기·굵기는 Typography Token.
 - 배율: Qt6 의 High DPI 자동 처리를 그대로 쓴다. 논리 픽셀(px)만 쓰고 배율을 곱하거나 고정하지 않는다.
 - 아이콘: SVG 를 `QSvgRenderer` 로 **그릴 때마다** 그려서(`SvgIconEngine`·`IconWidget`) 어느 배율·크기에서도 선명하다(그림 파일로 구워 두지 않는다).
 """
@@ -46,9 +46,14 @@ def fixed_font():
 
 
 def font_for(role, fixed=False):
-    """역할(Typography Token)의 글꼴 — 시스템 글꼴 Family 에 토큰의 크기·굵기를 얹는다."""
+    """역할(Typography Token)의 글꼴 — 우선 글꼴 스택(없으면 시스템 글꼴)에 토큰의 크기·굵기를 얹는다. 고정폭은 시스템 고정폭 그대로다."""
     style = K.type_style(role)
     font = QFont(fixed_font() if fixed else general_font())
+    if not fixed:
+        families = list(K.FONT_STACK)
+        if font.family() and font.family() not in families:
+            families.append(font.family())
+        font.setFamilies(families)
     font.setPixelSize(style.size)
     font.setWeight(WEIGHTS[style.weight])
     return font
@@ -147,7 +152,7 @@ def _scores(c):
 def _card_states(c):
     """카드 3상태(기본·가리킴·선택) — 기본은 `QFrame[card="true"]` 자체이고, 상태는 `cardstate` 속성으로 테두리 두께·색만 바꾼다(`K.CARD_STATES`). 그림자는 `shadow_effect` 가 입힌다.
     **포커스는 상태보다 위다**(UI-C1d, D-200 — 독립 검증 UI-C0 의 M2): 상태 규칙(`[card][cardstate]`)은 기본 포커스 규칙(`[card]:focus`)과 구체성이 같고 뒤에 나와 이겨서, 가리킬 때 포커스를 받은 카드가 가리킴 테두리(1px)로 남아
-    키보드 사용자가 포커스를 못 봤다. 그래서 상태마다 `[card][cardstate]:focus` 규칙(구체성이 더 높다)을 상태 규칙 뒤에 더해 어느 상태든 포커스를 받으면 2px 포커스 테두리가 보인다(선택됨은 선택 색과 포커스 색이 같아 테두리가 그대로 2px 파랑이다)."""
+    키보드 사용자가 포커스를 못 봤다. 그래서 상태마다 `[card][cardstate]:focus` 규칙(구체성이 더 높다)을 상태 규칙 뒤에 더해 어느 상태든 포커스를 받으면 2px 포커스 테두리가 보인다(선택됨은 선택 색과 포커스 색이 같아 테두리가 그대로 2px 포레스트 그린이다)."""
     states = [(state, width, color_key) for state, (width, color_key, _shadow) in K.CARD_STATES.items() if state != "default"]
     rules = [f'QFrame[card="true"][cardstate="{state}"] {{ border: {width}px solid {c[color_key]}; }}' for state, width, color_key in states]
     rules += [f'QFrame[card="true"][cardstate="{state}"]:focus {{ border: {K.FOCUS_RING_PX}px solid {c["border_focus"]}; }}' for state, _width, _color_key in states]
@@ -363,7 +368,7 @@ class CardLook:
 
 
 def card_look(state):
-    """카드 상태(`default`·`hover`·`selected`) → 테두리 두께·색·그림자 이름. 값은 모두 토큰(`K.CARD_STATES`·팔레트)에서 온다 — 선택은 2px 파란 테두리."""
+    """카드 상태(`default`·`hover`·`selected`) → 테두리 두께·색·그림자 이름. 값은 모두 토큰(`K.CARD_STATES`·팔레트)에서 온다 — 선택은 2px 포레스트 그린 테두리."""
     if state not in K.CARD_STATES:
         raise ValueError(f"카드 상태가 아니에요: {state!r}")
     width, color_key, shadow = K.CARD_STATES[state]

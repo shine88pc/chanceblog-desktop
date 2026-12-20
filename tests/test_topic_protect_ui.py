@@ -582,7 +582,7 @@ class HomeOutputUnchangedTest(unittest.TestCase):
     (서랍 내용·동작은 그대로라는 운영자 결정 5 도 이 시험이 지킨다). 지문 값은 새 뷰모델의 값으로 다시 못박았다(같은 강도).
     의도적 갱신(FLOW U-10, D-1088 — 점검 U-10): **서랍 지문 셋만** 바뀌었다(홈 일곱 지문은 한 글자도 안 바뀌었다) — 서랍의 가짜 단추 셋(`… 초안`·`보류`·`더보기` — 눌러도 '다음 단계에서 열려요' 뿐)이 실제 길 하나(`이 주제로 초안 만들기` — 주제 후보 화면의 `이 주제로 만들기` 와 같은 길)로 바뀌었기 때문이다.
     새 값에서 `make` 를 빼고 옛 `drafts`·`hold`·`more` 를 되돌리면 옛 지문 셋(`BEFORE_FLOW_DRAWERS`)이 글자까지 그대로 나온다 — 아래 `test_the_drawer_is_what_it_was_but_for_…` 가 못박고, 이름 되돌림 시험(`…come_back…`)도 먼저 이 바뀜을 되돌린 뒤 이름을 되돌린다(같은 강도)."""
-    BASELINE = {"home_normal": "463e85b38a7c714b", "home_empty": "c4f4413e3a21a129", "home_partial": "3adde86d365e5ba1", "home_offline": "0670b2b7dcb92c71", "home_error": "981ac36b3a9aeef7", "home_loading": "152b958898a5d8d1", "home_before_connect": "1d69e8730f78f3b9"}          # 의도적 갱신(D1-3, D-1165): 연결 요약에 설정 이동 단추 `link` 한 칸이 더해져 홈 일곱 지문이 바뀌었다(그 칸을 빼면 옛 지문이 그대로 나오는 것을 아래 시험이 못박는다)
+    BASELINE = {"home_normal": "624c5a5289000539", "home_empty": "b0beaa39caaab4ad", "home_partial": "2280f201abe87c3d", "home_offline": "f71175dd910284a1", "home_error": "8971311a4ccf4750", "home_loading": "7ef9b287375d18ca", "home_before_connect": "473b14eca7b71580"}  # 의도적 갱신(D-1182): 홈 부제 제거(Zero-Noise)로 홈 일곱 지문만 바뀌었다 — 옛 부제를 되돌리면 옛 지문이 나오는 것을 아래 시험이 못박는다          # 의도적 갱신(D1-3, D-1165): 연결 요약에 설정 이동 단추 `link` 한 칸이 더해져 홈 일곱 지문이 바뀌었다(그 칸을 빼면 옛 지문이 그대로 나오는 것을 아래 시험이 못박는다)
     DRAWERS = {"drawer_s1": "1e8b36209b5dc0f8", "drawer_rA1": "2d4b92d1024d45ee", "drawer_rA5": "4040c9aa5cac55d1"}                    # 의도적 갱신(FLOW U-10, D-1088): 서랍의 가짜 단추 셋(`drafts`·`hold`·`more`)이 실제 길 하나(`make`)로 바뀌어 지문 셋이 바뀌었다 — 이 셋 밖은 한 글자도 안 바뀐 것을 아래 `BEFORE_FLOW_DRAWERS`·`with_the_old_buttons` 가 못박는다(옛 값은 BLOGSEL-2 ① 가 못박은 `34ddf8e2b56c7025`·`028716e292023766`·`8c121ce69b9d14ae`)
     BEFORE_FLOW_DRAWERS = {"drawer_s1": "34ddf8e2b56c7025", "drawer_rA1": "028716e292023766", "drawer_rA5": "8c121ce69b9d14ae"}              # FLOW 직전(기준 `7762020` — BLOGSEL-2 ① 가 못박은 값 그대로)의 서랍 지문 셋
     OLD_DRAWER_BUTTONS = {"drafts": [{"key": "A", "label": "네이버 블로그 1 초안"}], "hold": "보류", "more": "더보기"}                       # FLOW 직전 서랍의 가짜 단추 셋(세 서랍 모두 채널이 `A` 하나뿐 — 눌러도 '다음 단계에서 열려요' 뿐이었다)
@@ -655,6 +655,7 @@ class HomeOutputUnchangedTest(unittest.TestCase):
         homes, drawers = self.views()
         for view in homes.values():                                                                                              # 의도적 갱신(D1-3): 연결 요약의 설정 이동 단추 한 칸만 빼면 옛 모습이다
             view["board"]["connection"].pop("link", None)
+            view["sub"] = "블로그에 어울리는 주제를 고르면 바로 초안까지 만들어 드려요."                                                  # 의도적 갱신(D-1182): 없앤 홈 부제를 되돌리면 옛 모습이다
         drawers = {name: self.with_the_old_buttons(view) for name, view in drawers.items()}
         got = {name: self.digest(self.as_before_blogsel2(view)) for name, view in {**homes, **drawers}.items()}
         self.assertEqual({key: (self.BEFORE_BLOGSEL2[key], got[key]) for key in self.BEFORE_BLOGSEL2 if got[key] != self.BEFORE_BLOGSEL2[key]}, {}, "이름 밖에서 홈·서랍이 바뀌었다")
