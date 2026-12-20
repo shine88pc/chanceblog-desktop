@@ -215,10 +215,10 @@ class HelperTest(unittest.TestCase):
 
     def test_contents_lines_count_only_the_saved_files_and_use_plain_labels(self):
         text = backup_view.contents_text(backups.sample_files())
-        self.assertEqual(text, "글 12개 · 저장한 초안 3개 · 주제 후보 5개 · 추천 후보 40개 · 채널 프로필 5개 · Seed 130개 · 캘린더 항목 6개 · 설정 · 옛 네이버 프로필 2개")
+        self.assertEqual(text, "글 12개 · 저장한 초안 3개 · 주제 후보 5개 · 추천 후보 40개 · 채널 프로필 5개 · 관심 주제 130개 · 캘린더 항목 6개 · 설정 · 옛 네이버 프로필 2개")
         partial = backup_view.contents_text(backups.sample_files(partial=True))
-        self.assertNotIn("Seed", partial)
-        self.assertEqual(backup_view.skipped_text(backups.sample_files(partial=True)), f"Seed({T['backup_why_unreadable']})")
+        self.assertNotIn("관심 주제", partial)
+        self.assertEqual(backup_view.skipped_text(backups.sample_files(partial=True)), f"관심 주제({T['backup_why_unreadable']})")
         self.assertEqual(backup_view.contents_text(()), "")
 
     def test_a_row_with_an_unknown_kind_or_status_is_treated_safely(self):
@@ -284,7 +284,7 @@ class ControllerTest(unittest.TestCase):
         level, text, lines = env.controller.notice
         self.assertEqual(level, "warning")
         self.assertIn(T["backup_why_unreadable"], text)
-        self.assertIn("Seed", text)
+        self.assertIn("관심 주제", text)
         self.assertEqual(lines, ())
 
     def test_a_read_only_provider_never_starts_anything(self):
@@ -326,12 +326,12 @@ class ControllerTest(unittest.TestCase):
         dialog = env.controller.restore_dialog(FIRST)
         self.assertEqual((dialog["title"], dialog["ok"], dialog["cancel"]), (T["backup_restore_title"], T["backup_restore_ok"], T["backup_restore_cancel"]))
         body = dialog["body"]
-        for needle in ("2026-11-10 21:05", "글 보관함", "주제 보관함", "채널 프로필", "Seed", "캘린더", "설정", "복원 직전 사본", "다시 복원하면 돼요", "키는 백업에 없어서 그대로예요", "다른 화면에서 저장하지 마세요",
+        for needle in ("2026-11-10 21:05", "글 보관함", "주제 보관함", "채널 프로필", "관심 주제", "캘린더", "설정", "복원 직전 사본", "다시 복원하면 돼요", "키는 백업에 없어서 그대로예요", "다른 화면에서 저장하지 마세요",
                        backups.SAMPLE_LOCATION):
             self.assertIn(needle, body)
         self.assertNotIn(T["backup_restore_partial"], body)
         self.assertIn(T["backup_restore_partial"], env.controller.restore_dialog(PARTIAL)["body"])
-        self.assertNotIn("Seed", env.controller.restore_dialog(PARTIAL)["body"].split("바뀌어요")[0], "담기지 않은 파일은 '바뀌는 것' 에 없다")
+        self.assertNotIn("관심 주제", env.controller.restore_dialog(PARTIAL)["body"].split("바뀌어요")[0], "담기지 않은 파일은 '바뀌는 것' 에 없다")
         self.assertIsNotNone(env.controller.restore_dialog(SAFETY), "안전 사본도 같은 방법으로 복원한다")
         self.assertIsNone(env.controller.restore_dialog("full-19990101-000000"))
 

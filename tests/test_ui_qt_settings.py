@@ -259,7 +259,7 @@ class AccordionTest(Base):
         """의도적 갱신(UI-C1b): 옛 시험은 머리 넷(데이터·이미지·AI·발행·연결)을 봤다 — 운영자 2026-11-06 확인 요청 004 의 답 7: 아코디언 다섯(데이터 Provider·이미지·AI 보조·발행·연결·정보)."""
         window = self.make()
         names = {key: accordion.toggle.accessibleName() for key, accordion in self.accordions(window).items()}
-        self.assertEqual(names, {"data": "데이터 Provider, 준비 중 2 · 요청 한도 도달 1 · 연결 확인 필요 1, 펼쳐져 있어요", "image": "이미지, 연결됨 1, 접혀 있어요", "ai": "AI 보조, 준비 중 1, 접혀 있어요",
+        self.assertEqual(names, {"data": "데이터 연결, 준비 중 2 · 요청 한도 도달 1 · 연결 확인 필요 1, 펼쳐져 있어요", "image": "이미지, 연결됨 1, 접혀 있어요", "ai": "AI 보조, 준비 중 1, 접혀 있어요",
                                  "publish": "발행·연결, 준비 중 1 · 인증 정보 오류 1, 접혀 있어요", "info": "정보, 접혀 있어요"})
         self.assertEqual(list(self.accordions(window)), ["data", "image", "ai", "publish", "info"])
         self.assertEqual([accordion.is_open for accordion in self.accordions(window).values()], [True, False, False, False, False])         # 문제(한도)가 있는 묶음만 처음부터 펼쳐진다 — '정보' 는 늘 접혀서 시작
@@ -643,7 +643,7 @@ class InfoGroupTest(Base):
         info = self.info(window)
         ys = [accordion.toggle.mapTo(window.screen_widget, accordion.toggle.rect().topLeft()).y() for accordion in self.accordions(window).values()]
         self.assertEqual((list(self.accordions(window)), ys == sorted(ys)), (["data", "image", "ai", "publish", "info"], True))              # 위에서 아래로 데이터 Provider·이미지·AI 보조·발행·연결·정보
-        self.assertEqual([accordion.toggle.text().strip() for accordion in self.accordions(window).values()], ["데이터 Provider", "이미지", "AI 보조", "발행·연결", "정보"])
+        self.assertEqual([accordion.toggle.text().strip() for accordion in self.accordions(window).values()], ["데이터 연결", "이미지", "AI 보조", "발행·연결", "정보"])
         self.assertFalse(info.is_open)
         self.assertFalse(info.body.isVisibleTo(window))
         self.assertEqual(info.toggle.findChildren(QLabel), [])                                                                               # 요약 칩 없음

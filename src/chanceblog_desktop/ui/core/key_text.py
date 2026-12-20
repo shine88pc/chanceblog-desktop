@@ -6,8 +6,8 @@ from __future__ import annotations
 
 KEY_T = {
     # 설정 화면(쓰기 가능한 공급자일 때) — 읽기만 하는 공급자의 글(`conn_desc`·`conn_keys_note`)은 그대로 둔다
-    "conn_desc_write": "서비스를 용도별로 묶어 보여 드려요. 키를 등록하고 지우고, 쓸지 말지와 순서·이름을 바꿀 수 있어요.",
-    "conn_keys_note_write": "저장한 키는 이 컴퓨터의 Windows 자격 증명 관리자에만 있고, 저장한 뒤에는 화면에 다시 보여 드리지 않아요. 키가 없어도 모든 핵심 기능은 그대로 써요.",
+    "conn_desc_write": "서비스마다 키를 등록·삭제하고, 쓸지 말지와 순서·이름을 바꿀 수 있어요.",
+    "conn_keys_note_write": "저장한 키는 Windows 자격 증명 관리자에만 있고 다시 보이지 않아요. 키 없이도 핵심 기능은 그대로 써요.",
     # 카드 — 키 목록·등록
     "keys_none": "연결 안 됨 — 키 없이도 쓸 수 있어요",
     "keys_register": "키 등록", "keys_register_a11y": "{service} 키 등록",

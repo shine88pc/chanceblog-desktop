@@ -295,9 +295,9 @@ class RulesTest(unittest.TestCase):
     def test_the_seed_rows_name_the_route_and_the_seed_word_and_say_when_the_seed_is_not_found(self):
         candidate = ts.make(seed_id="seed-1", source_type="seed", candidate_id="c-s")
         found = rules.seed_rows(candidate, cd.SeedInfo("예시 낱말 가", "예시 대분류", "예시 중분류"))
-        self.assertEqual(found, [("후보가 생긴 경로", "씨앗", False), ("Seed", "‘예시 낱말 가’ · 예시 대분류 › 예시 중분류", False)])
-        self.assertEqual(rules.seed_rows(candidate, None)[1], ("Seed", "Seed 정보를 찾지 못했어요", True))
-        self.assertEqual(rules.seed_rows(ts.make(seed_id=None, source_type="follow_up", candidate_type="follow_up", candidate_id="c-f"), None), [("후보가 생긴 경로", "후속", False), ("Seed", "Seed 없이 만들어진 후보예요", True)])
+        self.assertEqual(found, [("후보가 생긴 경로", "씨앗", False), ("관심 주제", "‘예시 낱말 가’ · 예시 대분류 › 예시 중분류", False)])
+        self.assertEqual(rules.seed_rows(candidate, None)[1], ("관심 주제", "관심 주제 정보를 찾지 못했어요", True))
+        self.assertEqual(rules.seed_rows(ts.make(seed_id=None, source_type="follow_up", candidate_type="follow_up", candidate_id="c-f"), None), [("후보가 생긴 경로", "후속", False), ("관심 주제", "관심 주제 없이 만들어진 후보예요", True)])
         self.assertNotIn("seed-1", " ".join(str(item) for row in rules.seed_rows(candidate, None) for item in row), "Seed 번호는 글에 나가지 않는다")
 
     def test_the_hold_deadline_is_one_korean_date_and_the_engines_utc_date_line_is_not_repeated(self):
@@ -721,7 +721,7 @@ class MakeFlowTest(unittest.TestCase):
         self.assertEqual((dialog["title"], dialog["ok"], dialog["cancel"]), ("후보를 최대 6개 만들까요?", "만들기", "취소"))        # 의도적 갱신(P4d, D-277): 미리 본 개수라 서비스가 쓰는 시점에 다시 세면 달라질 수 있어 `최대`
         body = dialog["body"]
         # 의도적 갱신(P4d, D-277): 첫 문장만 `새 후보를 최대 6개 …` — 위 제목과 같은 까닭(미리 본 개수)
-        for expected in ("새 후보를 최대 6개 만들어요 — 예시 블로그 가: 6개", "승인한 Seed 3개에서 만들어요. 승인 전 Seed 2개는 쓰이지 않아요.", "건너뛰는 것: 조합 제외", "지금 있는 후보는 지워지거나 바뀌지 않아요", "키나 네트워크는 쓰지 않아요", "연결 전"):
+        for expected in ("새 후보를 최대 6개 만들어요 — 예시 블로그 가: 6개", "승인한 관심 주제 3개에서 만들어요. 승인 전 관심 주제 2개는 쓰이지 않아요.", "건너뛰는 것: 조합 제외", "지금 있는 후보는 지워지거나 바뀌지 않아요", "키나 네트워크는 쓰지 않아요", "연결 전"):
             self.assertIn(expected, body)
         self.assertNotIn("make", provider.calls, "미리 보기는 아무것도 쓰지 않는다")
 
@@ -803,7 +803,7 @@ class MakeFlowTest(unittest.TestCase):
         self.assertFalse(controller.busy)
 
     def test_a_preview_with_nothing_to_make_has_no_dialog_no_write_and_a_card_that_says_what_is_missing(self):
-        for lacks, expected in ((("no_channel",), "후보 생성이 켜진 채널이 없어요"), (("no_seed",), "승인한 Seed 가 없어요"), (("full",), "목표 개수가 이미 찼어요"), (("none",), "새로 만들 수 있는 후보가 없어요")):
+        for lacks, expected in ((("no_channel",), "후보 생성이 켜진 채널이 없어요"), (("no_seed",), "승인한 관심 주제가 없어요"), (("full",), "목표 개수가 이미 찼어요"), (("none",), "새로 만들 수 있는 후보가 없어요")):
             provider = Scripted(data_of(ts.make(candidate_id="c-1")), preview=cd.MakePreview("ready", (), 0, 0, 2, lacks, False))
             controller = new_controller(provider)
             drive(controller, controller.start_preview)
@@ -816,7 +816,7 @@ class MakeFlowTest(unittest.TestCase):
         provider = Scripted(data_of(ts.make(candidate_id="c-1")), preview=cd.MakePreview("ready", (), 0, 0, 2, ("no_seed",), False))
         controller = new_controller(provider)
         drive(controller, controller.start_preview)
-        self.assertIn("승인 전 Seed 2개는 승인하기 전에는 쓰이지 않아요.", controller.view()["prep"]["lines"])
+        self.assertIn("승인 전 관심 주제 2개는 승인하기 전에는 쓰이지 않아요.", controller.view()["prep"]["lines"])
         controller.close_preview()
         self.assertIsNone(controller.view()["prep"])
 

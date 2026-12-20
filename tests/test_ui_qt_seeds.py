@@ -219,7 +219,7 @@ class MenuAndPageTest(Base):
         badges = {label.text() for label in screen.findChildren(QLabel) if label.property("badge")}
         for text_ in ("사용 중 5개", "쉬는 중 2개", "전체 16개", "네이버 블로그 1 · 3개 · 후보 생성 켜짐", "GitHub Pages · 0개 · 후보 생성 꺼짐"):
             self.assertIn(text_, badges)
-        self.assertIn("Seed 관리", labels)
+        self.assertIn("관심 주제 관리", labels)
         chips = {button.text() for button in screen.findChildren(QAbstractButton) if button.property("chip")}
         self.assertEqual(chips, {"전체 · 16", "승인 전 · 9", "사용 중 · 5", "쉬는 중 · 2"})
         rows = self.ui(window).list.rows
@@ -238,7 +238,7 @@ class MenuAndPageTest(Base):
         self.assertEqual(primary(window.screen_widget), [], "본문에는 주요 행동이 없다 — 머리의 두 단추는 보조다")
         header = {button.text(): button for button in window.screen_widget.findChildren(QAbstractButton) if button.property("kind") == "secondary"}
         self.assertIn("제안 파일 불러오기", header)
-        self.assertIn("새 Seed 등록", header)
+        self.assertIn("새 관심 주제 등록", header)
         for key in ("EX001", "EX009", "EX014"):
             self.open_row(window, key)
             self.assertEqual(len(primary(window.drawer)), 1, key)
@@ -276,7 +276,7 @@ class MenuAndPageTest(Base):
         window = self.make(seeds.FakeSeedsProvider("many"))
         self.assertEqual(len(self.ui(window).list.rows), 40)
         more = self.buttons(window.screen_widget)["40개 더 보기"]
-        self.assertEqual(more.accessibleName(), "Seed 40개 더 보기")
+        self.assertEqual(more.accessibleName(), "관심 주제 40개 더 보기")
         more.click()
         self.settle()
         self.assertEqual(len(self.ui(window).list.rows), 80)
@@ -284,17 +284,17 @@ class MenuAndPageTest(Base):
 
     def test_the_empty_and_error_and_loading_states_use_the_shared_frames(self):
         window = self.make(seeds.FakeSeedsProvider("empty"))
-        self.assertIn("아직 Seed 가 없어요.", self.labels(window.screen_widget))
+        self.assertIn("아직 관심 주제가 없어요.", self.labels(window.screen_widget))
         self.assertEqual(self.ui(window).list.rows, {})
         window = self.make(seeds.FakeSeedsProvider("error"))
         self.assertEqual(window.state.seeds.state, "error")
-        self.assertIn("Seed 를 읽지 못했어요.", self.labels(window.screen_widget))
+        self.assertIn("관심 주제를 읽지 못했어요.", self.labels(window.screen_widget))
         self.assertIn("진단 정보 보기", {button.text() for button in window.screen_widget.findChildren(QAbstractButton)})
         header = self.buttons(window.screen_widget)
-        self.assertFalse(header["제안 파일 불러오기"].isEnabled() or header["새 Seed 등록"].isEnabled(), "읽지 못한 동안에는 쓰는 길이 막혀 있다")
+        self.assertFalse(header["제안 파일 불러오기"].isEnabled() or header["새 관심 주제 등록"].isEnabled(), "읽지 못한 동안에는 쓰는 길이 막혀 있다")
         slow = self.make(seeds.FakeSeedsProvider(delay=30), wait=False)
         self.assertEqual(slow.state.seeds.state, "loading")
-        self.assertTrue([widget for widget in slow.screen_widget.findChildren(QWidget) if widget.accessibleName() == "Seed 를 읽는 중"])
+        self.assertTrue([widget for widget in slow.screen_widget.findChildren(QWidget) if widget.accessibleName() == "관심 주제를 읽는 중"])
 
     def test_the_sample_badge_explains_that_nothing_is_written(self):
         window = self.make()
@@ -328,7 +328,7 @@ class FilterAndSelectionTest(Base):
         self.settle(2)
         self.assertIs(window.screen_widget, screen, "글 검색을 치는 동안 화면을 다시 그리지 않는다")
         self.assertEqual((box.text(), len(self.ui(window).list.rows)), ("abc", 0))
-        self.assertIn("조건에 맞는 Seed 가 없어요", " ".join(self.labels(screen)))
+        self.assertIn("조건에 맞는 관심 주제가 없어요", " ".join(self.labels(screen)))
         self.assertTrue(self.ui(window).reset.isVisibleTo(window), "조건이 걸려 있으면 '조건 지우기' 가 보인다")
         for _ in range(3):
             QTest.keyClick(box, Qt.Key_Backspace)
@@ -388,8 +388,8 @@ class DrawerTest(Base):
         QTest.keyClick(row, Qt.Key_Return)
         self.settle(8)
         self.assertTrue(window.drawer.is_open)
-        self.assertEqual(window.drawer.accessibleName(), "Seed 상세와 고치기", "서랍 틀의 읽기용 이름도 이 내용의 것이다(공통 틀의 '주제 상세' 가 아니다)")
-        self.assertIn("Seed 상세", self.labels(window.drawer))
+        self.assertEqual(window.drawer.accessibleName(), "관심 주제 상세와 고치기", "서랍 틀의 읽기용 이름도 이 내용의 것이다(공통 틀의 '주제 상세' 가 아니다)")
+        self.assertIn("관심 주제 상세", self.labels(window.drawer))
         self.assertIn("예시 낱말 가", self.labels(window.drawer))
         outside = self.ui(window).list.rows["EX002"]
         self.assertEqual(outside.focusPolicy(), Qt.NoFocus, "서랍 밖 Tab 정거장은 닫혀 있다")
@@ -405,7 +405,7 @@ class DrawerTest(Base):
         for seed_id, names in expected.items():
             self.open_row(window, seed_id)
             self.assertEqual([button.text() for button in self.dui(window).bar.buttons], names, seed_id)
-            self.assertEqual(self.dui(window).bar.accessibleName(), "Seed 행동 줄")
+            self.assertEqual(self.dui(window).bar.accessibleName(), "관심 주제 행동 줄")
             self.assertTrue(window.drawer.isAncestorOf(self.dui(window).bar) and self.dui(window).bar.isVisibleTo(window), "행동 줄은 서랍에 붙어 있고 보인다")
             save = self.bar_button(window, "save")
             self.assertFalse(save.isEnabled())
@@ -635,7 +635,7 @@ class BulkDialogTest(Base):
         self.settle()
         self.assertTrue(window.dialog.is_open)
         names = self.labels(window.dialog)
-        self.assertIn("고른 Seed 6개를 바꿀까요?", names)
+        self.assertIn("고른 관심 주제 6개를 바꿀까요?", names)
         body = next(name for name in names if "사용 중으로 바꿉니다" in name)
         for part in ("승인 전 6개를 사용 중으로 바꿉니다.", "처음 5개: ‘예시 낱말 가’", "외 1개", "나중에 쉬는 중으로 되돌릴 수 있어요", "네이버 블로그 1: 3개 → 7개", "한 번에 모두 바뀌거나 하나도 안 바뀌어요"):
             self.assertIn(part, body)
@@ -673,7 +673,7 @@ class BulkDialogTest(Base):
         self.settle()
         body = next(name for name in self.labels(window.dialog) if "쉬는 중으로 바꿉니다" in name)
         self.assertIn("승인 전 1개, 사용 중 1개를 쉬는 중으로 바꿉니다.", body)
-        self.assertIn("쉬는 중인 Seed 는 후보 생성에 쓰이지 않아요", body)
+        self.assertIn("쉬는 중인 관심 주제는 후보 생성에 쓰이지 않아요", body)
         window.escape()
         self.settle()
 
@@ -702,8 +702,8 @@ class ImportFlowTest(Base):
         self.assertEqual(provider.calls.count("apply_import"), 0, "미리 보기는 읽기뿐이다")
         names = self.labels(window.dialog)
         self.assertIn("제안 파일을 불러올까요?", names)
-        body = next(name for name in names if "새로 등록하는 Seed 는 모두 승인 전이에요" in name)
-        for part in ("파일 안 Seed 4개 · 새로 등록할 Seed 3개", "승인하기 전에는 후보 생성에 쓰이지 않아요", "GitHub Pages: 0개(후보 생성 꺼짐)"):
+        body = next(name for name in names if "새로 등록하는 관심 주제는 모두 승인 전이에요" in name)
+        for part in ("파일 안 관심 주제 4개 · 새로 등록할 관심 주제 3개", "승인하기 전에는 후보 생성에 쓰이지 않아요", "GitHub Pages: 0개(후보 생성 꺼짐)"):
             self.assertIn(part, body)
         buttons = self.buttons(window.dialog)
         self.assertEqual(sorted(buttons), ["승인 전으로 등록", "취소"])
@@ -851,7 +851,7 @@ class RealServiceFlowTest(Base):
             ctx, paths, provider = self.real(tmp)
             window = self.make(provider)
             self.assertEqual(window.screen_widget.findChildren(blog_parts.NoticeBar)[0].level, "info", "처음에는 파일이 아직 없다는 안내")
-            self.assertIn("아직 Seed 가 없어요.", self.labels(window.screen_widget))
+            self.assertIn("아직 관심 주제가 없어요.", self.labels(window.screen_widget))
             self.assertFalse(paths.folder.exists())
         with tempfile.TemporaryDirectory() as tmp:
             ctx, paths, provider = self.real(tmp)
@@ -861,7 +861,7 @@ class RealServiceFlowTest(Base):
             window = self.make(provider)
             self.assertEqual(window.state.seeds.state, "error")
             self.assertEqual(self.ui(window).list, None)
-            self.assertFalse(self.buttons(window.screen_widget)["새 Seed 등록"].isEnabled())
+            self.assertFalse(self.buttons(window.screen_widget)["새 관심 주제 등록"].isEnabled())
             self.assertEqual(support.tree_snapshot(tmp), before)
 
     def test_approve_register_edit_and_bulk_change_through_the_screen_with_the_real_service(self):

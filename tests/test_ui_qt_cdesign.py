@@ -486,7 +486,7 @@ class ActionBarTest(PartsBase):
         bar.buttons[0].click()
         menu = bar.open_menu()
         texts = [action.text() for action in menu.actions() if not action.isSeparator()]
-        self.assertEqual(texts, ["Seed로 등록", "나중에 보기", "보류하기", "제외하기", "메모 남기기"])
+        self.assertEqual(texts, ["관심 주제로 등록", "나중에 보기", "보류하기", "제외하기", "메모 남기기"])
         self.assertEqual(sum(1 for action in menu.actions() if action.isSeparator()), 1)                # 접힌 행동과 처음부터 있던 항목 사이
         menu.actions()[0].trigger()
         menu.actions()[-1].trigger()

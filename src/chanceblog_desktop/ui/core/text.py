@@ -17,13 +17,13 @@ T = {
     "nav_today": "오늘 할 일", "nav_write": "글쓰기",                                        # 의도적 갱신(Track A P2, D-1186): 사이드바 메뉴 넷 — 오늘 할 일(홈·주제 후보·글 검토 탭) / 글쓰기(초안 작성) / 발행 기록 / 설정
     "nav_settings_basic": "기본", "nav_settings_advanced": "고급",                              # 설정 화면의 두 탭 — 기본(연결 관리·백업·정보) / 고급(관심 주제 관리·블로그 관리)
     "menu_tabs_a11y": "오늘 할 일 단계", "settings_tabs_a11y": "설정 구역",                       # 같은 메뉴 안의 탭 줄 읽기용 이름
-    "settings_adv_sub": "관심 주제와 블로그 관리는 여기에서 열어요. AI 연결·백업·연결 관리는 '기본' 탭에 있어요.",
-    "settings_adv_seed_title": "관심 주제 관리", "settings_adv_seed_desc": "주제 후보를 만들 때 쓰는 관심 주제(Seed)를 추가하고 고치고 정리해요. 예전의 'Seed 관리' 화면이에요.", "settings_adv_seed_btn": "관심 주제 관리 열기",
+    "settings_adv_sub": "관심 주제와 블로그 관리는 여기에서 열어요. 연결 키·AI 보조·백업·연결 관리는 '기본' 탭에 있어요.",
+    "settings_adv_seed_title": "관심 주제 관리", "settings_adv_seed_desc": "주제 후보를 만들 때 쓰는 관심 주제를 추가하고 고치고 정리해요.", "settings_adv_seed_btn": "관심 주제 관리 열기",
     "settings_adv_blogs_title": "블로그 관리", "settings_adv_blogs_desc": "블로그를 추가하고 주소·별명·사용 여부를 관리해요.", "settings_adv_blogs_btn": "블로그 관리 열기",
     "settings_adv_note": "이 화면에서는 아무것도 바꾸지 않아요. 열기 단추를 누르면 그 화면에서 추가·수정할 수 있어요.",
     "nav_soon_title": "다음 단계", "nav_soon_a11y": "준비 중 — 아직 열 수 없는 화면", "nav_soon_item_a11y": "{name}, 준비 중",
     "window_title": "ChanceBlog Desktop",
-    "nav_home": "홈", "nav_topics": "주제 후보", "nav_draft": "초안 작성", "nav_history": "발행 기록", "nav_seed": "Seed 관리", "nav_blogs": "블로그 관리", "nav_settings": "설정",       # nav_home·nav_topics 는 오늘 할 일의 단계 탭 이름이고, nav_draft·nav_seed·nav_blogs 는 각 화면 이름으로 남아 있다(D-1186)
+    "nav_home": "홈", "nav_topics": "주제 후보", "nav_draft": "초안 작성", "nav_history": "발행 기록", "nav_seed": "관심 주제 관리", "nav_blogs": "블로그 관리", "nav_settings": "설정",       # nav_home·nav_topics 는 오늘 할 일의 단계 탭 이름이고, nav_draft·nav_seed·nav_blogs 는 각 화면 이름으로 남아 있다(D-1186)
     "nav_menu": "주 메뉴", "body_area": "본문", "nav_a11y": "{name} 메뉴로 이동",
     # 예시 데이터 표시와 설명 대화상자
     "sample_tag": SAMPLE_TAG, "sample_tip": "화면에 보이는 주제와 숫자는 예시예요. 실제 수치가 아닙니다.",
@@ -90,7 +90,7 @@ T = {
     "settings_title": "설정",
     "conn_title": "연결 관리", "conn_desc": "서비스를 용도별로 묶어 보여 드려요. 이 화면은 읽기만 해요.", "conn_refresh": "연결 상태 다시 읽기",
     "conn_keys_note": "화면에서 키를 넣는 기능은 아직 없어요.",
-    "conn_group_data": "데이터 Provider", "conn_group_image": "이미지", "conn_group_ai": "AI 보조", "conn_group_publish": "발행·연결", "conn_group_info": "정보", "info_version": "버전",       # 새 기준 이름(UI-C1b — 운영자 확인 요청 004 의 답 7)
+    "conn_group_data": "데이터 연결", "conn_group_image": "이미지", "conn_group_ai": "AI 보조", "conn_group_publish": "발행·연결", "conn_group_info": "정보", "info_version": "버전",       # 새 기준 이름(UI-C1b — 운영자 확인 요청 004 의 답 7)
     "conn_group_open": "펼쳐져 있어요", "conn_group_closed": "접혀 있어요",
     "conn_chip_prep": "준비 중 {n}", "conn_chip_status": "{status} {n}",
     # 용도 카드의 '준비' 배지(호출 코드가 있나)와 '연결' 배지(서비스가 알려 주는 상태 다섯 가지) — 둘은 따로 보인다
@@ -99,15 +99,15 @@ T = {
     "status_not_connected": "연결 안 됨", "status_needs_check": "연결 확인 필요", "status_connected": "연결됨", "status_auth_error": "인증 정보 오류", "status_rate_limited": "요청 한도 도달",
     "state_active": "사용", "state_standby": "예비", "state_off": "꺼짐",
     "prep_note": "아직 연결 기능이 없어요. 키가 없어도 핵심 기능은 그대로예요.",                               # 카드 글 줄이기(UI-C1b, D-183): 뜻·안전 안내는 그대로, 군말만 뺐다
-    "nokey_note": "키를 받지 않고 컴퓨터의 Git 로그인을 써요. 로그인 확인은 아직 못 해요.",
+    "nokey_note": "키를 받지 않고 GitHub 로그인을 써요. 로그인 확인은 아직 못 해요.",
     "keys_store_fake": "시험용 보관소 — 실제 키를 넣지 마세요", "keys_store_fake_why": "지금은 시험 전용 가짜 보관소를 쓰고 있어요. 여기에 넣은 키는 안전하게 보관되지 않아요.",          # PCSEC1 M2
-    "nokey_note_off": "이 버전은 글을 GitHub 에 올리지 않아 Git 로그인도 안 써요.",                                  # 외부 게시가 꺼진 빌드(PCSEC1 H3) — 'Git 로그인을 써요' 라고 말하지 않는다
+    "nokey_note_off": "이 버전은 글을 GitHub 에 올리지 않아 GitHub 로그인도 안 써요.",                                  # 외부 게시가 꺼진 빌드(PCSEC1 H3) — 'Git 로그인을 써요' 라고 말하지 않는다
     "purpose_github_repo_off": "이 버전은 글을 GitHub 에 올리지 않아요(외부 게시가 꺼져 있어요).",
     "purpose_blogger_off": "이 버전은 Blogger 연결이 꺼져 있어 지금은 글을 보내지 않아요.",
     "blogger_off_note": "아래 Blogger 연결에서 켜면 로그인 정보를 넣을 수 있어요. 글은 초안으로만 저장해요.",           # 앱 토글 꺼짐(D-1176)
     "legacy_note": "호출하지 않아요. 새 키는 더할 수 없고 저장된 키는 지우지 않았어요.",
     "policy_single": "키는 1개만 써요 · 한도에 닿아도 다른 키로 넘어가지 않아요",
-    "limit_naver_apihub": "한도 도달 시 저장된 데이터로 계속", "limit_desc_naver_apihub": "새 API 호출을 중지하고 Seed, 캘린더와 기존 발행 이력으로 후보를 생성합니다.",
+    "limit_naver_apihub": "한도 도달 시 저장된 데이터로 계속", "limit_desc_naver_apihub": "새 조회를 멈추고 관심 주제, 캘린더와 기존 발행 이력으로 후보를 만들어요.",
     "policy_never": "자동으로 다른 키로 넘어가지 않아요. 한도에 닿으면 저장된 값이나 기본 값으로 계속해요.",
     "policy_failover": "예비: 한도·일시 오류일 때만 다음 키로 넘어가요(용도당 최대 {n}개)",
     "purpose_naver_apihub": "최근 관심도 변화를 가져와 주제를 고를 때 참고하는 서비스예요.",

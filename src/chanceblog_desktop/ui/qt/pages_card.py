@@ -14,8 +14,9 @@ from .blog_parts import NoticeBar
 CLICKS = {"connect": "pages_connect_pick", "change": "pages_connect_pick", "access": "pages_access", "disconnect": "pages_disconnect", "retry": "pages_retry"}      # 단추 이름 → 셸의 눌림 처리 이름
 
 
-def connection_section(shell, vm):
-    """연결 구역 한 장 — 제목·상태 글·(연결됨이면) 안내 두 줄과 단추·진행 줄·알림. 단추는 `vm["buttons"]` 순서대로(주요 단추는 하나)."""
+def connection_section(shell, vm, emphasize=True):
+    """연결 구역 한 장 — 제목·상태 글·(연결됨이면) 안내 두 줄과 단추·진행 줄·알림. 단추는 `vm["buttons"]` 순서대로(주요 단추는 하나).
+    `emphasize` 가 거짓이면(설정 화면에 이미 주 단추 `새 연결 키 등록` 이 있을 때) 그 주요 단추도 보조로 그린다 — 한 화면에 주요 단추는 하나다(Track A P2-2)."""
     box = QWidget()
     box.setAccessibleName(T["pg_conn_loading_a11y"] if vm["state"] == "loading" else vm["a11y"])
     box.setProperty("pages_part", "connection:" + vm["state"])
@@ -35,7 +36,7 @@ def connection_section(shell, vm):
     row.setSpacing(K.SPACE["2"])
     box.buttons = {}
     for item in vm["buttons"]:
-        button = UI.Button("primary" if item["primary"] else "secondary", item["text"], accessible=item["a11y"], focus_key=item["focus_key"])
+        button = UI.Button("primary" if item["primary"] and emphasize else "secondary", item["text"], accessible=item["a11y"], focus_key=item["focus_key"])
         button.setEnabled(bool(item["enabled"]))
         handler = getattr(shell, CLICKS[item["name"]])
         button.clicked.connect(lambda _=False, call=handler: call())
@@ -46,13 +47,13 @@ def connection_section(shell, vm):
     return box
 
 
-def add_pages_connection(inner, shell):
+def add_pages_connection(inner, shell, emphasize=True):
     """'GitHub 저장소' 카드(`purpose_card`)에 연결 구역을 더한다 → 더한 위젯(닫힌 판·짝 컨트롤러가 없는 틀은 None — 아무것도 더하지 않는다)."""
     pages = getattr(getattr(shell, "state", None), "pages", None)
     vm = pages.connection_view() if pages is not None else None
     if vm is None:
         return None
-    widget = connection_section(shell, vm)
+    widget = connection_section(shell, vm, emphasize=emphasize)
     inner.addSpacing(4)
     inner.addWidget(widget)
     return widget

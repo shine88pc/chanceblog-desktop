@@ -8,7 +8,7 @@ from __future__ import annotations
 BACKUP_T = {
     # 카드 머리·안내
     "backup_title": "백업·복원", "backup_sample_tag": "예시", "backup_a11y": "백업·복원, 만들어 둔 백업 {n}개",
-    "backup_desc": "글·저장한 초안·주제 후보·Seed·프로필·설정을 한 묶음으로 저장해 둬요. 키와 사진 정보는 백업에 들어가지 않아요.",
+    "backup_desc": "글·저장한 초안·주제 후보·관심 주제·프로필·설정을 한 묶음으로 저장해 둬요. 키와 사진 정보는 백업에 들어가지 않아요.",
     "backup_sample_note": "지금 보이는 백업은 모두 예시예요. 이 화면에서는 아무것도 저장하거나 바꾸지 않아요.",
     "backup_now": "지금 백업", "backup_now_a11y": "지금 전체 백업 만들기",
     "backup_location": "백업 위치: {path}",
@@ -25,7 +25,7 @@ BACKUP_T = {
     "backup_status_desc_complete": "있는 것을 모두 담았어요", "backup_status_desc_partial": "일부는 담지 못했어요",
     "backup_size": "크기 {size}", "backup_contents": "담긴 것: {text}", "backup_skipped": "담지 못한 것: {text}", "backup_missing": "아직 없던 것: {text}",
     "backup_item_projects": "글 {n}개", "backup_item_drafts": "저장한 초안 {n}개", "backup_item_candidates": "주제 후보 {n}개", "backup_item_engine": "추천 후보 {n}개",
-    "backup_item_profiles": "채널 프로필 {n}개", "backup_item_seeds": "Seed {n}개", "backup_item_calendar": "캘린더 항목 {n}개", "backup_item_settings": "설정", "backup_item_naver": "옛 네이버 프로필 {n}개",
+    "backup_item_profiles": "채널 프로필 {n}개", "backup_item_seeds": "관심 주제 {n}개", "backup_item_calendar": "캘린더 항목 {n}개", "backup_item_settings": "설정", "backup_item_naver": "옛 네이버 프로필 {n}개",
     "backup_item_repo": "연결한 chanceblog 폴더 이름", "backup_item_nothing": "비어 있어요",
     "backup_why_unreadable": "읽을 수 없어요", "backup_why_newer": "더 새로운 프로그램이 만든 거예요", "backup_why_busy": "다른 곳에서 쓰고 있어요", "backup_why_pending": "정리 못 한 저장이 남아 있어요", "backup_why_other": "담지 못했어요",
     "backup_broken_manifest": "목록 파일을 읽을 수 없어요", "backup_broken_files": "파일이 빠졌거나 바뀌었어요", "backup_broken_other": "온전하지 않아요", "backup_broken_tail": "복원할 수 없어요.",
