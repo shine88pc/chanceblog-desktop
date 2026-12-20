@@ -51,7 +51,7 @@ def load(provider=None, **kwargs):
 class TokensTest(unittest.TestCase):
     def test_text_tokens_are_the_five_operator_values(self):
         got = {name: value for name, _key, value, _use in tokens.TEXT_TOKENS}
-        self.assertEqual(got, {"Text/Strong": "#0B1736", "Text/Primary": "#14213D", "Text/Secondary": "#5F6B7A", "Text/Muted": "#8491A3", "Text/Disabled": "#AAB4C3"})
+        self.assertEqual(got, {"Text/Strong": "#1C1B18", "Text/Primary": "#1C1B18", "Text/Secondary": "#575249", "Text/Muted": "#6E675C", "Text/Disabled": "#A39C90"})  # clean-editorial-ui(D-1182)
         colors = tokens.palette()
         for _name, key, value, _use in tokens.TEXT_TOKENS:
             self.assertEqual(colors[key], value)
@@ -82,9 +82,10 @@ class TokensTest(unittest.TestCase):
         self.assertEqual({name: found for name, found in hits.items() if found}, {})
 
     def test_no_font_family_name_is_written_in_the_app_code(self):
-        """의도적 갱신(UI-C1d): 옛 글에는 정규식 낱말 경계 기호가 진짜 백스페이스 글자(U+0008)로 들어 있어 `Noto` 항목이 아무것도 못 잡았다(UI-C1a 검증 L7) — 진짜 낱말 경계로 고쳐 글꼴 이름 Noto 는 잡고 `monotonic` 같은 낱말은 걸리지 않게 했다(약화가 아니라 죽어 있던 검사를 살린 것). 글꼴 Family 는 시스템 글꼴을 따른다 — 특정 이름(Segoe·맑은 고딕·Pretendard·Arial …)을 코드에 강제하지 않는다."""
+        """의도적 갱신(D-1182): 글꼴 스택은 토큰(`FONT_STACK`, Pretendard 우선·시스템 폴백) 한 곳에만 적는다. 그 밖의 화면 코드에 글꼴 이름(Segoe·맑은 고딕·Arial …)을 직접 쓰지 않는다."""
+        self.assertEqual(tokens.FONT_STACK[0], "Pretendard")
         pattern = re.compile(r"Segoe|Malgun|맑은\s*고딕|Pretendard|Arial|Consolas|Courier|\bNoto\b|Roboto|Helvetica|Gulim|Dotum|Batang|font-family", re.I)
-        hits = {path.name: pattern.findall(source_of(path)) for path in SOURCES if pattern.search(source_of(path))}
+        hits = {path.name: pattern.findall(source_of(path)) for path in SOURCES if path.name != "tokens.py" and pattern.search(source_of(path))}
         self.assertEqual(hits, {})
 
     def test_the_screen_scale_is_never_multiplied_or_fixed_in_the_app_code(self):
@@ -168,8 +169,9 @@ class TokensTest(unittest.TestCase):
         for gone in ("sum_min_h", "row_min_h"):
             self.assertNotIn(gone, tokens.SIZE, gone)                                              # 옛 요약 카드·추천 행의 최소 높이
         self.assertTrue(56 <= tokens.FRAME["app_bar"] <= 64, tokens.FRAME["app_bar"])
-        for name in ("button", "card", "badge", "thumb", "row"):
+        for name in ("card", "badge", "thumb", "row"):
             self.assertTrue(10 <= tokens.RADIUS[name] <= 14, (name, tokens.RADIUS[name]))
+        self.assertEqual(tokens.RADIUS["button"], 8)  # clean-editorial-ui(D-1182): 단추/입력 모서리 8
         self.assertEqual(tokens.RADIUS["input"], 8)
         self.assertEqual(tokens.RADIUS["tooltip"], 8)
         self.assertEqual((tokens.SIZE["menu_h"], tokens.SIZE["badge_h"], tokens.SIZE["icon_button"], tokens.SIZE["chip_h"]), (44, 24, 36, 34))
@@ -180,9 +182,9 @@ class TokensTest(unittest.TestCase):
     def test_every_text_role_keeps_its_agreed_size_weight_and_text_token(self):
         """글자 역할 하나하나의 크기·굵기·글자 색(Text Token)을 손으로 적은 표로 고정한다 — 한 글자 역할의 값이 바뀌면 화면 전체의 위계가 달라진다.
         의도적 갱신(UI-C0, D-150~): 새 기준(C-Type §5.2)으로 h1 22→24·h2 18→20·본문 큰 글씨 15/600→15/400 이 되었고 `h3`(17/600)·`micro`(11/500)가 새로 생겼다. 나머지는 그대로다."""
-        agreed = {"display": (28, 700, "text_strong"), "h1": (24, 700, "text_strong"), "h2": (20, 700, "text_strong"), "h3": (17, 600, "text_strong"), "metric": (28, 700, "text_strong"),
+        agreed = {"display": (22, 700, "text_strong"), "h1": (22, 700, "text_strong"), "h2": (20, 700, "text_strong"), "h3": (17, 700, "text_strong"), "metric": (28, 700, "text_strong"),  # clean-editorial-ui(D-1182)
                   "body_lg": (15, 400, "text_primary"), "body": (14, 400, "text_primary"), "button": (14, 600, "text_primary"), "mono": (13, 400, "text_primary"),
-                  "small": (13, 400, "text_secondary"), "caption": (12, 400, "text_secondary"), "micro": (11, 500, "text_secondary"), "sub": (14, 400, "text_secondary"), "muted": (14, 400, "text_muted")}
+                  "small": (13, 400, "text_secondary"), "caption": (12, 500, "text_secondary"), "micro": (11, 600, "text_secondary"), "sub": (14, 400, "text_secondary"), "muted": (14, 400, "text_muted")}
         self.assertEqual(set(agreed), set(tokens.ROLE_TEXT))
         for role, (size, weight, key) in agreed.items():
             style = tokens.type_style(role)

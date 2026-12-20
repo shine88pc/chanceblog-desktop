@@ -339,7 +339,7 @@ ROW_KEYS = {
     "T09": ("drf_hint_must_include",), "T10": ("drf_hint_price_date",), "T11": ("drf_hint_urls",),
     "T12": ("pho_subject_example",), "T13": ("pho_note_example",), "T14": ("pho_caption_example",),
     "T26": ("seeds_search_placeholder",), "T27": ("sf_hint_keyword", "sf_placeholder_keyword"), "T28": ("sf_hint_major",), "T29": ("sf_hint_minor",),
-    "T30": ("sf_hint_excluded_keywords",), "T31": ("sf_hint_priority_keywords",), "T32": ("sf_hint_reason",), "U-14": ("seeds_info_region",), "P04": ("seeds_sub",),
+    "T30": ("sf_hint_excluded_keywords",), "T31": ("sf_hint_priority_keywords",), "T32": ("sf_hint_reason",), "U-14": ("seeds_info_region",), "P04": ("seeds_import", "seeds_new"),  # D-1182: 부제 대신 단추 이름
     "T33": ("bf_hint_display_name",), "T34-네이버": ("bf_ref_help_naver",), "T34-Blogger": ("bf_ref_help_blogger",), "T34-GitHub": ("bf_ref_help_github",),
     "T36": ("bf_hint_channel_role",), "T37": ("bf_need_one", "bf_warn_topics_naver"), "T38": ("bf_hint_audience",), "T39": ("bf_hint_tone",), "T40": ("bf_hint_categories",),
     "T42": ("blogs_sec_topic_desc",), "P05": ("bf_hint_cover_image|bf_hint_profile_image",),
@@ -553,7 +553,7 @@ class DocNumbersTest(unittest.TestCase):
         self.assertEqual((mine - base, new), (total, total), "D-1099 ③ 의 시험 id 수(새 기준 − 옛 기준·새 id)가 새 시험 수와 다르다")
 
     def test_the_counted_values_are_the_ones_the_old_sentences_said_so_the_check_is_not_an_empty_one(self):
-        self.assertEqual(self.counted(), {"states": 31, "with_parts": 27, "without_parts": 4, "shown": 64, "folded": 63, "decision_rows": 75, "source_rows": 38})      # 의도적 갱신: 블로그 추가 단계·AI 자동 보완 카드(결정 D-1130)에 글 검토 네 상태(T18–T25, UXREG-D1-4·D-1166 — 자리 표시 한 상태가 실제 네 상태로 바뀌고 설명 칸이 접힘)를 더한 값이다
+        self.assertEqual(self.counted(), {"states": 31, "with_parts": 27, "without_parts": 4, "shown": 64, "folded": 63, "decision_rows": 75, "source_rows": 40})      # 의도적 갱신: 블로그 추가 단계·AI 자동 보완 카드(결정 D-1130)에 글 검토 네 상태(T18–T25, UXREG-D1-4·D-1166 — 자리 표시 한 상태가 실제 네 상태로 바뀌고 설명 칸이 접힘)를 더한 값이다
 
 
 if __name__ == "__main__":

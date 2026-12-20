@@ -6,7 +6,6 @@ from __future__ import annotations
 HIST_T = {
     # 머리·메뉴 — 메뉴 이름(`nav_history`)은 `text.py` 에 이미 있고 화면 제목과 같은 글자다
     "hist_title": "발행 기록",
-    "hist_sub": "승인한 뒤의 글이 여기 모여요. 어느 플랫폼에서 어디까지 했는지와 직접 발행한 글의 주소를 볼 수 있어요. 이 화면은 읽기만 해요.",
     "hist_reload": "다시 읽기", "hist_reload_a11y": "발행 기록 다시 읽기",
     "hist_order_to_newest": "최신 순서로 보기", "hist_order_to_oldest": "오래된 순서로 보기",
     "hist_order_a11y_oldest": "발행 기록 순서. 지금은 오래된 순서예요. 누르면 최신 순서로 바뀌어요", "hist_order_a11y_newest": "발행 기록 순서. 지금은 최신 순서예요. 누르면 오래된 순서로 바뀌어요",

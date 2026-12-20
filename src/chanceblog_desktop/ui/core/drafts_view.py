@@ -1180,7 +1180,7 @@ class DraftsController:
                              "delete": {"text": T["drf_saved_delete"], "a11y": T["drf_saved_unreadable_a11y"].format(number=str(number)[:11]), "enabled": not self.store_busy}})
         count = len(listing.rows) if (state == "ok" and listing is not None) else 0
         unreadable = len(listing.unreadable) if (state == "ok" and listing is not None) else 0
-        return {"visible": True, "state": "loading" if state in ("idle", "loading") else state, "title": T["drf_saved_title"], "sub": T["drf_saved_sub"], "a11y": T["drf_saved_a11y"],
+        return {"visible": True, "state": "loading" if state in ("idle", "loading") else state, "title": T["drf_saved_title"], "sub": "", "a11y": T["drf_saved_a11y"],
                 "count": count, "count_text": T["drf_saved_count"].format(n=count) if state == "ok" else "", "rows": rows, "empty": T["drf_saved_empty"],
                 "unreadable_note": T["drf_saved_unreadable_note"].format(n=unreadable) if unreadable else "", "loading": T["drf_saved_loading"], "loading_a11y": T["drf_saved_loading_a11y"],
                 "error": {"text": T["drf_saved_error"], "button": T["drf_saved_retry"], "a11y": T["drf_saved_retry_a11y"]},

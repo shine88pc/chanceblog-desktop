@@ -123,7 +123,7 @@ class ReadOnlyTest(unittest.TestCase):
     def use(self, controller):
         """화면이 하는 읽기 일을 모두 해 본다 — 읽기·거르기·찾기·고르기·상세·창 방식 바꾸기·미리 보기."""
         load(controller)
-        for call in (lambda: controller.set_channel("naver_a"), lambda: controller.set_status("NEW"), lambda: controller.set_band("high"), lambda: controller.set_query("예시 낱말"), controller.reset_filters, controller.toggle_more_filters,
+        for call in (lambda: controller.set_channel("naver_a"), lambda: controller.set_status("NEW"), lambda: controller.set_band("high"), lambda: controller.set_query("예시 낱말"), controller.reset_filters,
                      controller.show_more, lambda: controller.set_layout("drawer"), lambda: controller.set_layout("fixed")):
             call()
             controller.view()

@@ -45,7 +45,7 @@ if HAVE:
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QInputMethodEvent
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QLineEdit, QWidget
+    from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QLabel, QLineEdit, QWidget
     from chanceblog_desktop.ui.qt import app as qapp
     from chanceblog_desktop.ui.qt import blog_parts, candidate_parts
     from chanceblog_desktop.ui.qt import components as UI
@@ -271,6 +271,17 @@ class Base(unittest.TestCase):
     def has_button(self, root, key):
         return any(button.property("focus_key") == key for button in root.findChildren(QAbstractButton))
 
+    def combo(self, root, key):
+        found = [box for box in root.findChildren(QComboBox) if box.property("focus_key") == key]
+        self.assertEqual(len(found), 1, f"{key}: {len(found)}개")
+        return found[0]
+
+    def pick(self, root, focus_key, item_key):
+        box = self.combo(root, focus_key)
+        index = box.findData(item_key)
+        self.assertGreaterEqual(index, 0, f"{focus_key}={item_key}")
+        box.setCurrentIndex(index)
+
     def texts(self, root):
         found = set()
         for label in root.findChildren(QLabel):
@@ -380,7 +391,7 @@ class ScreenTest(Base):
         self.assertEqual((refresh.accessibleName(), refresh.toolTip()), ("후보 다시 불러오기", "후보 다시 불러오기"))
         self.assertEqual(len([b for b in window.findChildren(QAbstractButton) if b.accessibleName() == "예시 데이터"]), 1)
         self.assertIn("주제 후보", self.texts(page))
-        self.assertIn(T["cand_sub"], self.texts(page))
+        self.assertEqual(window.state.candidates_view()["sub"], "", "제목 아래 부제 없음(Zero-Noise, D-1182)")
 
     def test_every_sample_card_follows_the_card_spec_and_is_one_reading_stop(self):
         window = self.make()
@@ -411,7 +422,7 @@ class ScreenTest(Base):
                 self.assertIsNone(card.score.ring, "점수가 없으면 링을 그리지 않는다")
                 self.assertEqual(card.score.missing_label.plain_text(), "점수 계산 전")
 
-    def test_the_card_uses_a_topic_icon_with_a_gradient_and_never_a_photo_or_a_favorite_star(self):
+    def test_the_card_uses_a_topic_icon_on_a_flat_surface_and_never_a_photo_or_a_favorite_star(self):
         window = self.make()
         for card in self.ui(window).grid.cards.values():
             self.assertIsInstance(card.image, candidate_parts.CardImage)
@@ -460,16 +471,13 @@ class FilterTest(Base):
     def test_the_chips_narrow_the_cards_the_result_line_follows_and_the_reset_brings_them_back(self):
         window = self.make()
         self.assertFalse(self.ui(window).reset.isVisibleTo(window), "거르지 않았으면 `거르기 풀기` 는 숨어 있다")
-        self.button(window.screen_widget, "cand:channel:naver_a").click()
+        self.pick(window.screen_widget, "cand:channel", "naver_a")
         self.settle(4)
         self.assertEqual(len(self.ui(window).grid.cards), 7)
         self.assertEqual(self.ui(window).result.plain_text(), "7장을 보여 줘요(조건에 맞는 후보 7개 · 전체 14개)")
         self.assertTrue(self.ui(window).reset.isVisibleTo(window))
-        self.assertTrue(self.button(window.screen_widget, "cand:channel:naver_a").isChecked())
-        self.assertFalse(self.has_button(window.screen_widget, "cand:band:high"), "점수 구간 칩은 `더 거르기` 뒤에 있다")
-        self.button(window.screen_widget, "cand-filter-more").click()
-        self.settle(4)
-        self.button(window.screen_widget, "cand:band:high").click()
+        self.assertEqual(self.combo(window.screen_widget, "cand:channel").currentData(), "naver_a")
+        self.pick(window.screen_widget, "cand:band", "high")  # 1줄 필터 바(D-1182): 점수 구간도 같은 줄 드롭다운
         self.settle(4)
         self.assertEqual(set(self.ui(window).grid.cards), set(self.ids(window)))
         self.assertTrue(0 < len(self.ui(window).grid.cards) < 7)
@@ -477,39 +485,28 @@ class FilterTest(Base):
         self.settle(4)
         self.assertEqual((len(self.ui(window).grid.cards), self.ui(window).reset.isVisibleTo(window)), (14, False))
 
-    def test_the_status_band_and_cluster_chips_each_narrow_by_their_own_rule_and_the_band_and_cluster_rows_hide_behind_more(self):
+    def test_the_status_band_and_cluster_dropdowns_each_narrow_by_their_own_rule(self):
         window = self.make()
-        for hidden in ("cand:cluster:pc-parts", "cand:band:none"):
-            self.assertFalse(self.has_button(window.screen_widget, hidden), f"{hidden}: 점수 구간·주제 묶음 칩은 `더 거르기` 뒤에 있다")
-        self.button(window.screen_widget, "cand:status:NEW").click()
+        self.pick(window.screen_widget, "cand:status", "NEW")
         self.settle(4)
         self.assertEqual(len(self.ui(window).grid.cards), 10)
-        self.button(window.screen_widget, "cand:status:all").click()
+        self.pick(window.screen_widget, "cand:status", "all")
         self.settle(4)
-        self.button(window.screen_widget, "cand-filter-more").click()
-        self.settle(4)
-        self.assertEqual(self.button(window.screen_widget, "cand-filter-more").text(), "더 거르기 닫기")
-        self.button(window.screen_widget, "cand:band:none").click()
+        self.pick(window.screen_widget, "cand:band", "none")
         self.settle(4)
         self.assertEqual(len(self.ui(window).grid.cards), 1)
         self.assertIsNone(next(iter(self.ui(window).grid.cards.values())).score.ring, "점수 계산 전 구간에는 링이 없다")
-        self.button(window.screen_widget, "cand:band:all").click()
+        self.pick(window.screen_widget, "cand:band", "all")
         self.settle(4)
-        self.button(window.screen_widget, "cand:cluster:pc-parts").click()
+        self.pick(window.screen_widget, "cand:cluster", "pc-parts")
         self.settle(4)
         self.assertEqual(len(self.ui(window).grid.cards), 2)
         self.button(window.screen_widget, "cand-filter-reset").click()
         self.settle(4)
-        self.assertTrue(self.has_button(window.screen_widget, "cand:band:high"), "`더 거르기` 를 열어 둔 채로 풀어도 열려 있다")
-        self.button(window.screen_widget, "cand-filter-more").click()
-        self.settle(4)
-        self.assertFalse(self.has_button(window.screen_widget, "cand:band:high"), "닫으면 다시 숨는다")
-        self.button(window.screen_widget, "cand-filter-more").click()
-        self.settle(4)
-        for chip in window.screen_widget.findChildren(QAbstractButton):
-            if chip.property("chip"):
-                self.assertTrue(chip.accessibleName().strip())
-                self.assertGreaterEqual(chip.height(), tokens.SIZE["hit"])
+        self.assertEqual(len(self.ui(window).grid.cards), 14)
+        for box in window.screen_widget.findChildren(QComboBox):
+            self.assertTrue(box.accessibleName().strip())
+            self.assertGreaterEqual(box.height(), tokens.SIZE["hit"])
 
     def test_searching_keeps_the_screen_and_the_typing_place_and_narrows_the_cards_by_title_or_keyword(self):
         window = self.make()
@@ -551,7 +548,7 @@ class FilterTest(Base):
             self.assertEqual([b.text() for b in self.primary_buttons(window.screen_widget)], ["후보 만들기"], scenario)
             self.assertEqual(len(self.ui(window).grid.cards), 0)
             self.assertFalse(window.detail_pane.isVisible(), f"{scenario}: 고를 후보가 하나도 없으면 상세 창을 두지 않는다")
-            self.assertFalse(self.has_button(window.screen_widget, "cand:channel:all") or self.button_edit_present(window), f"{scenario}: 거를 후보가 없으면 거르기 카드도 없다")
+            self.assertFalse(window.screen_widget.findChildren(QComboBox) or self.button_edit_present(window), f"{scenario}: 거를 후보가 없으면 거르기 바도 없다")
             seen.add(title)
             window.close()
         self.assertEqual(len(seen), 3, "서로 다른 안내")
@@ -603,7 +600,7 @@ class StateTest(Base):
         self.assertEqual(make.toolTip(), T["cand_make_why_error"])
         self.assertFalse(window.detail_pane.isVisible(), "읽지 못했으면 상세 창도 없다")
         self.assertIsNone(self.ui(window).grid, "읽지 못했으면 카드 격자도 거르기 카드도 없다")
-        self.assertFalse(self.has_button(page, "cand:channel:all"))
+        self.assertFalse(page.findChildren(QComboBox))
 
     def test_the_refresh_button_reads_again_without_writing_and_a_second_press_while_reading_is_refused(self):
         provider = Gated()
@@ -1020,7 +1017,7 @@ class MakeFlowTest(Base):
         page = window.screen_widget
         self.assertTrue(self.button(page, "cand-make").isEnabled() and self.button(page, "refresh-candidates").isEnabled(), "화면이 '만드는 중' 모양에 갇히지 않는다")
         self.assertFalse(window.dialog.is_open)
-        self.button(page, "cand:channel:naver_a").click()                                              # 같은 화면의 기존 기능 — 거르기·상세
+        self.pick(page, "cand:channel", "naver_a")                                              # 같은 화면의 기존 기능 — 거르기·상세
         self.settle(4)
         self.assertEqual(len(self.ui(window).grid.cards), 7)
         self.button(window.screen_widget, "cand-filter-reset").click()
@@ -1125,13 +1122,10 @@ class RealServiceTest(Base):
     def use_everything(self, window):
         """화면이 할 수 있는 읽기 동작을 모두 한다 — 거르기·찾기·고르기·창 크기 바꾸기·미리 보기."""
         page = window.screen_widget
-        for key in ("cand:channel:naver_a", "cand:status:NEW", "cand:band:all"):
-            if self.has_button(window.screen_widget, key):
-                self.button(window.screen_widget, key).click()
+        for focus_key, item_key in (("cand:channel", "naver_a"), ("cand:status", "NEW"), ("cand:band", "all")):
+            if window.screen_widget.findChildren(QComboBox):
+                self.pick(window.screen_widget, focus_key, item_key)
                 self.settle(3)
-        if self.has_button(window.screen_widget, "cand-filter-more"):
-            self.button(window.screen_widget, "cand-filter-more").click()
-            self.settle(3)
         if self.button_edit_present(window):                                                         # 후보가 하나도 없으면 거르기 카드(검색 칸)가 없다
             self.type_query(window, "예시")
             self.type_query(window, "")
@@ -1291,16 +1285,16 @@ class KeyboardTest(Base):
         seen = self.ring(window)
         self.assertTrue(all(widget.accessibleName().strip() for widget in seen), [type(w).__name__ for w in seen if not w.accessibleName().strip()])
         self.assertEqual(len(seen), len(set(map(id, seen))), "같은 곳을 두 번 지나지 않는다(갇히지 않는다)")
-        self.assertTrue(all(isinstance(widget, (QAbstractButton, QLineEdit, UI.Pressable)) for widget in seen), [type(w).__name__ for w in seen])
+        self.assertTrue(all(isinstance(widget, (QAbstractButton, QLineEdit, QComboBox, UI.Pressable)) for widget in seen), [type(w).__name__ for w in seen])
         keys = [widget.property("focus_key") for widget in seen if widget.property("focus_key")]
-        for key in ("cand-make", "refresh-candidates", "cand-query", "cand-filter-more", "cand:channel:all", "cand:status:all"):
+        for key in ("cand-make", "refresh-candidates", "cand-query", "cand:channel", "cand:status", "cand:band"):
             self.assertIn(key, keys)
         self.assertEqual([widget.candidate_id for widget in seen if isinstance(widget, candidate_parts.CandidateCard)], self.ids(window), "카드는 읽는 순서(위에서 아래로, 왼쪽에서 오른쪽)로 한 번씩")
         self.assertEqual(sum(1 for widget in seen if widget.property("nav")), 8)                  # 의도적 갱신(글 흐름 1a, D-620·D-638): 메뉴가 여섯에서 일곱(글 검토가 더해졌다) / 의도적 갱신(P4e, D-282): 메뉴가 다섯에서 여섯(초안 작성이 더해졌다) / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 실제 메뉴가 되어 메뉴가 일곱에서 여덟(옛 값 7)
         order = [widget.property("focus_key") for widget in seen]
         self.assertLess(order.index("cand-query"), order.index("cand:" + self.ids(window)[0]), "검색 칸은 카드보다 앞")
         self.assertLess(order.index("cand-make"), order.index("cand-query"), "머리의 단추가 거르기보다 앞")
-        self.assertFalse([widget for widget in seen if not isinstance(widget, (QAbstractButton, QLineEdit, UI.Pressable))], "안내만 있는 상세 창은 정거장이 아니다")
+        self.assertFalse([widget for widget in seen if not isinstance(widget, (QAbstractButton, QLineEdit, QComboBox, UI.Pressable))], "안내만 있는 상세 창은 정거장이 아니다")
 
     def test_the_tab_order_still_follows_the_screen_after_a_live_search_narrowed_and_widened_the_cards(self):
         window = self.make(size=(1600, 960))

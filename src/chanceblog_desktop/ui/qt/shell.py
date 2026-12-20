@@ -1403,10 +1403,6 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
             from .candidate_screen import refilter_candidates_live
             refilter_candidates_live(self.screen_widget, self.state.candidates_view())
 
-    def cand_toggle_filters(self):
-        self.state.candidates.toggle_more_filters()
-        self.render()
-
     def cand_reset_filters(self):
         self.state.candidates.reset_filters()
         self.render()

@@ -710,8 +710,9 @@ class ViewModelTest(unittest.TestCase):
 
     def test_the_channel_color_presets_are_exactly_the_operators_values(self):
         """L2(독립 검증) — 색 프리셋 값은 운영자 문서 그대로이고 임의 색 입력은 없다: 값이 슬며시 바뀌면 여기서 걸린다."""
-        self.assertEqual(tokens.CHANNEL_PRESETS, {"warm_lifestyle": {"primary": "#A85A44", "secondary": "#4F8B78", "accent": "#F2B38D", "surface": "#FFF7EE"},
-                                                  "cool_technology": {"primary": "#2F6FED", "secondary": "#19B8C9", "accent": "#55DDE0", "surface": "#EEF5FF"}})
+        # clean-editorial-ui(D-1182): 갈색/파랑 테두리를 포레스트 그린으로 통일
+        self.assertEqual(tokens.CHANNEL_PRESETS, {"warm_lifestyle": {"primary": "#1F4B3E", "secondary": "#2E5266", "accent": "#E8EFEA", "surface": "#F6F5F2"},
+                                                  "cool_technology": {"primary": "#1F4B3E", "secondary": "#2E5266", "accent": "#EBF0F3", "surface": "#FFFFFF"}})
         self.assertEqual(set(tokens.CHANNEL_PRESETS), set(ch.COLOR_PRESETS), "프리셋 이름은 서비스가 받는 값과 같다")
         for preset in ch.COLOR_PRESETS:
             self.assertEqual(tokens.preset_colors(preset), tokens.CHANNEL_PRESETS[preset])

@@ -25,7 +25,7 @@ if HAVE:
     from PySide6 import QtGui
     from PySide6.QtCore import QEvent, Qt
     from PySide6.QtGui import QTextDocument
-    from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QPushButton, QToolTip, QWidget
+    from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QLabel, QPushButton, QToolTip, QWidget
     from chanceblog_desktop.ui.core import tokens as K
     from chanceblog_desktop.ui.qt import candidate_parts, components as UI
 
@@ -200,21 +200,14 @@ class CandidateAndDraftTooltipsTest(CandidatesBase):
         cn.use(None)
         super().tearDown()
 
-    def test_the_candidate_channel_chip_tooltip_shows_the_alias_as_typed(self):
+    def test_the_candidate_channel_dropdown_item_tooltip_shows_the_alias_as_typed(self):
         window = self.make()
         cn.use(cn.labels(listed(RICH30, "예시 가게")))
         window.render()
         self.settle(8)
-        chips = chips_of(window.screen_widget, "cand:channel:")
-        self.assertEqual(rendered(chips["naver_a"].toolTip()), RICH30)
-        self.assertEqual(chips["naver_b"].toolTip(), "")
-        self.activate(window)
-        QToolTip.hideText()
-        chips["naver_a"].setFocus(Qt.TabFocusReason)
-        self.settle(6)
-        self.assertTrue(QToolTip.isVisible())
-        self.assertEqual(rendered(QToolTip.text()), RICH30)
-        QToolTip.hideText()
+        box = next(b for b in window.screen_widget.findChildren(QComboBox) if b.property("focus_key") == "cand:channel")
+        self.assertEqual(rendered(box.itemData(box.findData("naver_a"), Qt.ToolTipRole)), RICH30)
+        self.assertFalse(box.itemData(box.findData("naver_b"), Qt.ToolTipRole))
 
 
 @unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
@@ -357,17 +350,17 @@ class CountedChipCaptionTest(SeedsBase):
 
 @unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")
 class CandidateCountedChipCaptionTest(CandidatesBase):
-    def test_every_counted_chip_of_the_candidate_screen_uses_the_middle_dot_and_none_keeps_two_spaces(self):
+    def test_every_filter_dropdown_item_shows_its_count_in_parentheses(self):
+        # 1줄 필터 바(D-1182): 거르기 항목은 `이름 (개수)`
         window = self.make()
-        window.state.candidates.more_filters = True
         window.render()
         self.settle(8)
-        counted = [button for button in window.screen_widget.findChildren(QAbstractButton) if str(button.property("focus_key")).startswith(("cand:channel:", "cand:status:"))]
-        self.assertGreaterEqual(len(counted), 6)
-        for button in counted:
-            self.assertRegex(button.text(), r"^.+ · \d+$", button.text())
-            self.assertNotIn("  ", button.text())
-            self.assertRegex(button.accessibleName(), r"\d+(개)?$", "접근 이름은 개수로 끝난다(그대로)")
+        boxes = [box for box in window.screen_widget.findChildren(QComboBox) if str(box.property("focus_key")).startswith("cand:")]
+        self.assertGreaterEqual(len(boxes), 3)
+        for box in boxes:
+            self.assertTrue(box.accessibleName().strip())
+            for index in range(box.count()):
+                self.assertRegex(box.itemText(index), r"^.+ \(\d+\)$", box.itemText(index))
 
 
 if __name__ == "__main__":

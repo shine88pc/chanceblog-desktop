@@ -7,8 +7,8 @@ from __future__ import annotations
 
 DRAFT_T = {
     # 화면 머리·빈 화면·거절·오류
-    "drf_title": "초안 작성", "drf_sub": "후보 하나로 AI 없이 초안을 만들어요. 확인하고 고친 뒤 항목별로 복사해요. 저장은 하지 않아요.",
-    "drf_sub_save": "후보 하나로 AI 없이 초안을 만들어요. 확인하고 고친 뒤 항목별로 복사해요. ‘저장’ 을 누르면 이 PC 에 저장해 두고 나중에 이어서 고칠 수 있어요.",
+    "drf_title": "초안 작성", "drf_sub": "저장은 하지 않아요.",
+    "drf_sub_save": "‘저장’ 을 누르면 이 PC 에 저장해요.",
     "drf_back": "← 주제 후보", "drf_back_a11y": "주제 후보로 돌아가기", "drf_to_topics": "주제 후보로 가기",
     "drf_sample_tip": "화면에 보이는 후보·블로그 이름·글은 모두 예시예요. 실제 후보가 아니에요.",
     "drf_sample_dialog_body": "지금 보이는 후보·블로그 이름·초안은 모두 화면을 확인하려고 만든 예시예요. 실제 후보나 실제 블로그가 아니에요. 실제 후보로 초안을 만들면 이 표시가 사라져요.",
@@ -149,7 +149,7 @@ DRAFT_T = {
     "drf_savefail_secret_title": "저장하지 않았어요", "drf_savefail_secret_head": "키나 토큰처럼 보이는 글이 있어서 초안을 저장하지 않았어요. 찾은 글은 다시 보이지 않고 위치와 종류만 알려 드려요.", "drf_savefail_secret_ok": "확인",
     # 저장한 초안 목록·열기·지우기
     "drf_saved_list_btn": "저장한 초안", "drf_saved_list_btn_a11y": "저장한 초안 목록 보기",
-    "drf_saved_title": "저장한 초안", "drf_saved_count": "{n}편", "drf_saved_sub": "이 PC 에 저장한 초안이에요. 열어서 이어서 고칠 수 있어요.", "drf_saved_a11y": "저장한 초안 목록",
+    "drf_saved_title": "저장한 초안", "drf_saved_count": "{n}편", "drf_saved_a11y": "저장한 초안 목록",
     "drf_saved_loading": "저장한 초안을 읽는 중이에요…", "drf_saved_loading_a11y": "저장한 초안을 읽는 중", "drf_saved_empty": "저장한 초안이 아직 없어요. 초안을 만든 뒤 ‘저장’ 을 눌러 보세요.",
     "drf_saved_error": "저장한 초안을 읽지 못했어요. 파일은 고치거나 지우지 않았어요. 잠시 뒤에 다시 읽어 주세요.", "drf_saved_retry": "다시 읽기", "drf_saved_retry_a11y": "저장한 초안 다시 읽기",
     "drf_saved_open": "열기", "drf_saved_open_a11y": "‘{title}’ 초안 열기", "drf_saved_delete": "지우기", "drf_saved_delete_a11y": "‘{title}’ 저장한 초안 지우기",

@@ -472,15 +472,14 @@ class TextTest(unittest.TestCase):
             for brace in ("{limit}", "{count}", "{region}", "{n}", "{label}"):
                 self.assertNotIn(brace, line)
 
-    def test_the_subtitle_tells_where_to_go_when_there_is_no_proposal_file(self):
-        sub = new_controller().view()["sub"]
-        self.assertIn("제안 파일", sub)
-        self.assertIn("새 Seed 등록", sub)
+    def test_there_is_no_subtitle_and_the_buttons_name_the_two_ways_in(self):
+        # Zero-Noise(D-1182): 제목 아래 부제 없음 — 길은 단추 이름이 말한다
+        self.assertEqual(new_controller().view()["sub"], "")
         self.assertEqual(T["seeds_new"], "새 Seed 등록", "문장이 가리키는 단추의 이름이 맞다")
         self.assertEqual(T["seeds_import"], "제안 파일 불러오기")
 
     def test_the_new_texts_are_easy_words_and_none_of_them_promises_a_result(self):
-        for key in ("sf_custom_new", "sf_custom_new_a11y", "sf_fold_show", "sf_fold_hide", "sf_fold_a11y", "sf_fold_a11y_open", "sf_hint_major", "sf_hint_minor", "sf_hint_excluded_keywords", "sf_hint_priority_keywords", "sf_hint_reason", "sf_hint_keyword", "seeds_sub", "seeds_info_region"):
+        for key in ("sf_custom_new", "sf_custom_new_a11y", "sf_fold_show", "sf_fold_hide", "sf_fold_a11y", "sf_fold_a11y_open", "sf_hint_major", "sf_hint_minor", "sf_hint_excluded_keywords", "sf_hint_priority_keywords", "sf_hint_reason", "sf_hint_keyword", "seeds_info_region"):
             self.assertIn(key, seed_text.SEED_T, key)
             for word in text.FORBIDDEN:
                 self.assertNotIn(word, T[key], key)

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 BLOG_T = {
     # 화면 머리·슬롯 목록
-    "blogs_title": "블로그 관리", "blogs_sub": "블로그 정보를 등록하고 고칠 수 있어요. 저장하기 전에는 아무것도 바뀌지 않아요.", "blogs_refresh": "블로그 정보 다시 불러오기",
+    "blogs_title": "블로그 관리", "blogs_sub": "저장하기 전에는 바뀌지 않아요.", "blogs_refresh": "블로그 정보 다시 불러오기",
     "blogs_list_title": "내 블로그", "blogs_list_desc": "연결한 블로그가 여기에 모여요. 새 블로그는 맨 아래 ‘블로그 추가’ 로 연결해요.", "blogs_list_a11y": "연결한 블로그 목록",
     "blogs_slot_github_pages": "GitHub Pages", "blogs_slot_blogger_en": "Blogger 영문", "blogs_slot_blogger_ko": "Blogger 한글", "blogs_slot_naver_a": "네이버 A", "blogs_slot_naver_b": "네이버 B",
     "blogs_kind_naver": "네이버 블로그", "blogs_kind_blogger": "Blogger", "blogs_kind_github": "GitHub Pages",
