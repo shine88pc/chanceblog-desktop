@@ -475,7 +475,7 @@ class TextTest(unittest.TestCase):
     def test_there_is_no_subtitle_and_the_buttons_name_the_two_ways_in(self):
         # Zero-Noise(D-1182): 제목 아래 부제 없음 — 길은 단추 이름이 말한다
         self.assertEqual(new_controller().view()["sub"], "")
-        self.assertEqual(T["seeds_new"], "새 Seed 등록", "문장이 가리키는 단추의 이름이 맞다")
+        self.assertEqual(T["seeds_new"], "새 관심 주제 등록", "문장이 가리키는 단추의 이름이 맞다 · 의도적 갱신(P2-2, D-1187): Seed→관심 주제")
         self.assertEqual(T["seeds_import"], "제안 파일 불러오기")
 
     def test_the_new_texts_are_easy_words_and_none_of_them_promises_a_result(self):

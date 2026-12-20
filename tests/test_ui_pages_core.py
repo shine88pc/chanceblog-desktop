@@ -371,7 +371,7 @@ class PagesConnectionViewTest(unittest.TestCase):
         dialog = controller.disconnect_dialog()
         self.assertEqual((dialog["title"], dialog["ok"], dialog["cancel"]), ("연결을 끊을까요?", "끊기", "취소"))
         self.assertIn("폴더 위치만 지워요", dialog["body"])
-        self.assertIn("Git 로그인은 앱이 지우지 못해요", dialog["body"])
+        self.assertIn("GitHub 로그인은 앱이 지우지 못해요", dialog["body"])
         results = run(controller.start_disconnect)
         controller.apply_write_ok(results["ok"])
         self.assertEqual(controller.conn_notice, ("ok", T["pg_done_disconnected"]))

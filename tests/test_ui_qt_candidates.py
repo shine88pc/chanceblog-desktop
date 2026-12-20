@@ -620,7 +620,7 @@ class StateTest(Base):
 
 # ---- 5) 상세(고정 창·서랍) --------------------------------------------------------------------------------------------------------------
 class DetailTest(Base):
-    SECTIONS = ("점수 구성", "추천 이유", "최근 관심도(상대값)", "Seed 출처", "안전 표시", "기본 정보")
+    SECTIONS = ("점수 구성", "추천 이유", "최근 관심도(상대값)", "관심 주제 출처", "안전 표시", "기본 정보")
 
     def test_choosing_a_card_shows_the_fixed_pane_at_1600_and_1366_with_every_section_and_no_action_but_copy(self):
         for size, width in (((1600, 960), 420), ((1366, 768), 400)):
@@ -895,7 +895,7 @@ class MakeFlowTest(Base):
         labels = self.texts(window.dialog)
         self.assertIn("후보를 최대 4개 만들까요?", labels)                                                # 의도적 갱신(P4d, D-277): 미리 본 개수라 `최대`
         body = next(label for label in labels if "새 후보를 최대 4개 만들어요" in label)
-        for part in ("예시 블로그 가: 2개", "예시 블로그 나: 2개", "승인한 Seed 3개에서 만들어요. 승인 전 Seed 1개는 쓰이지 않아요.", "지워지거나 바뀌지 않아요", "키나 네트워크는 쓰지 않아요", "아직 연결 전"):
+        for part in ("예시 블로그 가: 2개", "예시 블로그 나: 2개", "승인한 관심 주제 3개에서 만들어요. 승인 전 관심 주제 1개는 쓰이지 않아요.", "지워지거나 바뀌지 않아요", "키나 네트워크는 쓰지 않아요", "아직 연결 전"):
             self.assertIn(part, body)
         buttons = self.dialog_buttons(window)
         self.assertEqual(sorted(buttons), ["만들기", "취소"])
@@ -973,7 +973,7 @@ class MakeFlowTest(Base):
         labels = self.texts(card)
         for part in (T["cand_prep_title"], T["cand_prep_lead"], "· " + T["cand_prep_no_seed"], "· " + T["cand_prep_proposed"].format(n=2)):
             self.assertIn(part, labels)
-        self.assertEqual([button.text() for button in card.buttons], ["Seed 관리 열기", "블로그 관리 열기", "닫기"])
+        self.assertEqual([button.text() for button in card.buttons], ["관심 주제 관리 열기", "블로그 관리 열기", "닫기"])
         self.assertEqual(self.primary_buttons(card), [], "준비 안내에는 쓰기·주요 단추가 없다")
         self.assertEqual(provider.calls, ["load", "preview"])
         card.buttons[2].click()

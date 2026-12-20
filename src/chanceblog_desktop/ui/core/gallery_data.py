@@ -19,7 +19,7 @@ USAGE_SAMPLES = ((12400, 27000, "회", "이번 달"), (21600, 27000, "회", "이
 TAB_SAMPLE = (("overview", "개요"), ("basis", "근거"), ("compare", "비교"), ("memo", "메모"))
 
 # 행동 줄(열쇠, 글자, 종류) — 주요 1·보조 2·3차 1·위험 3차 1, 처음부터 더보기에 들어갈 항목 하나
-ACTION_SAMPLE = (("make", "이 주제로 만들기", "primary"), ("seed", "Seed로 등록", "secondary"), ("later", "나중에 보기", "secondary"), ("hold", "보류하기", "tertiary"), ("drop", "제외하기", "danger"))
+ACTION_SAMPLE = (("make", "이 주제로 만들기", "primary"), ("seed", "관심 주제로 등록", "secondary"), ("later", "나중에 보기", "secondary"), ("hold", "보류하기", "tertiary"), ("drop", "제외하기", "danger"))
 ACTION_MORE_SAMPLE = (("note", "메모 남기기"),)
 
 # 긴 글 배지(글자 수 상한을 넘으면 …로 줄고 전체는 툴팁)

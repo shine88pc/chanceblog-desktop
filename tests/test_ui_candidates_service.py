@@ -234,7 +234,7 @@ class ReadOnlyTest(unittest.TestCase):
         controller = world.controller()
         controller.apply_loaded(data)
         controller.select(controller.rows()[0].candidate.candidate_id)
-        self.assertEqual(controller.detail_view()["seed"]["rows"][1]["value"], "Seed 정보를 찾지 못했어요")
+        self.assertEqual(controller.detail_view()["seed"]["rows"][1]["value"], "관심 주제 정보를 찾지 못했어요")
         self.assertEqual(world.tree(), before)
 
 
@@ -354,8 +354,8 @@ class PreviewTest(unittest.TestCase):
         drive(controller, controller.start_preview)
         self.assertIsNone(controller.make_dialog())
         prep = controller.view()["prep"]
-        self.assertIn("승인한 Seed 가 없어요. Seed 관리에서 Seed 를 승인해 주세요.", prep["lines"])
-        self.assertIn("승인 전 Seed 2개는 승인하기 전에는 쓰이지 않아요.", prep["lines"])
+        self.assertIn("승인한 관심 주제가 없어요. 관심 주제 관리에서 관심 주제를 승인해 주세요.", prep["lines"])
+        self.assertIn("승인 전 관심 주제 2개는 승인하기 전에는 쓰이지 않아요.", prep["lines"])
         self.assertFalse(world.paths.database.exists(), "승인 전 Seed 만 있으면 보관함도 안 만든다")
 
     def test_no_seed_file_at_all_is_the_lacking_case_and_creates_nothing(self):

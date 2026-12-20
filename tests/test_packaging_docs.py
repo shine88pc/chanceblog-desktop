@@ -48,7 +48,7 @@ class PersonalPcTestDocTest(unittest.TestCase):
             self.assertGreaterEqual(len(title.strip()), 4)
 
     def test_the_things_the_operator_asked_to_check_are_each_named(self):
-        for needle in ("표준 사용자", "관리자 권한", "UAC", "SmartScreen", "추가 정보", "압축 풀기", "블로그", "Seed", "후보", "초안", "저장", "다시 열", "백업", "복원", "Credential 제외됨",
+        for needle in ("표준 사용자", "관리자 권한", "UAC", "SmartScreen", "추가 정보", "압축 풀기", "블로그", "관심 주제", "후보", "초안", "저장", "다시 열", "백업", "복원", "Credential 제외됨",
                        "키 등록", "삭제", "미등록", "TEST-KEY-NOT-REAL", "다른 일반 Windows 계정", "액세스 거부", "cmdkey /list", "ChanceBlogDesktop:", "AppData", "ChanceblogDesktop",
                        "자격 증명 관리자", "설치 폴더 위치", "데이터 폴더 위치", "Get-FileHash", "SHA256SUMS", "PACKAGE_INFO.md", "해당 없음", "스마트 앱 컨트롤", "Microsoft Defender"):
             self.assertIn(needle, self.text, needle)
@@ -110,8 +110,8 @@ class PersonalPcTestDocTest(unittest.TestCase):
 
     def test_the_screen_words_the_paper_tells_the_operator_to_press_are_the_real_app_words(self):
         # 의도적 갱신(INPUTS-1, D-1090·D-1093): 블로그 관리의 칸 이름표가 바뀌었다 — '표시 이름' 은 '블로그 이름' 한 칸에 합쳐졌고 '블로그 ID 또는 주소' 는 종류마다(네이버 '블로그 아이디') 다르다. 시험지도 같은 이름으로 고쳤다.
-        labels = ("홈", "주제 후보", "초안 작성", "Seed 관리", "블로그 관리", "설정", "새 Seed 등록", "승인하기", "후보 만들기", "만들기", "이 주제로 만들기", "키 등록", "삭제", "제목 복사",
-                  "네이버 글쓰기 열기", "저장", "정보", "다음", "블로그 이름", "블로그 아이디", "Seed 낱말", "대분류", "중분류", "중요도", "대상 유형", "소속", "승인 전으로 등록", "AI 보조",
+        labels = ("홈", "주제 후보", "초안 작성", "관심 주제 관리", "블로그 관리", "설정", "새 관심 주제 등록", "승인하기", "후보 만들기", "만들기", "이 주제로 만들기", "키 등록", "삭제", "제목 복사",
+                  "네이버 글쓰기 열기", "저장", "정보", "다음", "블로그 이름", "블로그 아이디", "관심 주제 낱말", "대분류", "중분류", "중요도", "대상 유형", "소속", "승인 전으로 등록", "AI 보조",
                   "별칭", "저장된 키")
         real = set(T.values())
         for label in labels:

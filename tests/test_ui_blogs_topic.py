@@ -94,7 +94,7 @@ class SpecTest(unittest.TestCase):
     def test_the_section_text_says_only_what_is_true_the_engine_does_not_use_these_three_fields_yet(self):
         desc = T["blogs_sec_topic_desc"]
         self.assertEqual(T["blogs_sec_topic"], "고급(선택)", "의도적 갱신(INPUTS-1, D-1091): 구역 이름이 '고급' 이 되었고 설명은 '아직 앱이 쓰지 않아요' 로 시작한다")
-        self.assertIn("지역은 기준 지역 Seed", desc, "의도적 갱신(D1-7): 지역 칸은 엔진이 실제로 쓴다")
+        self.assertIn("지역은 ‘기준 지역’ 관심 주제", desc, "의도적 갱신(D1-7): 지역 칸은 엔진이 실제로 쓴다 · 의도적 갱신(P2-2, D-1187): Seed→관심 주제")
         for part in ("저장만",):
             self.assertIn(part, desc)
         for claim in ("점수", "가산", "거르", "걸러", "제외돼", "반영돼요", "추천해"):

@@ -294,14 +294,14 @@ class CardTest(Base):
         lines = [line.plain_text() for line in first.lines]
         self.assertTrue(any(line.startswith("크기 ") and "MB" in line for line in lines), lines)
         contents = next(line for line in lines if line.startswith("담긴 것: "))
-        for part in ("글 12개", "저장한 초안 3개", "주제 후보 5개", "추천 후보 40개", "채널 프로필 5개", "Seed 130개", "캘린더 항목 6개", "설정"):
+        for part in ("글 12개", "저장한 초안 3개", "주제 후보 5개", "추천 후보 40개", "채널 프로필 5개", "관심 주제 130개", "캘린더 항목 6개", "설정"):
             self.assertIn(part, contents)
         safety = card.row(SAFETY)
         self.assertEqual(self.badges(safety)[0], T["backup_kind_safety"])
         self.assertEqual(safety.title._full, "2026-11-10 10:03 복원 직전 사본")
         partial = card.row(PARTIAL)
         self.assertEqual(self.badges(partial)[1], T["backup_status_partial"])
-        self.assertTrue(any(line.plain_text().startswith("담지 못한 것: Seed(") for line in partial.lines), "담지 못한 것이 이유와 함께 쓰여 있다")
+        self.assertTrue(any(line.plain_text().startswith("담지 못한 것: 관심 주제(") for line in partial.lines), "담지 못한 것이 이유와 함께 쓰여 있다")
         for row in card.rows:
             self.assertIn(SHORT_NOTE, self.badges(row), "모든 줄에 Credential 제외됨 글자 배지가 있다")
             self.assertTrue(row.accessibleName().endswith(T["backup_credential_a11y"]), row.accessibleName())
@@ -468,7 +468,7 @@ class WriteTest(Base):
         texts = self.dialog_texts(window)
         self.assertEqual(texts[0], T["backup_restore_title"])
         body = texts[1]
-        for needle in ("2026-11-10 21:05", "글 보관함·주제 보관함·채널 프로필·Seed·캘린더·설정", "복원 직전 사본", backups.SAMPLE_LOCATION, "다시 복원", "키는 백업에 없어서"):
+        for needle in ("2026-11-10 21:05", "글 보관함·주제 보관함·채널 프로필·관심 주제·캘린더·설정", "복원 직전 사본", backups.SAMPLE_LOCATION, "다시 복원", "키는 백업에 없어서"):
             self.assertIn(needle, body)
         self.assertEqual([button.text() for button in self.dialog_buttons(window)], [T["backup_restore_cancel"], T["backup_restore_ok"]])
         self.assertEqual(self.focus_key(), "dialog-cancel", "처음 포커스는 취소다 — Enter 를 잘못 눌러도 복원하지 않는다")
@@ -508,7 +508,7 @@ class WriteTest(Base):
         self.wait_write(window)
         card = self.card(window)
         self.assertEqual(self.notice_level(card), "warning")
-        self.assertTrue(self.notice_text(card).startswith("일부만 백업했어요. 담지 못한 것: Seed("), self.notice_text(card))
+        self.assertTrue(self.notice_text(card).startswith("일부만 백업했어요. 담지 못한 것: 관심 주제("), self.notice_text(card))
         self.restore_through_dialog(window, PARTIAL)
         self.wait_write(window)
         card = self.card(window)
@@ -753,7 +753,7 @@ class FitTest(Base):
                 self.assertEqual(ui_offscreen.find_squeezed(window.screen_widget), [])
                 provider.release.put(1)
                 self.wait_write(window)
-                for notice in (("ok", T["backup_ok_restored"], ("키는 백업에 없어요",)), ("warning", T["backup_ok_partial"].format(text="Seed(읽을 수 없어요)"), ()),
+                for notice in (("ok", T["backup_ok_restored"], ("키는 백업에 없어요",)), ("warning", T["backup_ok_partial"].format(text="관심 주제(읽을 수 없어요)"), ()),
                                ("error", T["backup_fail_blocked"], ("저장한 초안 — 예시 글 1 — 3번째 줄 — 키 모양(Google API 키)",) * 3), ("error", T["backup_fail_restore_left"], ("글 보관함", "설정"))):
                     window.state.backups.notice = notice
                     window.render()

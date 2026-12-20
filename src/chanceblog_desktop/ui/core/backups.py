@@ -18,7 +18,7 @@ ROW_STATUSES = ("complete", "partial", "broken")                  # 완료 · �
 FILE_STATES = ("saved", "missing", "skipped", "restored", "kept", "failed")
 SAMPLE_LOCATION = "예시 폴더(이 PC 에는 만들어지지 않아요)"
 FILE_ORDER = ("chanceblog.db", "topic_engine.db", "channel_profiles.json", "seeds.json", "calendar.json", "settings.json")
-FILE_LABELS = {"chanceblog.db": "글 보관함", "topic_engine.db": "주제 보관함", "channel_profiles.json": "채널 프로필", "seeds.json": "Seed", "calendar.json": "캘린더", "settings.json": "설정"}      # 예시 공급자가 쓰는 이름 — 실제 이름은 서비스가 준다
+FILE_LABELS = {"chanceblog.db": "글 보관함", "topic_engine.db": "주제 보관함", "channel_profiles.json": "채널 프로필", "seeds.json": "관심 주제", "calendar.json": "캘린더", "settings.json": "설정"}      # 예시 공급자가 쓰는 이름 — 실제 이름은 서비스가 준다
 
 
 class BackupFailure(JobFailure):
