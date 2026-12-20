@@ -391,6 +391,12 @@ class CiTest(unittest.TestCase):
         self.assertEqual((code, failed_numbers(out)), (0, []))
         self.assertIn("2건 성공", out)
 
+    def test_success_plus_cancelled_duplicate_passes_but_cancelled_alone_fails(self):
+        reply = ci_row() + ci_row(conclusion="cancelled")
+        code, out, _err = World(self).run(gh=good_gh(**{"actions/workflows/ci.yml/runs": (0, reply, "")}))
+        self.assertEqual((code, failed_numbers(out)), (0, []))
+        self.assertIn("1건 성공", out)
+
     def test_a_failed_call_or_an_unreadable_answer_is_a_failure(self):
         for label, reply in {"error": (1, "", "x"), "short row": (0, "push\tcompleted\n", ""), "five columns": (0, "push\tcompleted\tsuccess\t" + SHA + "\textra\n", ""), "html": (0, "<html>", "")}.items():
             with self.subTest(label=label):
