@@ -365,12 +365,40 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         getter = getters.get(page)
         return getter() if getter is not None else None
 
+    def _page_extra_state(self, page):
+        """그 화면을 그릴 때 뷰모델 사전 밖에서 직접 읽는 가벼운 상태 — 화면 캐시 지문에 함께 넣는다(Track D 후속, M2).
+        blogs 는 `blog_wizard_open` 과 단계 판 뷰모델, settings 는 `pages.connection_view()`(GitHub 저장소 연결 카드), posts 는 `resume_view()`(이어서 보기 줄)와
+        `pages.band_view()`(병합 기다리는 글 띠)다. 모두 순수 계산이라 직렬화 예외나 무거운 호출이 없다. 그 밖의 화면은 None."""
+        state = self.state
+        if page == "blogs":
+            wizard = getattr(self, "blog_wizard", None)
+            opened = bool(getattr(self, "blog_wizard_open", False))
+            return (opened, wizard.view() if opened and wizard is not None else None)
+        if page == "settings":
+            pages = getattr(state, "pages", None)
+            return pages.connection_view() if pages is not None else None
+        if page == "posts":
+            pages = getattr(state, "pages", None)
+            posts = getattr(state, "posts", None)
+            rows = posts.data.rows if posts is not None and posts.data is not None else ()
+            return (state.resume_view(), pages.band_view(rows) if pages is not None else None)
+        return None
+
     def _view_fingerprint(self, page):
-        """뷰모델 지문 — 값이 그대로면(낡음·바뀜 없음) 화면 캐시를 그대로 쓴다. 못 내면 None(다시 그린다)."""
+        """뷰모델 지문 — 값이 그대로면(낡음·바뀜 없음) 화면 캐시를 그대로 쓴다. 못 내면 None(다시 그린다).
+        뷰모델 밖의 상태(`_page_extra_state`)도 함께 넣어, 그 값만 바뀐 뒤 돌아왔을 때 옛 캐시 위젯을 쓰지 않게 한다(Track D 후속, M2)."""
         vm = self._page_view_model(page)
         if vm is None:
             return None
-        return hashlib.blake2b(repr(vm).encode("utf-8", "replace"), digest_size=16).digest()
+        extra = self._page_extra_state(page)
+        text = repr(vm) if extra is None else repr((vm, extra))
+        return hashlib.blake2b(text.encode("utf-8", "replace"), digest_size=16).digest()
+
+    def _forget_cached_fingerprint(self, page):
+        """지금 화면 위젯을 다시 만들지 않고 제자리에서 바꿨을 때 — 캐시 지문을 지워 다음에 돌아올 때 새로 그리게 한다(옛 모습이 남지 않게, M2)."""
+        cached = self._screen_cache.get(page)
+        if cached is not None and cached["screen"] is self.screen_widget:
+            cached["fingerprint"] = None
 
     def _finish_render(self, key):
         """화면을 바꾼 뒤 공통 마무리 — 사이드바 선택 표시·상세 창·서랍/대화상자·포커스 복원·다음 차례 배치."""
@@ -382,8 +410,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         if key and self._modal() is None:
             self._restore_focus(key)
 
-    def _show_cached_page(self, cached, key, previous):
-        """다시 만들지 않고 캐시한 화면 쪽을 보인다(P3 — 화면 캐시). 화면 위젯·단추 참조만 캐시에서 되살린다."""
+    def _show_cached_page(self, cached, key):
+        """다시 만들지 않고 캐시한 화면 쪽을 보인다(P3 — 화면 캐시). 화면 위젯·단추 참조만 캐시에서 되살린다. 돌아온 화면은 맨 위에서 시작한다(Track D 후속, L1 — 새로 그리는 경로와 같다)."""
         updates_were_enabled = self.scroll.updatesEnabled()
         if updates_were_enabled:
             self.scroll.setUpdatesEnabled(False)                                   # 화면을 바꾸는 동안 중간 그리기를 막고, 마지막 한 번만 다시 그린다
@@ -392,7 +420,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
             self.refresh_button, self.cancel_button = cached["refresh_button"], cached["cancel_button"]
             self.screen_pages.setCurrentWidget(cached["row"])
             self.screen_pages.updateGeometry()
-            self.scroll.verticalScrollBar().setValue(previous)
+            self.scroll.verticalScrollBar().setValue(0)
             self._rendered_page = self.state.page
             self._finish_render(key)
         finally:
@@ -420,7 +448,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         if cached is not None and previous_page is not None and not same_page and cached["layout"] == layout_key:
             fingerprint = self._view_fingerprint(page)
             if fingerprint is not None and fingerprint == cached["fingerprint"]:         # 바뀐 것 없음(dirty 아님) → 지난 화면을 그대로 쓴다
-                self._show_cached_page(cached, key, previous)
+                self._show_cached_page(cached, key)
                 return
         self.refresh_button = self.cancel_button = None
         widget = S.SCREEN_BUILDERS[state.page](self)                          # 화면 → 화면 만드는 함수 표(`screens.SCREEN_BUILDERS`)
