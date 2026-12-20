@@ -293,10 +293,10 @@ class AccessibilityTest(QtBase):
         names = [w.accessibleName() for w in seen]
         self.assertTrue(all(name.strip() for name in names), names)
         self.assertTrue(all(isinstance(w, (QAbstractButton, QLineEdit, UI.Pressable)) for w in seen), [type(w).__name__ for w in seen])      # 눌리거나 쓰는 곳만 정거장(스크롤 영역 같은 틀은 아니다)
-        self.assertEqual(len(seen), 19)  # 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올라 메뉴 일곱(옛 값 17) / 메뉴 여섯(홈·주제 후보·초안 작성·Seed 관리·블로그 관리·설정 — 의도적 갱신(P4d, D-270): 주제 후보가 하나 더했고 의도적 갱신(P4e, D-282): 초안 작성이 하나 더했다)·예시 데이터·다시 불러오기·추천 줄 아홉 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록 메뉴가 더해져 Tab 한 바퀴가 18 에서 19(옛 값 18)
+        self.assertEqual(len(seen), 17)  # 의도적 갱신(Track A P2, D-1185): 메뉴가 여덟에서 넷으로, 오늘 할 일의 단계 탭 하나(홈 — Tab 정거장은 고른 탭 하나뿐)가 더해져 17 — 메뉴 넷·탭 하나·예시 데이터·다시 불러오기·추천 줄 아홉·연결 상태 '설정으로 가기' 하나
         self.assertEqual(len(seen), len(set(map(id, seen))))                              # 같은 곳을 두 번 지나지 않는다(갇히지 않는다)
-        kinds = ["nav" if w.property("nav") else "row" if isinstance(w, board_module.BoardRow) else "button" for w in seen]
-        self.assertEqual(kinds, ["nav"] * 8 + ["button", "button"] + ["row"] * 9)  # 의도적 갱신(글 흐름 1a, D-633): 메뉴가 여섯에서 일곱(글 검토) / 의도적 갱신(P4d, D-270): 메뉴가 넷에서 다섯 / 의도적 갱신(P4e, D-282): 다섯에서 여섯 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 실제 메뉴가 되어 메뉴가 일곱에서 여덟(옛 값 7)
+        kinds = ["nav" if w.property("nav") else "tab" if w.property("tab") else "row" if isinstance(w, board_module.BoardRow) else "button" for w in seen]
+        self.assertEqual(kinds, ["nav"] * 4 + ["tab"] + ["button", "button"] + ["row"] * 9 + ["button"])  # 의도적 갱신(Track A P2, D-1185): 일상 메뉴 넷 + 오늘 할 일 단계 탭 하나(고른 탭) + 예시 데이터·다시 불러오기 + 추천 줄 아홉 + 연결 상태 확인 단추
         self.assertEqual([w.row["channel"] for w in seen if isinstance(w, board_module.BoardRow)], ["A"] * 5 + ["B"] * 4)                    # 옆 칸을 건너뛰지 않고 Naver A 추천 → Naver B 추천
 
     def test_enter_and_space_press_buttons_rows_and_cards(self):
