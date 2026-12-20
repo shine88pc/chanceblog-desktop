@@ -50,7 +50,7 @@ def relayout_screen(root):
 class FlowGrid(QWidget):
     """폭에 따라 열 수가 바뀌는 격자 — `options` 는 큰 열 수부터(예: 4, 2, 1), 한 칸의 최소 폭 `min_col` 이 들어가는 가장 큰 열 수를 고른다."""
 
-    def __init__(self, widgets, options=(4, 2, 1), min_col=190, gap=16):
+    def __init__(self, widgets, options=(4, 2, 1), min_col=190, gap=K.SPACE["4"]):
         super().__init__()
         self._widgets, self._options, self._min, self._gap, self._cols = widgets, options, min_col, gap, 0
         self._grid = QGridLayout(self)
@@ -85,7 +85,7 @@ def page_head(title, sub, rights=(), role="display", note=""):
     """화면 머리 — 제목(역할 `role`)·(있으면) 짧은 안전 안내·(있으면) 작은 글 한 줄(`note` — 마지막 조회) + 오른쪽 위젯들."""
     row = QHBoxLayout()
     left = QVBoxLayout()
-    left.setSpacing(2)
+    left.setSpacing(2)                                                       # 제목과 부제는 붙여 쓴다 — 4px 격자 밖의 의도적 값
     left.addWidget(UI.label(title, role, wrap=True))
     if sub:                                                                 # Zero-Noise(D-1182): 제목 아래 부제 문장은 두지 않는다(안전 안내만 짧게 남긴다)
         left.addWidget(UI.label(sub, "sub", wrap=True))
@@ -93,7 +93,7 @@ def page_head(title, sub, rights=(), role="display", note=""):
         left.addWidget(UI.label(note, "caption"))
     row.addLayout(left, 1)
     right = QHBoxLayout()
-    right.setSpacing(12)
+    right.setSpacing(K.SPACE["3"])
     for widget in rights:
         right.addWidget(widget, 0, Qt.AlignVCenter)
     row.addLayout(right)
@@ -151,7 +151,7 @@ def home_screen(shell, vm):
 
 
 def _loading(shell, vm):
-    section, inner = UI.Card((24, 20, 24, 20))
+    section, inner = UI.Card((K.SPACE["6"], K.SPACE["5"], K.SPACE["6"], K.SPACE["5"]))
     inner.addWidget(UI.Skeleton(HOME_SKELETON_ROWS))
     note = UI.label(vm["loading"]["text"], "sub")
     note.setAlignment(Qt.AlignCenter)
@@ -231,7 +231,7 @@ def _posts(section, build_row, shell=None):
 def badge_line(caption, badge):
     """'준비' · '연결' 배지 한 줄 — 둘은 따로 보인다(준비 중이라는 것과 연결 상태는 다른 말이다)."""
     row = QHBoxLayout()
-    row.setSpacing(8)
+    row.setSpacing(K.SPACE["2"])
     row.addWidget(UI.label(caption, "caption"))
     row.addWidget(UI.Badge(badge["tone"], badge["text"]))
     row.addStretch(1)
@@ -242,8 +242,8 @@ def purpose_card(card, shell=None, blogger=None, keys_apart=False):
     """용도 카드 — 이름·한 줄 설명·배지 두 줄·안내·한도에 닿았을 때 계속하는 방법·키 항목·사용량(기간마다 막대 한 줄 + 작은 글). 준비 중인 용도는 회색 톤이다.
     **쓰는 공급자일 때만**(`card["keys"]` 가 있을 때 — P4f) 키 구역이 단추(등록·삭제·시험·사용/예비·별칭·우선순위)를 가진다. 읽기만 하는 공급자에서는 누르는 것이 하나도 없다(이전과 같다).
     `keys_apart` 가 참이면(아직 앱이 쓰지 않는 용도 — INPUTS-1) 키 구역은 이 카드에 없고 '아직 앱이 쓰지 않는 연결(준비 중)' 구역에 있다. 이미 등록한 항목이 있으면 이 카드에는 이름·상태 줄만 읽기 전용으로 남는다."""
-    frame, inner = UI.Card((18, 16, 18, 16), kind="quiet" if card["gray"] else "true")
-    inner.setSpacing(6)
+    frame, inner = UI.Card((K.SPACE["4"], K.SPACE["4"], K.SPACE["4"], K.SPACE["4"]), kind="quiet" if card["gray"] else "true")
+    inner.setSpacing(K.SPACE["2"])
     inner.addWidget(UI.label(card["name"], "h3", wrap=True))                 # 용도 카드 이름 = 카드 제목 역할(h3)
     if card["desc"]:
         inner.addWidget(UI.label(card["desc"], "small", wrap=True))
@@ -262,10 +262,10 @@ def purpose_card(card, shell=None, blogger=None, keys_apart=False):
     if card["key"] == "github_repo" and shell is not None:                                   # 'GitHub 저장소' 카드의 연결 구역(UI1C-PAGES B1) — 올리기 스위치가 닫힌 판은 아무것도 더하지 않는다
         add_pages_connection(inner, shell)
     if card.get("keys") is not None and shell is not None and not keys_apart:
-        inner.addSpacing(4)
+        inner.addSpacing(K.SPACE["1"])
         inner.addWidget(key_section(card["keys"], shell, card["key"]))
     elif card["entries"]:
-        inner.addSpacing(4)
+        inner.addSpacing(K.SPACE["1"])
         inner.addWidget(UI.label(card["entries_title"], "small"))
         for entry in card["entries"]:
             inner.addWidget(UI.ElidedLabel(entry["name"], "body"))
@@ -273,10 +273,10 @@ def purpose_card(card, shell=None, blogger=None, keys_apart=False):
             if entry["missing"]:
                 inner.addWidget(UI.label(entry["missing"], "caption", wrap=True))
     if blogger is not None and blogger["visible"] and shell is not None:                       # Blogger 연결 구역(UI1C-BLOGGER) — 설정 뷰모델의 `blogger` 칸을 Blogger 카드에 붙인다. 로그인 스위치가 열려 있을 때만 단추가 있고, 입력만 열린 판은 꺼짐 한 줄뿐이다
-        inner.addSpacing(4)
+        inner.addSpacing(K.SPACE["1"])
         inner.addWidget(blogger_section(blogger, shell))
     if card["usage"]:
-        inner.addSpacing(4)
+        inner.addSpacing(K.SPACE["1"])
         inner.addWidget(UI.label(card["usage"]["title"], "small"))
         for row_vm in card["usage"]["rows"]:
             bar = row_vm["bar"]
@@ -284,7 +284,7 @@ def purpose_card(card, shell=None, blogger=None, keys_apart=False):
                 inner.addWidget(UsageBar(bar["used"], bar["limit"], bar["unit"], bar["title"], row_vm["tag"]))
                 continue
             row = QHBoxLayout()
-            row.setSpacing(8)
+            row.setSpacing(K.SPACE["2"])
             row.addWidget(UI.label(row_vm["text"], "caption" if row_vm["note"] else "body", wrap=True), 1)
             if row_vm["tag"]:
                 row.addWidget(UI.Badge("muted", row_vm["tag"]), 0, Qt.AlignTop)             # 예시 데이터의 글 줄(콘솔 한도·단계 안내 …) 옆 꼬리표
@@ -296,8 +296,8 @@ def purpose_card(card, shell=None, blogger=None, keys_apart=False):
 
 def prep_body(prep, shell):
     """'아직 앱이 쓰지 않는 연결(준비 중)' 구역의 몸 — 설명 한 줄과, 용도마다 이름 한 줄 + 그 용도의 키 구역(카드에 있던 것과 같은 부품·같은 단추 길이다)."""
-    frame, inner = UI.Card((18, 16, 18, 16), kind="quiet")
-    inner.setSpacing(10)
+    frame, inner = UI.Card((K.SPACE["4"], K.SPACE["4"], K.SPACE["4"], K.SPACE["4"]), kind="quiet")
+    inner.setSpacing(K.SPACE["2"])
     inner.addWidget(UI.label(prep["desc"], "small", wrap=True))
     frame.sections = []
     for item in prep["items"]:
@@ -314,10 +314,10 @@ def info_card(info, shell=None, with_diag=True):
     """'정보' 묶음의 몸 — 버전 한 줄 + 접어 둔 진단 정보(+ '키와 입력한 글은 담기지 않아요' 안내) + `진단 정보 복사` 단추와 담기는 것 안내 한 줄. 누르는 것은 진단 정보 단추와 복사 단추 둘뿐이다(UI-C1b, L3 D-539).
     복사 단추와 그 안내는 앱 틀(`shell`)을 받았을 때만 있다 — 눌러도 할 일이 없는 단추는 만들지 않는다. `with_diag` 가 거짓이면 접어 둔 진단 정보와 그 안내가 없다: 설정 화면이 오류 상태일 때는 위의 오류 카드가
     이미 자기 진단 정보(오류 코드·시각)를 가져서, 한 화면에 '진단 정보 보기' 가 둘이 되지 않게 한다(D-540)."""
-    frame, inner = UI.Card((18, 16, 18, 16))
-    inner.setSpacing(6)
+    frame, inner = UI.Card((K.SPACE["4"], K.SPACE["4"], K.SPACE["4"], K.SPACE["4"]))
+    inner.setSpacing(K.SPACE["2"])
     row = QHBoxLayout()
-    row.setSpacing(8)
+    row.setSpacing(K.SPACE["2"])
     row.addWidget(UI.label(info["version"]["label"], "caption"))
     row.addWidget(UI.label(info["version"]["text"], "body"))
     row.addStretch(1)
@@ -351,7 +351,7 @@ def settings_screen(shell, vm):
     outer.setSpacing(K.LAYOUT["gap"])
     rights = [UI.SampleBadge(lambda: shell.show_sample_info("settings"), T["conn_sample_tip"])] if vm["sample"] else []
     outer.addLayout(page_head(vm["title"], vm["sub"], rights))
-    section, inner = UI.Card((24, 20, 24, 20))
+    section, inner = UI.Card((K.SPACE["6"], K.SPACE["5"], K.SPACE["6"], K.SPACE["5"]))
     refresh = UI.IconButton("refresh", vm["refresh"], focus_key="refresh-conn")
     refresh.setEnabled(vm["state"] != "loading" and not vm.get("busy"))              # 키를 쓰는 중에는 다시 읽지 않는다(쓰는 도중의 파일을 읽어 낡은 값이 남지 않게)
     refresh.clicked.connect(shell.reload_connections)
@@ -462,8 +462,8 @@ def drawer_content(shell, d):
     """주제 상세(서랍) 안쪽 — (내용 위젯, 닫기 단추)."""
     body = QWidget()
     layout = QVBoxLayout(body)
-    layout.setContentsMargins(20, 18, 20, 20)
-    layout.setSpacing(14)
+    layout.setContentsMargins(K.SPACE["5"], K.SPACE["4"], K.SPACE["5"], K.SPACE["5"])
+    layout.setSpacing(K.SPACE["4"])
     head = QHBoxLayout()
     head.addWidget(UI.label(d["title"], "h2"), 1)
     close = UI.IconButton("x", d["close"], focus_key="drawer-close")
@@ -484,11 +484,11 @@ def drawer_content(shell, d):
     layout.addWidget(UI.chip_row(badges))
     layout.addWidget(UI.label(d["reason_title"], "small"))
     layout.addWidget(UI.label(d["reason"], "body", wrap=True))
-    grid, inner = UI.Card((16, 12, 16, 12), kind="plain")
-    inner.setSpacing(8)
+    grid, inner = UI.Card((K.SPACE["4"], K.SPACE["3"], K.SPACE["4"], K.SPACE["3"]), kind="plain")
+    inner.setSpacing(K.SPACE["2"])
     for field in d["fields"]:
         row = QHBoxLayout()
-        row.setSpacing(12)
+        row.setSpacing(K.SPACE["3"])
         row.addWidget(UI.label(field["label"], "small", wrap=True), 4)
         row.addWidget(UI.label(field["value"], "muted" if field["missing"] else "body_lg", wrap=True), 5)
         inner.addLayout(row)
