@@ -293,23 +293,23 @@ class SidebarTest(QtBase):
     def test_group_names_show_only_for_groups_that_have_a_real_menu(self):
         """의도적 갱신(P4b, D-210): 데이터·관리 묶음에 블로그 관리가 올라 이제 세 묶음 이름이 모두 보인다. '실제 메뉴가 없는 묶음은 이름도 보이지 않는다' 는 규칙은 그대로이고, 아래에서 데이터 묶음을 일부러 비워 다시 확인한다."""
         side = self.make().sidebar
-        self.assertEqual(list(side.group_titles), ["core", "data", "system"])
-        self.assertEqual([label.plain_text() for label in side.group_titles.values()], ["핵심 작업", "데이터·관리", "시스템"])
+        self.assertEqual(list(side.group_titles), ["core", "system"])                               # 의도적 갱신(Track A P2, D-1186): 일상 메뉴 넷을 일상 작업·시스템 둘로 묶어 데이터·관리 묶음이 없어졌다
+        self.assertEqual([label.plain_text() for label in side.group_titles.values()], ["일상 작업", "시스템"])
         self.assertEqual({label.property("role") for label in side.group_titles.values()}, {"micro"})
-        emptied = tuple((key, label, () if key == "data" else menus) for key, label, menus in app_state.NAV_GROUPS)
+        emptied = tuple((key, label, () if key == "system" else menus) for key, label, menus in app_state.NAV_GROUPS)
         with mock.patch.object(app_state, "NAV_GROUPS", emptied):
             side = self.make().sidebar
-        self.assertEqual(list(side.group_titles), ["core", "system"])
-        self.assertNotIn("데이터·관리", {label.plain_text() for label in side.findChildren(UI.Label)}, "실제 메뉴가 없는 묶음은 이름도 보이지 않는다")
+        self.assertEqual(list(side.group_titles), ["core"])
+        self.assertNotIn("시스템", {label.plain_text() for label in side.findChildren(UI.Label)}, "실제 메뉴가 없는 묶음은 이름도 보이지 않는다")
 
     def test_the_real_menu_is_home_and_settings_and_the_current_one_gets_the_new_colors(self):
         window = self.make()
-        self.assertEqual(list(window.nav_buttons), ["home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings"])   # 의도적 갱신(P4e, D-282): 초안 작성이 주제 후보 다음에 올랐다 / 의도적 갱신(P4b, D-210): 블로그 관리가 메뉴에 올랐다 / 의도적 갱신(Seed 관리, D-230): Seed 관리가 블로그 관리 앞에 올랐다 / 의도적 갱신(P4d, D-270): 주제 후보가 홈 다음에 올랐다 / 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
-        self.assertEqual([button.accessibleName() for button in window.nav_buttons.values()], ["홈 메뉴로 이동", "주제 후보 메뉴로 이동", "초안 작성 메뉴로 이동", "글 검토 메뉴로 이동", "발행 기록 메뉴로 이동", "Seed 관리 메뉴로 이동", "블로그 관리 메뉴로 이동", "설정 메뉴로 이동"])   # 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
+        self.assertEqual(list(window.nav_buttons), ["today", "write", "history", "settings"])   # 의도적 갱신(P4e, D-282): 초안 작성이 주제 후보 다음에 올랐다 / 의도적 갱신(P4b, D-210): 블로그 관리가 메뉴에 올랐다 / 의도적 갱신(Seed 관리, D-230): Seed 관리가 블로그 관리 앞에 올랐다 / 의도적 갱신(P4d, D-270): 주제 후보가 홈 다음에 올랐다 / 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
+        self.assertEqual([button.accessibleName() for button in window.nav_buttons.values()], ["오늘 할 일 메뉴로 이동", "글쓰기 메뉴로 이동", "발행 기록 메뉴로 이동", "설정 메뉴로 이동"])   # 의도적 갱신(Track A P2, D-1186): 사이드바 일상 메뉴 넷(오늘 할 일·글쓰기·발행 기록·설정)
         for button in window.nav_buttons.values():
             self.assertTrue(42 <= button.height() <= 46, button.height())                          # 문서의 메뉴 높이 42~46
             self.assertEqual(button.cursor().shape(), Qt.PointingHandCursor)
-        home = window.nav_buttons["home"]
+        home = window.nav_buttons["today"]
         self.assertTrue(home.isChecked())
         image = window.grab().toImage()
         spot = home.mapTo(window, QPoint(home.width() - 14, home.height() // 2))
@@ -320,14 +320,14 @@ class SidebarTest(QtBase):
         self.assertEqual(hexed(image, spot.x(), spot.y()), COLORS["bg_sidebar"].upper())          # 현재가 아닌 메뉴는 면이 없다
         window.nav_buttons["settings"].click()
         self.settle()
-        self.assertTrue(window.nav_buttons["settings"].isChecked() and not window.nav_buttons["home"].isChecked())
+        self.assertTrue(window.nav_buttons["settings"].isChecked() and not window.nav_buttons["today"].isChecked())
 
     def test_the_real_next_steps_list_is_empty_and_the_box_is_not_drawn_and_history_is_a_real_menu(self):
         """글 흐름 1b(D-651): 발행 기록이 실제 메뉴가 되어 다음 단계 목록이 비었다 — 사이드바는 목록이 비면 상자를 만들지 않고, 메뉴는 여덟이며 발행 기록이 글 검토 다음에 있다."""
         self.assertEqual(app_state.NEXT_STEPS, ())
         window = self.make()
         self.assertIsNone(window.sidebar.soon_list)
-        self.assertEqual(list(window.nav_buttons)[3:5], ["posts", "history"])
+        self.assertEqual(list(window.nav_buttons)[2:], ["history", "settings"])       # 의도적 갱신(Track A P2, D-1186): 일상 메뉴 넷 — 발행 기록 다음에 설정
         self.assertEqual(window.nav_buttons["history"].accessibleName(), "발행 기록 메뉴로 이동")
         self.assertEqual([label.plain_text() for label in window.sidebar.findChildren(UI.Label) if label.plain_text() in ("다음 단계", "준비 중")], [], "다음 단계 제목도 준비 중 배지도 없다")
 
@@ -370,7 +370,7 @@ class SidebarTest(QtBase):
         self.assertEqual((window.state.page, window.toast.isVisible(), window.screen_widget is before_screen), ("home", False, True))
         window.activateWindow()                                                                   # Tab 으로 한 바퀴 — 어느 정거장도 '다음 단계' 목록 안에 없다
         ui_offscreen.wait_until(self.app, window.isActiveWindow, 2)
-        window.nav_buttons["home"].setFocus(Qt.TabFocusReason)
+        window.nav_buttons["today"].setFocus(Qt.TabFocusReason)
         self.settle(2)
         seen = []
         for _ in range(60):
@@ -379,7 +379,7 @@ class SidebarTest(QtBase):
             focus = QApplication.focusWidget()
             seen.append(focus)
             self.assertFalse(focus is box or (focus is not None and box.isAncestorOf(focus)), "Tab 이 '다음 단계' 항목에 닿았다")
-            if focus is window.nav_buttons["home"]:
+            if focus is window.nav_buttons["today"]:
                 break
         self.assertIn(window.nav_buttons["settings"], seen, "실제 메뉴(설정)에는 Tab 이 간다")
 
@@ -467,7 +467,8 @@ class NoRouteToUnfinishedScreensTest(QtBase):
         # 셸의 `drf_to_topics`(이미 있는 주제 후보 화면으로 가는 함수 하나)를 부른다(아래에서 자리를 확인한다).
         # 의도적 갱신(UI1C-PAGES B1, D-920 · 이 시험을 되살린 D-1040): 'GitHub 에 글 올리기'(Pages) 화면의 `설정으로 가기` 단추가 **이미 있는 설정 화면으로** 가는 길 하나가 생겼다 —
         # 화면 동작 파일 `pages_actions.py` 의 `pages_go_settings` 가 `self.go('settings')` 를 부르는 한 곳뿐이다(아래에서 이름·대상·자리를 확인한다). 사이드바·셸의 호출은 그대로다.
-        self.assertEqual(sorted(found), ["blog_wizard_actions.py", "pages_actions.py", "post_flow.py", "shell.py", "sidebar.py"], found)          # 의도적 갱신(D1-3·D-1162): 블로그 추가 알림의 설정 이동·진행 줄의 블로그 관리 이동(낡아 있던 목록을 사실대로 맞춤)
+        self.assertEqual(sorted(found), ["blog_wizard_actions.py", "pages_actions.py", "post_flow.py", "screens.py", "shell.py", "sidebar.py"], found)          # 의도적 갱신(D1-3·D-1162): 블로그 추가 알림의 설정 이동·진행 줄의 블로그 관리 이동(낡아 있던 목록을 사실대로 맞춤) / 의도적 갱신(Track A P2, D-1186): 메뉴 탭 줄(`screens.menu_tabs`)이 화면 열쇠로만 `shell.go(screen)`·`shell.go(target)` 을 부른다
+        self.assertEqual(sorted(found["screens.py"]), ["shell.go(screen)", "shell.go(target)"], "탭 줄은 MENU_TABS·MENU_SCREENS 의 화면 열쇠로만 옮긴다 — 화면 부품은 여전히 이동을 직접 부르지 않는다")
         self.assertEqual(found["sidebar.py"], ["navigate(k)"], "사이드바는 실제 메뉴의 열쇠로만 화면을 요청한다")
         self.assertEqual(found["pages_actions.py"], ["self.go('settings')"], "Pages 화면 쪽 호출은 설정 화면으로 가는 `go('settings')` 하나뿐이다")
         self.assertEqual(found["blog_wizard_actions.py"], ["self.go('settings')", "self.go('drafts')"], "블로그 추가 쪽 호출은 알림의 설정 이동(D1-3)과 완료 뒤 초안 이동뿐이다")
@@ -555,7 +556,7 @@ class NoRouteToUnfinishedScreensTest(QtBase):
             self.assertFalse(window.state.nav(key), key)
             window.go(key)
         self.assertEqual((window.state.page, window.screen_widget is before), ("home", True))
-        self.assertEqual({menu for _key, _label, menus in app_state.NAV_GROUPS for menu in menus}, REAL)
+        self.assertEqual({menu for _key, _label, menus in app_state.NAV_GROUPS for menu in menus}, set(app_state.MENU_SCREENS), "묶음에 든 메뉴 = MENU_SCREENS 의 메뉴(일상 메뉴 넷)")
 
 
 class ColorStatesTest(QtBase):
@@ -793,7 +794,7 @@ class RelayoutTest(QtBase):
             self.assertEqual(self.squeezed(window), ([], 0), index)
         window.nav_buttons["settings"].click()
         self.settle(10)
-        window.nav_buttons["home"].click()
+        window.nav_buttons["today"].click()
         self.settle(10)
         self.assertEqual(self.squeezed(window), ([], 0))
 

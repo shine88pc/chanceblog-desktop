@@ -172,13 +172,17 @@ class Base(unittest.TestCase):
 class MenuAndLayoutTest(Base):
     def test_the_blog_menu_is_in_the_data_group_and_opens_the_new_screen(self):
         window = self.make(page=None)
-        self.assertEqual(list(window.nav_buttons), ["home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings"])      # 의도적 갱신(P4e, D-282): 초안 작성이 주제 후보 다음에 올랐다 / 의도적 갱신(Seed 관리, D-230): Seed 관리가 같은 묶음의 블로그 관리 앞에 올랐다 / 의도적 갱신(P4d, D-270): 주제 후보가 홈 다음에 올랐다 / 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
-        self.assertEqual(window.nav_buttons["blogs"].accessibleName(), "블로그 관리 메뉴로 이동")
-        self.assertEqual(list(window.sidebar.group_titles), ["core", "data", "system"])
-        window.nav_buttons["blogs"].click()
+        self.assertEqual(list(window.nav_buttons), ["today", "write", "history", "settings"])      # 의도적 갱신(P4e, D-282): 초안 작성이 주제 후보 다음에 올랐다 / 의도적 갱신(Seed 관리, D-230): Seed 관리가 같은 묶음의 블로그 관리 앞에 올랐다 / 의도적 갱신(P4d, D-270): 주제 후보가 홈 다음에 올랐다 / 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
+        self.assertEqual(window.nav_buttons["settings"].accessibleName(), "설정 메뉴로 이동")          # 의도적 갱신(Track A P2, D-1186): 블로그 관리 화면은 설정 > 고급 탭에서 연다
+        self.assertEqual(list(window.sidebar.group_titles), ["core", "system"])
+        window.nav_buttons["settings"].click()
+        ui_offscreen.wait_until(self.app, lambda: window.state.page == "settings", 10)
+        self.settle()
+        next(button for button in window.scroll.widget().findChildren(QAbstractButton) if button.property("focus_key") == "tab:advanced").click()
+        next(button for button in window.scroll.widget().findChildren(QAbstractButton) if button.property("focus_key") == "settings-adv-blogs").click()
         ui_offscreen.wait_until(self.app, lambda: window.state.blogs.state != "loading", 10)
         self.settle()
-        self.assertEqual((window.state.page, window.nav_buttons["blogs"].isChecked(), window.nav_buttons["home"].isChecked()), ("blogs", True, False))
+        self.assertEqual((window.state.page, window.nav_buttons["settings"].isChecked(), window.nav_buttons["today"].isChecked()), ("blogs", True, False))
         self.assertEqual(len(self.ui(window).cards), 3, "의도적 갱신(blogsel, D-493): 슬롯 카드 다섯이 아니라 등록한 블로그(예시 데이터는 셋)만 카드다 — 끝에 '블로그 추가' 카드가 하나 더 있다")
         self.assertIsNotNone(self.ui(window).add_card)
         self.assertEqual(len(self.ui(window).fields), 17, "의도적 갱신(P4c, D-240): 주제 설정 칸 셋(우선 키워드·제외 키워드·선호 글 유형)이 더해져 폼 칸이 열다섯에서 열여덟이 되었다 / 의도적 갱신(INPUTS-1, D-1090): 별명 칸이 '블로그 이름' 한 칸에 합쳐져(별명은 같은 값으로 함께 저장된다) 화면 칸이 열일곱이 되었다")
@@ -748,7 +752,7 @@ class StatesTest(Base):
 class KeyboardTest(Base):
     def test_tab_goes_all_the_way_around_through_cards_fields_and_the_action_bar_and_every_stop_has_a_name(self):
         window = self.make()
-        start = window.nav_buttons["blogs"]
+        start = window.nav_buttons["settings"]
         self.focus(start)
         seen, current = [], start
         for _ in range(150):                                                                      # 의도적 갱신(blogsel-2, D-510): 칩 묶음(낱말 제안·보기·여럿 고르기)이 묶음 하나에 Tab 정거장 하나라 한 바퀴가 450곳에서 150곳 안으로 줄었다(검증 Q-1)

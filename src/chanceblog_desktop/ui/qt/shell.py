@@ -322,27 +322,37 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         self.refresh_button = self.cancel_button = None
         if state.page != "posts":
             self.sync_flow_bar(None)                                          # 글 상세 위 고정 줄은 글 검토에서만 있다 — 다른 화면에서는 줄을 치우고 자리를 숨긴다(글 검토는 아래 화면 만드는 함수가 본문보다 먼저 맞춘다)
-        widget = S.SCREEN_BUILDERS[state.page](self)                          # 메뉴 → 화면 만드는 함수 표(`screens.SCREEN_BUILDERS`)
+        widget = S.SCREEN_BUILDERS[state.page](self)                          # 화면 → 화면 만드는 함수 표(`screens.SCREEN_BUILDERS`)
         self.screen_widget = widget
         holder = QWidget()                                                    # 넓은 창에서는 본문 폭을 제한하고 가운데에 둔다
-        row = QHBoxLayout(holder)
+        column = QVBoxLayout(holder)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        tabs = S.menu_tabs(self, state.page, state.settings_tab)              # 일상 메뉴의 탭 줄(D-1186) — 오늘 할 일(홈·주제 후보·글 검토) / 설정(기본·고급). 탭이 없는 화면은 None
+        if tabs is not None:
+            column.addWidget(tabs)
+        column.addWidget(widget, 1)
+        row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.addStretch(1)
-        row.addWidget(widget, 1000)
+        row.addWidget(holder, 1000)
         row.addStretch(1)
-        widget.setMaximumWidth(K.LAYOUT["content_max"] + 2 * K.LAYOUT["page_margin"])
+        page_row = QWidget()
+        page_row.setLayout(row)
+        holder.setMaximumWidth(K.LAYOUT["content_max"] + 2 * K.LAYOUT["page_margin"])
         updates_were_enabled = self.scroll.updatesEnabled()
         if updates_were_enabled:
             self.scroll.setUpdatesEnabled(False)                               # 화면을 바꾸는 동안 중간 그리기를 막고, 마지막 한 번만 다시 그린다
         try:
             old = self.scroll.takeWidget()                                    # 옛 화면은 바로 지우지 않고 다음 차례에 지운다 — 눌린 단추가 자기 눌림 처리 안에서 지워지면 안 된다
-            self.scroll.setWidget(holder)
+            self.scroll.setWidget(page_row)
             if old is not None:
                 old.deleteLater()
             self.scroll.verticalScrollBar().setValue(previous if same_page else 0)
             self._rendered_page = state.page
+            menu = state.menu_key()                                           # 사이드바에는 일상 메뉴 넷만 있다 — 지금 화면이 속한 메뉴가 눌린다(오늘 할 일의 탭이면 `today`, 설정의 하위 화면이면 `settings`)
             for nav_key, button in self.nav_buttons.items():
-                button.setChecked(nav_key == state.page)
+                button.setChecked(nav_key == menu)
             self._sync_detail()
             self._sync_overlays(key)
             if key and self._modal() is None:
@@ -591,9 +601,19 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         self.notify(T["backup_blocks_save"])
 
     def _sync_nav_checks(self):
-        """사이드바 메뉴 단추의 눌림 표시를 지금 화면에 맞춘다(눌렀지만 확인창에서 막혔을 때 누른 단추가 눌린 채로 남지 않게)."""
+        """사이드바 메뉴 단추의 눌림 표시를 지금 화면에 맞춘다(눌렀지만 확인창에서 막혔을 때 누른 단추가 눌린 채로 남지 않게). 지금 화면이 속한 메뉴 단추 하나만 눌린다."""
+        menu = self.state.menu_key()
         for nav_key, button in self.nav_buttons.items():
-            button.setChecked(nav_key == self.state.page)
+            button.setChecked(nav_key == menu)
+
+    def open_settings_tab(self, tab):
+        """설정 탭(기본·고급)을 연다 — 설정 화면 위 탭 줄의 단추가 이리로 온다(D-1186). 탭 줄은 설정 화면에만 있다.
+        기본 탭을 고르면 기본 내용을, 고급 탭을 고르면 고급 내용(관심 주제·블로그 관리 화면으로 가는 길)을 보인다. 다시 누르면 그 탭을 맨 위에서 다시 그린다."""
+        if self.state.page != "settings" or not self.state.set_settings_tab(tab):
+            return
+        self._rendered_page = None                                                      # 탭을 바꾸었거나 다시 눌렀다 — 스크롤은 맨 위부터
+        self.render()
+        self._sync_nav_checks()
 
     @_marks_follow_screen
     def go(self, key, force=False, arrive=None):
@@ -602,7 +622,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         `계속 고치기`·취소·막힘으로 옮기지 못하면 부르지 않으며 어디에도 남지 않는다(상태로 두지 않아 낡은 `arrive` 가 다음 이동에 끼어들 수 없다).
         **지금 보는 메뉴를 다시 누르면 그 메뉴의 첫 화면으로 간다**(NAV, D-1050 — `_go_root`). 그때도 가면 사라지는 입력(고친 초안·열린 Seed 서랍·열린 블로그 폼)이 있으면 확인창이 먼저고(`root_guard`),
         사이드바의 선택 표시는 어느 길로 끝나든 늘 지금 화면과 같다(맨 끝의 `_sync_nav_checks` 와, 그리다 예외가 나도 부르는 `_marks_follow_screen`).
-        글 고치기 저장이 도는 중이면(POSTEDIT, D-1065) 어느 메뉴도 — 같은 메뉴도 — 옮기지 않고 안내만 한다(끝난 뒤 다시 누른다. 확인창의 `저장` 으로 시작한 저장은 끝나면 스스로 이어서 옮긴다)."""
+        글 고치기 저장이 도는 중이면(POSTEDIT, D-1065) 어느 메뉴도 — 같은 메뉴도 — 옮기지 않고 안내만 한다(끝난 뒤 다시 누른다. 확인창의 `저장` 으로 시작한 저장은 끝나면 스스로 이어서 옮긴다).
+        사이드바는 일상 메뉴 넷(오늘 할 일·글쓰기·발행 기록·설정)의 열쇠를 넘긴다 — 메뉴 열쇠는 화면 열쇠로 바꿔 부른다(`AppState.resolve_key`, D-1186: 오늘 할 일은 지금 보는 탭 그대로라 다시 누르면 그 화면의 첫 화면으로, 설정은 늘 설정 화면으로). 탭·링크는 화면 열쇠를 그대로 넘긴다."""
         if not force and self.state.page == "posts" and self.state.posts.pending_edit():
             self.notify(T["post_busy"])
             return                                                                    # 선택 표시는 `_marks_follow_screen` 이 이 길에서도 지금 화면에 맞춘다
@@ -620,6 +641,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
                     self._sync_nav_checks()
                     return
                 return
+        key = self.state.resolve_key(key)                                           # 메뉴 열쇠 → 그 메뉴의 첫 화면 열쇠(화면 열쇠는 그대로, D-1186). 위의 저장 중·블로그 단계 판은 글자 그대로의 화면 열쇠만 본다
         if not force:
             self._photos_flush()                                                  # 떠나기 질문이 사진 정리 창을 치우기 전에 치는 중인 글을 넘긴다(취소해도 글이 남게 — 검증 S U-10)
         dialog = None if force else self.state.leave_guard(key)
@@ -644,6 +666,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         if self.state.nav(key, force=force):
             self.close_drawer_silently()
             if key == "settings":                                                     # 설정 화면은 열 때마다 읽는다(이미 읽는 중이면 그대로 둔다) — 읽기는 작업 스레드에서. 백업 목록도 따로 읽는다(읽기만 — 폴더를 만들지 않는다)
+                self.state.set_settings_tab("basic")                                  # 설정에 들어오면 늘 기본 탭부터(고급 탭은 탭을 눌러 연다, D-1186)
                 self.state.start_conn_load(**self.conn_bridge.callbacks())
                 if self.state.backups is not None:
                     self.state.backups.start_load(**self.backups_bridge.callbacks())

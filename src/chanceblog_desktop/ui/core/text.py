@@ -13,10 +13,17 @@ T = {
     # 새 틀(UI-C1a) — 상단 앱 바의 시계, 사이드바 묶음·'다음 단계' 목록, 버전
     "clock_a11y": "현재 날짜와 시간 {text}", "topbar_a11y": "상단 앱 바", "dev_version": "개발 버전",
     "version_release_error": "설치된 프로그램의 버전 정보를 읽지 못했어요. 프로그램을 다시 설치하거나 최신 설치 파일로 업데이트한 뒤 다시 열어 주세요.",
-    "nav_group_core": "핵심 작업", "nav_group_data": "데이터·관리", "nav_group_system": "시스템",
+    "nav_group_core": "일상 작업", "nav_group_system": "시스템",                                   # 의도적 갱신(Track A P2, D-1186): 메뉴를 일상 메뉴 넷으로 압축해 '데이터·관리' 묶음이 없어졌다
+    "nav_today": "오늘 할 일", "nav_write": "글쓰기",                                        # 의도적 갱신(Track A P2, D-1186): 사이드바 메뉴 넷 — 오늘 할 일(홈·주제 후보·글 검토 탭) / 글쓰기(초안 작성) / 발행 기록 / 설정
+    "nav_settings_basic": "기본", "nav_settings_advanced": "고급",                              # 설정 화면의 두 탭 — 기본(연결 관리·백업·정보) / 고급(관심 주제 관리·블로그 관리)
+    "menu_tabs_a11y": "오늘 할 일 단계", "settings_tabs_a11y": "설정 구역",                       # 같은 메뉴 안의 탭 줄 읽기용 이름
+    "settings_adv_sub": "관심 주제와 블로그 관리는 여기에서 열어요. AI 연결·백업·연결 관리는 '기본' 탭에 있어요.",
+    "settings_adv_seed_title": "관심 주제 관리", "settings_adv_seed_desc": "주제 후보를 만들 때 쓰는 관심 주제(Seed)를 추가하고 고치고 정리해요. 예전의 'Seed 관리' 화면이에요.", "settings_adv_seed_btn": "관심 주제 관리 열기",
+    "settings_adv_blogs_title": "블로그 관리", "settings_adv_blogs_desc": "블로그를 추가하고 주소·별명·사용 여부를 관리해요.", "settings_adv_blogs_btn": "블로그 관리 열기",
+    "settings_adv_note": "이 화면에서는 아무것도 바꾸지 않아요. 열기 단추를 누르면 그 화면에서 추가·수정할 수 있어요.",
     "nav_soon_title": "다음 단계", "nav_soon_a11y": "준비 중 — 아직 열 수 없는 화면", "nav_soon_item_a11y": "{name}, 준비 중",
     "window_title": "ChanceBlog Desktop",
-    "nav_home": "홈", "nav_topics": "주제 후보", "nav_draft": "초안 작성", "nav_history": "발행 기록", "nav_seed": "Seed 관리", "nav_blogs": "블로그 관리", "nav_settings": "설정",
+    "nav_home": "홈", "nav_topics": "주제 후보", "nav_draft": "초안 작성", "nav_history": "발행 기록", "nav_seed": "Seed 관리", "nav_blogs": "블로그 관리", "nav_settings": "설정",       # nav_home·nav_topics 는 오늘 할 일의 단계 탭 이름이고, nav_draft·nav_seed·nav_blogs 는 각 화면 이름으로 남아 있다(D-1186)
     "nav_menu": "주 메뉴", "body_area": "본문", "nav_a11y": "{name} 메뉴로 이동",
     # 예시 데이터 표시와 설명 대화상자
     "sample_tag": SAMPLE_TAG, "sample_tip": "화면에 보이는 주제와 숫자는 예시예요. 실제 수치가 아닙니다.",
