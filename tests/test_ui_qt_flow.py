@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import ui_flow_support as S  # noqa: E402
 
 from chanceblog_desktop.content import status as st  # noqa: E402
-from chanceblog_desktop.ui.core import blogger_fake, clock as clock_rules, flow_rules as fr, post_fake, services, text  # noqa: E402
+from chanceblog_desktop.ui.core import app_state, blogger_fake, clock as clock_rules, flow_rules as fr, post_fake, services, text  # noqa: E402
 from chanceblog_desktop.ui.core.candidates import CandidateFailure, FakeCandidatesProvider  # noqa: E402
 from chanceblog_desktop.ui.core.jobs import JobCancelled  # noqa: E402
 
@@ -248,22 +248,22 @@ class FlowBarPlacementTest(Base):
         for key in list(window.nav_buttons):
             window.nav_buttons[key].click()
             self.idle(window)
-            self.assertEqual(window.state.page, key)
+            self.assertEqual(window.state.page, app_state.screen_for(key))          # 의도적 갱신(Track A P2, D-1186): 사이드바 메뉴 넷 — 오늘 할 일은 홈에서 시작한다
             self.assertIsNone(window.flow_bar, key)
             self.assertTrue(window.flow_host.isHidden(), key)
             self.flush()
             self.assertEqual(self.bars(window), [], key)
-        window.nav_buttons["posts"].click()
+        window.go("posts")                                                                 # 의도적 갱신(Track A P2, D-1186): 글 검토는 오늘 할 일의 단계 탭이다 — 화면 열쇠로 바로 간다
         self.idle(window)
         self.open_post(window, rig.project_id)
         self.assertEqual(len(self.bars(window)), 1)
         self.assertTrue(window.flow_host.isVisible())
         self.assertEqual(window.flow_host_layout.count(), 1, "자리 안에는 줄 하나뿐이다")
-        window.nav_buttons["home"].click()                                        # 다른 메뉴로 가면 줄도 자리도 치워진다(글 상세는 `이어서 보기` 로 돌아온다)
+        window.nav_buttons["today"].click()                                        # 다른 메뉴로 가면 줄도 자리도 치워진다(글 상세는 `이어서 보기` 로 돌아온다)
         self.idle(window)
         self.flush()
         self.assertEqual((window.flow_bar, window.flow_host.isHidden(), self.bars(window)), (None, True, []))
-        window.nav_buttons["posts"].click()
+        window.go("posts")
         self.idle(window)
         self.assertIsNone(window.flow_bar, "돌아오면 먼저 목록이 보인다 — 줄이 없다")
 

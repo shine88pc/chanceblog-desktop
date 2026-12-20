@@ -570,15 +570,17 @@ class PostEditLeaveQtTest(Base):
 
     def test_another_menu_asks_and_stay_keeps_the_page_and_discard_goes_there(self):
         window, provider, project_id, card = self.dirty_edit()
-        window.nav_buttons["home"].click()
+        def home_tab():
+            next(button for button in window.scroll.widget().findChildren(QAbstractButton) if button.property("focus_key") == "tab:home").click()      # 오늘 할 일의 홈 탭으로 간다(D-1186)
+        home_tab()
         self.settle(4)
         self.assertTrue(window.dialog.is_open)
         self.assertEqual(window.state.page, "posts")
-        self.assertTrue(window.nav_buttons["posts"].isChecked(), "막힌 이동에서 누른 메뉴가 눌린 채 남지 않는다")
+        self.assertTrue(window.nav_buttons["today"].isChecked(), "막힌 이동에서 누른 메뉴가 눌린 채 남지 않는다 — 글 검토는 오늘 할 일 메뉴다(D-1186)")
         self.dialog_key(window, "stay").click()
         self.settle(4)
         self.assertEqual((window.state.page, window.state.posts.edit_mode), ("posts", "editing"))
-        window.nav_buttons["home"].click()
+        home_tab()
         self.settle(4)
         self.dialog_key(window, "discard").click()
         self.settle(6)
@@ -588,7 +590,7 @@ class PostEditLeaveQtTest(Base):
     def test_another_menu_with_nothing_changed_goes_without_asking(self):
         window, provider, project_id = self.with_post(SHORT)
         self.start_edit(window)
-        window.nav_buttons["home"].click()
+        next(button for button in window.scroll.widget().findChildren(QAbstractButton) if button.property("focus_key") == "tab:home").click()      # 오늘 할 일의 홈 탭(D-1186)
         self.settle(6)
         self.assertEqual((window.state.page, window.dialog.is_open), ("home", False))
 
@@ -1040,7 +1042,7 @@ class PostEditHiddenCardQtTest(Base):
     def test_the_three_way_save_choice_says_why_it_cannot_save_and_that_the_move_did_not_happen(self):
         window, provider, project_id, typed = self.dirty()
         self.hide_the_card(window, provider)
-        window.nav_buttons["home"].click()
+        window.nav_buttons["today"].click()
         self.settle(4)
         self.assertTrue(window.dialog.is_open, "고친 곳이 있으니 다른 메뉴로 가려면 묻는다")
         self.dialog_key(window, "save").click()
@@ -1083,7 +1085,7 @@ class PostEditHiddenCardQtTest(Base):
             with self.subTest(reviewed=reviewed):
                 window, provider, project_id, typed = self.dirty(SHORT, reviewed=reviewed)
                 card = window._post_edit_card()
-                window.nav_buttons["home"].click()
+                window.nav_buttons["today"].click()
                 self.settle(4)
                 self.assertTrue(window.dialog.is_open)
                 title = [label.plain_text() for label in window.dialog.findChildren(UI.Label)][0]

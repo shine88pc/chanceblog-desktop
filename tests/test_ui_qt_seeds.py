@@ -193,18 +193,22 @@ class Base(unittest.TestCase):
 class MenuAndPageTest(Base):
     def test_the_seed_menu_is_in_the_data_group_before_the_blog_menu_and_opens_the_screen(self):
         window = self.make(page=None)
-        self.assertEqual(list(window.nav_buttons), ["home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings"])    # 의도적 갱신(P4e, D-282): 초안 작성이 주제 후보 다음에 올랐다 / 의도적 갱신(P4d, D-270): 주제 후보가 홈 다음에 올랐다 / 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
-        self.assertEqual(window.nav_buttons["seed"].accessibleName(), "Seed 관리 메뉴로 이동")
-        self.assertEqual(list(window.sidebar.group_titles), ["core", "data", "system"])
-        window.nav_buttons["seed"].click()
+        self.assertEqual(list(window.nav_buttons), ["today", "write", "history", "settings"])    # 의도적 갱신(P4e, D-282): 초안 작성이 주제 후보 다음에 올랐다 / 의도적 갱신(P4d, D-270): 주제 후보가 홈 다음에 올랐다 / 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
+        self.assertEqual(window.nav_buttons["settings"].accessibleName(), "설정 메뉴로 이동")          # 의도적 갱신(Track A P2, D-1186): Seed 관리 화면은 설정 > 고급 탭에서 연다
+        self.assertEqual(list(window.sidebar.group_titles), ["core", "system"])
+        window.nav_buttons["settings"].click()
+        ui_offscreen.wait_until(self.app, lambda: window.state.page == "settings", 10)
+        self.settle()
+        next(button for button in window.scroll.widget().findChildren(QAbstractButton) if button.property("focus_key") == "tab:advanced").click()
+        next(button for button in window.scroll.widget().findChildren(QAbstractButton) if button.property("focus_key") == "settings-adv-seed").click()
         ui_offscreen.wait_until(self.app, lambda: window.state.seeds.state != "loading", 10)
         self.settle()
-        self.assertEqual((window.state.page, window.nav_buttons["seed"].isChecked(), window.nav_buttons["home"].isChecked()), ("seed", True, False))
+        self.assertEqual((window.state.page, window.nav_buttons["settings"].isChecked(), window.nav_buttons["today"].isChecked()), ("seed", True, False))
         self.assertEqual(len(self.ui(window).list.rows), 16)
         self.assertEqual(list(S.SCREEN_BUILDERS), ["home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings"])     # 의도적 갱신(P4e, D-282): 화면 표에 초안 작성 줄이 더해졌다 / 의도적 갱신(P4d, D-270): 화면 표에 주제 후보 줄이 더해졌다 / 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
         self.assertIsNone(window.sidebar.soon_list)     # 의도적 갱신(P4e, D-282): 초안 작성도 완성돼 '다음 단계' 목록에서 빠졌다 / 의도적 갱신(P4d, D-270): 주제 후보도 완성돼 '다음 단계' 목록에서 빠졌다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 실제 메뉴가 되어 다음 단계 목록이 비었다 — 실제 목록은 비어 있고 아래 시험이 목록을 채운 사본으로 상자의 모양 규칙을 계속 지킨다
-        data_buttons = [window.nav_buttons[key].text().strip() for key in ("seed", "blogs")]
-        self.assertEqual(data_buttons, ["Seed 관리", "블로그 관리"])
+        menu_buttons = [window.nav_buttons[key].text().strip() for key in ("today", "write", "history", "settings")]
+        self.assertEqual(menu_buttons, ["오늘 할 일", "글쓰기", "발행 기록", "설정"], "의도적 갱신(Track A P2, D-1186): 사이드바는 일상 메뉴 넷")
 
     def test_the_page_says_how_many_wait_for_approval_how_each_channel_stands_and_shows_one_row_per_seed(self):
         window = self.make()
@@ -427,7 +431,7 @@ class DrawerTest(Base):
     def test_the_drawer_closes_with_the_menu_and_the_close_button_and_the_scrim(self):
         window = self.make()
         self.open_row(window, "EX001")
-        window.nav_buttons["home"].click()
+        window.nav_buttons["today"].click()
         self.settle(8)
         self.assertFalse(window.drawer.is_open)
         window.go("seed")
@@ -906,7 +910,7 @@ class RealServiceFlowTest(Base):
 class KeyboardTest(Base):
     def test_tab_goes_all_the_way_around_through_rows_boxes_and_filters_and_every_stop_has_a_name(self):
         window = self.make()
-        start = window.nav_buttons["seed"]
+        start = window.nav_buttons["settings"]
         self.focus(start)
         seen, current = [], start
         for _ in range(200):

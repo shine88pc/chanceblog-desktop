@@ -118,15 +118,62 @@ class Base(unittest.TestCase):
                                    or state.history.loading or state.drafts.busy or state.drafts.store_busy or state.runner.running(app_state.CONN_KEY) or state.runner.running(app_state.LOAD_KEY)), seconds)
         self.settle(6)
 
+    def tabs(self, window):
+        """지금 화면 위의 메뉴 탭 단추 — 초점 열쇠 `tab:<탭 열쇠>` 로 찾는다(D-1186)."""
+        return {button.property("focus_key"): button for button in window.scroll.widget().findChildren(QAbstractButton) if button.property("tab")}
+
+    def by_focus(self, window, key):
+        return next(button for button in window.scroll.widget().findChildren(QAbstractButton) if button.property("focus_key") == key)
+
     def go(self, window, key):
-        """사이드바 단추를 실제로 눌러 그 메뉴로 가고 읽기가 끝나기를 기다린다."""
-        window.nav_buttons[key].click()
+        """그 화면으로 실제 단추를 눌러 가고 읽기가 끝나기를 기다린다 — 메뉴 열쇠·화면 열쇠 둘 다 받는다(D-1186).
+        사이드바에는 일상 메뉴 넷만 있다: 홈·주제 후보·글 검토는 오늘 할 일의 탭(홈은 그 메뉴의 첫 화면), 초안 작성은 글쓰기, 발행 기록은 발행 기록, 설정은 설정,
+        관심 주제(seed)·블로그 관리(blogs)는 설정 화면의 고급 탭 → 열기 단추로 간다."""
+        screen = app_state.screen_for(key)
+        menu = app_state.menu_for_screen(screen)
+        if screen == "settings":
+            window.nav_buttons["settings"].click()
+        elif screen in ("topics", "posts"):
+            if app_state.menu_for_screen(window.state.page) != "today":          # 다른 메뉴에 있으면 오늘 할 일의 단계 탭이 보이도록 먼저 옮긴다
+                window.nav_buttons["today"].click()
+                self.settle(4)
+            self.tabs(window)["tab:" + screen].click()
+        elif screen == "home":
+            if app_state.menu_for_screen(window.state.page) == "today" and window.state.page != "home":
+                self.tabs(window)["tab:home"].click()                            # 오늘 할 일의 다른 탭에 있으면 홈 탭으로
+            else:
+                window.nav_buttons["today"].click()
+        elif screen in ("seed", "blogs"):
+            window.nav_buttons["settings"].click()
+            self.idle(window)
+            if window.state.page == "settings" and window.state.settings_tab != "advanced":
+                self.tabs(window)["tab:advanced"].click()
+                self.settle(4)
+            self.by_focus(window, "settings-adv-" + screen).click()
+        else:                                                                     # 글쓰기(초안 작성)·발행 기록
+            window.nav_buttons[menu].click()
         self.idle(window)
-        self.assertEqual(window.state.page, key)
+        self.assertEqual(window.state.page, screen)
 
     def press(self, window, key):
-        """사이드바 단추를 마우스로 누른다(같은 메뉴를 다시 누를 때 쓴다)."""
-        QTest.mouseClick(window.nav_buttons[key], Qt.LeftButton)
+        """그 화면을 다시 누른다 — 같은 화면이면 첫 화면으로 돌아간다(D-1050·D-1186).
+        홈·초안 작성·발행 기록·설정은 사이드바 단추, 주제 후보·글 검토는 그 단계 탭(지금 탭)을 마우스로 누른다. 관심 주제(seed)·블로그 관리(blogs)는 탭이 없어(D-1186)
+        화면 열쇠로 같은 화면을 다시 부른다(`shell.go(screen)` — `nav_kind == same` 이면 그 화면의 첫 화면 규칙으로 가고 사라지는 입력이 있으면 세 갈래 확인창이 먼저다)."""
+        screen = app_state.screen_for(key)
+        menu = app_state.menu_for_screen(screen)
+        if screen in ("topics", "posts"):
+            button = self.tabs(window)["tab:" + screen]
+        elif screen in ("seed", "blogs"):
+            window.go(screen)
+            self.idle(window)
+            return
+        else:
+            button = window.nav_buttons[menu] if menu else window.nav_buttons["today"]
+            if screen == "home":
+                button = window.nav_buttons["today"]
+            elif screen == "drafts":
+                button = window.nav_buttons["write"]
+        QTest.mouseClick(button, Qt.LeftButton)
         self.idle(window)
 
     def marks(self, window):
@@ -191,7 +238,7 @@ class ReclickEveryMenuTest(Base):
                     bar.setValue(bar.maximum())
                     scrolled += 1 if bar.maximum() > 0 else 0
                     self.press(window, key)
-                    self.assertEqual((window.state.page, self.marks(window)), (key, [key]), "선택 표시가 켜진 채다")
+                    self.assertEqual((window.state.page, self.marks(window)), (app_state.screen_for(key), [key]), "선택 표시가 켜진 채다")
                     self.assertIsNot(window.screen_widget, before, "반응이 있다 — 그 메뉴의 첫 화면을 다시 그렸다")
                     self.assertEqual(window.scroll.verticalScrollBar().value(), 0, "맨 위다")
                     self.assertFalse(window.dialog.is_open)
@@ -214,7 +261,7 @@ class ReclickEveryMenuTest(Base):
                 button.setFocus(Qt.TabFocusReason)
                 QTest.keyClick(button, Qt.Key_Space)
                 self.idle(window)
-                self.assertEqual((window.state.page, self.marks(window)), (key, [key]), "키보드로 눌러도 같다")
+                self.assertEqual((window.state.page, self.marks(window)), (app_state.screen_for(key), [key]), "키보드로 눌러도 같다")
 
     def test_the_press_never_flips_a_mark_even_for_a_moment(self):
         window = self.make()
@@ -237,19 +284,19 @@ class ReclickEveryMenuTest(Base):
     def test_a_blocked_move_leaves_the_mark_on_the_screen_that_stays(self):
         window = drafting_window(self)
         window.drf_body_edited(window.state.drafts.body + "\n\n내가 고친 문단")
-        window.nav_buttons["topics"].click()
+        window.nav_buttons["history"].click()
         self.settle()
         self.assertTrue(window.dialog.is_open, "고친 초안이 사라지는 이동이라 확인창이 먼저다")
-        self.assertEqual((window.state.page, self.marks(window)), ("drafts", ["drafts"]))
+        self.assertEqual((window.state.page, self.marks(window)), ("drafts", ["write"]))
         window.escape()
         self.settle()
-        self.assertEqual(self.marks(window), ["drafts"])
+        self.assertEqual(self.marks(window), ["write"])
 
     def test_the_sidebar_button_text_and_names_are_unchanged(self):
         window = self.make()
         self.assertEqual(list(window.nav_buttons), MENUS)
         for key, button in window.nav_buttons.items():
-            self.assertEqual(button.accessibleName(), f"{T['nav_' + ('draft' if key == 'drafts' else 'posts' if key == 'posts' else key)]} 메뉴로 이동")
+            self.assertEqual(button.accessibleName(), f"{T['nav_' + key]} 메뉴로 이동")
 
 
 # ---- 2) 열린 하위 상태는 첫 화면에서 닫힌다 --------------------------------------------------------------------------------------------------------------
@@ -261,7 +308,7 @@ class FirstScreenTest(Base):
         self.settle()
         self.assertTrue(window.drawer.is_open)
         self.press(window, "home")
-        self.assertEqual((window.drawer.is_open, window.state.drawer_id, self.marks(window)), (False, None, ["home"]))
+        self.assertEqual((window.drawer.is_open, window.state.drawer_id, self.marks(window)), (False, None, ["today"]))
 
     def test_topics_drops_the_chosen_card_in_both_the_fixed_pane_and_the_drawer_layout(self):
         for size, name in (((1600, 900), "고정 상세 창"), ((1200, 800), "서랍")):
@@ -274,7 +321,7 @@ class FirstScreenTest(Base):
                 self.assertEqual(window.state.candidates.selected, candidate_id)
                 self.assertEqual(window.drawer.is_open, name == "서랍")
                 self.press(window, "topics")
-                self.assertEqual((window.state.candidates.selected, window.drawer.is_open, self.marks(window)), (None, False, ["topics"]))
+                self.assertEqual((window.state.candidates.selected, window.drawer.is_open, self.marks(window)), (None, False, ["today"]))
 
     def test_topics_keeps_the_filter_the_user_chose(self):
         window = self.make(start="topics")
@@ -290,7 +337,7 @@ class FirstScreenTest(Base):
         self.open_post(window, project_id)
         self.assertEqual(window.state.posts.open_id, project_id)
         self.press(window, "posts")
-        self.assertEqual((window.state.posts.open_id, window.state.posts.view()["mode"], self.marks(window)), (None, "list", ["posts"]))
+        self.assertEqual((window.state.posts.open_id, window.state.posts.view()["mode"], self.marks(window)), (None, "list", ["today"]))
         self.assertIsNone(getattr(window.screen_widget.posts_ui, "resume", None), "일부러 목록으로 왔다 — 이어서 보기 줄이 없다")
         self.go(window, "history")
         window.history_toggle_log()
@@ -305,7 +352,7 @@ class FirstScreenTest(Base):
         self.settle(6)
         self.assertTrue(window.drawer.is_open)
         self.press(window, "seed")
-        self.assertEqual((window.drawer.is_open, window.dialog.is_open, window.state.seeds.drawer, self.marks(window)), (False, False, None, ["seed"]))
+        self.assertEqual((window.drawer.is_open, window.dialog.is_open, window.state.seeds.drawer, self.marks(window)), (False, False, None, ["settings"]))
 
     def test_blogs_closes_the_kind_picker_and_shows_the_first_card_form(self):
         window = self.make(start="blogs")
@@ -314,13 +361,13 @@ class FirstScreenTest(Base):
         self.settle(6)
         self.assertTrue(window.state.blogs.picker_shown())
         self.press(window, "blogs")
-        self.assertEqual((window.state.blogs.picker_shown(), window.state.blogs.selected, window.dialog.is_open, self.marks(window)), (False, "naver_a", False, ["blogs"]))
+        self.assertEqual((window.state.blogs.picker_shown(), window.state.blogs.selected, window.dialog.is_open, self.marks(window)), (False, "naver_a", False, ["settings"]))
 
     def test_drafts_shows_the_saved_list_again_after_clearing_a_clean_draft(self):
         window = drafting_window(self)
         self.assertEqual(window.state.drafts.state, "normal")
         self.press(window, "drafts")
-        self.assertEqual((window.state.drafts.state, window.state.drafts.result, window.dialog.is_open, self.marks(window)), ("empty", None, False, ["drafts"]))
+        self.assertEqual((window.state.drafts.state, window.state.drafts.result, window.dialog.is_open, self.marks(window)), ("empty", None, False, ["write"]))
 
     def test_drafts_reads_the_saved_list_again_when_a_clean_draft_is_cleared(self):
         """검증 Q 권-2(Q4) — 위 시험의 공급자는 저장 기능이 없어 목록을 다시 읽어도 읽지 않아도 같아 보인다. 저장 기능이 있는 공급자에서 초안을 지운 뒤 첫 화면은 저장한 초안 목록이라 그 목록을 다시 읽는다(읽기만)."""
@@ -350,15 +397,15 @@ class ProtectionTest(Base):
         self.assertTrue(window.dialog.is_open)
         buttons = self.dialog_buttons(window)
         self.assertEqual(sorted(buttons), ["그래도 이동", "취소"])
-        self.assertEqual((window.state.page, window.state.drafts.state, self.marks(window)), ("drafts", "normal", ["drafts"]), "묻는 동안 아무것도 바뀌지 않았다")
+        self.assertEqual((window.state.page, window.state.drafts.state, self.marks(window)), ("drafts", "normal", ["write"]), "묻는 동안 아무것도 바뀌지 않았다")
         self.assertEqual(window.dialog_default.text(), "취소", "처음 포커스는 취소")
         buttons["취소"].click()
         self.settle()
-        self.assertEqual((window.dialog.is_open, window.state.drafts.body, self.marks(window)), (False, edited, ["drafts"]), "취소 — 입력이 그대로다")
+        self.assertEqual((window.dialog.is_open, window.state.drafts.body, self.marks(window)), (False, edited, ["write"]), "취소 — 입력이 그대로다")
         self.press(window, "drafts")
         self.dialog_buttons(window)["그래도 이동"].click()
         self.idle(window)
-        self.assertEqual((window.state.drafts.state, window.state.drafts.result, window.dialog.is_open, self.marks(window)), ("empty", None, False, ["drafts"]), "그래도 이동 — 초안을 지우고 첫 화면")
+        self.assertEqual((window.state.drafts.state, window.state.drafts.result, window.dialog.is_open, self.marks(window)), ("empty", None, False, ["write"]), "그래도 이동 — 초안을 지우고 첫 화면")
 
     def test_an_edited_draft_with_saving_asks_three_ways_and_save_comes_back_to_the_first_screen_after_saving(self):
         window = drafting_window(self, saving=True)
@@ -369,17 +416,17 @@ class ProtectionTest(Base):
         self.assertEqual(window.dialog_default.text(), "저장")
         buttons["계속 고치기"].click()
         self.settle()
-        self.assertEqual((window.state.drafts.state, self.marks(window)), ("normal", ["drafts"]))
+        self.assertEqual((window.state.drafts.state, self.marks(window)), ("normal", ["write"]))
         self.press(window, "drafts")
         self.dialog_buttons(window)["저장"].click()
         self.wait_for(lambda: window.state.drafts.state == "empty", 10)
         self.idle(window)
-        self.assertEqual((window.state.drafts.state, len(window.state.drafts.provider.saved), self.marks(window)), ("empty", 1, ["drafts"]), "저장한 뒤 첫 화면으로 갔다")
+        self.assertEqual((window.state.drafts.state, len(window.state.drafts.provider.saved), self.marks(window)), ("empty", 1, ["write"]), "저장한 뒤 첫 화면으로 갔다")
 
     def test_an_edited_draft_asks_the_same_when_the_blocked_move_goes_to_another_menu(self):
         window = drafting_window(self, saving=True)
         window.drf_body_edited(window.state.drafts.body + "\n\n내가 고친 문단")
-        window.nav_buttons["home"].click()
+        window.nav_buttons["today"].click()
         self.settle()
         self.assertTrue(window.dialog.is_open and window.state.page == "drafts", "다른 메뉴로 가는 길의 확인창은 예전 그대로다")
         window.escape()
@@ -400,10 +447,10 @@ class ProtectionTest(Base):
         self.assertTrue(window.dialog.is_open)
         buttons = self.dialog_buttons(window)
         self.assertEqual(sorted(buttons), ["계속 쓰기", "저장", "저장 안 하고 나가기"])
-        self.assertEqual((window.dialog_default.text(), self.marks(window), window.drawer.is_open), ("계속 쓰기", ["seed"], True), "처음 포커스는 아무것도 안 바꾸는 쪽이고 서랍은 그대로 열려 있다")
+        self.assertEqual((window.dialog_default.text(), self.marks(window), window.drawer.is_open), ("계속 쓰기", ["settings"], True), "처음 포커스는 아무것도 안 바꾸는 쪽이고 서랍은 그대로 열려 있다")
         buttons["계속 쓰기"].click()
         self.settle()
-        self.assertEqual((window.dialog.is_open, window.drawer.is_open, window.state.seeds.is_dirty("EX001"), self.marks(window)), (False, True, True, ["seed"]))
+        self.assertEqual((window.dialog.is_open, window.drawer.is_open, window.state.seeds.is_dirty("EX001"), self.marks(window)), (False, True, True, ["settings"]))
         self.press(window, "seed")
         window.escape()
         self.settle()
@@ -414,7 +461,7 @@ class ProtectionTest(Base):
         self.press(window, "seed")
         self.dialog_buttons(window)["저장 안 하고 나가기"].click()
         self.idle(window)
-        self.assertEqual((window.drawer.is_open, window.dialog.is_open, window.state.seeds.drawer, window.state.seeds.is_dirty("EX001"), self.marks(window)), (False, False, None, False, ["seed"]))
+        self.assertEqual((window.drawer.is_open, window.dialog.is_open, window.state.seeds.drawer, window.state.seeds.is_dirty("EX001"), self.marks(window)), (False, False, None, False, ["settings"]))
         self.assertFalse(window.state.seeds.has_unsaved(), "앱을 닫을 때 또 묻지 않는다")
 
     def test_a_seed_drawer_save_saves_first_and_goes_to_the_first_screen_only_after_it_was_saved(self):
@@ -424,7 +471,7 @@ class ProtectionTest(Base):
         self.dialog_buttons(window)["저장"].click()
         self.wait_for(lambda: window.state.seeds.drawer is None and not window.state.seeds.busy, 10)
         self.idle(window)
-        self.assertEqual((window.state.seeds.drawer, window.state.seeds.is_dirty("EX001"), window.drawer.is_open, self.marks(window)), (None, False, False, ["seed"]))
+        self.assertEqual((window.state.seeds.drawer, window.state.seeds.is_dirty("EX001"), window.drawer.is_open, self.marks(window)), (None, False, False, ["settings"]))
         self.assertIn("edit", " ".join(provider.calls), "저장 길이 실제로 불렸다")
         self.assertEqual(window.state.seeds.notice, ("ok", T["seeds_saved"]), "저장했다는 알림은 첫 화면에서도 남는다")
 
@@ -440,7 +487,7 @@ class ProtectionTest(Base):
         self.dialog_buttons(window)["저장"].click()
         self.wait_for(lambda: not window.state.seeds.busy and window.state.seeds.pending is None, 10)
         self.idle(window)
-        self.assertEqual((window.state.seeds.drawer, window.state.seeds.is_dirty("EX001"), window.drawer.is_open, self.marks(window)), (("seed", "EX001"), True, True, ["seed"]), "실패하면 그 자리에서 이유를 본다")
+        self.assertEqual((window.state.seeds.drawer, window.state.seeds.is_dirty("EX001"), window.drawer.is_open, self.marks(window)), (("seed", "EX001"), True, True, ["settings"]), "실패하면 그 자리에서 이유를 본다")
         self.assertIsNone(window._nav_after, "이어서 할 일은 남지 않는다")
         provider.edit_seed = original
 
@@ -474,14 +521,14 @@ class ProtectionTest(Base):
         self.press(window, "blogs")
         buttons = self.dialog_buttons(window)
         self.assertEqual(sorted(buttons), ["계속 쓰기", "저장", "저장 안 하고 나가기"])
-        self.assertEqual((window.dialog_default.text(), self.marks(window)), ("계속 쓰기", ["blogs"]))
+        self.assertEqual((window.dialog_default.text(), self.marks(window)), ("계속 쓰기", ["settings"]))
         buttons["계속 쓰기"].click()
         self.settle()
         self.assertEqual((window.state.blogs.is_dirty("naver_a"), window.dialog.is_open), (True, False))
         self.press(window, "blogs")
         self.dialog_buttons(window)["저장 안 하고 나가기"].click()
         self.idle(window)
-        self.assertEqual((window.state.blogs.is_dirty("naver_a"), window.state.blogs.has_unsaved(), window.dialog.is_open, self.marks(window)), (False, False, False, ["blogs"]))
+        self.assertEqual((window.state.blogs.is_dirty("naver_a"), window.state.blogs.has_unsaved(), window.dialog.is_open, self.marks(window)), (False, False, False, ["settings"]))
         self.assertNotIn("save", provider.calls)
         window.blog_edit("intro", "저장할 소개")
         self.settle(4)
@@ -489,7 +536,7 @@ class ProtectionTest(Base):
         self.dialog_buttons(window)["저장"].click()
         self.wait_for(lambda: not window.state.blogs.busy and window.state.blogs.pending is None, 10)
         self.idle(window)
-        self.assertEqual((provider.slots["naver_a"].intro, window.state.blogs.is_dirty("naver_a"), window.state.blogs.selected, self.marks(window)), ("저장할 소개", False, "naver_a", ["blogs"]))
+        self.assertEqual((provider.slots["naver_a"].intro, window.state.blogs.is_dirty("naver_a"), window.state.blogs.selected, self.marks(window)), ("저장할 소개", False, "naver_a", ["settings"]))
         self.assertEqual(window.state.blogs.notice, ("ok", T["blogs_saved"]), "저장했다는 알림은 첫 화면에서도 남는다")
 
     def test_a_blog_form_save_with_a_field_problem_stays_on_the_form(self):
@@ -499,7 +546,7 @@ class ProtectionTest(Base):
         self.press(window, "blogs")
         self.dialog_buttons(window)["저장"].click()
         self.idle(window)
-        self.assertEqual((window.state.blogs.is_dirty("naver_a"), window._nav_after, window.dialog.is_open, self.marks(window)), (True, None, False, ["blogs"]), "칸 문제가 있으면 저장이 시작되지 않고 그 자리에 남는다")
+        self.assertEqual((window.state.blogs.is_dirty("naver_a"), window._nav_after, window.dialog.is_open, self.marks(window)), (True, None, False, ["settings"]), "칸 문제가 있으면 저장이 시작되지 않고 그 자리에 남는다")
 
     def test_the_kind_picker_open_over_a_dirty_form_closes_without_asking_and_keeps_the_hidden_input(self):
         window = self.blogs_window()
@@ -532,7 +579,7 @@ class ProtectionTest(Base):
             self.settle(8)
             seen = (window.state.page, window.state.drafts.has_unsaved(), "내가 고친 문단" in window.state.drafts.body)
             self.assertEqual(seen, ("drafts", True, True), "(화면, 저장 안 한 고침이 남아 있나, 고친 문단이 남아 있나) — 쓰기가 끝났다고 사용자를 Seed 관리로 끌고 가거나 다른 화면에서 고치던 초안을 확인 없이 버리면 안 된다")
-            self.assertEqual(self.marks(window), ["drafts"])
+            self.assertEqual(self.marks(window), ["write"])
             self.assertIn("edit", " ".join(seed_provider.calls), "Seed 저장은 그대로 끝났다")
         finally:
             gate.set()
@@ -560,7 +607,7 @@ class ProtectionTest(Base):
             self.assertTrue(self.wait_for(lambda: not window.state.seeds.busy and window.state.seeds.pending is None, 20), "Seed 쓰기가 끝났다")
             self.idle(window)
             self.settle(8)
-            self.assertEqual((window.state.seeds.drawer, window.drawer.is_open, window._nav_after, self.marks(window)), (None, False, None, ["seed"]), "내 쓰기가 끝나서야 첫 화면으로 간다")
+            self.assertEqual((window.state.seeds.drawer, window.drawer.is_open, window._nav_after, self.marks(window)), (None, False, None, ["settings"]), "내 쓰기가 끝나서야 첫 화면으로 간다")
             self.assertEqual((window.state.seeds.is_dirty("EX001"), window.state.seeds.notice), (False, ("ok", T["seeds_saved"])), "입력은 저장됐고 알림도 남는다")
             self.assertIn("edit", " ".join(provider.calls))
         finally:
@@ -587,7 +634,7 @@ class ProtectionTest(Base):
         self.assertEqual(len(provider.seeds), before + 1, "새 Seed 가 실제로 등록됐다")
         made = next(seed for seed in provider.seeds if seed.keyword == "예시 새 낱말")
         self.assertEqual(made.state, "proposed")
-        self.assertEqual((window.state.seeds.drawer, window.drawer.is_open, self.marks(window)), (None, False, ["seed"]), "등록이 끝난 뒤에만 첫 화면으로 간다")
+        self.assertEqual((window.state.seeds.drawer, window.drawer.is_open, self.marks(window)), (None, False, ["settings"]), "등록이 끝난 뒤에만 첫 화면으로 간다")
 
 
 # ---- 4) Esc ------------------------------------------------------------------------------------------------------------------------------------------
@@ -874,7 +921,7 @@ class ResumeStaleTest(Base):
             window.render()
             self.settle(2)
             self.assertTrue(window.state.posts.busy)
-            window.nav_buttons["home"].click()                                                             # 검사가 도는 중에 떠난다
+            self.tabs(window)["tab:home"].click()                                                           # 검사가 도는 중에 홈 탭으로 떠난다(D-1186: 오늘 할 일 메뉴는 지금 탭을 다시 누르면 그 화면에 머문다)
             self.settle(3)
             self.assertEqual((window.state.page, window.state.posts.open_id, window.state.resume.project_id), ("home", None, project_id))
             gate.set()
@@ -895,7 +942,7 @@ class ResumeStaleTest(Base):
         self.assertFalse(window.dialog.is_open)
         self.assertEqual(posts.start_approve()[0], "refused")
         self.assertNotEqual(provider.projects[project_id].variants[PAGES].status, st.APPROVED)
-        self.assertEqual(self.marks(window), ["posts"])
+        self.assertEqual(self.marks(window), ["today"])
 
     def test_a_line_that_is_old_never_comes_back_after_you_open_and_close_the_post_yourself(self):
         """R9 — 줄을 누르지 않고 목록 줄로 그 글을 그냥 열어 새로 검토(B, 막힘)한 뒤 `목록으로`(또는 Esc)로 오면 낡은 한 줄이 다시 보이고 누르면 A 가 되살아났다."""
@@ -954,9 +1001,9 @@ class DraftMakingTest(Base):
             window._start_draft()
             self.settle(2)
             self.assertEqual((controller.busy, controller.state), (True, "loading"))
-            QTest.mouseClick(window.nav_buttons["drafts"], Qt.LeftButton)                               # 만드는 중에 같은 메뉴를 다시 누른다
+            QTest.mouseClick(window.nav_buttons["write"], Qt.LeftButton)                               # 만드는 중에 같은 메뉴를 다시 누른다
             self.settle(3)
-            self.assertEqual((controller.busy, controller.target is not None, self.marks(window), window.dialog.is_open), (True, True, ["drafts"], False), "만들기가 이어진다")
+            self.assertEqual((controller.busy, controller.target is not None, self.marks(window), window.dialog.is_open), (True, True, ["write"], False), "만들기가 이어진다")
             gate.set()
             self.assertTrue(self.wait_for(lambda: controller.state == "normal" and not controller.busy, 15), "끊기지 않고 끝나야 한다")
         finally:
@@ -964,28 +1011,28 @@ class DraftMakingTest(Base):
             provider.make_draft = original
         self.settle()
         self.assertIsNotNone(controller.result)
-        self.assertEqual(self.marks(window), ["drafts"])
+        self.assertEqual(self.marks(window), ["write"])
 
 
 class SelectionMarkTest(Base):
     def test_the_mark_follows_the_screen_even_when_drawing_raises(self):
         window = self.make()
-        self.assertEqual(self.marks(window), ["home"])
+        self.assertEqual(self.marks(window), ["today"])
         with self.subTest(branch="다른 메뉴로 옮기다 그리기가 터진다"):
             with mock.patch.object(shell_module.AppShell, "render", side_effect=RuntimeError("그리다 예외")):
                 with self.assertRaises(RuntimeError):
                     window.go("topics")
-            self.assertEqual((window.state.page, self.marks(window)), ("topics", ["topics"]), "상태는 옮겼는데 표시가 옛 메뉴에 남지 않는다")
+            self.assertEqual((window.state.page, self.marks(window)), ("topics", ["today"]), "상태는 옮겼는데 표시가 옛 메뉴에 남지 않는다")
         with self.subTest(branch="같은 메뉴를 다시 누르다 그리기가 터진다"):
-            window.nav_buttons["topics"].setChecked(False)                                              # 표시가 어긋난 채로 시작해, 끝에서 맞춰지는지 본다
-            window.nav_buttons["home"].setChecked(True)
+            window.nav_buttons["today"].setChecked(False)                                              # 표시가 어긋난 채로 시작해, 끝에서 맞춰지는지 본다
+            window.nav_buttons["today"].setChecked(True)
             with mock.patch.object(shell_module.AppShell, "render", side_effect=RuntimeError("그리다 예외")):
                 with self.assertRaises(RuntimeError):
                     window.go("topics")
-            self.assertEqual((window.state.page, self.marks(window)), ("topics", ["topics"]))
+            self.assertEqual((window.state.page, self.marks(window)), ("topics", ["today"]))
         window.render()
         self.settle(4)
-        self.assertEqual((window.state.page, self.marks(window)), ("topics", ["topics"]), "예외 뒤에도 화면은 다시 그려진다")
+        self.assertEqual((window.state.page, self.marks(window)), ("topics", ["today"]), "예외 뒤에도 화면은 다시 그려진다")
 
 
 # ---- 6) 모든 하위 화면에는 돌아갈 길이 있다(점검표) ----------------------------------------------------------------------------------------------------------

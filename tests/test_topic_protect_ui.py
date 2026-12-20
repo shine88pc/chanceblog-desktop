@@ -403,9 +403,9 @@ class CompletedScreensOnlyTest(unittest.TestCase):
         # 의도적 갱신(Seed 관리, D-230): Seed 관리 화면이 완성돼 메뉴에 올랐다 — 홈·Seed 관리(씨앗 아이콘)·블로그 관리·설정
         # 의도적 갱신(P4d, D-270): 주제 후보 화면이 완성돼 메뉴에 올랐다 — 홈·주제 후보(돋보기 아이콘)·Seed 관리·블로그 관리·설정
         # 의도적 갱신(P4e, D-282): 초안 작성 화면이 완성돼 메뉴에 올랐다 — 홈·주제 후보·초안 작성(연필 아이콘 `draft`)·Seed 관리·블로그 관리·설정
-        self.assertEqual([key for key, _label, _icon in app_state.NAV], ["home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings"])                  # 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 핵심 작업 묶음 끝(초안 작성 다음)에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
-        self.assertEqual([icon for _key, _label, icon in app_state.NAV], ["home", "search", "draft", "check_circle", "calendar_check", "sprout", "book", "settings"])  # 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
-        self.assertEqual(text.T["nav_topics"], "주제 후보")                                                       # 이름은 실제 메뉴 항목이 쓴다(P4d 부터 '다음 단계' 목록이 아니다)
+        self.assertEqual([key for key, _label, _icon in app_state.NAV], ["today", "write", "history", "settings"])                  # 의도적 갱신(Track A P2, D-1186): 일상 메뉴 넷으로 압축 — 화면 열쇠 여덟은 app_state.SCREENS 와 SCREEN_BUILDERS 에 그대로다
+        self.assertEqual([icon for _key, _label, icon in app_state.NAV], ["home", "draft", "calendar_check", "settings"])  # 의도적 갱신(Track A P2, D-1186): 오늘 할 일(홈 아이콘)·글쓰기(연필)·발행 기록(달력)·설정
+        self.assertEqual(text.T["nav_topics"], "주제 후보")                                                       # 이름은 오늘 할 일의 단계 탭으로 그대로 쓰인다(D-1186)
         self.assertFalse(hasattr(app_state, "MAX_NAV"))
 
     def test_the_home_cards_and_the_section_have_no_route_any_more(self):
@@ -454,9 +454,9 @@ class CompletedScreensOnlyTest(unittest.TestCase):
 
     def test_groups_show_a_name_only_when_they_have_a_real_menu(self):
         self.assertEqual([(key, label, [item[0] for item in items]) for key, label, items in app_state.nav_groups()],
-                         [("core", "nav_group_core", ["home", "topics", "drafts", "posts", "history"]), ("data", "nav_group_data", ["seed", "blogs"]), ("system", "nav_group_system", ["settings"])],
-                         "의도적 갱신(글 흐름 1b, D-651): 발행 기록이 글 검토 다음에 올랐다. 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 핵심 작업 묶음 끝(초안 작성 다음)에 올랐다. 의도적 갱신(P4b, D-210): 데이터·관리 묶음에 블로그 관리가 올라 이름이 보인다 — 묶음 이름은 실제 메뉴가 있을 때만 보인다는 규칙은 그대로. 의도적 갱신(Seed 관리, D-230): 같은 묶음에 Seed 관리가 블로그 관리 앞에 올랐다. 의도적 갱신(P4d, D-270): 핵심 작업 묶음에 주제 후보가 홈 다음에 올랐다. 의도적 갱신(P4e, D-282): 같은 묶음에 초안 작성이 주제 후보 다음에 올랐다")
-        self.assertEqual([text.T[label] for _key, label, _menus in app_state.NAV_GROUPS], ["핵심 작업", "데이터·관리", "시스템"])
+                         [("core", "nav_group_core", ["today", "write", "history"]), ("system", "nav_group_system", ["settings"])],
+                         "의도적 갱신(Track A P2, D-1186): 일상 메뉴 넷을 일상 작업(today·write·history)과 시스템(settings) 둘로 묶었다 — 묶음 이름은 실제 메뉴가 있을 때만 보인다는 규칙은 그대로다")
+        self.assertEqual([text.T[label] for _key, label, _menus in app_state.NAV_GROUPS], ["일상 작업", "시스템"])
         in_groups = [menu for _key, _label, menus in app_state.NAV_GROUPS for menu in menus]
         self.assertEqual(sorted(in_groups), sorted(key for key, _label, _icon in app_state.NAV), "모든 실제 메뉴가 묶음 하나에 한 번씩 있다")
 
@@ -477,7 +477,7 @@ class CompletedScreensOnlyTest(unittest.TestCase):
         shell = ast.parse((QT_DIR / "shell.py").read_text(encoding="utf-8"))
         screens = ast.parse((QT_DIR / "screens.py").read_text(encoding="utf-8"))
         table = builder_table(screens)
-        self.assertEqual(list(table), [key for key, _label, _icon in app_state.NAV], "표의 줄은 실제 메뉴(완성된 화면)와 같은 열쇠·같은 순서다 — 빠진 메뉴가 없고 표에만 있는 화면도 없다(자리표시 화면은 없앴다)")
+        self.assertEqual(list(table), list(app_state.SCREENS), "표의 줄은 화면 열쇠 여덟(SCREENS)과 같은 열쇠·같은 순서다 — 메뉴 압축(D-1186) 뒤에도 화면 키·SCREEN_BUILDERS 는 그대로다")
         self.assertEqual(table, {"home": "_home_builder", "topics": "_topics_builder", "drafts": "_drafts_builder", "posts": "_posts_builder", "history": "_history_builder", "seed": "_seed_builder", "blogs": "_blogs_builder", "settings": "_settings_builder"},
                          "의도적 갱신(글 흐름 1b, D-651): 발행 기록 줄이 더해졌다. 의도적 갱신(글 흐름 1a, D-633): 글 검토 줄이 더해졌다. 의도적 갱신(P4b, D-210): 블로그 관리 줄이 더해졌다. 의도적 갱신(Seed 관리, D-230): Seed 관리 줄이 더해졌다. 의도적 갱신(P4d, D-270): 주제 후보 줄이 더해졌다. 의도적 갱신(P4e, D-282): 초안 작성 줄이 더해졌다")
         for builder, screen in (("_home_builder", "home_screen"), ("_topics_builder", "candidates_screen"), ("_drafts_builder", "drafts_screen"), ("_posts_builder", "posts_screen"), ("_history_builder", "history_screen"), ("_seed_builder", "seeds_screen"), ("_blogs_builder", "blogs_screen"), ("_settings_builder", "settings_screen")):

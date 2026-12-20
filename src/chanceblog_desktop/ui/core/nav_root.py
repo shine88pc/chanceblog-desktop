@@ -132,7 +132,7 @@ def _blogs(state):
 
 
 def _settings(state):
-    pass                                                     # 바꿀 상태가 없다 — 맨 위로 올리는 것은 화면 틀이 한다
+    state.settings_tab = "basic"                             # 설정을 다시 누르면 기본 탭으로 돌아온다 — 맨 위로 올리는 것은 화면 틀이 한다(D-1186)
 
 
 RESETS = {"home": _home, "topics": _topics, "drafts": _drafts, "posts": _posts, "history": _history, "seed": _seed, "blogs": _blogs, "settings": _settings}
