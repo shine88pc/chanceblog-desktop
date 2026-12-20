@@ -30,26 +30,27 @@ class DocumentValuesTest(unittest.TestCase):
     """새 기준 문서(C-Type v1.0.0)의 값을 **손으로** 적어 토큰과 한 글자씩 견준다 — 토큰 파일을 고쳐도 표는 따라 바뀌지 않으므로 값이 슬며시 바뀌면 빨개진다."""
 
     def test_the_theme_colors_equal_the_document(self):
-        expected = {"bg_app": "#F4F7FB", "bg_sidebar": "#F7F9FC", "surface": "#FFFFFF", "surface_2": "#F8FAFD", "surface_selected": "#EEF5FF", "surface_hover": "#F4F8FF",
-                    "border": "#DCE4F0", "border_strong": "#B8C7DA", "divider": "#E8EDF5", "border_hover": "#AFC7EE", "border_focus": "#2F6FED", "focus_ring": "#9CC2FF", "focus_ring_input": "#C9DDFF",
-                    "primary": "#2F6FED", "primary_700": "#245ACC", "primary_pressed": "#1D4FAF", "primary_100": "#EAF2FF", "secondary_border": "#AFC1D8", "secondary_text": "#28456F",
-                    "success": "#159A6C", "success_100": "#E9F8F2", "warning": "#E49A19", "warning_100": "#FFF5DE", "danger": "#D94A4A", "danger_100": "#FDECEC", "info": "#2F6FED", "info_100": "#EAF2FF",
-                    "disabled_fill": "#C5D0E0", "track": "#E8EDF5", "shadow_base": "#16274A"}
+        # clean-editorial-ui(D-1182): Warm Paper + Deep Forest Green
+        expected = {"bg_app": "#F6F5F2", "bg_sidebar": "#F6F5F2", "surface": "#FFFFFF", "surface_2": "#EFECE6", "surface_selected": "#E8EFEA", "surface_hover": "#F2EFEA",
+                    "border": "#E5E2DC", "border_strong": "#8F887C", "divider": "#E5E2DC", "border_hover": "#8F887C", "border_focus": "#1F4B3E", "focus_ring": "#9DB8AC", "focus_ring_input": "#C4D6CC",
+                    "primary": "#1F4B3E", "primary_700": "#15352B", "primary_pressed": "#0F2A21", "primary_100": "#E8EFEA", "secondary_border": "#8F887C", "secondary_text": "#1C1B18",
+                    "success": "#1F4B3E", "success_100": "#E8EFEA", "warning": "#8A5A14", "warning_100": "#F7EFE1", "danger": "#9E3A33", "danger_100": "#F9ECEA", "info": "#2E5266", "info_100": "#EBF0F3",
+                    "disabled_fill": "#C9C2B6", "track": "#E5E2DC", "shadow_base": "#1C1B18"}
         colors = tokens.palette()
         for key, value in expected.items():
             self.assertEqual(colors[key], value, key)
 
     def test_the_five_text_colors_did_not_change(self):
         self.assertEqual({key: value for _name, key, value, _use in tokens.TEXT_TOKENS},
-                         {"text_strong": "#0B1736", "text_primary": "#14213D", "text_secondary": "#5F6B7A", "text_muted": "#8491A3", "text_disabled": "#AAB4C3"})
+                         {"text_strong": "#1C1B18", "text_primary": "#1C1B18", "text_secondary": "#575249", "text_muted": "#6E675C", "text_disabled": "#A39C90"})
 
     def test_the_eleven_semantic_badge_pairs_equal_the_document(self):
         # 의도적 갱신(UI-C1a, D-170): 추천·가격변화·주의의 **글자 색**은 문서 값(#B36A00·#478327·#A86500)이 아니라 운영자가 정한 접근성 색이다 — 운영자 2026-11-06 확인 요청 004 의 답(대비 4.5 이상).
         # 나머지 8쌍과 11쌍의 배경은 문서 값 그대로다.
-        document = (("public_data", "공공데이터", "#DCEBFF", "#1E63C6"), ("recommend", "추천", "#FFF0CA", "#9D5F07"), ("global_compare", "해외비교", "#EEE4FF", "#7545B8"),
-                    ("culture_event", "문화행사", "#FFE3E3", "#B93A3A"), ("price_change", "가격변화", "#E8F7DF", "#437B28"), ("travel", "여행", "#E5F1FF", "#2C6FAE"),
-                    ("tech", "기술", "#E6EAF2", "#354665"), ("policy", "정책", "#F2E8DE", "#7B573A"), ("life", "생활", "#E4F4FF", "#2F759A"),
-                    ("caution", "주의", "#FFF2D6", "#9F6003"), ("blocked", "차단", "#FDE6E6", "#B92F2F"))
+        document = (("public_data", "공공데이터", "#EBF0F3", "#2E5266"), ("recommend", "추천", "#E8EFEA", "#173B30"), ("global_compare", "해외비교", "#EBF0F3", "#2E5266"),
+                    ("culture_event", "문화행사", "#EFECE6", "#575249"), ("price_change", "가격변화", "#E8EFEA", "#173B30"), ("travel", "여행", "#EBF0F3", "#2E5266"),
+                    ("tech", "기술", "#EFECE6", "#575249"), ("policy", "정책", "#F7EFE1", "#8A5A14"), ("life", "생활", "#E8EFEA", "#173B30"),
+                    ("caution", "주의", "#F7EFE1", "#8A5A14"), ("blocked", "차단", "#F9ECEA", "#9E3A33"))  # clean-editorial-ui(D-1182)
         self.assertEqual(tokens.SEMANTIC_BADGES, document)
         self.assertEqual(len(tokens.BADGE_KINDS), 11)
         colors = tokens.palette()
@@ -67,12 +68,12 @@ class DocumentValuesTest(unittest.TestCase):
             bg, fg = tokens.badge_colors(colors, kind)
             ratios[kind] = tokens.contrast(fg, bg)
             self.assertGreaterEqual(ratios[kind], 4.5, kind)
-        self.assertEqual({kind: round(ratios[kind], 2) for kind in ("recommend", "price_change", "caution")}, {"recommend": 4.56, "price_change": 4.58, "caution": 4.56})
+        self.assertEqual({kind: round(ratios[kind], 2) for kind in ("recommend", "price_change", "caution")}, {"recommend": 10.54, "price_change": 10.54, "caution": 5.18})  # D-1182
 
     def test_score_band_colors_and_bar_colors_equal_the_document(self):
         colors = tokens.palette()
-        self.assertEqual((colors["score_high"], colors["score_good"], colors["score_mid"], colors["score_low"]), ("#159A6C", "#2F6FED", "#E49A19", "#D94A4A"))
-        self.assertEqual((colors["bar_base"], colors["bar_data"], colors["bar_trend"], colors["bar_other"]), ("#8191AA", "#42A5F5", "#21B77A", "#F4C04B"))
+        self.assertEqual((colors["score_high"], colors["score_good"], colors["score_mid"], colors["score_low"]), ("#1F4B3E", "#2E5266", "#8A5A14", "#9E3A33"))
+        self.assertEqual((colors["bar_base"], colors["bar_data"], colors["bar_trend"], colors["bar_other"]), ("#6E675C", "#1F4B3E", "#2E5266", "#C9C2B6"))
         self.assertEqual([band.color_key for band in gauges.BANDS], ["score_high", "score_good", "score_mid", "score_low"])
         self.assertEqual(gauges.BAR_KINDS, ("base", "data", "trend", "other"))
 
@@ -80,7 +81,7 @@ class DocumentValuesTest(unittest.TestCase):
         """새 상태색에 맞춰 다시 만든 글자용 변형 — 흰 바탕·앱 바탕·자기 옅은 면에서 모두 4.5 이상(성공·경고·위험·정보·주 색). 값도 손으로 못박는다."""
         colors = tokens.palette()
         self.assertEqual((colors["success_text"], colors["warning_text"], colors["danger_text"], colors["primary_text"], colors["info_text"], colors["purple_text"]),
-                         ("#137D60", "#8F5600", "#BA4247", "#245ACC", "#245ACC", "#5B3FD0"))
+                         ("#173B30", "#8A5A14", "#9E3A33", "#1F4B3E", "#2E5266", "#2E5266"))
         for text_key, surface_key in (("success_text", "success_100"), ("warning_text", "warning_100"), ("danger_text", "danger_100"), ("primary_text", "primary_100"), ("info_text", "info_100"), ("purple_text", "purple_100")):
             for ground in ("surface", "bg_app", surface_key):
                 self.assertGreaterEqual(tokens.contrast(colors[text_key], colors[ground]), 4.5, f"{text_key} on {ground}")
@@ -97,7 +98,7 @@ class DocumentValuesTest(unittest.TestCase):
         self.assertGreaterEqual(tokens.contrast(colors["on_primary"], colors["primary"]), 4.5)
 
     def test_the_type_scale_equals_the_document(self):
-        expected = {"display": (28, 700), "h1": (24, 700), "h2": (20, 700), "h3": (17, 600), "body_lg": (15, 400), "body": (14, 400), "small": (13, 400), "caption": (12, 400), "micro": (11, 500)}
+        expected = {"display": (22, 700), "h1": (22, 700), "h2": (20, 700), "h3": (17, 700), "body_lg": (15, 400), "body": (14, 400), "small": (13, 400), "caption": (12, 500), "micro": (11, 600)}  # D-1182
         for role, (size, weight) in expected.items():
             style = tokens.TYPE[role]
             self.assertEqual((style.size, style.weight), (size, weight), role)
@@ -112,21 +113,20 @@ class DocumentValuesTest(unittest.TestCase):
 
     def test_radius_values_equal_the_document(self):
         radius = tokens.RADIUS
-        self.assertEqual((radius["card"], radius["input"], radius["button"], radius["tooltip"]), (12, 8, 10, 8))
-        self.assertTrue(8 <= radius["button"] <= 10 and 15 <= radius["chip"] <= 17)
+        self.assertEqual((radius["card"], radius["input"], radius["button"], radius["tooltip"]), (10, 8, 8, 8))  # D-1182
+        self.assertTrue(radius["button"] == 8 and 15 <= radius["chip"] <= 17)
         self.assertEqual((radius["gauge"], radius["usage"]), (6, 4))
         self.assertTrue(5 <= radius["gauge"] <= 6)
 
     def test_the_three_shadows_equal_the_document(self):
         shadow = tokens.SHADOW
         self.assertEqual(set(shadow), {"card", "hover", "selected"})
-        self.assertEqual((shadow["card"].dx, shadow["card"].dy, shadow["card"].blur, shadow["card"].alpha), (0, 2, 8, 0.06))
-        self.assertEqual((shadow["hover"].dx, shadow["hover"].dy, shadow["hover"].blur, shadow["hover"].alpha), (0, 6, 16, 0.10))
-        self.assertEqual((shadow["selected"].dx, shadow["selected"].dy, shadow["selected"].blur, shadow["selected"].alpha), (0, 6, 18, 0.14))
+        # clean-editorial-ui(D-1182): 카드 그림자 없음(헤어라인 테두리만)
+        for name in ("card", "hover", "selected"):
+            self.assertEqual((shadow[name].dx, shadow[name].dy, shadow[name].blur, shadow[name].alpha), (0, 0, 0, 0.0), name)
         colors = tokens.palette()
-        self.assertEqual(tokens.shadow_rgba(colors, "card"), (0, 2, 8, "rgba(22, 39, 74, 0.06)"))
-        self.assertEqual(tokens.shadow_rgba(colors, "hover"), (0, 6, 16, "rgba(22, 39, 74, 0.1)"))
-        self.assertEqual(tokens.shadow_rgba(colors, "selected"), (0, 6, 18, "rgba(47, 111, 237, 0.14)"))          # 선택은 파란 그림자
+        self.assertEqual(tokens.shadow_rgba(colors, "card"), (0, 0, 0, "rgba(28, 27, 24, 0.0)"))
+        self.assertEqual(tokens.shadow_rgba(colors, "selected"), (0, 0, 0, "rgba(31, 75, 62, 0.0)"))
         for style in shadow.values():
             self.assertNotEqual(colors[style.color_key].upper(), "#000000")
 
@@ -134,7 +134,7 @@ class DocumentValuesTest(unittest.TestCase):
         states = tokens.CARD_STATES
         self.assertEqual(states["default"], (1, "border", "card"))
         self.assertEqual(states["hover"], (1, "border_hover", "hover"))
-        self.assertEqual(states["selected"], (2, "primary", "selected"))                # 선택은 2px 파란 테두리
+        self.assertEqual(states["selected"], (2, "primary", "selected"))                # 선택은 2px 포레스트 그린 테두리
         self.assertEqual(tokens.FOCUS_RING_PX, 2)
 
     def test_the_sizes_equal_the_document(self):
@@ -171,7 +171,7 @@ class DocumentValuesTest(unittest.TestCase):
         colors = tokens.palette()
         for key, value in colors.items():
             self.assertNotEqual(value.upper(), "#000000", key)
-        self.assertEqual((colors["disabled_fill"], colors["on_primary"]), ("#C5D0E0", "#FFFFFF"))          # 꺼진 주·위험 단추: 연한 채움 + 흰 글자(문서 그대로)
+        self.assertEqual((colors["disabled_fill"], colors["on_primary"]), ("#C9C2B6", "#FFFFFF"))          # 꺼진 주·위험 단추: 연한 채움 + 흰 글자(문서 그대로)
 
 
 class ScoreRulesTest(unittest.TestCase):

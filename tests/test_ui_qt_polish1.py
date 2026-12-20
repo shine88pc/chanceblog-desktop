@@ -24,7 +24,7 @@ if HAVE:
     import ui_offscreen
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QAbstractButton, QLabel, QToolTip, QWidget
+    from PySide6.QtWidgets import QAbstractButton, QComboBox, QLabel, QToolTip, QWidget
     from chanceblog_desktop.ui.qt import components as UI
 
 SEVEN = ((1920, 1080), (1600, 960), (1366, 768), (1280, 720), (1093, 614), (910, 512), (900, 560))
@@ -149,25 +149,19 @@ class CandidateScreenChipsTest(CandidatesBase):
                 assert_content_fits(self, holder, f"{where} 상세")
                 self.assertEqual(window.scroll.horizontalScrollBar().maximum(), 0, f"{where}: 상세를 연 뒤 페이지 가로 스크롤")
 
-    def test_a_cut_channel_chip_carries_the_full_name_and_the_chips_that_fit_have_no_tooltip(self):
+    def test_a_cut_channel_dropdown_item_carries_the_full_name_as_its_tooltip(self):
+        # 1줄 필터 바(D-1182): 채널은 드롭다운이고 줄인 이름의 전체 이름은 항목 툴팁에 있다
         window = self.make()
         cn.use(cn.labels(listed(LONG30, "예시 가게")))
         window.render()
         self.settle(8)
-        chips = chips_of(window.screen_widget, "cand:channel:")
-        cut, whole = chips["naver_a"], chips["naver_b"]
-        self.assertEqual((cut.toolTip(), whole.toolTip()), (LONG30, ""))
-        self.assertIn(LONG30, cut.accessibleName())
-        self.assertNotIn(LONG30, cut.text())
-        self.assertIn("예시 가게", whole.accessibleName())
-
-    def test_a_cut_channel_chip_shows_its_full_name_as_a_tooltip_when_the_keyboard_focus_comes_to_it_and_a_chip_that_fits_shows_none(self):
-        window = self.make()
-        cn.use(cn.labels(listed(LONG30, "예시 가게")))
-        window.render()
-        self.settle(8)
-        self.activate(window)
-        assert_keyboard_tooltips(self, chips_of(window.screen_widget, "cand:channel:"), {"naver_a": LONG30, "naver_b": None})
+        box = next(b for b in window.screen_widget.findChildren(QComboBox) if b.property("focus_key") == "cand:channel")
+        cut = box.findData("naver_a")
+        whole = box.findData("naver_b")
+        self.assertEqual(box.itemData(cut, Qt.ToolTipRole), LONG30)
+        self.assertNotIn(LONG30, box.itemText(cut))
+        self.assertIn("예시 가게", box.itemText(whole))
+        self.assertFalse(box.itemData(whole, Qt.ToolTipRole))
 
 
 @unittest.skipUnless(HAVE, "PySide6 가 설치되어 있지 않다")

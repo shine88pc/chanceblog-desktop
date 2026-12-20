@@ -1481,6 +1481,8 @@ class CandidateDetailActionTest(unittest.TestCase):
 
     def test_the_target_carries_only_the_whole_number_and_the_shown_values_and_the_stop_flag(self):
         controller = self.loaded()
+        self.assertIsNotNone(controller.draft_target(), "첫 카드 자동 선택(D-1182)이라 대상이 있다")
+        controller.close_detail()
         self.assertIsNone(controller.draft_target(), "고른 후보가 없으면 None")
         self.detail_of(controller, "먹으면 바로 낫는")
         target = controller.draft_target()
