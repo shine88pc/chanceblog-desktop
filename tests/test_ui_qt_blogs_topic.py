@@ -134,7 +134,7 @@ class TopicSectionTest(Base):
         self.settle()
         self.assertFalse(chip.isChecked())
         self.assertNotIn("장소·업체 정보형", window.state.blogs.values("naver_a")["preferred_post_types"])
-        start = window.nav_buttons["blogs"]
+        start = window.nav_buttons["settings"]
         self.focus(start)
         seen, current = [], start
         for _ in range(150):                                                                          # 의도적 갱신(blogsel-2, D-510): 칩 묶음이 정거장 하나라 한 바퀴가 150곳 안이다(옛 450)

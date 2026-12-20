@@ -155,15 +155,17 @@ class Base(unittest.TestCase):
 class PostsQtMenuTest(Base):
     def test_the_menu_is_in_the_core_group_after_drafts_and_opens_the_screen(self):
         window = self.make(go=False)
-        self.assertEqual(list(window.nav_buttons), ["home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings"])  # 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
-        self.assertEqual(window.nav_buttons["posts"].accessibleName(), "글 검토 메뉴로 이동")
-        self.assertEqual(list(window.sidebar.group_titles), ["core", "data", "system"])
-        window.nav_buttons["posts"].click()
+        self.assertEqual(list(window.nav_buttons), ["today", "write", "history", "settings"])  # 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
+        self.assertEqual(window.nav_buttons["today"].accessibleName(), "오늘 할 일 메뉴로 이동")       # 의도적 갱신(Track A P2, D-1185): 글 검토는 오늘 할 일의 단계 탭이다
+        self.assertEqual(list(window.sidebar.group_titles), ["core", "system"])
+        window.nav_buttons["today"].click()
+        self.settle()
+        next(button for button in window.scroll.widget().findChildren(QAbstractButton) if button.property("focus_key") == "tab:posts").click()
         self.wait_for(lambda: window.state.posts.state != "loading", 10)
         self.settle()
-        self.assertEqual((window.state.page, window.nav_buttons["posts"].isChecked(), window.nav_buttons["home"].isChecked()), ("posts", True, False))
+        self.assertEqual((window.state.page, window.nav_buttons["today"].isChecked()), ("posts", True))
         self.assertEqual(len(self.rows(window)), 4)
-        self.assertEqual(list(S.SCREEN_BUILDERS), [key for key, _label, _icon in app_state.NAV])
+        self.assertEqual(list(S.SCREEN_BUILDERS), list(app_state.SCREENS))
         self.assertIn("posts", S.SCREEN_BUILDERS)
 
     def test_the_list_has_exactly_one_primary_button_and_it_is_the_import_button(self):

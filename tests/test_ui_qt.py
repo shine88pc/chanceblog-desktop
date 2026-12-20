@@ -128,8 +128,8 @@ class ShellTest(QtBase):
         """의도적 갱신(UI-C1a, D-172): 옛 시험은 메뉴 6개를 못박았다. 운영자 2026-11-06 확인 요청 004 의 답 — 완성된 화면(홈·설정)만 실제 메뉴다.
         의도적 갱신(UI-C1d, D-201): 옛 시험은 홈의 요약 카드 4·추천 행 5·칩 5 를 봤다. 새 홈은 KPI 넷·Naver A 추천(5)·Naver B 추천(4)·작성 중 초안(3)·최근 발행(3)·연결 상태 한 줄이고 칩은 없다."""
         window = self.make()
-        self.assertEqual(list(window.nav_buttons), ["home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings"])    # 의도적 갱신(P4e, D-282): 초안 작성도 완성돼 주제 후보 다음에 올랐다 / 의도적 갱신(P4b, D-210): 블로그 관리가 완성돼 실제 메뉴로 올랐다(옛 값 홈·설정 둘) — 시험 이름의 '둘' 은 그대로 둔다 / 의도적 갱신(Seed 관리, D-230): Seed 관리도 완성돼 올랐다 / 의도적 갱신(P4d, D-270): 주제 후보도 완성돼 홈 다음에 올랐다 / 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
-        self.assertTrue(window.nav_buttons["home"].isChecked())
+        self.assertEqual(list(window.nav_buttons), ["today", "write", "history", "settings"])    # 의도적 갱신(P4e, D-282): 초안 작성도 완성돼 주제 후보 다음에 올랐다 / 의도적 갱신(P4b, D-210): 블로그 관리가 완성돼 실제 메뉴로 올랐다(옛 값 홈·설정 둘) — 시험 이름의 '둘' 은 그대로 둔다 / 의도적 갱신(Seed 관리, D-230): Seed 관리도 완성돼 올랐다 / 의도적 갱신(P4d, D-270): 주제 후보도 완성돼 홈 다음에 올랐다 / 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
+        self.assertTrue(window.nav_buttons["today"].isChecked())
         page = window.screen_widget
         self.assertEqual(len(page.findChildren(board_module.KpiCard)), 4)
         self.assertEqual(len(page.findChildren(board_module.BoardRow)), 9)
@@ -149,7 +149,7 @@ class ShellTest(QtBase):
             self.settle()
             self.assertEqual(window.state.page, "home", key)
             self.assertIs(window.screen_widget, before, key)                                  # 다시 그리지도 않았다
-            self.assertTrue(window.nav_buttons["home"].isChecked(), key)
+            self.assertTrue(window.nav_buttons["today"].isChecked(), key)
         self.assertEqual(len(window.screen_widget.findChildren(board_module.BoardRow)), 9)
 
     def test_a_redraw_never_deletes_the_old_page_inside_the_click_that_caused_it(self):
@@ -277,7 +277,7 @@ class AccessibilityTest(QtBase):
         """의도적 갱신(UI-C1d, D-201): 옛 시험은 25곳 이상·메뉴·칩·행·단추 네 종류를 봤다(칩·행마다 단추가 없어졌다). 새 홈의 Tab 한 바퀴는 정확히 15곳 — 메뉴 넷(홈·Seed 관리·블로그 관리·설정 — UI-C1d 때는 13곳·메뉴 둘이었고 P4b 가 블로그 관리, Seed 관리가 Seed 관리 메뉴를 더했다)·예시 데이터·다시 불러오기·추천 줄 아홉(위에서 아래로,
         Naver A 추천 다섯 다음 Naver B 추천 넷) — 이고 같은 곳을 두 번 지나지 않고 이름 없는 곳에 닿지 않는다."""
         window = self.make()
-        start = window.nav_buttons["home"]
+        start = window.nav_buttons["today"]
         self.focus(start)
         seen, current = [], start
         for _ in range(120):
@@ -599,7 +599,7 @@ class ToastAndActionTest(QtBase):
             self.settle()
             self.assertEqual((window.state.page, window.state.drawer_id), ("home", rows[index].row["id"]), index)
             self.assertTrue(window.drawer.is_open)
-            self.assertTrue(window.nav_buttons["home"].isChecked())
+            self.assertTrue(window.nav_buttons["today"].isChecked())
             window.close_drawer()
             self.settle()
 
@@ -1415,7 +1415,7 @@ class NativeFocusRectTest(QtBase):
         theme.apply(self.app)
 
     def tab_to(self, window, button, limit=120):
-        window.nav_buttons["home"].setFocus(Qt.OtherFocusReason)
+        window.nav_buttons["today"].setFocus(Qt.OtherFocusReason)
         self.settle(2)
         for _ in range(limit):
             if QApplication.focusWidget() is button:
@@ -1432,7 +1432,7 @@ class NativeFocusRectTest(QtBase):
     def focused_dots(self, window):
         """Tab 으로 닿는 모든 단추에 차례로 포커스를 주고 단추마다 검은 점 수를 센다 → {단추 이름: 검은 점 수}."""
         found = {}
-        window.nav_buttons["home"].setFocus(Qt.OtherFocusReason)
+        window.nav_buttons["today"].setFocus(Qt.OtherFocusReason)
         self.settle(2)
         for _ in range(80):
             QTest.keyClick(QApplication.focusWidget() or window, Qt.Key_Tab)
@@ -1440,7 +1440,7 @@ class NativeFocusRectTest(QtBase):
             widget = QApplication.focusWidget()
             if isinstance(widget, QPushButton) and widget.isVisible():
                 found[widget.accessibleName() or widget.text()] = self.black_dots(widget.grab().toImage())
-            if widget is window.nav_buttons["home"] or (widget is not None and widget.accessibleName() in found and len(found) > 25):
+            if widget is window.nav_buttons["today"] or (widget is not None and widget.accessibleName() in found and len(found) > 25):
                 break
         return found
 

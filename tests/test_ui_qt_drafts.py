@@ -314,15 +314,15 @@ class Base(unittest.TestCase):
 class MenuTest(Base):
     def test_the_draft_menu_is_in_the_core_group_after_the_topics_and_the_next_steps_keep_only_the_history(self):
         window = self.make()
-        self.assertEqual(list(window.nav_buttons), ["home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings"])    # 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
-        self.assertEqual(window.nav_buttons["drafts"].accessibleName(), "초안 작성 메뉴로 이동")
+        self.assertEqual(list(window.nav_buttons), ["today", "write", "history", "settings"])    # 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
+        self.assertEqual(window.nav_buttons["write"].accessibleName(), "글쓰기 메뉴로 이동")
         self.assertEqual(list(S.SCREEN_BUILDERS), ["home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings"])    # 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
         self.assertIsNone(window.sidebar.soon_list)  # 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 실제 메뉴가 되어 다음 단계 목록이 비었다 — 실제 목록은 비어 있고 아래 시험이 목록을 채운 사본으로 상자의 모양 규칙을 계속 지킨다
-        self.assertEqual(list(window.sidebar.group_titles), ["core", "data", "system"])
+        self.assertEqual(list(window.sidebar.group_titles), ["core", "system"])       # 의도적 갱신(Track A P2, D-1185): 묶음 둘(일상 작업·시스템)
 
     def test_the_menu_without_a_candidate_shows_one_line_and_one_button_and_nothing_else(self):
         window = self.make()
-        window.nav_buttons["drafts"].click()
+        window.nav_buttons["write"].click()
         self.settle()
         self.assertEqual((window.state.page, window.state.drafts.state), ("drafts", "empty"))
         page = window.screen_widget
@@ -343,7 +343,7 @@ class MenuTest(Base):
         button.click()
         self.assertTrue(self.wait_draft(window))
         self.assertEqual((window.state.page, window.state.drafts.state), ("drafts", "normal"))
-        self.assertEqual(window.nav_buttons["drafts"].isChecked(), True)
+        self.assertEqual(window.nav_buttons["write"].isChecked(), True)
         self.assertFalse(window.detail_pane.isVisible(), "초안 화면에는 후보의 고정 상세 창이 없다")
         self.assertEqual(self.copied, [], "초안을 만드는 것만으로 클립보드를 바꾸지 않는다")
 
@@ -860,16 +860,16 @@ class LeaveTest(Base):
     def test_leaving_with_edits_asks_with_cancel_first_and_cancel_keeps_everything_then_ok_leaves_and_clears(self):
         window = self.drafted("AI 서비스")
         self.edit_body(window, "\n\n고친 문단이에요.")
-        window.nav_buttons["home"].click()
+        window.nav_buttons["today"].click()
         self.settle(3)
         self.assertTrue(window.dialog.is_open)
         self.assertEqual((window.state.page, QApplication.focusWidget().text()), ("drafts", "취소"))
-        self.assertEqual((window.nav_buttons["drafts"].isChecked(), window.nav_buttons["home"].isChecked()), (True, False), "막힌 단추가 눌린 채로 남지 않는다")
+        self.assertEqual((window.nav_buttons["write"].isChecked(), window.nav_buttons["today"].isChecked()), (True, False), "막힌 단추가 눌린 채로 남지 않는다")
         self.assertIn("고친 내용이 사라져요", self.texts(window.dialog))
         QTest.keyClick(QApplication.focusWidget(), Qt.Key_Return)
         self.settle(3)
         self.assertEqual((window.state.page, window.state.drafts.has_unsaved(), window.dialog.is_open), ("drafts", True, False))
-        window.nav_buttons["home"].click()
+        window.nav_buttons["today"].click()
         self.settle(3)
         self.dialog_buttons(window)["그래도 이동"].click()
         self.settle(4)
@@ -1056,7 +1056,7 @@ class LayoutTest(Base):
         height = window.sidebar.minimumSizeHint().height()
         self.assertLessEqual(height, tokens.LAYOUT["window_min"][1] - tokens.FRAME["app_bar"], "사이드바가 최소 창(900×560)의 높이 안에 들어간다")
         self.assertLessEqual(height, 492, "의도적 갱신(P4e, D-282): 메뉴 하나가 늘어 516 이 되는 것을 여백 24px 로 줄여 492 — 늘어나면 이 시험이 알린다 / 글 흐름 1a(D-638): 한도는 그대로 두고 사이드바를 줄여 지킨다(메뉴 일곱, 이 시험 이름의 '여섯' 은 옛 이름이다)")
-        self.assertEqual(len(window.nav_buttons), 8)                                                      # 의도적 갱신(글 흐름 1a, D-620·D-638): 글 검토가 더해져 일곱(옛 값 6) — 엄격한 같음 비교 그대로 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 실제 메뉴가 되어 메뉴가 일곱에서 여덟(옛 값 7)
+        self.assertEqual(len(window.nav_buttons), 4)                                                      # 의도적 갱신(글 흐름 1a, D-620·D-638): 글 검토가 더해져 일곱(옛 값 6) — 엄격한 같음 비교 그대로 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 실제 메뉴가 되어 메뉴가 일곱에서 여덟(옛 값 7)
         self.assertIsNone(window.sidebar.soon_list)  # 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 실제 메뉴가 되어 다음 단계 목록이 비었다 — 실제 목록은 비어 있고 아래 시험이 목록을 채운 사본으로 상자의 모양 규칙을 계속 지킨다
         self.assertLessEqual(window.sidebar.height(), window.height() - tokens.FRAME["app_bar"])
 

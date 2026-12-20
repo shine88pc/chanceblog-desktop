@@ -8,13 +8,14 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
-from ..core import part_rules
+from ..core import app_state, part_rules
 from ..core import tokens as K
 from ..core.text import T
 from . import board
 from . import components as UI
 from .api_card_parts import api_card_section
 from .backup_parts import backup_section
+from .bars import TabBar
 from .blog_parts import NoticeBar
 from .blogger_card import blogger_section
 from .gauges import UsageBar
@@ -112,6 +113,33 @@ def section_title(title, desc=None, rights=()):
     for widget in rights:
         row.addWidget(widget, 0, Qt.AlignTop)
     return row
+
+
+# ---- 일상 메뉴의 탭 줄(Track A P2, D-1185) -----------------------------------------------------------------------------------------
+def menu_tabs(shell, page, settings_tab="basic"):
+    """그 화면이 속한 메뉴의 탭 줄 — `오늘 할 일` 은 홈·주제 후보·글 검토, `설정` 화면은 기본·고급. 탭이 없는 화면(초안 작성·발행 기록·관심 주제·블로그 관리)은 None.
+    오늘 할 일 탭을 고르면 그 화면으로 옮기고(`shell.go`), 설정 탭을 고르면 `shell.open_settings_tab` 이 기본 내용과 고급 내용(관심 주제·블로그 관리 화면으로 가는 길)을 바꾼다.
+    탭 줄은 본문 화면(`screen_widget`) 바깥을 감싼 틀에 놓인다 — 화면 자체의 부품·포커스 순서는 그대로다. 부품은 밑줄형 탭 `TabBar`(bars.py) 하나다.
+    관심 주제·블로그 관리 화면에는 탭 줄을 놓지 않는다 — 그 화면들의 레이아웃(작은 노트북에서 창 안에 꽉 차게)을 그대로 두기 위해서다(D-1185)."""
+    spec = app_state.tabs_for(page, settings_tab)
+    if spec is None:
+        return None
+    bar = TabBar([(key, T[label]) for key, label in spec["tabs"]], spec["current"], accessible=T[spec["a11y"]])
+    for button in bar.buttons.values():
+        button.setMinimumHeight(K.SIZE["hit"])                                                    # 화면 위에 얹는 탭 줄이라 36px 로 낮춘다(누르는 칸 최소 36 은 지킨다) — 화면 내용을 덜 밀어낸다
+    for key, button in bar.buttons.items():                                                    # 탭 단추마다 직접 잇는다 — 다른 탭은 그 화면으로 옮기고, 지금 탭을 다시 누르면 그 화면의 첫 화면으로(`nav_kind == same`, NAV D-1050)
+        if page == "settings":
+            button.clicked.connect(lambda _=False, tab=key: shell.open_settings_tab(tab))
+        else:
+            button.clicked.connect(lambda _=False, screen=key: shell.go(screen))
+    wrap = QWidget()
+    wrap.setObjectName("menutabs")
+    lay = QVBoxLayout(wrap)
+    margin = K.LAYOUT["page_margin"]
+    lay.setContentsMargins(margin, 0, margin, 0)
+    lay.setSpacing(0)
+    lay.addWidget(bar)
+    return wrap
 
 
 # ---- 홈 ---------------------------------------------------------------------------------------------------------------------
@@ -340,10 +368,39 @@ def info_card(info, shell=None, with_diag=True):
     return frame
 
 
+def settings_advanced(shell, vm):
+    """설정 > `고급` 탭 — 설정에서 옮겨 온 두 화면(관심 주제 관리=Seed 관리, 블로그 관리)으로 가는 길. 누르면 그 화면(`shell.go("seed")`·`shell.go("blogs")`)으로 간다.
+    이 탭은 아무것도 읽거나 쓰지 않는다 — 두 화면의 읽기·쓰기는 그 화면에 들어갔을 때 그대로 돈다. AI 연결·백업·연결 관리는 `기본` 탭에 그대로 있다(Track A P2, D-1185)."""
+    page = QWidget()
+    outer = QVBoxLayout(page)
+    margin = K.LAYOUT["page_margin"]
+    outer.setContentsMargins(margin, margin, margin, margin)
+    outer.setSpacing(K.LAYOUT["gap"])
+    outer.addLayout(page_head(vm["title"], T["settings_adv_sub"]))
+    for screen, icon, title_key, desc_key, button_key, focus_key in (
+            ("seed", "sprout", "settings_adv_seed_title", "settings_adv_seed_desc", "settings_adv_seed_btn", "settings-adv-seed"),
+            ("blogs", "book", "settings_adv_blogs_title", "settings_adv_blogs_desc", "settings_adv_blogs_btn", "settings-adv-blogs")):
+        frame, inner = UI.Card((K.SPACE["6"], K.SPACE["5"], K.SPACE["6"], K.SPACE["5"]))
+        inner.setSpacing(K.SPACE["2"])
+        inner.addWidget(UI.label(T[title_key], "h2", wrap=True))
+        inner.addWidget(UI.label(T[desc_key], "small", wrap=True))
+        button = UI.Button("secondary", T[button_key], icon, focus_key=focus_key)
+        button.clicked.connect(lambda _=False, target=screen: shell.go(target))
+        inner.addWidget(button, 0, Qt.AlignLeft)
+        inner.addStretch(1)
+        outer.addWidget(frame)
+    outer.addWidget(UI.label(T["settings_adv_note"], "caption", wrap=True))
+    outer.addStretch(1)
+    return page
+
+
 def settings_screen(shell, vm):
-    """설정 — ① 연결 관리(접이식 묶음: 데이터 Provider·이미지·AI 보조·발행·연결 네 묶음 + 키를 쓰는 공급자일 때만 '아직 앱이 쓰지 않는 연결(준비 중)' 한 구역 + 정보) ② 안내 한 줄. 읽기만 하는 공급자에서는 키 입력이 없다. 홈과 같은 여섯 상태 틀을 쓴다.
+    """설정 — 탭은 `기본`(← 이 함수)과 `고급`(`settings_advanced` — 관심 주제 관리·블로그 관리 화면으로 가는 길).
+    기본 탭: ① 연결 관리(접이식 묶음: 데이터 Provider·이미지·AI 보조·발행·연결 네 묶음 + 키를 쓰는 공급자일 때만 '아직 앱이 쓰지 않는 연결(준비 중)' 한 구역 + 정보) ② 안내 한 줄. 읽기만 하는 공급자에서는 키 입력이 없다. 홈과 같은 여섯 상태 틀을 쓴다.
     '정보' 묶음(버전 + 접어 둔 진단 정보)은 옛 '고급 > 진단 정보' 가 옮겨 온 것이다(UI-C1b) — 구조는 아코디언 그대로이고 묶음이 6개 이상이 되면 2단 전환을 검토한다(D-182 — '준비 중' 구역(INPUTS-1)으로 여섯이 됐다: 검토만 알리고 바꾸지 않았다).
     정보 카드에는 `진단 정보 복사` 단추가 있고(L3, D-539), 연결 설정을 못 읽은 오류 상태에서도 접이식 없이 오류 카드 바로 아래에 같은 카드(버전·커밋·복사 단추)가 보인다(F022·F040, D-540)."""
+    if vm.get("tab") == "advanced":
+        return settings_advanced(shell, vm)
     page = QWidget()
     outer = QVBoxLayout(page)
     margin = K.LAYOUT["page_margin"]

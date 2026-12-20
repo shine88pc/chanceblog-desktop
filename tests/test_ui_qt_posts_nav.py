@@ -27,7 +27,7 @@ from test_ui_qt_posts_edit import LONG, NL, OPERATOR_BODY, RAW_FIELDS, SHORT, Ba
 
 from chanceblog_desktop.content import status as st  # noqa: E402
 from chanceblog_desktop.ui import posts_adapter  # noqa: E402
-from chanceblog_desktop.ui.core import post_fake, posts, seeds, text  # noqa: E402
+from chanceblog_desktop.ui.core import app_state, post_fake, posts, seeds, text  # noqa: E402
 
 HAVE = importlib.util.find_spec("PySide6") is not None
 if HAVE:
@@ -81,18 +81,60 @@ class Base(EditBase):
         self.wait_write(window)
         self.assertEqual(window.state.posts.detail.platform(posts.PAGES).status, st.APPROVED)
 
+    def tab_button(self, window, focus_key):
+        return next(button for button in window.scroll.widget().findChildren(QAbstractButton) if button.property("focus_key") == focus_key)
+
     def visit(self, window, key):
-        """사이드바 단추를 눌러 그 메뉴로 가고(묻는 것이 없는 이동) 읽기가 끝나기를 기다린다."""
-        window.nav_buttons[key].click()
+        """그 화면으로 실제 단추를 눌러 가고(묻는 것이 없는 이동) 읽기가 끝나기를 기다린다(D-1185) — 메뉴의 첫 화면이면 사이드바 단추, 오늘 할 일의 다른 화면이면 단계 탭, 설정 하위(seed·blogs)면 설정 > 고급 탭의 열기 단추."""
+        screen = app_state.screen_for(key)
+        menu = app_state.menu_for_screen(screen)
+        if screen == "settings":
+            window.nav_buttons["settings"].click()
+        elif menu == "settings" and screen in ("seed", "blogs"):
+            window.nav_buttons["settings"].click()
+            self.idle(window)
+            if window.state.page == "settings":
+                if window.state.settings_tab != "advanced":
+                    self.tab_button(window, "tab:advanced").click()
+                    self.settle(4)
+                self.tab_button(window, "settings-adv-" + screen).click()
+        elif screen in ("topics", "posts"):
+            if app_state.menu_for_screen(window.state.page) != "today":
+                window.nav_buttons["today"].click()
+                self.settle(4)
+            self.tab_button(window, "tab:" + screen).click()
+        elif screen == "home":
+            if app_state.menu_for_screen(window.state.page) == "today" and window.state.page != "home":
+                self.tab_button(window, "tab:home").click()
+            else:
+                window.nav_buttons["today"].click()
+        elif screen == "drafts":
+            window.nav_buttons["write"].click()
+        else:
+            window.nav_buttons[menu].click()
         self.idle(window)
-        self.assertEqual((window.state.page, window.dialog.is_open), (key, False))
+        self.assertEqual((window.state.page, window.dialog.is_open), (screen, False))
 
     def press(self, window, key, mouse=False):
-        """사이드바 단추를 누른다 — 확인창이 뜨는지 보려고 기다리되 이동은 기다리지 않는다."""
-        if mouse:
-            QTest.mouseClick(window.nav_buttons[key], Qt.LeftButton)
+        """그 화면의 메뉴 단추(또는 탭)를 누른다 — 확인창이 뜨는지 보려고 기다리되 이동은 기다리지 않는다(D-1185)."""
+        screen = app_state.screen_for(key)
+        menu = app_state.menu_for_screen(screen)
+        if screen in ("seed", "blogs"):                                                    # 관심 주제·블로그 관리는 탭이 없다 — 같은 화면을 다시 부른다(`shell.go(screen)` → 첫 화면 규칙, 사라지는 입력이 있으면 세 갈래 확인창)
+            window.go(screen)
+            self.settle(5)
+            return
+        if screen in ("topics", "posts"):
+            button = self.tab_button(window, "tab:" + screen)                             # 오늘 할 일의 단계 탭(지금 탭)을 누른다
+        elif screen == "home" and app_state.menu_for_screen(window.state.page) == "today" and window.state.page != "home":
+            button = self.tab_button(window, "tab:home")
+        elif screen == "drafts":
+            button = window.nav_buttons["write"]
         else:
-            window.nav_buttons[key].click()
+            button = window.nav_buttons[menu]
+        if mouse:
+            QTest.mouseClick(button, Qt.LeftButton)
+        else:
+            button.click()
         self.settle(5)
 
     def marks(self, window):
@@ -170,10 +212,10 @@ class PostEditNavAskQtTest(Base):
                 self.press(window, key)
                 self.check_three_ways(window)
                 self.assertEqual(asked, ["show_choice_dialog"], "한 번의 누름에 확인창은 한 번만 요청된다")
-                self.assertEqual((window.state.page, window.state.posts.edit_mode, window.state.posts.edit_ask, self.marks(window)), ("posts", "editing", True, ["posts"]), "막힌 이동에서 누른 메뉴가 눌린 채 남지 않는다")
+                self.assertEqual((window.state.page, window.state.posts.edit_mode, window.state.posts.edit_ask, self.marks(window)), ("posts", "editing", True, ["today"]), "막힌 이동에서 누른 메뉴가 눌린 채 남지 않는다")
                 self.dialog_key(window, "stay").click()
                 self.settle(4)
-                self.assertEqual((window.dialog.is_open, window.state.page, window.state.posts.edit_mode, window.state.posts.edit_ask, self.marks(window)), (False, "posts", "editing", False, ["posts"]))
+                self.assertEqual((window.dialog.is_open, window.state.page, window.state.posts.edit_mode, window.state.posts.edit_ask, self.marks(window)), (False, "posts", "editing", False, ["today"]))
                 self.assertIs(window._post_edit_card(), card, "화면을 다시 그리지 않았다 — 칸의 커서·되돌리기 기록이 그대로다")
                 self.assertEqual(card.body_text(), written)
                 self.assertEqual((provider.projects[project_id].revision, provider.projects[project_id].source_content), (1, SHORT), "아무것도 저장되지 않았다")
@@ -187,10 +229,10 @@ class PostEditNavAskQtTest(Base):
             self.press(window, "posts", mouse=mouse)
             self.check_three_ways(window)
             self.assertEqual(asked, ["show_choice_dialog"], "같은 메뉴를 눌러도 한 번만 묻는다")
-            self.assertEqual((window.state.page, window.state.posts.edit_mode, self.marks(window)), ("posts", "editing", ["posts"]), "선택 표시는 꺼지지 않고 화면은 그대로다")
+            self.assertEqual((window.state.page, window.state.posts.edit_mode, self.marks(window)), ("posts", "editing", ["today"]), "선택 표시는 꺼지지 않고 화면은 그대로다")
             self.dialog_key(window, "stay").click()
             self.settle(4)
-            self.assertEqual((window.dialog.is_open, window.state.posts.edit_mode, window.state.posts.edit_ask, self.marks(window)), (False, "editing", False, ["posts"]))
+            self.assertEqual((window.dialog.is_open, window.state.posts.edit_mode, window.state.posts.edit_ask, self.marks(window)), (False, "editing", False, ["today"]))
             self.assertIs(window._post_edit_card(), card)
             self.assertEqual(card.body_text(), written)
         self.assertIsNone(window.state.resume)
@@ -212,7 +254,7 @@ class PostEditNavAskQtTest(Base):
         window, provider, project_id = self.with_post(SHORT, title="원래 제목")
         self.start_edit(window)
         asked = self.spy(window)
-        window.nav_buttons["home"].click()
+        self.tab_button(window, "tab:home").click()                                                  # 오늘 할 일의 홈 탭으로 옮긴다(D-1185: 사이드바 오늘 할 일은 지금 탭을 다시 누르면 그 화면에 머문다)
         self.idle(window)
         self.assertEqual((window.state.page, window.dialog.is_open, window.state.posts.edit_mode, asked), ("home", False, "", []), "고친 곳이 없으면 묻지 않는다")
         self.assertEqual((window.state.resume.project_id, window.state.resume.review), (project_id, None))
@@ -225,7 +267,7 @@ class PostEditNavAskQtTest(Base):
         self.press(window, "posts", mouse=True)
         self.idle(window)
         self.assertEqual((window.dialog.is_open, window.state.posts.open_id, window.state.posts.edit_mode, window.state.resume, asked), (False, None, "", None, []), "같은 메뉴도 묻지 않고 목록으로 간다")
-        self.assertEqual(self.marks(window), ["posts"])
+        self.assertEqual(self.marks(window), ["today"])
         self.assertIsNone(self.resume_line(window))
 
 
@@ -241,7 +283,7 @@ class PostEditNavLeaveQtTest(Base):
                 self.press(window, key)
                 self.dialog_key(window, "discard").click()
                 self.idle(window)
-                self.assertEqual((window.state.page, window.dialog.is_open, window.state.posts.edit_mode, self.marks(window), asked), (key, False, "", [key], ["show_choice_dialog"]), "확인창은 한 번뿐이고 그 뒤에는 묻지 않는다")
+                self.assertEqual((window.state.page, window.dialog.is_open, window.state.posts.edit_mode, self.marks(window), asked), (key, False, "", [app_state.menu_for_screen(key)], ["show_choice_dialog"]), "확인창은 한 번뿐이고 그 뒤에는 묻지 않는다")
                 self.assertEqual((provider.projects[project_id].revision, provider.projects[project_id].source_content), (1, SHORT), "버린 고침은 어디에도 쓰이지 않았다")
                 note = window.state.resume
                 self.assertEqual((note.project_id, note.review), (project_id, None))
@@ -261,7 +303,7 @@ class PostEditNavLeaveQtTest(Base):
         self.dialog_key(window, "discard").click()
         self.idle(window)
         self.assertEqual((window.state.page, window.dialog.is_open, window.state.posts.open_id, window.state.posts.edit_mode, window.state.resume, self.marks(window), asked),
-                         ("posts", False, None, "", None, ["posts"], ["show_choice_dialog"]))
+                         ("posts", False, None, "", None, ["today"], ["show_choice_dialog"]))
         self.assertIsNotNone(self.ui(window).list_card)
         self.assertIsNone(self.resume_line(window), "일부러 목록으로 왔다 — 이어서 보기 줄을 두지 않는다")
         self.assertEqual((provider.projects[project_id].revision, provider.projects[project_id].source_content), (1, SHORT))
@@ -302,7 +344,7 @@ class PostEditNavLeaveQtTest(Base):
         self.assertEqual((window.state.page, window.dialog.is_open, window.state.posts.open_id, window.state.posts.edit_mode, window.state.resume, asked), ("posts", False, None, "", None, ["show_choice_dialog"]))
         self.assertEqual((provider.projects[project_id].revision, provider.projects[project_id].source_content.startswith("고친 글. ")), (2, True))
         self.assertIsNotNone(self.ui(window).list_card)
-        self.assertEqual(self.marks(window), ["posts"])
+        self.assertEqual(self.marks(window), ["today"])
 
     def test_a_failed_save_stays_with_the_reason_on_both_routes_and_a_later_plain_save_does_not_leave(self):
         failure = posts.PostFailure(T["post_fail_locked"], code="STORE_LOCKED", kind="locked")
@@ -314,7 +356,7 @@ class PostEditNavLeaveQtTest(Base):
                 self.press(window, key, mouse=mouse)
                 self.dialog_key(window, "save").click()
                 self.wait_write(window)
-                self.assertEqual((window.state.page, window.dialog.is_open, window.state.posts.edit_mode, self.marks(window)), ("posts", False, "editing", ["posts"]), "저장하지 못했으면 움직이지 않는다")
+                self.assertEqual((window.state.page, window.dialog.is_open, window.state.posts.edit_mode, self.marks(window)), ("posts", False, "editing", ["today"]), "저장하지 못했으면 움직이지 않는다")
                 self.assertIn(T["post_fail_locked"], self.labels(window.screen_widget), "이유가 편집 카드 안에 보인다")
                 self.assertEqual(window._post_edit_card().body_text(), written, "칸의 글이 그대로다")
                 self.assertIsNone(window._post_edit_after, "나가려던 일은 그만두었다")
@@ -340,7 +382,7 @@ class PostEditNavLeaveQtTest(Base):
                 window.toast._expire()                                                               # 같은 글이 이미 떠 있으면 새로 보이지 않고 시간만 늘어난다 — 누를 때마다 처음 상태에서 시작한다
                 self.assertTrue(window.state.posts.pending_edit(), "저장이 아직 도는 중이어야 이 시험이 뜻을 가진다")
                 self.press(window, key, mouse=mouse)
-                self.assertEqual((window.state.page, window.dialog.is_open, window.state.posts.edit_mode, self.marks(window)), ("posts", False, "editing", ["posts"]), "저장이 도는 동안은 아무 메뉴도 옮기지 않는다")
+                self.assertEqual((window.state.page, window.dialog.is_open, window.state.posts.edit_mode, self.marks(window)), ("posts", False, "editing", ["today"]), "저장이 도는 동안은 아무 메뉴도 옮기지 않는다")
                 self.assertEqual((window.toast.isVisible(), window.toast.text()), (True, T["post_busy"]))
         self.assertEqual(asked, [], "저장 중에는 확인창도 띄우지 않는다 — `저장 안 하고 나가기` 가 쓰는 도중의 글을 버리는 길이 없다")
         release.set()
@@ -368,7 +410,7 @@ class PostEditNavLeaveQtTest(Base):
             self.settle(4)
             self.wait_for(lambda: window.state.seeds.busy)
             self.assertIsNotNone(window._nav_after, "확인창 `저장` 이 끝난 뒤에 할 일을 쥐고 있다")
-            window.nav_buttons["posts"].click()                                                     # 쓰기가 도는 동안 글 검토로 간다(묻는 것이 없는 이동)
+            window.go("posts")                                                                         # 쓰기가 도는 동안 글 검토로 간다(묻는 것이 없는 이동 — 화면 열쇠로 바로)
             self.wait_for(lambda: window.state.page == "posts" and window.state.posts.state != "loading" and not window.state.posts.loading)
             self.settle(6)
             self.assertTrue(window.state.seeds.busy, "Seed 쓰기는 아직 돌고 있다")
@@ -382,7 +424,7 @@ class PostEditNavLeaveQtTest(Base):
             self.wait_for(lambda: window._nav_after is None, 20)                                    # 이어서 할 일이 한 번 돌았다(한 차례 미룬 호출까지) — 가든 안 가든 쥐고 있던 것은 놓는다
             self.settle(10)
             posts_ = window.state.posts
-            self.assertEqual((window.state.page, posts_.open_id, posts_.edit_mode, posts_.edit_dirty, window.dialog.is_open, self.marks(window)), ("posts", project_id, "editing", True, False, ["posts"]),
+            self.assertEqual((window.state.page, posts_.open_id, posts_.edit_mode, posts_.edit_dirty, window.dialog.is_open, self.marks(window)), ("posts", project_id, "editing", True, False, ["today"]),
                              "(화면, 글, 고치는 중, 고친 곳이 있나, 확인창, 선택 표시) — 쓰기가 끝났다고 Seed 관리로 끌려가거나 고친 글이 확인 없이 버려지면 안 된다")
             self.assertIs(window._post_edit_card(), card, "화면을 다시 그리지 않았다 — 칸의 커서·되돌리기 기록이 그대로다")
             self.assertEqual(card.body_text(), typed)
@@ -413,7 +455,7 @@ class PostEditNavLeaveQtTest(Base):
         form.start_button.click()
         self.wait_for(lambda: window.state.posts.busy)
         self.wait_for(started.is_set)
-        window.nav_buttons["home"].click()                                                          # 검토가 도는 중에 떠난다 — 글과 그때의 결과는 따로 둔다
+        self.tab_button(window, "tab:home").click()                                                  # 검토가 도는 중에 홈 탭으로 떠난다 — 글과 그때의 결과는 따로 둔다
         self.settle(6)
         self.assertEqual((window.state.page, window.state.resume.project_id, window.state.posts.busy), ("home", project_id, True))
         release.set()                                                                               # 떠난 사이 검토가 끝난다
@@ -441,7 +483,7 @@ class PostEditNavLeaveQtTest(Base):
         self.assertEqual(posts_.approval(), (False, "post_approve_why_none"))
         self.assertNotIn(T["post_approve"], self.buttons(window.screen_widget), "승인하기 단추가 되살아나지 않았다")
         self.assertNotIn("approve_post", provider.calls, "승인은 한 번도 시작되지 않았다")
-        self.assertEqual(self.marks(window), ["posts"])
+        self.assertEqual(self.marks(window), ["today"])
 
 
 class PostEditNavPressQtTest(Base):
@@ -633,7 +675,7 @@ class PostEditNavEscapeQtTest(Base):
         self.press(window, "home")
         self.check_three_ways(window)
         self.escape(window)
-        self.assertEqual((window.dialog.is_open, window.state.page, window.state.posts.edit_mode, window.state.posts.edit_ask, self.marks(window)), (False, "posts", "editing", False, ["posts"]), "메뉴를 눌러 뜬 확인창의 Esc 도 계속 고치기다")
+        self.assertEqual((window.dialog.is_open, window.state.page, window.state.posts.edit_mode, window.state.posts.edit_ask, self.marks(window)), (False, "posts", "editing", False, ["today"]), "메뉴를 눌러 뜬 확인창의 Esc 도 계속 고치기다")
         self.assertTrue(window._post_edit_card().body_text().startswith("고친 글."))
 
 
@@ -694,7 +736,7 @@ class PostEditNavOperatorPathQtTest(Base):
         # ④ 저장 안 한 채 다른 메뉴(주제 후보)를 눌렀다 → 확인 → 계속 고치기 — 아무것도 바뀌지 않는다
         self.press(window, "topics")
         self.check_three_ways(window)
-        self.assertEqual((window.state.page, self.marks(window)), ("posts", ["posts"]))
+        self.assertEqual((window.state.page, self.marks(window)), ("posts", ["today"]))
         self.dialog_key(window, "stay").click()
         self.settle(4)
         self.assertEqual((window.state.page, window.state.posts.edit_mode, window._post_edit_card().body_text()), ("posts", "editing", longer))
@@ -703,7 +745,7 @@ class PostEditNavOperatorPathQtTest(Base):
         self.check_three_ways(window)
         self.dialog_key(window, "discard").click()
         self.idle(window)
-        self.assertEqual((window.state.page, window.state.posts.open_id, window.state.posts.edit_mode, window.state.resume, self.marks(window)), ("posts", None, "", None, ["posts"]))
+        self.assertEqual((window.state.page, window.state.posts.open_id, window.state.posts.edit_mode, window.state.resume, self.marks(window)), ("posts", None, "", None, ["today"]))
         self.assertIsNone(self.resume_line(window))
         self.assertEqual((projects.show_project(ctx, project_id).revision, len(provider.load_source(project_id, lambda *a: None, lambda: False).body)), (1, 264), "버린 고침은 서비스에 닿지 않았다")
         # ⑥ 글을 다시 열어 `글 고치기` → 또 늘린다 → 이번에는 다른 메뉴(홈) → 확인 → 저장 안 하고 나가기 → 돌아와 `이어서 보기` 는 읽기 모양
@@ -715,7 +757,7 @@ class PostEditNavOperatorPathQtTest(Base):
         self.check_three_ways(window)
         self.dialog_key(window, "discard").click()
         self.idle(window)
-        self.assertEqual((window.state.page, window.state.posts.edit_mode, self.marks(window)), ("home", "", ["home"]))
+        self.assertEqual((window.state.page, window.state.posts.edit_mode, self.marks(window)), ("home", "", ["today"]))
         self.visit(window, "posts")
         self.press_resume_line(window)
         self.check_read_form(window, project_id, 1)

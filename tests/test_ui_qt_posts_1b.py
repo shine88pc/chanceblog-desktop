@@ -703,11 +703,11 @@ class PostsQtHistoryTest(Base):
 
     def test_the_menu_is_after_posts_in_the_core_group_and_opens_the_screen_without_a_next_steps_box(self):
         window = self.window
-        self.assertEqual(list(window.nav_buttons), ["home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings"])
+        self.assertEqual(list(window.nav_buttons), ["today", "write", "history", "settings"])
         self.assertEqual(window.nav_buttons["history"].accessibleName(), "발행 기록 메뉴로 이동")
-        self.assertEqual((window.state.page, window.nav_buttons["history"].isChecked(), window.nav_buttons["posts"].isChecked()), ("history", True, False))
-        self.assertEqual(list(S.SCREEN_BUILDERS), [key for key, _label, _icon in app_state.NAV])
-        self.assertEqual(list(window.sidebar.group_titles), ["core", "data", "system"])
+        self.assertEqual((window.state.page, window.nav_buttons["history"].isChecked(), window.nav_buttons["today"].isChecked()), ("history", True, False))       # 의도적 갱신(Track A P2, D-1185): 글 검토는 오늘 할 일 메뉴다
+        self.assertEqual(list(S.SCREEN_BUILDERS), list(app_state.SCREENS))
+        self.assertEqual(list(window.sidebar.group_titles), ["core", "system"])
         self.assertIsNone(window.sidebar.soon_list)
         self.assertIn(T["hist_title"], self.labels(window.screen_widget))
 
@@ -1029,7 +1029,7 @@ class PostsQtSidebarTest(Base):
         self.assertIsNone(window.sidebar.soon_list)
         self.assertLessEqual(height, 488, "1a 가 맞춘 높이(488) 안에 여덟 메뉴가 들어간다 — 다음 단계 상자가 없어졌다")
         self.assertLessEqual(height, 560 - 60, "최소 창(900x560)의 높이 안에 들어간다")
-        self.assertEqual(len(window.nav_buttons), 8)
+        self.assertEqual(len(window.nav_buttons), 4)
         for button in window.nav_buttons.values():
             self.assertTrue(42 <= button.height() <= 46, button.height())
         brand = window.sidebar.findChild(QWidget, "brandcard")
