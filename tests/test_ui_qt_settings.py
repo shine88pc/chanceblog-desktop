@@ -173,7 +173,7 @@ class ShellTest(Base):
             self.settle()
             self.assertEqual(window.state.page, "home", key)
             self.assertEqual(window.screen_widget.findChildren(UI.Accordion), [], key)                   # 설정도 아니고 자리표시도 아니다 — 지금 화면은 그대로 홈이다
-            self.assertTrue(window.nav_buttons["home"].isChecked(), key)
+            self.assertTrue(window.nav_buttons["today"].isChecked(), key)
 
     def test_the_home_screen_still_builds_the_same_parts(self):
         """의도적 갱신(UI-C1d, D-201): 옛 시험은 홈의 요약 카드 4·추천 행 5 를 봤다. 새 홈의 KPI 카드 4·추천 줄 9(Naver A 5·B 4)로 바꿨다 — 설정 때문에 홈의 부품이 달라지지 않는다는 뜻은 그대로다."""

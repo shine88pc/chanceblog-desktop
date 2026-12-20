@@ -34,7 +34,7 @@ from chanceblog_desktop.service import topics as topic_service  # noqa: E402
 from chanceblog_desktop.ui import candidates_adapter  # noqa: E402
 from chanceblog_desktop.ui.core import candidates as cd  # noqa: E402
 from chanceblog_desktop.ui.core import gauges as G  # noqa: E402
-from chanceblog_desktop.ui.core import part_rules, services, text, tokens  # noqa: E402
+from chanceblog_desktop.ui.core import app_state, part_rules, services, text, tokens  # noqa: E402
 from chanceblog_desktop.ui.core.clock import FixedClock  # noqa: E402
 
 HAVE = importlib.util.find_spec("PySide6") is not None
@@ -342,14 +342,16 @@ class Base(unittest.TestCase):
 class MenuTest(Base):
     def test_the_topic_menu_is_in_the_core_group_after_home_and_opens_the_new_screen(self):
         window = self.make(page=None)
-        self.assertEqual(list(window.nav_buttons), ["home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings"])     # 의도적 갱신(P4e, D-282): 초안 작성이 주제 후보 다음에 올랐다 / 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
-        self.assertEqual(window.nav_buttons["topics"].accessibleName(), "주제 후보 메뉴로 이동")
-        self.assertEqual(list(window.sidebar.group_titles), ["core", "data", "system"])
+        self.assertEqual(list(window.nav_buttons), ["today", "write", "history", "settings"])     # 의도적 갱신(P4e, D-282): 초안 작성이 주제 후보 다음에 올랐다 / 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
+        self.assertEqual(window.nav_buttons["today"].accessibleName(), "오늘 할 일 메뉴로 이동")       # 의도적 갱신(Track A P2, D-1186): 주제 후보는 오늘 할 일의 단계 탭이다
+        self.assertEqual(list(window.sidebar.group_titles), ["core", "system"])
         self.assertEqual(list(S.SCREEN_BUILDERS), ["home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings"])      # 의도적 갱신(P4e, D-282): 화면 표에 초안 작성 줄이 더해졌다 / 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 초안 작성 다음에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
-        window.nav_buttons["topics"].click()
+        window.nav_buttons["today"].click()
+        self.settle()
+        next(button for button in window.scroll.widget().findChildren(QAbstractButton) if button.property("focus_key") == "tab:topics").click()
         self.assertTrue(self.loaded(window))
         self.settle()
-        self.assertEqual((window.state.page, window.nav_buttons["topics"].isChecked(), window.nav_buttons["home"].isChecked()), ("topics", True, False))
+        self.assertEqual((window.state.page, window.nav_buttons["today"].isChecked()), ("topics", True))
         self.assertEqual(len(self.ui(window).grid.cards), 14)
         self.assertIsNone(window.sidebar.soon_list)      # 의도적 갱신(P4e, D-282): 초안 작성도 완성돼 '다음 단계' 목록에서 빠졌다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 실제 메뉴가 되어 다음 단계 목록이 비었다 — 실제 목록은 비어 있고 아래 시험이 목록을 채운 사본으로 상자의 모양 규칙을 계속 지킨다
 
@@ -983,7 +985,7 @@ class MakeFlowTest(Base):
             window.screen_widget.prep_card.buttons[index].click()
             self.settle(6)
             self.assertEqual(window.state.page, target)
-            self.assertTrue(window.nav_buttons[target].isChecked())
+            self.assertTrue(window.nav_buttons["settings"].isChecked(), "관심 주제(Seed)·블로그 관리 화면은 설정 메뉴의 고급 탭이다")
             window.go("topics")
             self.assertTrue(self.loaded(window))
         self.assertEqual([key for key in requested if key not in ("seed", "blogs", "topics")], [], "준비 안내가 가는 곳은 이미 있는 두 화면뿐")
@@ -1029,7 +1031,7 @@ class MakeFlowTest(Base):
             window.go(key)                                                                             # 다른 화면 — 저장 실패와 상관없이 열리고 읽는다
             self.assertTrue(ui_offscreen.wait_until(self.app, ready, 10), key)
             self.settle(4)
-            self.assertEqual((window.state.page, window.nav_buttons[key].isChecked()), (key, True), key)
+            self.assertEqual((window.state.page, window.nav_buttons[app_state.menu_for_screen(key)].isChecked()), (key, True), key)
         window.go("topics")
         self.assertTrue(self.loaded(window))
         self.settle(4)
@@ -1267,7 +1269,7 @@ class RealServiceTest(Base):
 # ---- 9) 키보드·접근 이름 ---------------------------------------------------------------------------------------------------------------
 class KeyboardTest(Base):
     def ring(self, window):
-        start = window.nav_buttons["home"]
+        start = window.nav_buttons["today"]
         self.focus(start)
         seen, current = [], start
         for _ in range(240):

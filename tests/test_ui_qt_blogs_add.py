@@ -160,7 +160,7 @@ class PickerTest(Base):
         self.ui(window).wizard_panel.fallback_button.click()
         self.settle()
         self.assertTrue(window.state.blogs.picking)
-        start = window.nav_buttons["blogs"]
+        start = window.nav_buttons["settings"]
         self.focus(start)
         seen, current = [], start
         for _ in range(200):

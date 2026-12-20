@@ -1199,12 +1199,15 @@ class LossGuardsTest(unittest.TestCase):
         self.assertEqual(state.drafts.state, "empty")
 
     def test_the_menu_has_the_draft_screen_after_the_topics_and_the_next_steps_keep_only_the_history(self):
-        self.assertEqual([item[0] for item in app_state.NAV], ["home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings"])                  # 의도적 갱신(글 흐름 1a, D-633): 글 검토 메뉴가 핵심 작업 묶음 끝(초안 작성 다음)에 올랐다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
-        self.assertEqual(dict((item[0], item[1]) for item in app_state.NAV)["drafts"], "nav_draft")
-        self.assertEqual(T["nav_draft"], "초안 작성")
-        self.assertEqual(app_state.NAV_GROUPS[0], ("core", "nav_group_core", ("home", "topics", "drafts", "posts", "history")))  # 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
+        self.assertEqual([item[0] for item in app_state.NAV], ["today", "write", "history", "settings"])                  # 의도적 갱신(Track A P2, D-1186): 일상 메뉴 넷 — 오늘 할 일·글쓰기(초안 작성)·발행 기록·설정
+        self.assertEqual([key for key, _name, _icon in app_state.NAV][1], "write")                                       # 초안 작성 화면은 두 번째 메뉴 `글쓰기` 다(D-1186)
+        self.assertEqual(dict((item[0], item[1]) for item in app_state.NAV)["write"], "nav_write")
+        self.assertEqual(T["nav_write"], "글쓰기")
+        self.assertEqual(T["nav_draft"], "초안 작성")                                          # 화면 이름은 그대로다(D-1186)
+        self.assertEqual(app_state.NAV_GROUPS[0], ("core", "nav_group_core", ("today", "write", "history")))  # 의도적 갱신(Track A P2, D-1186): 묶음이 일상 작업(today·write·history)과 시스템(settings) 둘로 줄었다
         self.assertEqual([item[0] for item in app_state.NEXT_STEPS], [])  # 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 실제 메뉴가 되어 다음 단계 목록이 비었다
-        self.assertEqual([key for _group, _label, items in app_state.nav_groups() for key, _name, _icon in items], ["home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings"])  # 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
+        self.assertEqual([key for _group, _label, items in app_state.nav_groups() for key, _name, _icon in items], ["today", "write", "history", "settings"])  # 의도적 갱신(Track A P2, D-1186): 보이는 메뉴 넷
+        self.assertEqual(list(app_state.MENU_SCREENS["write"]), ["drafts"])                                                # 글쓰기 메뉴가 여는 화면은 초안 작성 하나(열쇠 그대로)
 
 
 class CopyGateTest(unittest.TestCase):
