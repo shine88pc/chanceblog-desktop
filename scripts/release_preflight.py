@@ -8,7 +8,7 @@
   2 `VERSION` 모양이 정식(`X.Y.Z`)이나 후보(`X.Y.Z-rc.N`)뿐이다 — 다른 사전판 글자는 거절
   3 태그 `v<버전>` 이 **없고**(3a) 그 태그의 릴리스(초안 포함)도 없다(3b)
   4 `CHANGELOG.md` 맨 위 절 = `VERSION` 이고 릴리스 노트(그 절)가 모양에 맞다(`docs/RELEASE.md` 릴리스 노트 규칙 — 요약·자세히·이관 노트, 요약 3–10줄·500글자 이하)
-  5 이 커밋의 `ci.yml` push 실행이 모두 성공이다 — 실행이 없거나 아직 도는 중이거나 하나라도 성공이 아니면 거절
+  5 이 커밋의 `ci.yml` push 실행에 성공이 있고 실패·진행 중 실행이 없다 — 취소된 중복 실행은 무시하고, 성공이 없거나 아직 도는 중이거나 실패 등이 있으면 거절
   6 작업 트리가 깨끗하고 작업 폴더의 커밋이 실행 커밋과 같다
 **의심스러우면 거절한다**: `gh` 를 못 찾거나 호출이 실패하거나 응답을 읽을 수 없으면 그 확인은 실패다(통과로 치지 않는다). 이 도구가 보이는 글은 고정 문장·번호·태그·버전·종료 코드뿐이고 `gh` 의 오류 글은 보이지 않는다.
 태그(3a)·릴리스(3b) 목록은 `--jq` 없이 **원시 JSON 응답을 엄격히** 읽는다(재작업 1·S-3): 맨 위 값이 모두 JSON 목록이고 모든 항목이 모양에 맞을 때만 '있다·없다' 를 가린다 — 빈 글·공백뿐인 글·`null`·객체·모양이 다른 항목·HTML·잘린 글·남는 글자는
@@ -52,7 +52,7 @@ NAME_RELEASE = "그 태그의 릴리스(초안 포함)가 아직 없다"
 MSG_TAGS_SHAPE = "태그 목록의 응답을 읽을 수 없다(JSON 목록이 아니거나 모양이 다르다)"
 MSG_RELEASES_SHAPE = "릴리스 목록의 응답을 읽을 수 없다(JSON 목록이 아니거나 모양이 다르다)"
 NAME_CHANGELOG = "변경 이력 맨 위 절이 VERSION 이고 릴리스 노트 모양이 맞다"
-NAME_CI = "이 커밋의 ci.yml push 실행이 모두 성공이다"
+NAME_CI = "이 커밋의 ci.yml push 실행에 성공이 있고 실패·진행 중이 없다(취소된 중복 무시)"
 NAME_TREE = "작업 트리가 깨끗하고 작업 폴더의 커밋이 실행 커밋이다"
 SKIPPED = "건너뜀 — VERSION 이 올바르지 않아 확인할 수 없다"
 GH_FAILED = "gh 호출이 실패했다(종료 코드 %d)"
@@ -223,10 +223,13 @@ def check_ci(gh, repo, sha):
         return _fail("5", NAME_CI, "이 커밋의 ci.yml push 실행이 없다")
     if any(row[1] != "completed" for row in runs):
         return _fail("5", NAME_CI, "이 커밋의 ci.yml 실행이 아직 끝나지 않았다")
-    bad = [row for row in runs if row[2] != "success"]
+    bad = [row for row in runs if row[2] not in ("success", "cancelled")]
     if bad:
         return _fail("5", NAME_CI, f"이 커밋의 ci.yml 실행 {len(bad)}건이 성공이 아니다(결과 {_plain(bad[0][2] or '없음', 20)})")
-    return _ok("5", NAME_CI, f"{len(runs)}건 성공")
+    successes = [row for row in runs if row[2] == "success"]
+    if not successes:
+        return _fail("5", NAME_CI, "이 커밋의 ci.yml 실행이 성공이 아니다(결과 cancelled)")
+    return _ok("5", NAME_CI, f"{len(successes)}건 성공")
 
 
 def check_tree(run, root, sha):
