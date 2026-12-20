@@ -50,7 +50,8 @@ QT_DIR = UI_DIR / "qt"
 T = text.T
 SAFE = lambda *a: None  # noqa: E731
 NEVER = lambda: False  # noqa: E731
-MENUS = [key for key, _label, _icon in app_state.NAV]
+MENUS = [key for key, _label, _icon in app_state.NAV]                       # 일상 메뉴 넷(오늘 할 일·글쓰기·발행 기록·설정) — 사이드바 단추의 열쇠(D-1186)
+SCREENS = list(app_state.SCREENS)                                          # 화면 열쇠 여덟 — 첫 화면 규칙(`RESETS`)·이동 규칙은 화면마다 하나다(화면 키·라우트 그대로, D-1186)
 SWITCHES = tuple(capabilities.SWITCH_NAMES)
 OPEN_WORLD = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT")      # 켜기 묶음(D-950)이 켜는 여섯 — 켠 세계
 WAIT_LIMIT = 120                                                       # 작업 스레드가 끝나기를 기다리는 상한(초) — 끝나면 곧바로 돌아오므로 평소 시간은 그대로고, PC 가 꽉 차 낮은 우선순위로 도는 시험이 굶는 때를 견딘다
@@ -158,8 +159,10 @@ def run_backup(state, starter):
 
 class RootRuleTableTest(unittest.TestCase):
     def test_every_menu_has_exactly_one_first_screen_rule_in_menu_order(self):
-        self.assertEqual(list(nav_root.RESETS), MENUS, "새 메뉴를 더하고 첫 화면 규칙을 안 정했거나, 규칙만 있는 메뉴가 있다")
-        self.assertEqual(len(MENUS), 8)
+        self.assertEqual(list(nav_root.RESETS), SCREENS, "새 화면을 더하고 첫 화면 규칙을 안 정했거나, 규칙만 있는 화면이 있다 — 규칙은 화면 열쇠 여덟에 하나씩이다(D-1186)")
+        self.assertEqual(len(SCREENS), 8)
+        self.assertEqual(len(MENUS), 4, "사이드바의 일상 메뉴는 넷이다")
+        self.assertEqual(sorted(app_state.MENU_SCREENS), sorted(MENUS), "메뉴마다 여는 화면 목록이 하나씩 있다")
         for key, rule in nav_root.RESETS.items():
             self.assertTrue(callable(rule), key)
 
@@ -167,7 +170,7 @@ class RootRuleTableTest(unittest.TestCase):
         state = loaded_state()
         before = (state.page, state.drawer_id)
         for key in MENUS:
-            self.assertEqual(state.nav_kind(key), "same" if key == "home" else "move", key)
+            self.assertEqual(state.nav_kind(key), "same" if key in ("home", "today") else "move", key)       # today(오늘 할 일)는 홈에서 시작하므로 지금 화면과 같다
         for key in ("draft", "nope", "", None, 5):
             self.assertEqual(state.nav_kind(key), "unknown", repr(key))
         self.assertEqual((state.page, state.drawer_id), before, "묻기만 하고 아무것도 바꾸지 않는다")
@@ -192,7 +195,7 @@ class RootRuleTableTest(unittest.TestCase):
         self.assertEqual(state.page, "topics")
 
     def test_with_nothing_open_every_menu_goes_to_its_first_screen_without_asking(self):
-        for key in MENUS:
+        for key in SCREENS:
             with self.subTest(menu=key):
                 state = loaded_state()
                 if key != "home":
@@ -1681,7 +1684,7 @@ class DraftMakingTest(unittest.TestCase):
             self.assertIsNotNone(state.posts.open_id)
             self.assertTrue(state.to_root("posts"), "뒤에서 도는 초안이 글 검토의 첫 화면 가기를 막지 않는다")
             self.assertIsNone(state.posts.open_id, "글 검토의 첫 화면(목록)으로 갔다")
-            for key in MENUS:
+            for key in SCREENS:
                 if key in ("drafts", "posts"):
                     continue
                 at(state, key)
@@ -1700,7 +1703,7 @@ class WorldsTest(unittest.TestCase):
 
     def check_world(self):
         state = loaded_state()
-        for key in MENUS:
+        for key in SCREENS:
             if key != "home":
                 at(state, key)
             self.assertEqual(state.nav_kind(key), "same")

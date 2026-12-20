@@ -46,12 +46,21 @@ from .posts_view import PostsController
 from .services import GROUP_ORDER, FakeConnectionsProvider, FakeHomeProvider
 from .text import NO_DATA, T, display_text, fmt_demand, fmt_docs
 
-# 실제 Navigation — **완성된 화면만** 둔다(홈·설정). 열 수 있는 화면은 모두 여기 있고 `screens.SCREEN_BUILDERS` 에 만드는 함수가 있다(시험이 같은 열쇠인지 지킨다).
-# 화면이 완성되면 메뉴 한 줄 + 화면 한 줄을 같이 더한다 — 메뉴 개수 상한은 두지 않는다(옛 `MAX_NAV = 6` 은 UI-C1a 에서 없앴다: 운영자 2026-11-06 확인 요청 004 · D-155 ⑤).
-NAV = (("home", "nav_home", "home"), ("topics", "nav_topics", "search"), ("drafts", "nav_draft", "draft"), ("posts", "nav_posts", "check_circle"), ("history", "nav_history", "calendar_check"), ("seed", "nav_seed", "sprout"), ("blogs", "nav_blogs", "book"),
-       ("settings", "nav_settings", "settings"))                                    # 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 다음 단계 목록에서 실제 메뉴로 올라 글 검토 다음에 놓였다(메뉴 여덟)
-# 묶음(핵심 작업 / 데이터·관리 / 시스템) — (묶음 열쇠, 이름 문구 열쇠, 그 묶음의 실제 메뉴 열쇠들). **묶음 이름은 그 묶음에 실제 메뉴가 있을 때만 보인다**(`nav_groups`).
-NAV_GROUPS = (("core", "nav_group_core", ("home", "topics", "drafts", "posts", "history")), ("data", "nav_group_data", ("seed", "blogs")), ("system", "nav_group_system", ("settings",)))
+# 화면 열쇠 — 열 수 있는 화면은 모두 여기 있고 `screens.SCREEN_BUILDERS` 에 만드는 함수가 있다(시험이 같은 열쇠인지 지킨다). 메뉴 구조를 바꾸어도 화면 열쇠·기능·라우트는 그대로다.
+SCREENS = ("home", "topics", "drafts", "posts", "history", "seed", "blogs", "settings")
+# 일상 메뉴 — 사이드바에 보이는 메뉴 넷(메뉴 열쇠, 이름 문구 열쇠, 아이콘).
+# 의도적 갱신(Track A P2, D-1186): 화면 여덟을 메뉴 여덟으로 두던 것을 일상 메뉴 넷(오늘 할 일·글쓰기·발행 기록·설정)으로 압축했다 — 홈·주제 후보·글 검토는 `오늘 할 일` 의 탭, 관심 주제(Seed)·블로그 관리는 `설정` 의 `고급` 탭에서 연다. 화면 열쇠(`SCREENS`·`SCREEN_BUILDERS`)는 그대로다.
+NAV = (("today", "nav_today", "home"), ("write", "nav_write", "draft"), ("history", "nav_history", "calendar_check"), ("settings", "nav_settings", "settings"))
+# 묶음(일상 작업 / 시스템) — (묶음 열쇠, 이름 문구 열쇠, 그 묶음의 실제 메뉴 열쇠들). **묶음 이름은 그 묶음에 실제 메뉴가 있을 때만 보인다**(`nav_groups`).
+NAV_GROUPS = (("core", "nav_group_core", ("today", "write", "history")), ("system", "nav_group_system", ("settings",)))
+# 메뉴 열쇠 → 그 메뉴가 여는 화면 열쇠들(맨 앞이 그 메뉴의 첫 화면). 오늘 할 일=홈·주제 후보·글 검토, 설정=설정·관심 주제(Seed)·블로그 관리
+MENU_SCREENS = {"today": ("home", "topics", "posts"), "write": ("drafts",), "history": ("history",), "settings": ("settings", "seed", "blogs")}
+# 화면 열쇠 → 그 화면이 속한 메뉴 열쇠(사이드바의 눌림 표시·메뉴 이동이 쓴다)
+SCREEN_MENU = {screen: menu for menu, screens in MENU_SCREENS.items() for screen in screens}
+# 같은 메뉴 안의 단계 탭 — 메뉴 열쇠 → (화면 열쇠(탭 열쇠와 같다), 이름 문구 열쇠) 나열. 화면 열쇠를 그대로 탭 열쇠로 쓴다(라우트 변경 없음)
+MENU_TABS = {"today": (("home", "nav_home"), ("topics", "nav_topics"), ("posts", "nav_posts"))}
+# 설정 탭 — 기본(연결 관리·백업·정보) | 고급(관심 주제 관리·블로그 관리 화면으로 가는 길). 고급 탭에서 여는 화면은 seed·blogs 다
+SETTINGS_TABS = (("basic", "nav_settings_basic"), ("advanced", "nav_settings_advanced"))
 # '다음 단계' 목록 — 아직 만들지 않은 화면의 **이름만**(열 수 없다: 메뉴·화면 이동·단추가 없다). 화면이 완성되면 여기서 빼고 NAV 에 더한다. (열쇠, 이름 문구 열쇠, 아이콘)
 # 의도적 갱신(P4e, D-282): 초안 작성이 실제 메뉴가 되어 발행 기록만 남는다. 글 검토(글 흐름 1a, D-620)도 실제 메뉴가 됐고 발행 기록은 1b 에서 승격한다.
 NEXT_STEPS = ()                                                                 # 의도적 갱신(글 흐름 1b, D-651): 발행 기록이 실제 메뉴가 되어 목록이 비었다 — 다음 단계 상자는 그려지지 않는다(사이드바는 목록이 비면 상자를 만들지 않는다)
@@ -62,6 +71,29 @@ def nav_groups():
     """보이는 메뉴 묶음 — 실제 메뉴가 하나라도 있는 묶음만 `[(묶음 열쇠, 이름 문구 열쇠, [(메뉴 열쇠, 이름 문구 열쇠, 아이콘), …]), …]`. 비어 있는 묶음은 이름도 보이지 않는다."""
     items = {item[0]: item for item in NAV}
     return [(key, label, [items[menu] for menu in menus]) for key, label, menus in NAV_GROUPS if menus]
+
+
+def screen_for(key):
+    """메뉴 열쇠(오늘 할 일·글쓰기·발행 기록·설정)를 그 메뉴의 첫 화면 열쇠로 바꾼다 — 화면 열쇠와 모르는 열쇠는 그대로 돌려준다(탭·링크는 화면 열쇠로 바로 부른다)."""
+    return MENU_SCREENS[key][0] if key in MENU_SCREENS else key
+
+
+def menu_for_screen(screen):
+    """그 화면이 속한 메뉴 열쇠(모르면 None) — 사이드바의 눌림 표시와 메뉴 이동이 쓴다."""
+    return SCREEN_MENU.get(screen)
+
+
+def tabs_for(page, settings_tab="basic"):
+    """그 화면 위에 보일 탭 줄 → `{"tabs": [(탭 열쇠, 이름 문구 열쇠), …], "current": 지금 탭 열쇠, "a11y": 읽기용 이름 문구 열쇠}`, 탭이 없는 화면은 None.
+    오늘 할 일은 화면 셋(홈·주제 후보·글 검토)이 탭이고, 설정 화면은 `기본`·`고급` 두 탭이다(고급 탭이 관심 주제=seed·블로그 관리=blogs 화면으로 가는 길을 보여 준다).
+    관심 주제·블로그 관리 화면 자체에는 탭 줄이 없다 — 그 화면들의 레이아웃(작은 노트북에서 창 안에 딱 맞게)을 그대로 두기 위해서다. 설정 단추를 누르면 설정 화면으로 돌아온다."""
+    if page == "settings":
+        current = settings_tab if settings_tab in dict(SETTINGS_TABS) else "basic"
+        return {"tabs": list(SETTINGS_TABS), "current": current, "a11y": "settings_tabs_a11y"}
+    tabs = MENU_TABS.get(SCREEN_MENU.get(page, ""))
+    if tabs:
+        return {"tabs": list(tabs), "current": page, "a11y": "menu_tabs_a11y"}
+    return None
 LOAD_KEY = "home-load"
 CONN_KEY = "settings-load"                                           # 설정 화면(연결 관리)을 읽는 작업의 이름 — 홈 불러오기와 따로 돈다
 BLOG_NAMES = {"A": "블로그 A", "B": "블로그 B"}
@@ -154,6 +186,7 @@ class AppState:
         self.version = version                                       # 앱이 이미 읽어 둔 버전(`VersionInfo`) — 설정 화면의 '정보' 묶음이 보인다. 이 순수 상태는 파일을 읽지 않는다(못 받으면 '개발 버전')
         self.toasts = ToastPolicy()
         self.page = "home"
+        self.settings_tab = "basic"                                   # 설정 화면의 탭(기본·고급) — 화면을 옮길 때마다 기본으로 돌아온다. 관심 주제(seed)·블로그 관리(blogs) 화면은 늘 고급 탭이다
         self.resume = None                                           # 글 검토를 떠날 때 열려 있던 글(`nav_root.ResumePost`) — 돌아오면 목록부터 보이고 목록 위 한 줄로 이어서 본다(NAV, D-1050)
         self.list_state = "loading"
         self.data = None
@@ -252,11 +285,11 @@ class AppState:
     def leave_guard(self, key):
         """초안 작성 화면에서 다른 메뉴로 가려 할 때 고친 내용이 사라지면 확인창의 글(없으면 None) — 화면 틀이 `nav` 보다 먼저 부른다.
         글 검토에서 글을 고치던 중이고 고친 곳이 저장되지 않았으면 그 세 갈래 확인창이다(POSTEDIT, D-1060)."""
-        if self.page == "posts" and key != "posts" and key in {item[0] for item in NAV}:
+        if self.page == "posts" and key != "posts" and key in SCREENS:
             dialog = self.assist.annotate_leave(self.posts.edit_leave_dialog("leave"))         # 되돌릴 AI 반영이 있으면 본문 끝에 한 줄(AI-1c — 단추·흐름은 그대로)
             if dialog is not None:
                 return dialog
-        if self.page == "drafts" and key != "drafts" and key in {item[0] for item in NAV}:
+        if self.page == "drafts" and key != "drafts" and key in SCREENS:
             return self.assist.annotate_leave(self.drafts.leave_dialog("leave"))                  # 되돌릴 AI 반영이 있으면 본문 끝에 한 줄(AI-1c — 단추·흐름은 그대로)
         return None
 
@@ -303,7 +336,7 @@ class AppState:
         """화면을 옮긴다. 초안 작성 화면을 떠날 때 고친 내용이 있으면 `force`(확인창에서 `그래도 이동` 을 눌렀다)가 아니면 옮기지 않는다 — 그리고 떠나면 초안은 메모리에서 지운다(저장하지 않는다).
         **지금 보는 메뉴를 다시 누른 것(`nav_kind` 가 `same`)은 옮기는 일이 아니라 늘 False 다** — 그 메뉴의 첫 화면으로 가는 길은 `to_root` 가 따로 맡는다(NAV, D-1050). 글 검토를 떠날 때는 열려 있던 글을 따로 두고 상세를 닫는다.
         글을 고치던 중이고 고친 곳이 저장되지 않았으면 이것도 `force` 가 아니면 옮기지 않는다(POSTEDIT, D-1065 — 묻는 것은 `leave_guard` 다)."""
-        if key not in {item[0] for item in NAV} or key == self.page:
+        if key not in SCREENS or key == self.page:
             return False
         if self.page == "drafts":
             if self.drafts.has_unsaved() and not force:
@@ -322,8 +355,28 @@ class AppState:
         return True
 
     # ---- 같은 메뉴를 다시 누르기(NAV, D-1050) — `nav` 의 약속(옮겼나)은 그대로 두고 같은 화면 신호·첫 화면 규칙은 아래가 맡는다 ----
+    def resolve_key(self, key):
+        """사이드바가 넘기는 메뉴 열쇠(오늘 할 일·글쓰기·발행 기록·설정)를 화면 열쇠로 바꾼다 — 화면 열쇠는 그대로 돌려준다(탭·링크·시험은 화면 열쇠로 바로 부른다).
+        `오늘 할 일` 은 그 탭(홈·주제 후보·글 검토)을 보고 있으면 지금 화면 그대로다 — 다시 누르면 그 화면의 첫 화면으로 돌아간다(`nav_kind == same`, NAV D-1050). 아니면 첫 화면(홈)으로 간다.
+        `설정` 은 늘 설정 화면으로 — 관심 주제(seed)·블로그 관리(blogs) 화면에서 설정을 누르면 설정 화면(기본 탭)으로 돌아온다."""
+        if key == "today":
+            return self.page if self.page in MENU_SCREENS["today"] else "home"
+        return screen_for(key)
+
+    def menu_key(self):
+        """지금 화면이 속한 메뉴 열쇠(모르면 None) — 사이드바의 눌림 표시가 쓴다."""
+        return menu_for_screen(self.page)
+
+    def set_settings_tab(self, tab):
+        """설정 화면의 탭(기본·고급)을 고른다 → 골랐으면 True(모르는 탭은 False). 화면은 옮기지 않는다."""
+        if tab not in dict(SETTINGS_TABS):
+            return False
+        self.settings_tab = tab
+        return True
+
     def nav_kind(self, key):
-        """사이드바 메뉴를 눌렀을 때 무슨 일이 되나 — `move`(다른 화면으로) · `same`(지금 보는 메뉴를 다시 눌렀다: 그 메뉴의 첫 화면으로) · `unknown`(없는 메뉴). 이 함수는 아무것도 바꾸지 않는다."""
+        """사이드바 메뉴를 눌렀을 때 무슨 일이 되나 — `move`(다른 화면으로) · `same`(지금 보는 메뉴를 다시 눌렀다: 그 화면의 첫 화면으로) · `unknown`(없는 메뉴). 이 함수는 아무것도 바꾸지 않는다."""
+        key = self.resolve_key(key)                              # 메뉴 열쇠로 불러도 `go` 가 먼저 바꿔 넘기는 것과 같은 화면으로 견준다
         if key not in nav_root.RESETS:
             return "unknown"
         return "same" if key == self.page else "move"
@@ -562,6 +615,7 @@ class AppState:
         view = sv.build_settings_view(self.conn_data, self.conn_state, failure=self.conn_failure, error_diag=diag, loaded_at=self.conn_loaded_at, open_groups=self.conn_open, version=self.version, keys=self.keys)
         view["backup"] = self.backups_view()                                          # 백업·복원 카드 — 연결 정보와 따로 읽고 따로 상태를 가진다(연결 정보를 못 읽어도 백업은 할 수 있다)
         view["blogger"] = self.blogger.connection_view()                              # Blogger 연결 구역(UI1C-BLOGGER) — 로그인 스위치가 닫혀 있으면 단추 없이 꺼짐 한 줄(입력 스위치도 닫혀 있으면 구역이 없다)
+        view["tab"] = self.settings_tab                                                # 설정 화면의 탭(기본·고급) — 고급 탭은 관심 주제·블로그 관리 화면으로 가는 길이다(D-1186)
         return view
 
     def backups_view(self):

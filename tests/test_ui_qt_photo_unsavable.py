@@ -97,7 +97,7 @@ class UnsavableStateTest(Base):
     def test_leaving_asks_that_the_photo_info_will_be_lost_and_staying_keeps_it(self):
         window, fake, draft_id = self.reopened_as("broken")
         window = self.put_photo_in(window)
-        window.nav_buttons["home"].click()
+        window.nav_buttons["today"].click()
         self.settle(3)
         self.assertEqual(sorted(self.dialog_buttons(window)), sorted([T["drf_leave_ok"], T["drf_cancel"]]), "글은 그대로이고 사진 정보는 저장할 길이 없다 — 두 갈래")
         expected = before_the_question(T["pho_leave_body"].format(n=1), T["pho_leave3_lost"])             # 초안은 있는데 저장할 길이 막혔다 — 이유 문장이 맨 끝 물음 앞에 있다(POLISH-1 PQ-24, 옛 시험은 `본문` 이 통째로 들어 있는지만 봤다)

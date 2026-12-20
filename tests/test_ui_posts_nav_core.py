@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_ui_nav_core import MENUS, OPEN_WORLD, at, finish, loaded_state, press_resume, review_now, start_review, world  # noqa: E402
+from test_ui_nav_core import MENUS, OPEN_WORLD, SCREENS, at, finish, loaded_state, press_resume, review_now, start_review, world  # noqa: E402
 from test_ui_nav_core import open_post as open_post_for_nav  # noqa: E402
 from test_ui_posts_edit_core import LONG, RAW, SHORT, begin_edit, drive, hold_calls, reload_detail, review_pages, save  # noqa: E402
 
@@ -34,7 +34,7 @@ from chanceblog_desktop.ui.core import nav_root, post_fake, posts, text  # noqa:
 UI_DIR = ROOT / "src" / "chanceblog_desktop" / "ui"
 QT_DIR = UI_DIR / "qt"
 T = text.T
-OTHERS = [key for key in MENUS if key != "posts"]
+OTHERS = [key for key in SCREENS if key != "posts"]      # 화면 열쇠 여덟 중 글 검토를 뺀 일곱(D-1186 메뉴 압축 뒤에도 화면 열쇠·이동 규칙은 그대로)
 WORLDS = {"꺼진 세계": (), "켠 세계": OPEN_WORLD}
 EDITED = "\n\n고친 줄이에요."
 
@@ -159,7 +159,7 @@ class PostEditNavAskTest(unittest.TestCase):
 
     def test_exactly_one_of_the_two_questions_applies_to_any_press(self):
         state, _project_id = editing()
-        for key in MENUS:
+        for key in SCREENS:
             with self.subTest(menu=key):
                 answers = [state.leave_guard(key), state.root_guard(key)]
                 self.assertEqual([item is not None for item in answers], [key != "posts", key == "posts"])
@@ -206,7 +206,7 @@ class PostEditNavAskTest(unittest.TestCase):
         for label, build in cases.items():
             with self.subTest(case=label):
                 state = build()
-                for key in MENUS:
+                for key in SCREENS:
                     self.assertEqual((state.leave_guard(key), state.root_guard(key)), (None, None), (label, key))
                 self.assertFalse(state.posts.edit_ask)
 

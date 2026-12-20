@@ -516,7 +516,7 @@ class AccessibilityTest(QtBase):
 
     def ring(self, window):
         """홈 왼쪽 위의 메뉴에서 시작해 Tab(`focusNextChild`)이 한 바퀴 도는 정거장들."""
-        start = window.nav_buttons["home"]
+        start = window.nav_buttons["today"]
         self.focus(start)
         seen, current = [], start
         for _ in range(120):
