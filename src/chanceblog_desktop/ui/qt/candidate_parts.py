@@ -2,7 +2,7 @@
 화면(`candidate_screen.py`)은 뷰모델(`ui/core/candidates_view.py` 가 만든 딕셔너리)을 이 부품으로 조립하기만 하고, 부품은 공통 부품(`components.py`·`gauges.py`)만 쓴다. 색·글꼴·크기·간격은 토큰(`K`·스타일시트)에서만 오고 여기서 인라인 스타일·직접 색·글꼴 이름을 쓰지 않는다
 (속성 `candcard`·`selected`·`kw` 만 붙이면 스타일시트가 입힌다). 모든 눌리는 부품은 키보드(Tab·Enter·Space)로 쓸 수 있고 접근 이름을 가지며 누르는 칸은 36px 이상이다.
 
-카드(C-Type §7): 이미지 자리(**주제 아이콘 + 단색 그라디언트** — 사진 썸네일은 쓰지 않는다) → 배지 최대 둘 → 제목 2줄 → 추천 이유 요약 3줄 → 키워드 칩 최대 셋(+N) → 푸터(채널 아바타·이름 + 점수 링·구간 이름). 점수가 없으면 링 없이 `점수 계산 전`.
+카드(C-Type §7): 이미지 자리(**주제 아이콘 + 단색 옅은 면** — 그라디언트·사진 썸네일은 쓰지 않는다) → 배지 최대 둘 → 제목 2줄 → 추천 이유 요약 3줄 → 키워드 칩 최대 셋(+N) → 푸터(채널 아바타·이름 + 점수 링·구간 이름). 점수가 없으면 링 없이 `점수 계산 전`.
 카드 하나가 접근 이름 한 줄('제목, 채널, 점수 N점 구간 이름')로 읽히고, 안의 글·배지·링은 따로 읽히지 않는다(상태·주의는 접근 설명에 있다). 카드 그림자는 선택된 카드 하나에만 입힌다(카드 수십 장에 효과를 입히면 스크롤이 느려진다).
 """
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QTextLayout, QTextOption
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QPen, QTextLayout, QTextOption
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from ..core import tokens as K
@@ -108,7 +108,7 @@ class CardChip(QLabel):
 
 # ---- 이미지 자리·아바타 ----------------------------------------------------------------------------------------------------------------
 class CardImage(QWidget):
-    """카드·상세의 이미지 자리 — **주제 아이콘 + 단색 그라디언트**(빈 회색 상자가 아니다). 사진 썸네일은 쓰지 않는다. 설명(`이미지 검색 전`)은 툴팁에 있고 화면 읽기 프로그램에는 읽히지 않는다(장식이다)."""
+    """카드·상세의 이미지 자리 — **주제 아이콘 + 단색 옅은 면**(그라디언트 없음, D-1182). 사진 썸네일은 쓰지 않는다. 설명(`이미지 검색 전`)은 툴팁에 있고 화면 읽기 프로그램에는 읽히지 않는다(장식이다)."""
 
     def __init__(self, icon, tone, state_text, height=None, glyph=40, badges=()):
         super().__init__()
@@ -135,11 +135,8 @@ class CardImage(QWidget):
         width, height, radius = self.width(), self.height(), K.SIZE["thumb_radius"]
         path = QPainterPath()
         path.addRoundedRect(QRectF(0, 0, width, height), radius, radius)
-        strong, soft, _text, end = K.tone(colors, self._tone)
-        gradient = QLinearGradient(0, 0, width, height)
-        gradient.setColorAt(0, QColor(soft))
-        gradient.setColorAt(1, QColor(end))
-        painter.fillPath(path, gradient)
+        painter.fillPath(path, QColor(colors["surface_2"]))
+        strong = colors["primary"]
         side = self._glyph
         theme.renderer(self._icon, strong).render(painter, QRectF((width - side) / 2, (height - side) / 2, side, side))
 
@@ -169,7 +166,7 @@ class ChannelAvatar(QWidget):
 
 # ---- 후보 카드 ---------------------------------------------------------------------------------------------------------------------------
 class CandidateCard(UI.Pressable):
-    """후보 카드 한 장 — 전체가 누르는 칸이고(마우스·Enter·Space) 누르면 `opened(번호)` 신호가 나간다. 선택된 카드는 2px 파란 테두리(+ 그림자 하나), 가리키면 테두리 색만 바뀐다. 포커스 링은 스타일시트가 그린다."""
+    """후보 카드 한 장 — 전체가 누르는 칸이고(마우스·Enter·Space) 누르면 `opened(번호)` 신호가 나간다. 선택된 카드는 2px 포레스트 그린 테두리, 가리키면 테두리 색만 바뀐다. 포커스 링은 스타일시트가 그린다."""
     opened = Signal(str)
 
     def __init__(self, vm):

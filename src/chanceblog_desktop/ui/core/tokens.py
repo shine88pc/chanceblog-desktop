@@ -1,89 +1,89 @@
 """디자인 토큰 — 색(Theme Token)·글자 색(Text Token)·글자 모양(Typography Token)·간격·모서리·그림자·크기·움직임을 **이 파일 한 곳**에 둔다.
 
-화면 코드(`ui/qt/`)는 색 값(`#rrggbb`)·글자 크기를 직접 쓰지 않고 여기서 만든 값(스타일시트·팔레트)만 쓴다 — 시험이 지킨다. 값의 출처는 운영자 UI 명세(v1.0.0·v1.1.0)·2026-11-03 22:27 채팅의 세부 기준과
-**2026-11-06 'C-Type UI 디자인 시스템 v1.0.0'**(2026-11-03 기준과 같은 방향의 다듬기 — 색 값 몇 개·글자 크기·모서리·그림자가 바뀌고 새 토큰이 더해졌다)이다. 문장을 옮기지 않고 값만 적었다.
+화면 코드(`ui/qt/`)는 색 값(`#rrggbb`)·글자 크기를 직접 쓰지 않고 여기서 만든 값(스타일시트·팔레트)만 쓴다 — 시험이 지킨다.
+값의 기준은 **clean-editorial-ui**(결정 D-1182)다: Warm Paper 바탕(`#F6F5F2`) + Deep Forest Green 강조(`#1F4B3E`) 한 가지, 본문 굵기 400·제목 600~700,
+글자 대비 4.5 이상(WCAG AA)·컨트롤 테두리 대비 3 이상, 카드 모서리 10·단추/입력 8, 그림자는 사실상 없음(모달·메뉴·토스트만). 이전 C-Type 파랑 팔레트는 이 값으로 대체됐다.
 파이썬 3.10 문법, PySide6 를 불러오지 않는다.
 
-- 글꼴: **특정 글꼴 이름을 두지 않는다.** 일반 글자는 윈도 시스템 기본 글꼴(`QFontDatabase.systemFont(GeneralFont)`), 로그·경로·개발 정보만 고정폭(`FixedFont`)을 쓰고
-  글꼴 Family 는 시스템을 따른다. 크기·굵기·행간은 아래 `TYPE`(Typography Token)이 정한다.
+- 글꼴: `FONT_STACK` — Pretendard 를 먼저 찾고, 없으면 시스템 글꼴로 떨어진다(글꼴 파일을 번들하지 않는다). 로그·경로·개발 정보만 고정폭(`FixedFont`).
 - 글자 색: Text Token 5개(`TEXT_TOKENS`). **순수 검정을 기본 글자색으로 쓰지 않는다**(시험이 지킨다).
 - 테마: 첫 버전은 **밝은 테마만**이고 사용자 화면에 테마 선택을 두지 않는다. 다만 색은 모두 `THEMES` 의 테마 값으로 중앙 관리해 나중에 어두운 테마를 더할 수 있다.
-- 이름 정리(UI-C0): 예전 `primary_600` 은 이름과 달리 '진한 쪽' 값이었다 → 새 문서의 이름에 맞춰 `primary_700`(진한 쪽)·`primary_pressed`(눌림)로 바꾸고, `primary` 가 문서의 'Primary 600'(기본 파랑)이다.
-- 접근성 색(UI-C1a, D-170): 운영자 2026-11-06 확인 요청 004 의 답으로 **문서 원값 대신** 의미 배지 글자 추천 `#9D5F07`·가격변화 `#437B28`·주의 `#9F6003` 과 위험 단추 배경 `#CE4646`(흰 글자)을 쓴다 — 모두 대비 4.5 이상.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 DEFAULT_THEME = "light"
+# 글꼴 스택(clean-editorial-ui) — Pretendard 가 설치돼 있으면 쓰고, 없으면 뒤의 시스템 글꼴로 떨어진다. 글꼴 파일은 번들하지 않는다.
+FONT_STACK = ("Pretendard", "-apple-system", "BlinkMacSystemFont", "Apple SD Gothic Neo", "Segoe UI", "sans-serif")
 
 # ---- Text Token — (운영자 이름, 팔레트 키, 값, 쓰임). 이름·값은 운영자 기준 그대로(2026-11-03 22:27, C-Type 문서도 같은 5개).
 TEXT_TOKENS = (
-    ("Text/Strong", "text_strong", "#0B1736", "제목·큰 숫자"),
-    ("Text/Primary", "text_primary", "#14213D", "본문·단추 글자"),
-    ("Text/Secondary", "text_secondary", "#5F6B7A", "보조 설명"),
-    ("Text/Muted", "text_muted", "#8491A3", "힌트·빈 값 — 꼭 읽어야 하는 안내에는 쓰지 않는다"),
-    ("Text/Disabled", "text_disabled", "#AAB4C3", "꺼진 단추의 글자 — 꺼진 것에만 쓴다"),
+    ("Text/Strong", "text_strong", "#1C1B18", "제목·큰 숫자"),
+    ("Text/Primary", "text_primary", "#1C1B18", "본문·단추 글자"),
+    ("Text/Secondary", "text_secondary", "#575249", "보조 설명"),
+    ("Text/Muted", "text_muted", "#6E675C", "힌트·빈 값 — 꼭 읽어야 하는 안내에는 쓰지 않는다"),
+    ("Text/Disabled", "text_disabled", "#A39C90", "꺼진 단추의 글자 — 꺼진 것에만 쓴다"),
 )
 TEXT_KEYS = tuple(key for _name, key, _value, _use in TEXT_TOKENS)
 
 # ---- 의미별 배지 11쌍(C-Type §4.5) — (열쇠, 한국어 이름, 배경, 글자). 글자와 함께 쓴다(색만으로 뜻을 알리지 않는다).
-# 의도적 변경(UI-C1a, D-170): 추천·가격변화·주의의 **글자 색**은 문서 값(#B36A00·#478327·#A86500 — 대비 3.73·4.14·4.18)이 4.5 에 못 미쳐 운영자가 정한 접근성 색으로 바꿨다. 배경은 문서 값 그대로.
+# clean-editorial-ui(D-1182): 배지 색은 강조(포레스트 그린)·정보(슬레이트 블루)·주의·차단·무채색 다섯 갈래로만 제한한다(무지개 파스텔 금지). 모든 쌍 글자 대비 4.5 이상.
 SEMANTIC_BADGES = (
-    ("public_data", "공공데이터", "#DCEBFF", "#1E63C6"),
-    ("recommend", "추천", "#FFF0CA", "#9D5F07"),
-    ("global_compare", "해외비교", "#EEE4FF", "#7545B8"),
-    ("culture_event", "문화행사", "#FFE3E3", "#B93A3A"),
-    ("price_change", "가격변화", "#E8F7DF", "#437B28"),
-    ("travel", "여행", "#E5F1FF", "#2C6FAE"),
-    ("tech", "기술", "#E6EAF2", "#354665"),
-    ("policy", "정책", "#F2E8DE", "#7B573A"),
-    ("life", "생활", "#E4F4FF", "#2F759A"),
-    ("caution", "주의", "#FFF2D6", "#9F6003"),
-    ("blocked", "차단", "#FDE6E6", "#B92F2F"),
+    ("public_data", "공공데이터", "#EBF0F3", "#2E5266"),
+    ("recommend", "추천", "#E8EFEA", "#173B30"),
+    ("global_compare", "해외비교", "#EBF0F3", "#2E5266"),
+    ("culture_event", "문화행사", "#EFECE6", "#575249"),
+    ("price_change", "가격변화", "#E8EFEA", "#173B30"),
+    ("travel", "여행", "#EBF0F3", "#2E5266"),
+    ("tech", "기술", "#EFECE6", "#575249"),
+    ("policy", "정책", "#F7EFE1", "#8A5A14"),
+    ("life", "생활", "#E8EFEA", "#173B30"),
+    ("caution", "주의", "#F7EFE1", "#8A5A14"),
+    ("blocked", "차단", "#F9ECEA", "#9E3A33"),
 )
 BADGE_KINDS = tuple(key for key, _label, _bg, _fg in SEMANTIC_BADGES)
 
 # ---- Theme Token(밝은 테마). 키 이름은 소문자 snake_case. 화면 코드는 이 키로만 색을 부른다.
 LIGHT = {
     # 바탕·면
-    "bg_app": "#F4F7FB", "bg_sidebar": "#F7F9FC", "surface": "#FFFFFF", "surface_2": "#F8FAFD", "surface_selected": "#EEF5FF",
-    "surface_hover": "#F4F8FF",
+    "bg_app": "#F6F5F2", "bg_sidebar": "#F6F5F2", "surface": "#FFFFFF", "surface_2": "#EFECE6", "surface_selected": "#E8EFEA",
+    "surface_hover": "#F2EFEA",
     **{key: value for _name, key, value, _use in TEXT_TOKENS},
     "on_primary": "#FFFFFF",
     # 선 — 테두리·강한 테두리·구분선(새)·가리킬 때 카드 테두리(새)
-    "border": "#DCE4F0", "border_strong": "#B8C7DA", "divider": "#E8EDF5", "border_hover": "#AFC7EE",
+    "border": "#E5E2DC", "border_strong": "#8F887C", "divider": "#E5E2DC", "border_hover": "#8F887C",
     # 포커스 — 2px 테두리(`border_focus`)와 바깥 링(`focus_ring`·검색 칸 `focus_ring_input`)
-    "border_focus": "#2F6FED", "focus_ring": "#9CC2FF", "focus_ring_input": "#C9DDFF",
-    # 주 색상 — `primary`=문서의 Primary 600, `primary_700`=진한 쪽(가리킬 때), `primary_pressed`=눌림, `primary_100`=옅은 면
-    "primary": "#2F6FED", "primary_700": "#245ACC", "primary_pressed": "#1D4FAF", "primary_100": "#EAF2FF",
-    # 보조 단추(문서 §10.2의 값)
-    "secondary_border": "#AFC1D8", "secondary_text": "#28456F",
-    # 사이드바(UI-C1a): 현재 메뉴 면·글자(문서의 #DCEAFF·#1F61BC)와 사이드바 오른쪽 선(#E3E9F2) — 1단계 보고 ⑥ 에 '사이드바를 만들 때 더한다' 고 적은 값
-    "nav_current_bg": "#DCEAFF", "nav_current_text": "#1F61BC", "sidebar_border": "#E3E9F2",
+    "border_focus": "#1F4B3E", "focus_ring": "#9DB8AC", "focus_ring_input": "#C4D6CC",
+    # 주 색상 — `primary`=Deep Forest Green, `primary_700`=가리킬 때, `primary_pressed`=눌림, `primary_100`=옅은 면
+    "primary": "#1F4B3E", "primary_700": "#15352B", "primary_pressed": "#0F2A21", "primary_100": "#E8EFEA",
+    # 보조 단추 — 컨트롤 테두리(대비 3 이상)와 본문 글자색
+    "secondary_border": "#8F887C", "secondary_text": "#1C1B18",
+    # 사이드바: 현재 메뉴 면은 강조 옅은 면, 글자는 진한 포레스트 그린, 오른쪽 선은 헤어라인
+    "nav_current_bg": "#E8EFEA", "nav_current_text": "#15352B", "sidebar_border": "#E5E2DC",
     # '다음 단계' 목록의 글자·아이콘 색 — `text_secondary` 를 `bg_sidebar` 와 `SOON_OPACITY`(55%) 비율로 섞은 값(시험이 섞은 값과 같은지 견준다). 투명 효과(`QGraphicsOpacityEffect`)는 쓰지 않는다
-    "soon_text": "#A3ABB4",
+    "soon_text": "#9F9B95",
     # 상태색 — 성공·경고·위험·정보와 각자의 옅은 면
-    "success": "#159A6C", "success_100": "#E9F8F2", "warning": "#E49A19", "warning_100": "#FFF5DE",
-    "danger": "#D94A4A", "danger_100": "#FDECEC", "info": "#2F6FED", "info_100": "#EAF2FF",
-    # 위험 **단추** 배경(UI-C1a, D-170): 운영자 2026-11-06 확인 요청 004 의 답 — 위험색(#D94A4A) 위 흰 글자는 4.18 이라 4.5 이상(4.58)이 되도록 #CE4646. 상태색 `danger`(아이콘·사용량 막대·점수 구간)는 문서 값 그대로 둔다.
-    "danger_fill": "#CE4646",
-    "purple": "#7A5AF8", "purple_100": "#F0ECFF",
-    "blog_a_bg": "#E5F0FF", "blog_a_text": "#1456B8", "blog_b_bg": "#FFF0DD", "blog_b_text": "#A95312",
+    "success": "#1F4B3E", "success_100": "#E8EFEA", "warning": "#8A5A14", "warning_100": "#F7EFE1",
+    "danger": "#9E3A33", "danger_100": "#F9ECEA", "info": "#2E5266", "info_100": "#EBF0F3",
+    # 위험 **단추** 배경: `danger` 와 같은 값 — 흰 글자 대비 4.5 이상이다.
+    "danger_fill": "#9E3A33",
+    "purple": "#2E5266", "purple_100": "#EBF0F3",
+    "blog_a_bg": "#E8EFEA", "blog_a_text": "#173B30", "blog_b_bg": "#EBF0F3", "blog_b_text": "#2E5266",
     # 글자로 쓸 때 흰 바탕·자기 옅은 면과의 대비가 4.5 이상이 되게 새 상태색에 맞춰 다시 만든 변형(시험이 못박는다)
-    "success_text": "#137D60", "warning_text": "#8F5600", "danger_text": "#BA4247", "purple_text": "#5B3FD0", "primary_text": "#245ACC", "info_text": "#245ACC",
+    "success_text": "#173B30", "warning_text": "#8A5A14", "danger_text": "#9E3A33", "purple_text": "#2E5266", "primary_text": "#1F4B3E", "info_text": "#2E5266",
     # 꺼짐 — 보조·고스트 단추의 꺼진 바탕, 주·위험 단추의 꺼진 채움(문서: 흰 글자)
-    "disabled_bg": "#EDF1F7", "disabled_fill": "#C5D0E0",
+    "disabled_bg": "#EFECE6", "disabled_fill": "#C9C2B6",
     # 말풍선(툴팁)·토스트·뒤를 덮는 막(scrim)
-    "inverse_bg": "#14213D", "inverse_text": "#FFFFFF", "scrim": "#14213D",
+    "inverse_bg": "#1C1B18", "inverse_text": "#FFFFFF", "scrim": "#1C1B18",
     # 그림자의 바탕 색(문서의 rgba(22, 39, 74))
-    "shadow_base": "#16274A",
+    "shadow_base": "#1C1B18",
     # 점수 링·사용량 막대의 빈 길(track)
-    "track": "#E8EDF5",
-    # 점수 구간색(C-Type §9.1) — 80+·65~79·50~64·0~49. 점수 구간은 엔진과 같은 기준(80/65/50)이다
-    "score_high": "#159A6C", "score_good": "#2F6FED", "score_mid": "#E49A19", "score_low": "#D94A4A",
-    # 구성 막대의 구성별 고정색(C-Type §9.2) — 기존 점수·공공데이터·검색 흐름·기타
-    "bar_base": "#8191AA", "bar_data": "#42A5F5", "bar_trend": "#21B77A", "bar_other": "#F4C04B",
+    "track": "#E5E2DC",
+    # 점수 구간색 — 80+·65~79·50~64·0~49. 점수 구간은 엔진과 같은 기준(80/65/50)이다
+    "score_high": "#1F4B3E", "score_good": "#2E5266", "score_mid": "#8A5A14", "score_low": "#9E3A33",
+    # 구성 막대의 구성별 고정색 — 중립 잉크 + 최대 두 계열(강조·정보)만 쓴다
+    "bar_base": "#6E675C", "bar_data": "#1F4B3E", "bar_trend": "#2E5266", "bar_other": "#C9C2B6",
     **{f"badge_{key}_bg": bg for key, _label, bg, _fg in SEMANTIC_BADGES},
     **{f"badge_{key}_text": fg for key, _label, _bg, fg in SEMANTIC_BADGES},
 }
@@ -98,11 +98,11 @@ class TypeStyle:
     line_height: float
 
 
-# C-Type §5.2·§5.3: H1 24·H2 20·H3 17(새)·Body L 15/400·Body 14·Body S 13·Caption 12·Micro 11/500(새), 행간 H1·H2 1.25·H3 1.35·본문 1.45~1.55·캡션 1.35.
+# clean-editorial-ui 타이포: 페이지 제목 20~22/700 · 상세 제목 17~18/700 · 본문 13~14/400 · 메타 12/500 · 배지 11/600. 전역 굵게 금지.
 # `score_sm`·`score_lg` 는 점수 링 가운데 숫자(문서 18~22 Bold) — 글자 역할(라벨)이 아니라 그릴 때만 쓴다.
 TYPE = {
-    "display": TypeStyle(28, 700, 1.30), "h1": TypeStyle(24, 700, 1.25), "h2": TypeStyle(20, 700, 1.25), "h3": TypeStyle(17, 600, 1.35),
-    "body_lg": TypeStyle(15, 400, 1.55), "body": TypeStyle(14, 400, 1.50), "small": TypeStyle(13, 400, 1.50), "caption": TypeStyle(12, 400, 1.35), "micro": TypeStyle(11, 500, 1.35),
+    "display": TypeStyle(22, 700, 1.30), "h1": TypeStyle(22, 700, 1.25), "h2": TypeStyle(20, 700, 1.25), "h3": TypeStyle(17, 700, 1.35),
+    "body_lg": TypeStyle(15, 400, 1.55), "body": TypeStyle(14, 400, 1.50), "small": TypeStyle(13, 400, 1.50), "caption": TypeStyle(12, 500, 1.35), "micro": TypeStyle(11, 600, 1.35),
     "button": TypeStyle(14, 600, 1.20), "metric": TypeStyle(28, 700, 1.20), "mono": TypeStyle(13, 400, 1.50),
     "score_sm": TypeStyle(18, 700, 1.20), "score_lg": TypeStyle(22, 700, 1.20),
 }
@@ -118,8 +118,8 @@ ROLE_STYLE = {"sub": "body", "muted": "body"}      # 크기·굵기를 다른 �
 # `SPACE`(문서의 space-1~10)와 `SHADOW`(카드 그림자 3종)는 UI-C0 의 새 부품이 쓰기 시작했다 — 옛 화면(홈·설정)의 여백은 아직 숫자를 직접 적은 채로 있다(UI-C1 에서 정리한다).
 # **아직 안 쓰는 값**: `MOTION_MS` 의 hover·page — 정해만 두었고 화면 코드는 쓰지 않는다(시험 `test_the_tokens_nobody_uses_yet_are_the_documented_ones` 가 지킨다). `COPY_FEEDBACK_MS` 는 초안 작성 화면(P4e)이 쓰기 시작했다.
 SPACE = {"1": 4, "2": 8, "3": 12, "4": 16, "5": 20, "6": 24, "8": 32, "10": 40, "12": 48}
-# 모서리: 카드 12·단추 10(8~10)·입력 8·칩 17(15~17)·배지 12(24px 높이의 알약)·구성 막대 6·사용량 막대 4·썸네일 12·말풍선 8·행 12·사이드바 메뉴 8(C-Type §14.1, UI-C1a)
-RADIUS = {"button": 10, "input": 8, "card": 12, "chip": 17, "badge": 12, "gauge": 6, "usage": 4, "thumb": 12, "tooltip": 8, "row": 12, "nav": 8}
+# 모서리(clean-editorial-ui): 카드 10 · 단추/입력 8 · 칩/배지는 알약 · 썸네일 10 · 행 10 · 사이드바 메뉴 8
+RADIUS = {"button": 8, "input": 8, "card": 10, "chip": 17, "badge": 12, "gauge": 6, "usage": 4, "thumb": 10, "tooltip": 8, "row": 10, "nav": 8}
 
 
 @dataclass(frozen=True)
@@ -131,13 +131,13 @@ class ShadowStyle:
     color_key: str                                  # 팔레트 키 — 순수 검정을 쓰지 않는다
 
 
-# 카드 그림자 3종(C-Type §7.1): 가만히 `0 2 8 .06` · 가리킬 때 `0 6 16 .10` · 선택됨 `0 6 18 .14`(파랑). Qt 스타일시트로는 그림자를 못 그려 `QGraphicsDropShadowEffect` 로 입힌다(`ui/qt/theme.py`).
+# 그림자(clean-editorial-ui): 카드에는 그림자를 쓰지 않는다(헤어라인 테두리만) — 값은 0 으로 두어 기존 호출이 그대로 동작한다. 모달·메뉴·토스트만 예외다.
 SHADOW = {
-    "card": ShadowStyle(0, 2, 8, 0.06, "shadow_base"),
-    "hover": ShadowStyle(0, 6, 16, 0.10, "shadow_base"),
-    "selected": ShadowStyle(0, 6, 18, 0.14, "primary"),
+    "card": ShadowStyle(0, 0, 0, 0.0, "shadow_base"),
+    "hover": ShadowStyle(0, 0, 0, 0.0, "shadow_base"),
+    "selected": ShadowStyle(0, 0, 0, 0.0, "primary"),
 }
-# 카드 3상태(C-Type §7.1): 기본 = 1px 테두리·가리킴 = 테두리 색만 바뀜·선택 = 2px 파란 테두리. (테두리 폭, 테두리 색 키, 그림자 키). 포커스 링은 따로 위에 겹쳐 그린다.
+# 카드 3상태: 기본 = 1px 헤어라인·가리킴 = 컨트롤 테두리 색·선택 = 2px 포레스트 그린 테두리. (테두리 폭, 테두리 색 키, 그림자 키). 포커스 링은 따로 위에 겹쳐 그린다.
 CARD_STATES = {
     "default": (1, "border", "card"),
     "hover": (1, "border_hover", "hover"),
@@ -157,7 +157,7 @@ SIZE = {
     "kpi_min_h": 96, "board_row_h": 64, "list_row_h": 56, "board_score_w": 124,
 }
 RING_STROKE_RATIO = 0.11                            # 링 선 두께 = 지름의 11%(문서 10~12%)
-ICON = {"nav": 18, "card": 22, "button": 18, "button_sm": 16, "empty": 44, "box": 40, "box_radius": 12, "gap": 10, "badge": 14, "trend": 16}
+ICON = {"nav": 18, "card": 22, "button": 18, "button_sm": 16, "empty": 44, "box": 40, "box_radius": 10, "gap": 10, "badge": 14, "trend": 16}
 LAYOUT = {
     "dialog": 480, "content_max": 1280, "page_margin": 24, "gap": 20,
     "window": (1440, 900), "window_min": (900, 560),
@@ -193,18 +193,16 @@ COPY_FEEDBACK_MS = 1800                                       # 복사한 단추
 
 # 계열 이름 → (아이콘 색 키, 아이콘 바탕 색 키, 글자 색 키) — 요약 카드·주제 아이콘(진한 면을 쓰지 않고 아이콘 바탕과 숫자에만)
 TONES = {
-    "blue": ("primary", "primary_100", "primary_text"), "green": ("success", "success_100", "success_text"),
+    "blue": ("info", "info_100", "info_text"), "green": ("success", "success_100", "success_text"),
     "purple": ("purple", "purple_100", "purple_text"), "orange": ("warning", "warning_100", "warning_text"),
     "red": ("danger", "danger_100", "danger_text"), "slate": ("text_secondary", "surface_2", "text_secondary"),
 }
 
 
-# 채널 색 프리셋(P4b — 운영자 확정 답변 2026-11-06 §5: 값은 운영자 문서 그대로이고 임의 색 입력은 없다). 채널 배지·프로필 카드 테두리·선택 상태에만 쓰고 앱 테마(밝은 파랑)는 그대로다.
-# **글자색으로 쓰지 않는다**: 프리셋 Primary 는 연한 바탕 위에서 대비가 4.70(따뜻한 생활 톤)·4.15(차분한 기술 톤)이고 Secondary·Accent 는 3.74 이하라 작은 글자 기준(4.5)을 못 넘는다 —
-# 그래서 배지 글자는 `text_strong`(대비 16 이상)이고 프리셋 색은 테두리·점·견본에만 쓴다(색만으로 구분하지 않는다 — 이름 글자가 늘 함께 있다). Primary 는 흰 바탕 대비 4.99·4.55 라 테두리(3 이상)로 충분하다.
+# 채널 색 프리셋 — clean-editorial-ui(D-1182)로 갈색/파랑 테두리를 포레스트 그린 하나로 통일했다. 프리셋은 테두리·점·견본에만 쓰고 배지 글자는 `text_strong` 이다(색만으로 구분하지 않는다 — 이름 글자가 늘 함께 있다).
 CHANNEL_PRESETS = {
-    "warm_lifestyle": {"primary": "#A85A44", "secondary": "#4F8B78", "accent": "#F2B38D", "surface": "#FFF7EE"},
-    "cool_technology": {"primary": "#2F6FED", "secondary": "#19B8C9", "accent": "#55DDE0", "surface": "#EEF5FF"},
+    "warm_lifestyle": {"primary": "#1F4B3E", "secondary": "#2E5266", "accent": "#E8EFEA", "surface": "#F6F5F2"},
+    "cool_technology": {"primary": "#1F4B3E", "secondary": "#2E5266", "accent": "#EBF0F3", "surface": "#FFFFFF"},
 }
 
 
@@ -238,7 +236,7 @@ def rgba(color, alpha):
 
 
 def tone(colors, name):
-    """계열 이름 → (아이콘 색, 아이콘 바탕 색, 글자 색, 그라디언트 끝 색)"""
+    """계열 이름 → (아이콘 색, 아이콘 바탕 색, 글자 색, 옅은 끝 색) — 그라디언트에는 쓰지 않는다(D-1182)."""
     strong, soft, text = TONES[name]
     return colors[strong], colors[soft], colors[text], mix(colors[soft], colors[strong], 0.22)
 

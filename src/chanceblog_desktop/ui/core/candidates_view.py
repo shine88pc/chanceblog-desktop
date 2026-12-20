@@ -50,7 +50,6 @@ class CandidatesController:
         self.failed_at = None
         self.channel, self.status, self.band, self.cluster, self.query = "all", "all", "all", "all", ""
         self.limit = rules.PAGE
-        self.more_filters = False
         self.selected = None                                 # 고른 후보 번호(내부 열쇠 — 글이 아니다)
         self.opened = False                                  # 서랍 방식에서 서랍이 열려 있나(고정 방식에서는 고른 후보가 늘 보인다)
         self.mode = "fixed"                                  # 상세 창 방식 — 셸이 창 폭으로 정해 알려 준다(`set_layout`)
@@ -94,6 +93,7 @@ class CandidatesController:
             self.channel = "all"
         if self.cluster != "all" and self.cluster not in rules.cluster_keys(data.rows):
             self.cluster = "all"
+        self._autoselect_first()
         return True
 
     def apply_load_failed(self, failure, when=None):
@@ -146,11 +146,19 @@ class CandidatesController:
     def _reset_page(self):
         self.limit = rules.PAGE
 
+    def _autoselect_first(self):
+        """첫 카드 자동 선택(clean-editorial-ui, D-1182) — 고른 후보가 거른 결과에 없으면 첫 결과를 고른다. 서랍은 저절로 열지 않는다(`opened` 그대로)."""
+        found = self.found()
+        ids = {row.candidate.candidate_id for row in found}
+        if self.selected not in ids:
+            self.selected = found[0].candidate.candidate_id if found else None
+
     def set_channel(self, key):
         if key != "all" and key not in {item.key for item in self._channels_shown()}:
             return False
         self.channel = key
         self._reset_page()
+        self._autoselect_first()
         return True
 
     def set_status(self, key):
@@ -158,6 +166,7 @@ class CandidatesController:
             return False
         self.status = key
         self._reset_page()
+        self._autoselect_first()
         return True
 
     def set_band(self, key):
@@ -165,6 +174,7 @@ class CandidatesController:
             return False
         self.band = key
         self._reset_page()
+        self._autoselect_first()
         return True
 
     def set_cluster(self, key):
@@ -172,21 +182,20 @@ class CandidatesController:
             return False
         self.cluster = key
         self._reset_page()
+        self._autoselect_first()
         return True
 
     def set_query(self, text):
         """검색 글 — 메모리에만 있다(파일·로그·표준 출력에 남기지 않는다)."""
         self.query = text if isinstance(text, str) else ""
         self._reset_page()
-        return True
-
-    def toggle_more_filters(self):
-        self.more_filters = not self.more_filters
+        self._autoselect_first()
         return True
 
     def reset_filters(self):
         self.channel, self.status, self.band, self.cluster, self.query = "all", "all", "all", "all", ""
         self._reset_page()
+        self._autoselect_first()
         return True
 
     def filters_active(self):
@@ -404,7 +413,7 @@ class CandidatesController:
         clusters = rules.cluster_keys(rows)
         cluster_counts = rules.counts_by(rows, lambda item: item.topic_cluster, clusters)
         cluster_labels = {"all": T["cand_all"], **{key: rules.shown(rules.cluster_name(key), 30) for key in clusters}}
-        more_open = self.more_filters or self.cluster != "all" or self.band != "all"                    # 점수 구간·주제 묶음 칩은 `더 거르기` 뒤에 있고 조건이 걸려 있으면 열린 채다(첫 화면에서 카드가 더 보이게 — 1366×768)
+        more_open = True                                                                                 # 1줄 필터 바(D-1182): 점수 구간·주제 묶음도 같은 줄 드롭다운이라 접지 않는다
         shown = min(len(found), self.limit)
         return {"a11y": T["cand_filter_a11y"],
                 "channel_title": T["cand_filter_channel"], "channel": self._chips(("all", *[item.key for item in channels]), channel_labels, channel_counts, self.channel, "cand_filter_channel_a11y", full=channel_full),
@@ -412,7 +421,7 @@ class CandidatesController:
                 "band_title": T["cand_filter_band"], "band": self._chips(("all", *rules.BAND_KEYS), band_labels, band_counts, self.band, "cand_filter_band_a11y"),
                 "cluster_title": T["cand_filter_cluster"], "cluster": self._chips(("all", *clusters), cluster_labels, cluster_counts, self.cluster, "cand_filter_cluster_a11y"),
                 "query": {"label": T["cand_search_label"], "placeholder": T["cand_search_placeholder"], "value": self.query},
-                "more": {"text": T["cand_filter_less" if more_open else "cand_filter_more"], "open": more_open, "available": bool(rows)},
+                "more": {"text": "", "open": more_open, "available": False},
                 "result": T["cand_filter_result"].format(shown=shown, found=len(found), total=len(rows)), "active": self.filters_active(), "reset": T["cand_filter_reset"]}
 
     def _empty(self, data, found):
@@ -455,7 +464,7 @@ class CandidatesController:
             banners.append(("warning", T["cand_skipped_note"].format(n=data.skipped)))
         ok, reason = self.make_info()
         return {
-            "title": T["cand_title"], "sub": T["cand_sub"], "refresh": T["cand_refresh"], "make": {"text": T["cand_make"], "tip": T["cand_make_tip"], "enabled": ok, "reason": reason},
+            "title": T["cand_title"], "sub": "", "refresh": T["cand_refresh"], "make": {"text": T["cand_make"], "tip": T["cand_make_tip"], "enabled": ok, "reason": reason},
             "sample": sample, "sample_tag": T["sample_tag"], "sample_tip": T["cand_sample_tip"], "state": state, "busy": self.busy, "loading": {"text": T["cand_loading"], "a11y": T["cand_loading_a11y"]},
             "error": {"title": T["cand_error_title"], "desc": T["cand_error_pending_desc"] if self.failure_kind == "pending" else T["cand_error_desc"],
                       "button": T["cand_recover_btn"] if self.failure_kind == "pending" else T["cand_error_btn"], "recover": self.failure_kind == "pending",
