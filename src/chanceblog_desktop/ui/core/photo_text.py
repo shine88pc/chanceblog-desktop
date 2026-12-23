@@ -7,6 +7,18 @@ PHOTO_T = {
     # 초안 작성 화면 — 오른쪽 '사진' 카드와 '만드는 방법' 칸의 한 줄(둘 다 사진 정리 창을 연다)
     "pho_card_title": "사진", "pho_card_none": "넣은 사진이 없어요", "pho_card_count": "사진 {n}장 · 확인 {c}/{n}", "pho_card_count_a11y": "넣은 사진 {n}장 중 {c}장을 확인했어요",
     "pho_card_open": "사진 정리 열기", "pho_card_open_a11y": "사진 정리 열기 — 글에 넣을 사진을 고르고 설명을 적는 창", "pho_card_add": "사진 넣기", "pho_card_add_a11y": "사진 넣기 — 글에 넣을 사진을 고르는 창",
+    # 플랫폼별 사진 안내(안내 통일) — 규칙은 플랫폼마다 다르지만 안내 위치·모양은 같다. 문구는 이 파일 한 곳에 모은다
+    "pho_platform_title": "사진 안내",
+    "pho_platform_naver": "네이버: 사진은 편집기에서 직접 올려 주세요.",
+    "pho_platform_blogger": "Blogger: 이 PC의 사진은 Blogger로 보내지 않아요. 허용한 주소의 사진만 들어가요.",
+    "pho_platform_pages": "Pages: 대표 이미지 https 주소가 필요해요.",
+    "pho_check_blogger_local": "- [ ] 이 PC의 사진이 글에 있으면 Blogger로 보내지 않고 멈춰요",
+    "pho_check_blogger_allowed": "- [ ] 허용한 주소의 사진만 들어가요",
+    "pho_check_blogger_credit": "- [ ] 대표 사진 출처 한 줄을 확인해요",
+    "pho_check_pages_image": "- [ ] 대표 이미지 https 주소를 확인해요",
+    "pho_check_pages_body": "- [ ] 본문 이미지 자리를 확인해요",
+    "pho_platform_summary": "플랫폼마다 사진 규칙이 달라요 — 네이버는 편집기에서 직접 올리고, Blogger는 이 PC의 사진을 보내지 않으며 허용한 주소의 사진만 들어가고, Pages는 대표 이미지 https 주소가 필요해요.",
+    "pho_backup_excluded": "사진 정보는 전체 백업에 담기지 않아요. 백업을 복원해도 사진 정보는 되살아나지 않아요.",
     "pho_card_hint": "사진은 이 컴퓨터 안에서만 쓰고 밖으로 보내지 않아요. 사진을 넣지 않아도 초안은 그대로 만들어져요.",
     "pho_card_unsaved": "사진 정보를 고쳤어요. 초안을 저장해야 사진 정보도 함께 저장돼요.",
     "pho_card_trash": "지운 초안의 사진 정보를 되돌릴 사본으로 남겨 뒀어요. 사진 파일은 그대로 있어요.",
@@ -22,7 +34,7 @@ PHOTO_T = {
     "pho_gate_no_name": "이름을 보일 수 없어요",
     "pho_upload_title": "올릴 사진 순서를 알려 드려요",
     "pho_gate_paths": "본문에 파일 경로처럼 보이는 글이 있어요(사진 메모·설명에 붙여 넣은 경로일 수 있어요) — 복사하면 그대로 들어가요", "pho_paths_title": "복사하기 전에 알려 드려요",
-    "pho_upload_tail": "복사하면 본문의 사진 자리가 [이미지 N] 표시로 바뀌어요. 편집기에서 그 자리에 사진을 올리고 표시 글을 지워 주세요. 사진 파일은 앱이 올리지 않아요.",
+    "pho_upload_tail": "네이버에 붙여 넣을 때, 복사하면 본문의 사진 자리가 [이미지 N] 표시로 바뀌어요. 네이버 편집기에서 그 자리에 사진을 올리고 표시 글을 지워 주세요. 사진 파일은 앱이 올리지 않아요.",
     "pho_upload_ok": "복사하기",
     "pho_card_remake": "사진 정보를 바꿨어요. 본문에 반영하려면 ‘만드는 방법 바꾸기’ 를 열고 ‘다시 만들기’ 를 눌러 주세요.",
     "pho_make_blocked": "사진 정보에 키처럼 보이는 글이 있어 초안을 만들지 않았어요. 사진 정리에서 그 글을 지운 뒤 다시 시도해 주세요.",
@@ -159,3 +171,4 @@ PHOTO_OCR_T = {
     "pho_ocr_regen_ok": "그래도 다시 만들기",
 }
 PHOTO_T.update(PHOTO_OCR_T)
+
