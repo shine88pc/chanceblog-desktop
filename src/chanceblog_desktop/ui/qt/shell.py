@@ -53,6 +53,7 @@ from .blogger_actions import BloggerActionsMixin
 from .blog_wizard_actions import BlogWizardActionsMixin
 from .post_history_flow import HistoryFlowMixin
 from .style_dialog import DIALOG_WIDTH as STYLE_DIALOG_WIDTH
+from .telegram_actions import TelegramActionsMixin
 from .style_dialog import StyleDialog
 from .topbar import TopBar
 from .workers import JobBridge
@@ -146,15 +147,15 @@ def _marks_follow_screen(method):
     return wrapper
 
 
-class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, BlogWizardActionsMixin, HistoryFlowMixin, PostFlowMixin, NavFlowMixin, FlowBarMixin, AssistActionsMixin, QMainWindow):
-    def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None, folder_picker=None, pages=None, blogger=None, blog_wizard=None, assist=None):
+class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, BlogImportActionsMixin, BlogWizardActionsMixin, HistoryFlowMixin, PostFlowMixin, NavFlowMixin, FlowBarMixin, AssistActionsMixin, QMainWindow):
+    def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None, folder_picker=None, pages=None, blogger=None, blog_wizard=None, assist=None, telegram=None):
         super().__init__()
         self.version_info = version_info or read_version()                                # 사이드바 아래에 보일 버전(`v0.0.0` 또는 `개발 버전`)
         self.clock = clock or SystemClock()                                              # 시계는 주입한다(시험·사진은 가짜 시계) — 위젯이 `datetime.now()` 를 직접 부르지 않는다
         self._relayout_timer = QTimer(self)                                              # 다시 그린 뒤·창 크기를 바꾼 뒤 한 번, 화면의 배치를 처음부터 다시 계산한다(굳어 버린 행 높이를 푼다 — `screens.relayout_screen`)
         self._relayout_timer.setSingleShot(True)
         self._relayout_timer.timeout.connect(self._relayout)
-        self.state = AppState(provider, runner=runner, connections=connections, version=self.version_info, blogs=blogs, seeds=seeds, candidates=candidates, drafts=drafts, backups=backups, photos=photos, ocr=ocr, posts=posts, pages=pages, blogger=blogger, blog_wizard=blog_wizard, assist=assist)           # 설정 화면의 '정보' 묶음이 사이드바와 같은 버전을 보인다
+        self.state = AppState(provider, runner=runner, connections=connections, version=self.version_info, blogs=blogs, seeds=seeds, candidates=candidates, drafts=drafts, backups=backups, photos=photos, ocr=ocr, posts=posts, pages=pages, blogger=blogger, blog_wizard=blog_wizard, assist=assist, telegram=telegram)           # 설정 화면의 '정보' 묶음이 사이드바와 같은 버전을 보인다
         self.ocr_runner = OcrRunner(self.state.ocr_panel, parent=self, **(ocr_options or {})) if self.state.ocr_panel is not None else None      # 글자 읽기(선택 기능, D-513) — 도구가 없거나 `LOCAL_OCR` 가 꺼져 있으면 없다(사진 정리 창은 지금과 같다)
         self._clipboard = clipboard or qt_clipboard_set
         self._environment = environment or self._read_environment                        # 진단 정보 복사에 넣을 이 PC 의 값(윈도 빌드 번호·화면 배율 — `{"windows_build": 정수, "scale_percent": 정수}`)을 읽는 함수(시험은 가짜를 주입한다)
@@ -290,6 +291,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, BlogImportActionsMixin, B
         self._init_posts()                                                               # 글 검토 화면(글 흐름 1a, 결정 D-620)의 작업 다리와 대화상자 자리 — 동작은 `post_flow.py` 의 `PostFlowMixin` 이 한다
         self._init_pages()                                                                # 'GitHub 에 글 올리기'(Pages) 화면(UI1C-PAGES B1, 결정 D-920)의 작업 다리 — 동작은 `pages_actions.py` 의 `PagesActionsMixin` 이 한다. 쓰기는 사용자가 단추를 눌렀을 때만이다
         self._init_blogger()                                                             # 설정의 Blogger 연결 구역·글 상세의 'Blogger 초안' 카드(UI1C-BLOGGER, 결정 D-935)의 작업 다리 셋과 브라우저 열기 이음 — 동작은 `blogger_actions.py` 의 `BloggerActionsMixin` 이 한다
+        self._init_telegram()                                                            # 설정 텔레그램 카드의 운영 구역(단계 1, 표시 전용) 작업 다리 하나 — 동작은 `telegram_actions.py`의 `TelegramActionsMixin`이 한다
         self._init_blog_import()                                                         # 블로그 관리 Blogger 폼의 '내 블로그 가져오기'(INPUTS-2 B, 결정 D-1129)의 작업 다리 하나 — 동작은 `blog_import_actions.py` 의 `BlogImportActionsMixin` 이 한다. 읽기는 단추를 눌렀을 때만이다
         self._init_blog_wizard()                                                         # 블로그 추가 단계(UXREG-B)의 컨트롤러와 바뀜 알림 이음 — 동작은 `blog_wizard_actions.py` 의 `BlogWizardActionsMixin` 이 한다
         self._init_assist()                                                              # 초안 화면의 점검표 카드·`AI 자동 보완`(AI-1c)의 작업 다리 — 동작은 `assist_actions.py` 의 `AssistActionsMixin` 이 한다. 요청서·AI 는 `보완하기`·`추가 보완`·`복사`·`답 읽기` 단추를 눌렀을 때만 시작한다
