@@ -234,6 +234,23 @@ class NaverProfilesMergeTest(unittest.TestCase):
                          ("naver_a", "에이 블로그", "https://blog.naver.com/exampleid", "생활, 절약", "직장인", "차분한 말투"))
         self.assertFalse(self.settings_file().exists(), "합쳐 읽기만 하고 설정 파일을 만들지 않는다")
 
+    def test_channel_category_words_become_identity_mapping(self):
+        ChannelFile.register(self.ctx, "naver_a", display_name="에이 블로그", blog_ref="exampleid", categories=["건강", "음식"])
+        profile = naver_profiles.profile_for(self.ctx, "naver_a")
+        self.assertEqual(profile.categories, (("건강", "건강"), ("음식", "음식")), "채널 카테고리 낱말은 같은 이름끼리 동일 매핑으로 전달된다")
+        self.assertEqual(profile.category_for("건강"), "건강")
+
+    def test_no_channel_category_words_keeps_empty_mapping(self):
+        ChannelFile.register(self.ctx, "naver_a", display_name="에이 블로그", blog_ref="exampleid")
+        self.assertEqual(naver_profiles.profile_for(self.ctx, "naver_a").categories, (), "카테고리 낱말이 없으면 기존처럼 빈 매핑이다")
+
+    def test_settings_category_mapping_still_wins_over_channel_words(self):
+        from chanceblog_desktop.content.profiles import NaverProfile
+        self.ctx.settings.save_naver_profile(NaverProfile("naver_a", "블로그 에이", "https://blog.naver.com/exampleaaa", categories=(("건강", "생활 건강"),)))
+        ChannelFile.register(self.ctx, "naver_a", display_name="다른 이름", blog_ref="otherid", categories=["건강", "음식"])
+        profile = naver_profiles.profile_for(self.ctx, "naver_a")
+        self.assertEqual(profile.categories, (("건강", "생활 건강"),), "설정 파일 매핑이 채널 낱말 동일 매핑보다 먼저다")
+
     def test_a_full_naver_address_in_the_blog_ref_is_used_as_it_is(self):
         ChannelFile.register(self.ctx, "naver_b", display_name="비 블로그", blog_ref="https://blog.naver.com/examplebbb")
         self.assertEqual(naver_profiles.profile_for(self.ctx, "naver_b").blog_url, "https://blog.naver.com/examplebbb")
