@@ -665,7 +665,7 @@ class PhotoBoard:
         waiting = count - confirmed
         asked = self.confirm_all_asked
         return {
-            "open": self.is_open, "title": T["pho_title"], "intro": T["pho_intro"], "limits": T["pho_limits"].format(n=pm.MAX_PHOTOS, subject=pm.MAX_SUBJECT, note=pm.MAX_NOTE, caption=pm.MAX_CAPTION),
+            "open": self.is_open, "title": T["pho_title"], "intro": T["pho_intro"], "platform_note": T["pho_platform_summary"] + " " + T["pho_backup_excluded"], "limits": T["pho_limits"].format(n=pm.MAX_PHOTOS, subject=pm.MAX_SUBJECT, note=pm.MAX_NOTE, caption=pm.MAX_CAPTION),
             "count": {"text": T["pho_count"].format(n=count, c=confirmed), "a11y": T["pho_count_a11y"].format(n=count, c=confirmed)},
             "empty": T["pho_empty"] if not count else "", "full": T["pho_full"].format(n=pm.MAX_PHOTOS) if self.full else "",
             "add": {"text": T["pho_add"], "a11y": T["pho_add_a11y"], "enabled": not self.full, "title": T["pho_pick_title"], "filter": T["pho_pick_filter"]},
