@@ -6,19 +6,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from chanceblog_desktop.ui.core.photo_text import PHOTO_PLATFORM_GUIDE  # noqa: E402
-from chanceblog_desktop.ui.core.text import T  # noqa: E402
+from chanceblog_desktop.ui.core.text import PLATFORM_GUIDE, T  # noqa: E402
 
 
 class PhotoPlatformGuideTest(unittest.TestCase):
     def test_each_platform_has_one_guide_line(self):
-        self.assertIn("직접 올려", T[PHOTO_PLATFORM_GUIDE["naver"][0]])
-        self.assertIn("보내지 않아요", T[PHOTO_PLATFORM_GUIDE["blogger"][0]])
-        self.assertIn("https 주소가 필요해요", T[PHOTO_PLATFORM_GUIDE["pages"][0]])
+        self.assertIn("직접 올려", T[PLATFORM_GUIDE["naver"][0]])
+        self.assertIn("보내지 않아요", T[PLATFORM_GUIDE["blogger"][0]])
+        self.assertIn("https 주소가 필요해요", T[PLATFORM_GUIDE["pages"][0]])
 
     def test_blogger_and_pages_checklists_use_same_shape(self):
         for platform in ("blogger", "pages"):
-            for key in PHOTO_PLATFORM_GUIDE[platform][1:]:
+            for key in PLATFORM_GUIDE[platform][1:]:
                 self.assertTrue(T[key].startswith("- [ ] "), (platform, key))
 
     def test_copy_gate_names_naver_premise(self):

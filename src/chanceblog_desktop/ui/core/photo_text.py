@@ -172,9 +172,3 @@ PHOTO_OCR_T = {
 }
 PHOTO_T.update(PHOTO_OCR_T)
 
-# 플랫폼별 사진 안내 한 줄과 확인 항목(체크리스트 모양) — 검토 화면·Blogger 카드가 같은 표를 쓴다
-PHOTO_PLATFORM_GUIDE = {
-    "naver": ("pho_platform_naver",),
-    "blogger": ("pho_platform_blogger", "pho_check_blogger_local", "pho_check_blogger_allowed", "pho_check_blogger_credit"),
-    "pages": ("pho_platform_pages", "pho_check_pages_image", "pho_check_pages_body"),
-}

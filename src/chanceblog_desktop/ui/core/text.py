@@ -186,6 +186,13 @@ from .photo_text import PHOTO_T  # noqa: E402
 
 T.update(PHOTO_T)                                                    # 사진 정리 화면(사진 연동 2단계, 결정 D-499)의 문구도 새 파일(`photo_text.py`)에 따로 두고 합친다
 
+# 플랫폼별 사진 안내 한 줄과 확인 항목(체크리스트 모양)의 문구 열쇠 표 — 검토 화면·Blogger 카드가 같은 표를 쓴다(문구는 `photo_text.py` 한곳)
+PLATFORM_GUIDE = {
+    "naver": ("pho_platform_naver",),
+    "blogger": ("pho_platform_blogger", "pho_check_blogger_local", "pho_check_blogger_allowed", "pho_check_blogger_credit"),
+    "pages": ("pho_platform_pages", "pho_check_pages_image", "pho_check_pages_body"),
+}
+
 from .diag_text import DIAG_T  # noqa: E402
 
 T.update(DIAG_T)                                                     # 진단 정보 복사(L3, 결정 D-539)의 문구도 새 파일(`diag_text.py`)에 따로 두고 합친다
