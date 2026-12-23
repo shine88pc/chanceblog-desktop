@@ -204,6 +204,11 @@ class ServiceHomeProvider(HomeProvider):
         from .blogger_adapter import ServiceBloggerProvider
         return ServiceBloggerProvider(self._data_dir, context_factory=self._factory)
 
+    def telegram_provider(self):
+        """설정 텔레그램 카드의 운영 구역(단계 1, 표시 전용)의 짝 공급자 — 같은 데이터 폴더를 쓴다. 이 메서드는 어댑터 객체만 만든다(파일도 접속도 시작하지 않는다 — 읽기는 구역을 그릴 때 한 번만, `ui/telegram_adapter.py`)."""
+        from .telegram_adapter import ServiceTelegramProvider
+        return ServiceTelegramProvider(self._data_dir, context_factory=self._factory)
+
     def blog_wizard_provider(self):
         """블로그 추가 단계(UXREG-B)의 짝 공급자 — 같은 데이터 폴더를 쓰고 기존 블로그·Blogger·키 공급자에 위임한다. 객체만 만든다(접속 부품·파일 읽기 0 — `ui/blog_wizard_adapter.py`)."""
         from .blog_wizard_adapter import ServiceWizardProvider

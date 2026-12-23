@@ -253,6 +253,10 @@ from .api_card_text import API_CARD_T  # noqa: E402
 
 T.update(API_CARD_T)                                                 # 설정 'API 카드' 화면(확인 요청 079 ①)의 문구도 새 파일(`api_card_text.py`)에 따로 두고 합친다
 
+from .telegram_text import TELEGRAM_T  # noqa: E402
+
+T.update(TELEGRAM_T)                                                 # 설정 텔레그램 카드의 운영 구역(단계 1, 표시 전용) 문구도 새 파일(`telegram_text.py`)에 따로 두고 합친다
+
 FORBIDDEN = ("상위노출", "노출 확률", "검색 1위", "수익 보장", "수익보장", "보장")      # 화면 글에 쓰지 않는 표현(시험이 확인)
 
 

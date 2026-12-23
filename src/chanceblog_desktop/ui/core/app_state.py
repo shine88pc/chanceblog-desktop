@@ -28,6 +28,8 @@ from .candidates_view import CandidatesController
 from .drafts import FakeDraftsProvider
 from .drafts_view import DraftsController
 from .flow_view import FlowGuide
+from .telegram_fake import FakeTelegramProvider
+from .telegram_view import TelegramController
 from .seeds import FakeSeedsProvider
 from .seeds_view import SeedsController
 from .jobs import JobFailure, JobRunner
@@ -180,7 +182,7 @@ def trend_vm(topic):
 
 
 class AppState:
-    def __init__(self, provider=None, *, runner=None, connections=None, version=None, blogs=None, seeds=None, candidates=None, drafts=None, backups=None, photos=None, ocr=None, posts=None, pages=None, blogger=None, blog_wizard=None, assist=None):
+    def __init__(self, provider=None, *, runner=None, connections=None, version=None, blogs=None, seeds=None, candidates=None, drafts=None, backups=None, photos=None, ocr=None, posts=None, pages=None, blogger=None, blog_wizard=None, assist=None, telegram=None):
         self.provider = provider or FakeHomeProvider()
         self.runner = runner or JobRunner()
         self.version = version                                       # 앱이 이미 읽어 둔 버전(`VersionInfo`) — 설정 화면의 '정보' 묶음이 보인다. 이 순수 상태는 파일을 읽지 않는다(못 받으면 '개발 버전')
@@ -237,6 +239,10 @@ class AppState:
         paired_blogger = getattr(self.provider, "blogger_provider", None)
         self.blogger_provider = blogger if blogger is not None else (paired_blogger() if paired_blogger else FakeBloggerProvider())
         self.blogger = BloggerController(self.blogger_provider, self.runner)
+        # 텔레그램 운영 구역(단계 1, 표시 전용) — 공급자는 주입값 → 홈 공급자의 짝(`telegram_provider`) → 가짜 순서다. 짝을 만드는 것만으로는 아무것도 읽지 않고, 읽기는 구역을 그릴 때 한 번만 시작한다
+        paired_telegram = getattr(self.provider, "telegram_provider", None)
+        self.telegram_provider = telegram if telegram is not None else (paired_telegram() if paired_telegram else FakeTelegramProvider())
+        self.telegram = TelegramController(self.telegram_provider, self.runner)
         self.blog_import = BlogImportController(self.blogger_provider, self.runner)                    # 블로그 폼의 '내 블로그 가져오기'(INPUTS-2 B, D-1129) — Blogger 공급자의 읽기 하나(`list_blogs`)를 쓴다. 상자는 로그인 스위치가 열리고 로그인한 슬롯에만 있다
         self.blogs.import_view = lambda slot, ref=None: self.blog_import.view(slot, self.blogger, ref)
         self.blogs.import_forget = self.blog_import.forget                                             # 폼의 입력이 사라지면(저장·되돌리기) 그 슬롯의 고른 블로그 표시도 거둔다
@@ -615,6 +621,7 @@ class AppState:
         view = sv.build_settings_view(self.conn_data, self.conn_state, failure=self.conn_failure, error_diag=diag, loaded_at=self.conn_loaded_at, open_groups=self.conn_open, version=self.version, keys=self.keys)
         view["backup"] = self.backups_view()                                          # 백업·복원 카드 — 연결 정보와 따로 읽고 따로 상태를 가진다(연결 정보를 못 읽어도 백업은 할 수 있다)
         view["blogger"] = self.blogger.connection_view()                              # Blogger 연결 구역(UI1C-BLOGGER) — 로그인 스위치가 닫혀 있으면 단추 없이 꺼짐 한 줄(입력 스위치도 닫혀 있으면 구역이 없다)
+        view["telegram"] = self.telegram.connection_view(self.conn_data)               # 텔레그램 운영 구역(단계 1, 표시 전용) — 토큰 등록 여부는 연결 데이터 재사용, 숫자 둘만 읽는다
         view["tab"] = self.settings_tab                                                # 설정 화면의 탭(기본·고급) — 고급 탭은 관심 주제·블로그 관리 화면으로 가는 길이다(D-1186)
         return view
 
