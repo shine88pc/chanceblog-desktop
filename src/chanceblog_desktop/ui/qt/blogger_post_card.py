@@ -115,6 +115,9 @@ def blogger_post_card(shell, outer=None):
     frame.setAccessibleName(vm["a11y"])
     inner.addWidget(UI.label(vm["title"], "h2"))
     inner.addWidget(UI.label(vm["head"], "sub", wrap=True))
+    inner.addWidget(UI.label(vm["photo_title"], "small", wrap=True))
+    for line in vm["photo_lines"]:
+        inner.addWidget(UI.label(line, "small", wrap=True))
     if vm["blocking"]:
         blocking = vm["blocking"]
         inner.addWidget(NoticeBar("error", blocking["title"] + " " + blocking["body"]))

@@ -61,6 +61,7 @@ class PhotoSheet(QWidget):
         column.setSpacing(K.SPACE["3"])
         self.title = UI.label(T["pho_title"], "h2", wrap=True)
         self.intro = UI.label(T["pho_intro"], "body", wrap=True)
+        self.platform_note = UI.label(T["pho_platform_summary"] + " " + T["pho_backup_excluded"], "small", wrap=True)
         self.limits = UI.label("", "small", wrap=True)
         self.limits.set_tone("blue")
         self.count = UI.label("", "h3")
@@ -68,7 +69,7 @@ class PhotoSheet(QWidget):
         self.full = UI.label("", "small", wrap=True)
         self.full.set_tone("orange")
         self.ocr_intro = None
-        shown = [self.title, self.intro, self.limits, self.count, self.empty, self.full]
+        shown = [self.title, self.intro, self.platform_note, self.limits, self.count, self.empty, self.full]
         if self.ocr_runner is not None:
             self.ocr_intro = UI.label("", "small", wrap=True)                     # 글자 읽기 안내 — 쓸 수 있을 때만 보인다
             self.ocr_intro.set_tone("blue")
