@@ -22,6 +22,7 @@ from .gauges import UsageBar
 from .key_parts import key_section
 from .pages_card import add_pages_connection
 from .style_dialog import style_entry_card
+from .telegram_card import telegram_section
 
 
 def refit_scroll_area(widget):
@@ -266,7 +267,7 @@ def badge_line(caption, badge):
     return row
 
 
-def purpose_card(card, shell=None, blogger=None, keys_apart=False, emphasize=True):
+def purpose_card(card, shell=None, blogger=None, keys_apart=False, emphasize=True, telegram=None):
     """용도 카드 — 이름·한 줄 설명·배지 두 줄·안내·한도에 닿았을 때 계속하는 방법·키 항목·사용량(기간마다 막대 한 줄 + 작은 글). 준비 중인 용도는 회색 톤이다.
     **쓰는 공급자일 때만**(`card["keys"]` 가 있을 때 — P4f) 키 구역이 단추(등록·삭제·시험·사용/예비·별칭·우선순위)를 가진다. 읽기만 하는 공급자에서는 누르는 것이 하나도 없다(이전과 같다).
     `keys_apart` 가 참이면(아직 앱이 쓰지 않는 용도 — INPUTS-1) 키 구역은 이 카드에 없고 '아직 앱이 쓰지 않는 연결(준비 중)' 구역에 있다. 이미 등록한 항목이 있으면 이 카드에는 이름·상태 줄만 읽기 전용으로 남는다."""
@@ -303,6 +304,9 @@ def purpose_card(card, shell=None, blogger=None, keys_apart=False, emphasize=Tru
     if blogger is not None and blogger["visible"] and shell is not None:                       # Blogger 연결 구역(UI1C-BLOGGER) — 설정 뷰모델의 `blogger` 칸을 Blogger 카드에 붙인다. 로그인 스위치가 열려 있을 때만 단추가 있고, 입력만 열린 판은 꺼짐 한 줄뿐이다
         inner.addSpacing(K.SPACE["1"])
         inner.addWidget(blogger_section(blogger, shell, emphasize=emphasize))
+    if telegram is not None and telegram["visible"] and shell is not None:                 # 텔레그램 운영 구역(단계 1, 표시 전용) — 키 구역 뒤·사용량 구역 앞
+        inner.addSpacing(K.SPACE["1"])
+        inner.addWidget(telegram_section(telegram, shell, emphasize=emphasize))
     if card["usage"]:
         inner.addSpacing(K.SPACE["1"])
         inner.addWidget(UI.label(card["usage"]["title"], "small"))
@@ -446,7 +450,7 @@ def settings_screen(shell, vm):
         prep = vm.get("prep")
         apart = {item["key"] for item in prep["items"]} if prep else set()          # 키 구역이 '준비 중' 구역으로 간 용도(INPUTS-1)
         for group in vm["groups"]:
-            grid = FlowGrid([purpose_card(card, shell, vm.get("blogger") if card["key"] == "blogger" else None, card["key"] in apart, emphasize=not lead) for card in group["cards"]], (2, 1), 440)
+            grid = FlowGrid([purpose_card(card, shell, vm.get("blogger") if card["key"] == "blogger" else None, card["key"] in apart, emphasize=not lead, telegram=vm.get("telegram") if card["key"] == "telegram" else None) for card in group["cards"]], (2, 1), 440)
             accordion = UI.Accordion(group["key"], group["title"], group["chips"], grid, group["open"], T["conn_group_open"], T["conn_group_closed"], group["summary"])
             accordion.toggled.connect(shell.set_group_open)                         # 펴고 접은 것은 기억만 한다(다시 그리지 않는다)
             inner.addWidget(accordion)

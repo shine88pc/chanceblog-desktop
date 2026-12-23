@@ -214,7 +214,7 @@ class EveryScreenActionTest(unittest.TestCase):
         import ast
         ui = ss.ROOT / "src" / "chanceblog_desktop" / "ui"
         found = set()
-        for name, prefix in (("adapters.py", "home"), ("blogs_adapter.py", "blogs"), ("candidates_adapter.py", "candidates"), ("drafts_adapter.py", "drafts"), ("seeds_adapter.py", "seeds"), ("keys_adapter.py", "keys"), ("backups_adapter.py", "backups"), ("pages_adapter.py", "pages"), ("blogger_adapter.py", "blogger"), ("blog_wizard_adapter.py", "blogwiz"), ("assist_adapter.py", "assist")):
+        for name, prefix in (("adapters.py", "home"), ("blogs_adapter.py", "blogs"), ("candidates_adapter.py", "candidates"), ("drafts_adapter.py", "drafts"), ("seeds_adapter.py", "seeds"), ("keys_adapter.py", "keys"), ("backups_adapter.py", "backups"), ("pages_adapter.py", "pages"), ("blogger_adapter.py", "blogger"), ("blog_wizard_adapter.py", "blogwiz"), ("assist_adapter.py", "assist"), ("telegram_adapter.py", "telegram")):
             tree = ast.parse((ui / name).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.ClassDef) and node.name.startswith("Service") and node.name != "ServiceEngine":
@@ -228,7 +228,7 @@ class EveryScreenActionTest(unittest.TestCase):
                     "pages.load_connection", "pages.connect", "pages.disconnect", "pages.check_access", "pages.plan_publish", "pages.publish", "pages.merge_check", "pages.abandon", "pages.check_deploy", "pages.cancel_legacy",
                     "blogger.load_state", "blogger.load_post_state", "blogger.login", "blogger.check_blog", "blogger.list_blogs", "blogger.disconnect", "blogger.review", "blogger.approve", "blogger.revoke", "blogger.save_draft", "blogger.set_switch",
                     "blogwiz.reread_state", "blogwiz.login", "blogwiz.list_blogs", "blogwiz.check_blog", "blogwiz.save_blog",
-                    "assist.load_prefs", "assist.save_prefs", "assist.sync_ask", "assist.assess", "assist.prepare", "assist.recheck", "assist.read", "assist.ask", "assist.check_merged", "assist.summarize"}
+                    "assist.load_prefs", "assist.save_prefs", "assist.sync_ask", "assist.assess", "assist.prepare", "assist.recheck", "assist.read", "assist.ask", "assist.check_merged", "assist.summarize", "telegram.load_state"}
         self.assertEqual(found, expected, "화면 어댑터의 공개 동작과 이 시험의 표가 달라졌다 — 새 동작을 표에 더한다")
 
 
