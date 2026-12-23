@@ -1155,7 +1155,7 @@ class PostsReviewCoreTest(unittest.TestCase):
         self.assertEqual(controller.detail.platform(posts.PAGES).status, st.REVIEW_REQUIRED)
         result = controller.view()["detail"]["review"]["panel"]["result"]
         self.assertEqual(result["state"], "ready")
-        self.assertEqual([section["key"] for section in result["sections"]], ["gates", "health", "secret", "summary"])
+        self.assertEqual([section["key"] for section in result["sections"]], ["gates", "health", "secret", "summary", "guide"])  # 의도적 갱신: 사진 안내 구역이 검토 결과 끝에 붙는다
         badges = {section["key"]: section["badge"]["text"] for section in result["sections"]}
         self.assertEqual((badges["gates"], badges["health"], badges["secret"]), (T["post_badge_pass"], T["post_badge_pass"], T["post_badge_pass"]))
         self.assertEqual(controller.view()["notice"], {"level": "ok", "text": T["post_done_review"]})

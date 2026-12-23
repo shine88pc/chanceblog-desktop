@@ -28,7 +28,7 @@ from .jobs import JobFailure
 from .open_state import read_open_state
 from .posts import (KINDS, LANGS, NAVER_PLATFORMS, PAGES, PLATFORMS, ApproveRequest, CopiedRequest, EditRequest, ImportRequest, RecordRequest, ReviewRequest, RevokeRequest)
 from .save_gate import blocked_while_restoring
-from .text import T
+from .text import PLATFORM_GUIDE, T
 
 LOAD_KEY = "posts-load"                                      # 글 목록을 읽는 작업의 이름(다른 화면의 읽기와 따로 돈다)
 DETAIL_KEY = "posts-detail"                                  # 글 하나를 읽는 작업
@@ -1038,6 +1038,8 @@ class PostsController:
                 sections.append(self._section("naver", T["post_sec_naver"], SIMILARITY_BADGE.get(info.level, "check"), lines))
         if review.summary:
             sections.append(self._section("summary", T["post_sec_summary"], "info", review.summary))
+        guide = PLATFORM_GUIDE["pages" if review.platform == PAGES else "naver"]
+        sections.append(self._section("guide", T["pho_platform_title"], "info", [T[key] for key in guide]))
         return sections
 
     def _result_view(self, detail, state):

@@ -649,7 +649,7 @@ class PostsQtReviewTest(Base):
         self.assertFalse(window.dialog.is_open)
         self.assertIsNone(window.post_pages_form)
         sections = {frame.property("post_part"): frame for frame in self.ui(window).review.findChildren(QWidget) if str(frame.property("post_part")).startswith("section:")}
-        self.assertEqual(sorted(sections), ["section:gates", "section:health", "section:secret", "section:summary"])
+        self.assertEqual(sorted(sections), ["section:gates", "section:guide", "section:health", "section:secret", "section:summary"])
         for key in ("section:gates", "section:health", "section:secret"):
             self.assertEqual(sections[key].badge.text(), T["post_badge_pass"], key)
         self.assertIn(T["post_gate_pass"], self.labels(sections["section:gates"]))

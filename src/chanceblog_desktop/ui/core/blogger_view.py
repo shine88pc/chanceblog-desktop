@@ -21,7 +21,7 @@ from .blogger import (LOGIN_SECONDS, SLOT_NAMES, SLOTS, STATE_CONNECTED, Approve
 from .jobs import JobFailure
 from .posts_view import HEALTH_BADGE, HEALTH_TEXT, WRITE_KEY
 from .save_gate import blocked_while_restoring
-from .text import T
+from .text import PLATFORM_GUIDE, T
 
 STATE_KEY = "blogger-load"                                   # 두 슬롯의 연결 상태를 읽는 작업의 이름
 POST_KEY = "blogger-post"                                    # 글 하나의 Blogger 모습을 읽는 작업의 이름
@@ -736,6 +736,7 @@ class BloggerController:
         if not self.opens().blogger_login:
             return None
         base = {"title": T["bg_post_title"], "head": T["bg_post_head"], "a11y": T["bg_post_a11y"], "summary_none": T["bg_sum_none"], "project_id": project_id, "wanted": self.needs_post(project_id, revision),
+                "guide_title": T["pho_platform_title"], "guide_lines": [T[key] for key in PLATFORM_GUIDE["blogger"]],
                 "notice": {"level": self.post_notice[0], "text": self.post_notice[1]} if self.post_notice else None, "blocking": self.blocking_view()}
         mine = self.post is not None and self.post.project_id == project_id
         if self.post_state == "error" and self.post_requested is not None and self.post_requested[0] == project_id:
