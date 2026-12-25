@@ -165,6 +165,11 @@ class ServiceHomeProvider(HomeProvider):
         from .references_adapter import ServiceReferencesProvider
         return ServiceReferencesProvider(self._data_dir, context_factory=self._factory)
 
+    def reference_links_provider(self):
+        """'고정 레퍼런스 글감 링크'(결정 D-1191)의 짝 공급자 — 같은 데이터 폴더를 쓴다. 읽기(목록)는 읽기뿐이고, 더하기·고치기·지우기는 사용자가 단추를 눌렀을 때만 불린다(`ui/reference_links_adapter.py` — 이 앱에서 고정 레퍼런스를 쓰는 유일한 어댑터)."""
+        from .reference_links_adapter import ServiceReferenceLinksProvider
+        return ServiceReferenceLinksProvider(self._data_dir, context_factory=self._factory)
+
     def photos_provider(self):
         """'사진 정리'(사진 연동 2단계, 결정 D-499)의 짝 공급자 — 사진 파일을 **읽기만** 한다(`ui/photo_adapter.py` — 파일을 쓰거나 지우거나 복사하지 않는다. 사진 목록을 초안과 함께 저장·열기·지우기는 3단계(결정 D-501)에서 초안 어댑터 `ui/drafts_adapter.py` 가 하고 이 공급자는 그 일을 하지 않는다)."""
         from .photo_adapter import ServicePhotoProvider
