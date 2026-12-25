@@ -59,7 +59,7 @@ class ReferenceLinksProvider:
         raise NotImplementedError
 
 
-FAKE_SEED = ("seedlink", "로컬 고정 레퍼런스", "https://example.com/reference")      # 서비스 기본 링크와 같은 값(시험이 견준다)
+FAKE_SEED = ("seedlink", "예시 블로그", "https://example.com")      # 시험·예시 화면용 가짜 첫 링크(서비스에는 기본 링크가 없다)
 
 
 class FakeReferenceLinksProvider(ReferenceLinksProvider):

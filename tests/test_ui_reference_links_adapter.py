@@ -32,17 +32,18 @@ class AdapterCase(unittest.TestCase):
 class ProviderTest(AdapterCase):
     def test_the_provider_round_trips_through_the_real_service(self):
         links = self.provider.list_links()
-        self.assertEqual([(link.link_id, link.alias) for link in links], [("seedlink", "로컬 고정 레퍼런스")])
+        self.assertEqual(links, ())
         added = self.provider.add("공식 뉴스", "https://example.com/news")
         self.assertEqual((added.alias, added.url), ("공식 뉴스", "https://example.com/news"))
         updated = self.provider.update(added.link_id, "공식 자료", "https://example.com/docs")
         self.assertEqual((updated.alias, updated.url), ("공식 자료", "https://example.com/docs"))
         self.provider.delete(added.link_id)
-        self.assertEqual([link.link_id for link in self.provider.list_links()], ["seedlink"])
+        self.assertEqual(self.provider.list_links(), ())
 
     def test_refusals_are_fixed_sentences_without_path_alias_or_url(self):
+        self.provider.add(MARK_ALIAS, "https://example.com/first")
         cases = (lambda: self.provider.add("", MARK_URL), lambda: self.provider.add(MARK_ALIAS, "ftp://example.com/x"), lambda: self.provider.add(MARK_ALIAS + "가" * 50, MARK_URL),
-                 lambda: self.provider.update("zzzzzzzz", MARK_ALIAS, MARK_URL), lambda: self.provider.delete("zzzzzzzz"), lambda: self.provider.add("로컬 고정 레퍼런스", MARK_URL))
+                 lambda: self.provider.update("zzzzzzzz", MARK_ALIAS, MARK_URL), lambda: self.provider.delete("zzzzzzzz"), lambda: self.provider.add(MARK_ALIAS, MARK_URL))
         for call in cases:
             try:
                 call()
@@ -68,16 +69,17 @@ class ProviderTest(AdapterCase):
     def test_the_board_round_trips_on_the_real_provider(self):
         board = core.ReferenceLinksBoard(self.provider)
         self.assertTrue(board.begin())
+        self.assertEqual(board.links, ())
         board.start_new()
         self.assertTrue(board.save(MARK_ALIAS, MARK_URL))
-        self.assertEqual([link.alias for link in board.links], ["로컬 고정 레퍼런스", MARK_ALIAS])
+        self.assertEqual([link.alias for link in board.links], [MARK_ALIAS])
         board.start_new()
-        self.assertFalse(board.save("로컬 고정 레퍼런스", "https://example.com/other"))
+        self.assertFalse(board.save(MARK_ALIAS, "https://example.com/other"))
         self.assertTrue(board.message)
         self.assertNotIn(MARK_ALIAS, board.message)
-        self.assertTrue(board.ask_delete(board.links[1].link_id))
+        self.assertTrue(board.ask_delete(board.links[0].link_id))
         self.assertTrue(board.delete_confirmed())
-        self.assertEqual([link.alias for link in board.links], ["로컬 고정 레퍼런스"])
+        self.assertEqual(board.links, ())
 
 
 class SourceRulesTest(unittest.TestCase):
