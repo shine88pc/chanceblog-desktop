@@ -29,6 +29,9 @@ class DraftsUi:
         self.title = self.editor = self.count = self.edit = self.inspect = self.inspect_button = self.notice = self.body_card = None
         self.picks, self.copy, self.blog_chips, self.type_chips, self.fields = [], {}, {}, {}, {}
         self.options_panel = self.options_toggle = self.pending_note = None
+        self.shell = None                                                                          # 만드는 방법 칸에서 칩을 새로 만들 때 쓸 셸(`_options_panel` 에서 받는다)
+        self.ref_host = self.ref_flow = self.ref_empty = self.ref_manage = self.ref_notice = None      # 고정 레퍼런스 고르기 줄(D-1191)
+        self.ref_chips, self.ref_signature = {}, None
         self.image_state = self.image_button = None
         self.photos_count = self.photos_button = self.photos_unsaved = self.photos_row_button = None        # 사진 정리(2단계) — 오른쪽 '사진' 카드와 '만드는 방법' 칸의 줄
         self.photos_trash_box = self.photos_trash_text = self.photos_restore = self.photos_restore_note = self.photos_clear = None   # 되돌릴 사본(확인 024) — 지운 초안의 사진 정보를 되살리는 안내와 두 단추
@@ -239,6 +242,41 @@ def _choice_row(title, items, ui_map, handler, focus_prefix):
     return box
 
 
+def _apply_ref_links(ui, refs):
+    """고정 레퍼런스 칩과 안내를 뷰모델에 맞춘다 — 저장한 링크가 바뀌었을 때만(번호·별칭이 달라졌을 때) 칩을 새로 만든다."""
+    if ui.ref_host is None:
+        return
+    signature = tuple((item["id"], item["label"]) for item in refs["chips"])
+    rebuilt = ui.ref_signature != signature
+    if rebuilt:
+        while ui.ref_flow.count():
+            taken = ui.ref_flow.takeAt(0)
+            widget = taken.widget() if taken is not None else None
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+        ui.ref_chips = {}
+        for item in refs["chips"]:
+            chip = UI.FilterChip(item["label"], None, item["active"], focus_key="drf-ref:" + item["id"])
+            chip.setAccessibleName(item["a11y"])
+            if item.get("tip"):
+                UI.with_tooltip(chip, item["tip"])
+            chip.clicked.connect(lambda _=False, link_id=item["id"]: ui.shell.drf_ref_toggle(link_id) if ui.shell is not None else None)
+            ui.ref_flow.addWidget(chip)
+            ui.ref_chips[item["id"]] = chip
+        ui.ref_signature = signature
+    for item in refs["chips"]:
+        chip = ui.ref_chips.get(item["id"])
+        if chip is not None:
+            chip.setChecked(bool(item["active"]))
+    ui.ref_empty.setText(refs["empty"])
+    ui.ref_empty.setVisible(bool(refs["empty"]))
+    ui.ref_manage.setEnabled(refs["manage"]["enabled"])
+    ui.ref_notice.setText(refs["notice"])
+    ui.ref_notice.setVisible(bool(refs["notice"]))
+    return rebuilt
+
+
 def _options_panel(shell, options, ui):
     frame, inner = UI.Card((16, 12, 16, 12), kind="plain")
     frame.setAccessibleName(options["title"])
@@ -263,6 +301,23 @@ def _options_panel(shell, options, ui):
         ui.fields[field["name"]] = edit
         inner.addWidget(edit)
         inner.addWidget(UI.label(field["hint"], "caption", wrap=True))
+    refs = options["ref_links"]                                                                      # 고정 레퍼런스(결정 D-1191) — 저장한 링크를 별칭 칩으로 골라 이번 글의 참고 URL 칸에 넣거나 뺀다
+    inner.addWidget(UI.label(refs["title"], "small"))
+    inner.addWidget(UI.label(refs["note"], "caption", wrap=True))
+    ui.ref_host = QWidget()
+    ui.ref_flow = UI.FlowLayout(ui.ref_host, 8)
+    ui.ref_flow.setContentsMargins(0, 0, 0, 0)
+    inner.addWidget(ui.ref_host)
+    ui.ref_empty = UI.label(refs["empty"], "sub", wrap=True)
+    inner.addWidget(ui.ref_empty)
+    ui.ref_manage = UI.Button("secondary", refs["manage"]["text"], size="sm", accessible=refs["manage"]["a11y"], focus_key="drf-ref-manage")
+    ui.ref_manage.setEnabled(refs["manage"]["enabled"])
+    ui.ref_manage.clicked.connect(lambda _=False: shell.drf_ref_manage())
+    inner.addWidget(ui.ref_manage, 0, Qt.AlignLeft)
+    ui.ref_notice = UI.label(refs["notice"], "caption", wrap=True)
+    ui.ref_notice.set_tone("orange")
+    inner.addWidget(ui.ref_notice)
+    _apply_ref_links(ui, refs)
     photos = options["photos"]
     inner.addWidget(UI.label(photos["row_title"], "small"))
     inner.addWidget(UI.label(photos["row_desc"], "caption", wrap=True))
@@ -494,6 +549,7 @@ def _normal_page(shell, vm):
     pad = _pad(shell)
     outer.setContentsMargins(pad, pad, pad, pad)
     outer.setSpacing(K.LAYOUT["gap"])
+    ui.shell = shell
     outer.addLayout(_head(shell, vm, ui))
     if vm["notice"]:
         ui.notice = NoticeBar(vm["notice"]["level"], vm["notice"]["text"])
@@ -534,7 +590,7 @@ def _normal_page(shell, vm):
 def _stops(ui):
     """Tab 정거장의 읽는 순서 — 뒤로 → 만드는 방법 → (펼쳤다면 그 안 — 사진 넣기 줄 포함) → 제목 → 제목 후보 → 본문 → 본문 아래 점검표·AI 자동 보완 카드 → 오른쪽 칸(`검사하기` 다음에 글 모양 점검의 `무시` 단추들이 이어지고 이미지·사진 카드의 단추가 뒤따른다) → 아래 행동 줄."""
     chain = [ui.back, ui.saved_list, ui.options_toggle]
-    chain += [ui.blog_chips.get(key) for key in ("naver_a", "naver_b")] + list(ui.type_chips.values()) + list(ui.fields.values()) + [ui.photos_row_button, ui.apply]
+    chain += [ui.blog_chips.get(key) for key in ("naver_a", "naver_b")] + list(ui.type_chips.values()) + list(ui.fields.values()) + list(ui.ref_chips.values()) + [ui.ref_manage, ui.photos_row_button, ui.apply]
     chain += [ui.title, *ui.picks, ui.editor, *(ui.assist.stops() if ui.assist is not None else []), ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_restore, ui.photos_clear]
     chain += [ui.accordions[key].toggle for key in ("specific", "common")]
     chain += [ui.actions[key] for key in ("save", "title", "body", "all", "bridge", "open") if key in ui.actions]
@@ -678,6 +734,19 @@ def refresh_options(page, options):
             chip.setChecked(item["active"])
     ui.pending_note.setVisible(bool(options["pending"]))
     ui.apply.setEnabled(options["apply"]["enabled"])
+    for field in options["fields"]:                                                      # 고르기 칩으로 참고 URL 칸이 바뀐 것을 그 자리에서 보인다(글이 다를 때만 넣는다 — {""} 치는 중의 커서·조합은 건드리지 않는다)
+        widget = ui.fields.get(field["name"])
+        if widget is None:
+            continue
+        current = widget.value() if hasattr(widget, "value") else widget.text()
+        if current != field["value"]:
+            widget.set_value(field["value"]) if hasattr(widget, "set_value") else widget.setText(field["value"])
+    if "ref_links" in options:
+        rebuilt = _apply_ref_links(ui, options["ref_links"])
+        if rebuilt:
+            ui.stops = _stops(ui)
+            for first, second in zip(ui.stops, ui.stops[1:]):
+                QWidget.setTabOrder(first, second)
 
 
 def refresh_image(page, vm):

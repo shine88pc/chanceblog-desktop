@@ -21,6 +21,7 @@ from ...errors import AppError
 from . import draft_garbage as garbage
 from . import channel_names as cn
 from . import draft_rules as rules
+from . import reference_links as link_rules
 from .board_view import time_text
 from .drafts import DraftFailure, DraftRequest, DraftTarget, SaveRequest, review_health
 from .jobs import Job, JobFailure
@@ -71,6 +72,8 @@ class DraftsController:
         self.store_pending = None                            # 도는 저장 작업 하나 `{"op": save|list|open|delete, …}`
         self.save_problem = None                             # 마지막 저장 실패(`DraftFailure`) — 화면이 한 번 알리고 거둔다
         self.photos = PhotoBoard()                           # 사진 정리(사진 연동 2단계, D-499) — 사진 목록은 이 화면의 메모리에 있고 초안을 저장할 때 사진 정보 파일로 함께 저장되며(3단계 `start_save`·`apply_opened`) 새 초안·떠남·저장한 초안 열기에서 비워진다
+        self.ref_links = ()                                  # 저장한 고정 레퍼런스(`SavedLink` — 앱이 사는 동안 셸이 읽어 넣는다, D-1191). 초안마다 비우지 않는다
+        self.ref_links_notice = ""                           # 고르기 칩을 눌러 참고 URL 칸이 가득 찼을 때의 안내
         self._clear_draft()
         self.state = "empty"
 
@@ -292,6 +295,31 @@ class DraftsController:
         body = self.draft_body()
         text = " ".join(str(getattr(body, "audience", "") or "").split())
         return text[:rules.option_limits()["audience"][1]]
+
+    def set_ref_links(self, links):
+        """저장한 고정 레퍼런스 목록을 받아 둔다 — 고르기 칩이 이것을 별칭으로 보인다(셸이 데이터 폴더에서 읽어 넘긴다). 목록이 바뀌면 지난 안내는 거둔다."""
+        self.ref_links = tuple(links or ())
+        self.ref_links_notice = ""
+        return self.ref_links
+
+    def toggle_ref_link(self, link_id):
+        """고르기 칩 하나 — 별칭에 맞는 링크의 주소를 기존 `참고 URL` 칸(초안 메모리의 `fields`)에 줄 하나로 넣거나 뺀다(저장·다른 글에 넘기지 않는다 — 이번 글에만).
+        넣을 줄이 이미 10줄이면 아무것도 바꾸지 않고 안내 문장을 남긴다 → `added`·`removed`·`exists`·`limit`·`missing`. 고르지 않으면 이 칸은 손대지 않는다."""
+        link = next((item for item in self.ref_links if item.link_id == link_id), None)
+        if link is None:
+            return "missing"
+        text = str(self.fields.get("urls", ""))
+        if link_rules.has_url(text, link.url):
+            self.fields["urls"] = link_rules.remove_url(text, link.url)
+            self.ref_links_notice = ""
+            return "removed"
+        changed, state = link_rules.add_url(text, link.url)
+        if state == "limit":
+            self.ref_links_notice = T["drf_refs_limit"]
+            return "limit"
+        self.fields["urls"] = changed
+        self.ref_links_notice = ""
+        return state
 
     def set_option(self, name, text):
         if name in dict(rules.OPTION_FIELDS) and isinstance(text, str):
@@ -1206,8 +1234,19 @@ class DraftsController:
                  *({"key": kind, "label": kind, "active": self.post_type == kind, "a11y": T["drf_type_a11y"].format(name=kind)} for kind in POST_TYPES)]
         pending = self.options_pending()
         return {"open": self.options_open, "toggle": T["drf_options_close" if self.options_open else "drf_options_open"], "title": T["drf_options_title"], "note": T["drf_options_note"],
-                "blog_title": T["drf_blog_label"], "blogs": blogs, "type_title": T["drf_type_label"], "types": kinds, "fields": self._fields(),
+                "blog_title": T["drf_blog_label"], "blogs": blogs, "type_title": T["drf_type_label"], "types": kinds, "fields": self._fields(), "ref_links": self._ref_links(),
                 "apply": {"text": T["drf_remake"], "tip": T["drf_remake_tip"], "enabled": not self.busy}, "pending": pending, "pending_text": T["drf_options_pending"] if pending else "", "photos": self.photos_card()}
+
+    def _ref_links(self):
+        """`만드는 방법` 칸의 고정 레퍼런스 고르기 — 저장한 링크마다 별칭 칩 하나(누르면 이번 글의 참고 URL 칸에 그 주소를 넣거나 뺀다). 고른 표시는 그 칸에 주소 줄이 있는지다."""
+        text = str(self.fields.get("urls", ""))
+        chips = []
+        for link in self.ref_links:
+            alias = rules.shown(link.alias, link_rules.COUNT_SLIVER)
+            chips.append({"id": link.link_id, "label": alias, "active": link_rules.has_url(text, link.url),
+                          "a11y": T["drf_refs_chip_a11y"].format(alias=alias), "tip": rules.shown(link.url, 200)})
+        return {"title": T["drf_refs_title"], "note": T["drf_refs_note"], "chips": chips, "empty": T["drf_refs_empty"] if not chips else "",
+                "manage": {"text": T["drf_refs_manage"], "a11y": T["drf_refs_manage_a11y"], "enabled": not self.busy}, "notice": self.ref_links_notice}
 
     def title_picks(self):
         """제목 후보 셋의 줄 — 지금 제목 칸의 글과 같은 후보가 선택으로 보인다(글을 칠 때마다 이것만 다시 만들어 보인다)."""
