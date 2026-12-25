@@ -27,6 +27,7 @@ from ..core.seeds_view import WRITE_KEY as SEEDS_WRITE_KEY
 from ..core.keys_view import WRITE_KEY as KEYS_WRITE_KEY
 from ..core.clock import SystemClock
 from ..core.references_view import FakeReferencesProvider, ReferenceLibrary
+from ..core.reference_links import FakeReferenceLinksProvider, ReferenceLinksBoard, ReferenceLinksRefusal
 from ..core.style_view import StyleStudy
 from ..core.text import T
 from ..core.version import read_version
@@ -40,6 +41,8 @@ from .candidate_parts import DetailPane
 from .sidebar import Sidebar
 from .references_dialog import DIALOG_WIDTH as REFERENCES_DIALOG_WIDTH
 from .references_dialog import ReferencesDialog
+from .reference_links_dialog import DIALOG_WIDTH as REF_LINKS_DIALOG_WIDTH
+from .reference_links_dialog import ReferenceLinksDialog
 from .ocr_runner import OcrRunner
 from .photo_screen import DIALOG_WIDTH as PHOTO_DIALOG_WIDTH
 from .photo_screen import PhotoSheet
@@ -148,7 +151,7 @@ def _marks_follow_screen(method):
 
 
 class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, BlogImportActionsMixin, BlogWizardActionsMixin, HistoryFlowMixin, PostFlowMixin, NavFlowMixin, FlowBarMixin, AssistActionsMixin, QMainWindow):
-    def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None, folder_picker=None, pages=None, blogger=None, blog_wizard=None, assist=None, telegram=None):
+    def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None, folder_picker=None, pages=None, blogger=None, blog_wizard=None, assist=None, telegram=None, ref_links=None):
         super().__init__()
         self.version_info = version_info or read_version()                                # 사이드바 아래에 보일 버전(`v0.0.0` 또는 `개발 버전`)
         self.clock = clock or SystemClock()                                              # 시계는 주입한다(시험·사진은 가짜 시계) — 위젯이 `datetime.now()` 를 직접 부르지 않는다
@@ -288,6 +291,9 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         paired_references = getattr(self.state.provider, "references_provider", None)      # 참고 글 보관함(결정 D-490) — 홈 공급자의 짝(같은 데이터 폴더)이 있으면 그것을, 예시 화면 같은 짝이 없으면 메모리 예시를 쓴다
         self.references = ReferenceLibrary(references or (paired_references() if paired_references else FakeReferencesProvider()))
         self.references_form = None                                                      # 열려 있는 보관함 대화상자의 안쪽 부품(없으면 None)
+        paired_links = getattr(self.state.provider, "reference_links_provider", None)       # 고정 레퍼런스 글감 링크(결정 D-1191) — 홈 공급자의 짝(같은 데이터 폴더)이 있으면 그것을, 예시 화면 같은 짝이 없으면 메모리 예시를 쓴다
+        self.ref_links = ReferenceLinksBoard(ref_links if ref_links is not None else (paired_links() if paired_links else FakeReferenceLinksProvider()))
+        self.ref_links_form = None                                                       # 열려 있는 '고정 레퍼런스 관리' 대화상자의 안쪽 부품(없으면 None)
         self._init_posts()                                                               # 글 검토 화면(글 흐름 1a, 결정 D-620)의 작업 다리와 대화상자 자리 — 동작은 `post_flow.py` 의 `PostFlowMixin` 이 한다
         self._init_pages()                                                                # 'GitHub 에 글 올리기'(Pages) 화면(UI1C-PAGES B1, 결정 D-920)의 작업 다리 — 동작은 `pages_actions.py` 의 `PagesActionsMixin` 이 한다. 쓰기는 사용자가 단추를 눌렀을 때만이다
         self._init_blogger()                                                             # 설정의 Blogger 연결 구역·글 상세의 'Blogger 초안' 카드(UI1C-BLOGGER, 결정 D-935)의 작업 다리 셋과 브라우저 열기 이음 — 동작은 `blogger_actions.py` 의 `BloggerActionsMixin` 이 한다
@@ -436,6 +442,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         같은 화면의 다시 그리기와 바뀐 화면은 그대로 `SCREEN_BUILDERS` 로 전부 새로 만든다(전체 재생성 경로 유지)."""
         state = self.state
         page = state.page
+        if page == "drafts":
+            self._ref_links_sync()                                                # 초안 화면의 고정 레퍼런스 칩 — 저장한 링크를 읽어 둔다(읽기뿐 — 파일이 없으면 기본 링크만 보인다)
         key, previous = self._focus_key(), self.scroll.verticalScrollBar().value()
         previous_page = getattr(self, "_rendered_page", None)
         same_page = previous_page == page
@@ -700,6 +708,9 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
                 return
             if self.references_form is not None:                                  # 참고 글 보관함은 Esc 도 닫기 단추와 같은 확인을 거친다(저장 안 한 변경을 조용히 버리지 않는다)
                 self.references_escape()
+                return
+            if self.ref_links_form is not None:                                   # 고정 레퍼런스 관리도 Esc 는 닫기 단추와 같다(지우기 확인이 있으면 그만둔다)
+                self.reflinks_escape()
                 return
             if self.photo_form is not None:                                       # 사진 정리는 Esc 도 닫기 단추와 같다(확인 줄이 있으면 먼저 그것을 그만둔다)
                 self.photos_escape()
@@ -1898,6 +1909,138 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
     def drf_blog(self, key):
         if self.state.drafts.set_blog(key):
             self._live_drafts(options=True)
+
+    def drf_ref_toggle(self, link_id):
+        """고정 레퍼런스 칩 하나를 누르면 — 그 링크의 주소를 이번 글의 `참고 URL` 칸에 넣거나 뺀다(저장하지 않는다 — 초안 메모리에만, 미선택이면 칸 그대로)."""
+        if self.state.drafts.toggle_ref_link(link_id) != "missing":
+            self._live_drafts(options=True)
+
+    def _ref_links_sync(self):
+        """초안 화면의 고정 레퍼런스 칩 — 저장한 링크 목록을 읽어 컨트롤러에 넣는다(읽기뿐 — 파일이 없으면 기본 링크를 보여 줄 뿐 파일을 만들지 않는다). 읽지 못하면 빈 목록이다."""
+        try:
+            links = tuple(self.ref_links.provider.list_links())
+        except ReferenceLinksRefusal:
+            links = ()
+        self.state.drafts.set_ref_links(links)
+        return links
+
+    def _drf_refs_changed(self):
+        """고정 레퍼런스 목록이 바뀌었다 — 초안 컨트롤러에 다시 넣고 지금 초안 화면의 고르기 칩을 그 자리에서 맞춘다."""
+        self._ref_links_sync()
+        page = self._drafts_screen()
+        if page is not None and self.state.drafts.result is not None:
+            from . import draft_screen as ds
+            ds.refresh_options(page, self.state.drafts.options_vm())
+
+    def drf_ref_manage(self):
+        """`고정 레퍼런스 관리` — 대화상자를 연다(다른 대화상자가 열려 있으면 열지 않는다). 어느 길로든 닫히면 목록·칸을 모두 버린다."""
+        if self.dialog.is_open:
+            return None
+        previous_focus = QApplication.focusWidget()
+        self.ref_links.begin()
+        form = ReferenceLinksDialog(self, self.ref_links)
+        self.dialog.clear()
+        self.dialog.cleanups.append(self._ref_links_discard)
+        self.dialog.setAccessibleName(T["reflink_title"])
+        self.dialog.layout_.addWidget(form)
+        form.show()
+        if previous_focus is not None:
+            self._dialog_return = previous_focus
+        self.dialog.present(REF_LINKS_DIALOG_WIDTH)
+        self._trap_focus(True, self.dialog)
+        form.refresh()
+        form.focus_start()
+        self.ref_links_form = form
+        return form
+
+    def _ref_links_discard(self):
+        """대화상자가 닫히거나 바뀔 때 — 편집 칸·목록을 비우고 목록이 바뀌었으면 초안 화면의 칩을 다시 맞춘다. 여러 번 불러도 같다."""
+        form, self.ref_links_form = self.ref_links_form, None
+        if form is not None:
+            form.discard()
+        self.ref_links.close()
+        self._drf_refs_changed()
+
+    def _ref_links_live(self):
+        """열려 있는 '고정 레퍼런스 관리' 대화상자의 안쪽 부품(없으면 None)."""
+        form = self.ref_links_form
+        return form if form is not None and self.dialog.is_open else None
+
+    def reflinks_close(self):
+        if self._ref_links_live() is None:
+            return None
+        self.close_dialog()
+        return "closed"
+
+    def reflinks_escape(self):
+        if self._ref_links_live() is None:
+            return None
+        if self.ref_links.deleting is not None:                                       # 지우기 확인이 있으면 먼저 그것을 그만둔다
+            self.ref_links.cancel_delete()
+            form = self._ref_links_live()
+            if form is not None:
+                form.refresh()
+            return "cancel_delete"
+        self.close_dialog()
+        return "closed"
+
+    def reflinks_new(self):
+        form = self._ref_links_live()
+        if form is None:
+            return None
+        self.ref_links.start_new()
+        form.fill("", "")
+        form.refresh()
+        form.focus_start()
+
+    def reflinks_edit(self, link_id):
+        form = self._ref_links_live()
+        if form is None:
+            return None
+        link = self.ref_links.start_edit(link_id)
+        if link is not None:
+            form.fill(link.alias, link.url)
+            form.focus_start()
+        form.refresh()
+
+    def reflinks_save(self):
+        form = self._ref_links_live()
+        if form is None:
+            return None
+        saved = self.ref_links.save(form.alias_text(), form.url_text())
+        form.refresh()
+        if saved:
+            self._drf_refs_changed()
+        return saved
+
+    def reflinks_delete(self, link_id):
+        form = self._ref_links_live()
+        if form is None:
+            return None
+        if self.ref_links.ask_delete(link_id):
+            form.refresh()
+            form.focus_confirm()
+
+    def reflinks_delete_yes(self):
+        form = self._ref_links_live()
+        if form is None:
+            return None
+        done = self.ref_links.delete_confirmed()
+        if done:
+            form.fill("", "")                                                           # 지운 링크를 고치던 중이었으면 편집 칸을 비운다
+        form.refresh()
+        if done:
+            self._drf_refs_changed()
+        form.focus_start()
+        return done
+
+    def reflinks_delete_no(self):
+        form = self._ref_links_live()
+        if form is None:
+            return None
+        self.ref_links.cancel_delete()
+        form.refresh()
+        form.focus_start()
 
     def drf_post_type(self, key):
         if self.state.drafts.set_post_type(key):

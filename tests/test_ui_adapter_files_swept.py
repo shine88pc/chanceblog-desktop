@@ -24,6 +24,7 @@ OTHER_SWEEPS = {"posts_adapter.py": ("test_ui_posts_1b_adapter.py", "PostsAdapte
 LOCAL_ONLY = {
     "photo_adapter.py": "사진 파일을 읽기만 하는 '사진 정리' 공급자(결정 D-499) — 파일을 만들거나 쓰지 않고 접속 코드가 없다",
     "references_adapter.py": "'참고 글 보관함' 공급자(결정 D-490) — 이 PC 의 데이터 폴더 안 파일만 읽고 쓴다(접속·git 없음)",
+    "reference_links_adapter.py": "'고정 레퍼런스 글감 링크' 공급자(결정 D-1191) — 이 PC 의 데이터 폴더 안 파일 하나만 읽고 쓴다(접속·git 없음)",
     "style_adapter.py": "'내 글 문체 참고값 보기' 공급자 — 읽기 기반 서비스와 순수 계산뿐이고 컨텍스트도 가져오지 않는다",
 }
 # 이 어댑터들이 가져오면 안 되는 이름(경로 조각) — 바깥에 닿는 길을 여는 관문·접속·git·발행 흐름
