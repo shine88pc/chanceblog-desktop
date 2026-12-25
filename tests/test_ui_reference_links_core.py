@@ -22,9 +22,11 @@ class ConstantsTest(unittest.TestCase):
         self.assertEqual(core.MAX_URL, draft_options.MAX_URL)
         self.assertEqual(core.MAX_URLS, draft_options.MAX_URLS)
 
-    def test_the_fake_seed_matches_the_service_default(self):
-        self.assertEqual(core.FAKE_SEED, (service.DEFAULT_ID, service.DEFAULT_ALIAS, service.DEFAULT_URL))
-        self.assertEqual(core.FAKE_SEED[2], "https://m.blog.naver.com/yamyam0429")
+    def test_the_fake_seed_uses_example_values_and_the_service_has_no_default_link(self):
+        self.assertEqual(core.FAKE_SEED, ("seedlink", "예시 블로그", "https://example.com"))
+        self.assertFalse(hasattr(service, "default_link"))
+        self.assertFalse(hasattr(service, "DEFAULT_ALIAS"))
+        self.assertFalse(hasattr(service, "DEFAULT_URL"))
 
     def test_the_screen_texts_exist(self):
         for key in ("drf_refs_title", "drf_refs_note", "drf_refs_manage", "drf_refs_manage_a11y", "drf_refs_empty", "drf_refs_chip_a11y", "drf_refs_limit",
@@ -35,7 +37,7 @@ class ConstantsTest(unittest.TestCase):
 
 
 class UrlTextTest(unittest.TestCase):
-    URL_A, URL_B = "https://m.blog.naver.com/yamyam0429", "https://example.com/news"
+    URL_A, URL_B = "https://example.com/blog", "https://example.com/news"
 
     def test_add_has_and_remove_a_url_line(self):
         self.assertEqual(core.url_lines("  a  \n\n b "), ["a", "b"])
@@ -93,7 +95,7 @@ class BoardTest(unittest.TestCase):
         vm = board.view()
         self.assertEqual(vm["title"], T["reflink_title"])
         self.assertEqual(len(vm["list"]["rows"]), 1)
-        self.assertIn("쁘띠엘의 작은세상", vm["list"]["rows"][0]["label"])
+        self.assertIn("예시 블로그", vm["list"]["rows"][0]["label"])
         self.assertEqual(vm["editor"]["heading"], T["reflink_editor_new"])
         self.assertFalse(vm["buttons"]["new"]["enabled"])
         self.assertFalse(vm["delete"]["open"])
@@ -106,13 +108,13 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(board.notice, T["reflink_done_saved"])
         self.assertEqual(len(board.links), 2)
         editing = board.start_edit("seedlink")
-        self.assertEqual((editing.alias, editing.url), ("쁘띠엘의 작은세상", "https://m.blog.naver.com/yamyam0429"))
+        self.assertEqual((editing.alias, editing.url), ("예시 블로그", "https://example.com"))
         vm = board.view()
-        self.assertEqual((vm["editor"]["alias_value"], vm["editor"]["url_value"]), ("쁘띠엘의 작은세상", "https://m.blog.naver.com/yamyam0429"))
+        self.assertEqual((vm["editor"]["alias_value"], vm["editor"]["url_value"]), ("예시 블로그", "https://example.com"))
         self.assertEqual(vm["editor"]["heading"], T["reflink_editor_edit"])
         self.assertTrue(vm["buttons"]["new"]["enabled"])
-        self.assertTrue(board.save("쁘띠엘", "https://m.blog.naver.com/yamyam0429"))
-        self.assertEqual([link.alias for link in board.links], ["쁘띠엘", "공식 뉴스"])
+        self.assertTrue(board.save("예시", "https://example.com"))
+        self.assertEqual([link.alias for link in board.links], ["예시", "공식 뉴스"])
         self.assertTrue(board.ask_delete("seedlink"))
         self.assertTrue(board.view()["delete"]["open"])
         board.cancel_delete()

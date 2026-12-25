@@ -1,8 +1,8 @@
 """고정 레퍼런스 글감 링크(`service/reference_links.py` — 화면 없음, 결정 D-1191) 시험. **전부 임시 폴더**(이 PC 의 실제 데이터 폴더는 읽지도 쓰지도 않는다). 네트워크·실제 시크릿 없이 돈다.
 
 지키는 것:
-  1) 기본 링크 — 파일이 없으면 접수된 `쁘띠엘의 작은세상`(`https://m.blog.naver.com/yamyam0429`) 하나를 보여 주고, 읽기만 하는 길은 파일을 만들지 않는다.
-     처음으로 고치거나 지우거나 더하면 파일이 생기고, 그 뒤에는 파일 내용 그대로다(기본 링크를 지우면 빈 목록이 저장되어 다시 나타나지 않는다).
+  1) 빈 목록 시작 — 파일이 없으면 빈 목록을 돌려주고(기본 링크 없음), 읽기만 하는 길은 파일을 만들지 않는다.
+     처음으로 더하면 파일이 생기고, 그 뒤에는 파일 내용 그대로다(마지막 링크를 지우면 빈 목록이 저장되어 다시 나타나지 않는다).
   2) 한도 — 링크 30개(31번째는 거절)·별칭 1–40자(공백만·제어 문자·겹침 거절)·주소 300자 이하·같은 주소 두 번 거절.
   3) 주소 검증 — http·https 공개 주소만(javascript:·ftp:·file:·mailto:·data:·로그인 정보·숫자 IP·localhost·내부망·키 모양·비밀 질의 인자 거절). 앱은 주소를 열지 않는다.
   4) 원자적 저장 — 이름 바꾸기·디스크 쓰기가 실패해도 옛 파일이 그대로이고 오류에 경로가 없다. 깨진 파일·링크 파일은 덮어쓰지 않는다.
@@ -51,29 +51,26 @@ class Case(unittest.TestCase):
         return caught.exception
 
 
-class DefaultTest(Case):
-    def test_the_default_link_is_shown_without_creating_a_file(self):
+class EmptyStartTest(Case):
+    def test_an_empty_list_is_shown_without_creating_a_file(self):
         listing = links.list_links(self.ctx)
-        self.assertTrue(listing.seeded)
-        self.assertEqual([(link.link_id, link.alias, link.url) for link in listing.links], [("seedlink", "쁘띠엘의 작은세상", "https://m.blog.naver.com/yamyam0429")])
+        self.assertEqual(listing.links, ())
         self.assertFalse(self.path().exists())
-        self.assertFalse(listing.links[0].created_at == "")
 
-    def test_the_first_write_persists_the_default_and_the_edit(self):
-        changed = links.update_link(self.ctx, links.DEFAULT_ID, alias="쁘띠엘", url="https://m.blog.naver.com/yamyam0429")
-        self.assertEqual((changed.alias, changed.created_at), ("쁘띠엘", links.DEFAULT_STAMP))
+    def test_the_first_add_creates_the_file_and_persists(self):
+        added = links.add_link(self.ctx, alias="예시 블로그", url="https://example.com")
         self.assertTrue(self.path().is_file())
+        self.assertFalse(added.created_at == "")
         again = links.list_links(self.ctx)
-        self.assertFalse(again.seeded)
-        self.assertEqual([link.alias for link in again.links], ["쁘띠엘"])
+        self.assertEqual([(link.link_id, link.alias, link.url) for link in again.links], [(added.link_id, "예시 블로그", "https://example.com")])
 
-    def test_deleting_the_default_stays_deleted(self):
-        links.delete_link(self.ctx, links.DEFAULT_ID, confirmed=True)
+    def test_deleting_the_last_link_stays_empty(self):
+        added = links.add_link(self.ctx, alias="예시 블로그", url="https://example.com")
+        links.delete_link(self.ctx, added.link_id, confirmed=True)
         self.assertTrue(self.path().is_file())
-        again = links.list_links(self.ctx)
-        self.assertFalse(again.seeded)
-        self.assertEqual(again.links, ())
         self.assertEqual(links.list_links(self.ctx).links, ())
+        import json
+        self.assertEqual(json.loads(self.path().read_text(encoding="utf-8")), {"schema": 1, "links": []})
 
 
 class RoundTripTest(Case):
@@ -81,13 +78,13 @@ class RoundTripTest(Case):
         added = links.add_link(self.ctx, alias="공식 뉴스", url="https://example.com/news")
         self.assertTrue(links.is_id(added.link_id))
         self.assertEqual((added.alias, added.url), ("공식 뉴스", "https://example.com/news"))
-        self.assertEqual([link.alias for link in links.list_links(self.ctx).links], ["쁘띠엘의 작은세상", "공식 뉴스"])
+        self.assertEqual([link.alias for link in links.list_links(self.ctx).links], ["공식 뉴스"])
         other = ss.make_ctx(self.tmp, clock=ss.Clock(), repo="")               # 다른 Context 로 다시 읽어도 남는다
-        self.assertEqual([link.alias for link in links.list_links(other).links], ["쁘띠엘의 작은세상", "공식 뉴스"])
+        self.assertEqual([link.alias for link in links.list_links(other).links], ["공식 뉴스"])
         updated = links.update_link(self.ctx, added.link_id, alias="공식 자료", url="https://example.com/docs")
         self.assertEqual((updated.alias, updated.url, updated.created_at), ("공식 자료", "https://example.com/docs", added.created_at))
         links.delete_link(self.ctx, added.link_id, confirmed=True)
-        self.assertEqual([link.link_id for link in links.list_links(self.ctx).links], [links.DEFAULT_ID])
+        self.assertEqual(links.list_links(self.ctx).links, ())
 
     def test_update_without_a_change_does_not_rewrite_the_file(self):
         added = links.add_link(self.ctx, alias="공식 뉴스", url="https://example.com/news")
@@ -117,10 +114,10 @@ class RoundTripTest(Case):
         links.add_link(self.ctx, alias="공식 뉴스", url="https://example.com/news")
         self.assertEqual(self.error(lambda: links.add_link(self.ctx, alias="  공식   뉴스 ", url="https://example.com/other")).code, "CONTENT_INVALID")
         self.assertEqual(self.error(lambda: links.add_link(self.ctx, alias="다른 이름", url="HTTPS://EXAMPLE.COM/news")).code, "CONTENT_INVALID")
-        self.assertEqual(self.error(lambda: links.add_link(self.ctx, alias="쁘띠엘의 작은세상", url="https://example.com/other")).code, "CONTENT_INVALID")
+        self.assertEqual(links.add_link(self.ctx, alias="예시 블로그", url="https://example.com/other").alias, "예시 블로그")      # 기본 링크는 없다 — 예시 별칭도 자유롭게 더한다
 
     def test_the_count_limit_is_thirty(self):
-        for number in range(links.MAX_LINKS - 1):                            # 기본 링크 하나 + 29개 = 30개
+        for number in range(links.MAX_LINKS):                                # 30개
             links.add_link(self.ctx, alias=f"링크 {number}", url=f"https://example.com/{number}")
         error = self.error(lambda: links.add_link(self.ctx, alias="넘침", url="https://example.com/over"))
         self.assertEqual(error.code, "CONTENT_INVALID")
@@ -137,9 +134,11 @@ class RoundTripTest(Case):
                 self.assertNotIn(bad, channels(error))
 
     def test_delete_requires_confirmation(self):
-        error = self.error(lambda: links.delete_link(self.ctx, links.DEFAULT_ID, confirmed=False))
+        added = links.add_link(self.ctx, alias="공식 뉴스", url="https://example.com/news")
+        before = self.path().read_bytes()
+        error = self.error(lambda: links.delete_link(self.ctx, added.link_id, confirmed=False))
         self.assertEqual(error.code, "CONFIRMATION_REQUIRED")
-        self.assertFalse(self.path().exists())
+        self.assertEqual(self.path().read_bytes(), before)
 
     def test_alias_and_url_never_appear_in_error_texts(self):
         links.add_link(self.ctx, alias=UNIQ_ALIAS, url=UNIQ_URL)
@@ -200,7 +199,7 @@ class FileSafetyTest(Case):
         raw = json.loads(self.path().read_text(encoding="utf-8"))
         self.assertEqual(set(raw), {"schema", "links"})
         self.assertEqual(raw["schema"], 1)
-        self.assertEqual(len(raw["links"]), 2)
+        self.assertEqual(len(raw["links"]), 1)
         self.assertEqual({key: type(value).__name__ for key, value in raw["links"][0].items()}, {"id": "str", "alias": "str", "url": "str", "created_at": "str", "updated_at": "str"})
 
     def test_key_shapes_in_the_alias_are_refused(self):

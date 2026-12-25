@@ -5,9 +5,8 @@
 규칙(모두 fail closed — 의심스러우면 쓰지도 읽지도 않고 고정 문장으로 거절한다):
   · **위치** — `ctx.workspace.root`(= `Workspace.resolve` 가 정한 사용자 데이터 폴더, 새 경로 계산을 만들지 않았다) 아래 `reference_links.json`.
     내용은 `schema`·`links` 두 칸뿐이고 `links` 의 한 항목은 `id`·`alias`·`url`·`created_at`·`updated_at` 다섯 칸뿐이다(UTF-8, BOM 없음).
-  · **기본으로 들어 있는 링크** — 파일이 아직 없으면 접수된 `쁘띠엘의 작은세상`(`https://m.blog.naver.com/yamyam0429`, 별칭 `쁘띠엘의 작은세상`) 하나를 기본으로 보여 준다.
-    **읽기만 하는 길(목록)은 파일을 만들지 않는다**(기본 링크는 메모리에서만 보인다). 사용자가 처음으로 고치거나 지우거나 더하면 그때 파일이 생기고,
-    그 뒤에는 파일 내용 그대로다(기본 링크를 지우면 다시 나타나지 않는다 — 빈 목록도 파일로 남는다).
+  · **파일이 아직 없으면 빈 목록이다** — 기본 링크를 넣지 않는다(사용자가 로컬 `reference_links.json` 에 직접 더해 쓴다).
+    **읽기만 하는 길(목록)은 파일을 만들지 않는다**. 사용자가 처음으로 더하면 그때 파일이 생기고, 그 뒤에는 파일 내용 그대로다(빈 목록도 파일로 남는다).
   · **번호는 앱이 만든다** — 영문 소문자·숫자 8자(`references.new_id`, 운영체제의 무작위 값). 사용자가 준 별칭·주소는 파일 이름이나 경로가 되지 않는다.
     고치기·지우기가 받은 번호도 `[a-z0-9]{8}` 모양일 때만 쓰고 아니면 파일을 만지지 않고 거절한다.
   · **한도** — 링크 최대 `MAX_LINKS`(30), 별칭 1–40자(다른 링크와 겹치면 거절), 주소 300자 이하, 같은 주소(방식·사이트 이름 대소문자 무시) 두 번은 거절.
@@ -45,10 +44,6 @@ MAX_LINKS = 30                                          # 보관할 링크의 �
 ALIAS_MIN, ALIAS_MAX = rules.ALIAS_MIN, rules.ALIAS_MAX   # 별칭 글자 수(앞뒤 공백을 걷은 뒤)
 MAX_URL = rules.MAX_URL                                 # 주소 글자 수 상한 — `참고 URL` 칸과 같은 값
 MAX_FILE_BYTES = 256 * 1024                             # 보관 파일 하나의 상한
-DEFAULT_ID = "seedlink"                                 # 파일이 없을 때 보여 주는 기본 링크의 번호(고정 — 파일을 만들기 전에도 화면이 같은 번호를 쓴다)
-DEFAULT_ALIAS = "쁘띠엘의 작은세상"
-DEFAULT_URL = "https://m.blog.naver.com/yamyam0429"     # 접수된 고정 레퍼런스(2026-12-25, 총괄 공지)
-DEFAULT_STAMP = "2026-12-25T00:00:00Z"
 
 _KEYS = frozenset({"schema", "links"})
 _LINK_KEYS = frozenset({"id", "alias", "url", "created_at", "updated_at"})
@@ -80,9 +75,8 @@ class Link:
 
 @dataclass(frozen=True)
 class Listing:
-    """보관한 링크들(넣은 순서) + 저장 파일이 아직 없어 기본 링크를 보여 주는지(`seeded`)."""
+    """보관한 링크들(넣은 순서). 파일이 아직 없으면 빈 목록이다."""
     links: tuple
-    seeded: bool = False
 
 
 def _refuse(reason):
@@ -97,11 +91,6 @@ def _not_found():
 def is_id(link_id):
     """번호 모양(`[a-z0-9]{8}` 의 글)인가 — 고치기·지우기가 받는 번호는 이것뿐이다."""
     return references.is_id(link_id)
-
-
-def default_link():
-    """파일이 아직 없을 때 보여 주는 기본 링크 — `쁘띠엘의 작은세상`(접수된 고정 레퍼런스)."""
-    return Link(DEFAULT_ID, DEFAULT_ALIAS, DEFAULT_URL, DEFAULT_STAMP, DEFAULT_STAMP)
 
 
 def file_path(ctx):
@@ -177,14 +166,14 @@ def _parse(data):
 
 
 def _load(ctx):
-    """보관 파일을 읽는다 → `Listing`. 파일이 없으면 기본 링크 하나(`seeded=True`), 링크가 하나도 없게 저장된 파일은 빈 목록이다. 깨졌으면 거절한다."""
+    """보관 파일을 읽는다 → `Listing`. 파일이 없으면 빈 목록이고, 링크가 하나도 없게 저장된 파일도 빈 목록이다. 깨졌으면 거절한다."""
     path = file_path(ctx)
     problem = _file_problem(path)
     if problem is not None:
         raise problem
     info = _lstat(path)
     if info is None:
-        return Listing((default_link(),), True)
+        return Listing(())
     if info.st_size > MAX_FILE_BYTES:
         raise _refuse(_R_BROKEN)
     data, reason = own_posts._read_prefix(path, MAX_FILE_BYTES + 1, info)       # 읽기 전용 `rb` 로 상한 + 1 바이트까지만(`own_posts` 의 읽기 규칙 그대로)
@@ -193,7 +182,7 @@ def _load(ctx):
     links = _parse(data)
     if links is None:
         raise _refuse(_R_BROKEN)
-    return Listing(links, False)
+    return Listing(links)
 
 
 def _save(ctx, links):
@@ -224,7 +213,7 @@ def _free_id(links):
 
 # ---- 공개 함수 --------------------------------------------------------------------------------------------------------------------------
 def list_links(ctx):
-    """보관한 링크 목록(넣은 순서) → `Listing`. 읽기만 한다(파일이 없으면 기본 링크 하나를 보여 줄 뿐 파일을 만들지 않는다)."""
+    """보관한 링크 목록(넣은 순서) → `Listing`. 읽기만 한다(파일이 없으면 빈 목록을 돌려줄 뿐 파일을 만들지 않는다)."""
     return _load(ctx)
 
 
@@ -286,7 +275,7 @@ def update_link(ctx, link_id, *, alias, url):
 
 def delete_link(ctx, link_id, *, confirmed):
     """보관한 링크 하나를 지운다 — 확인(`confirmed=True`)이 있어야 하고, 아니면 아무것도 하지 않고 `CONFIRMATION_REQUIRED`. 없는 링크는 `CONTENT_NOT_FOUND`.
-    기본 링크를 지우면 빈 목록을 저장해 다시 나타나지 않게 한다. 되돌릴 수 없다."""
+    마지막 링크를 지우면 빈 목록이 파일로 저장된다. 되돌릴 수 없다."""
     require_confirmation(confirmed, "고정 레퍼런스 지우기")
     if not is_id(link_id):
         link_id = None
@@ -300,4 +289,4 @@ def delete_link(ctx, link_id, *, confirmed):
         raise problem
 
 
-__all__ = ["Link", "Listing", "add_link", "default_link", "delete_link", "file_path", "is_id", "list_links", "update_link"]
+__all__ = ["Link", "Listing", "add_link", "delete_link", "file_path", "is_id", "list_links", "update_link"]

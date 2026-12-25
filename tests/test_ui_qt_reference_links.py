@@ -1,6 +1,6 @@
 """고정 레퍼런스 글감 링크(결정 D-1191)의 PySide6 시험 — 창을 화면에 띄우지 않고(offscreen) 초안 작성 화면 '만드는 방법' 칸의 고르기 칩과
 `고정 레퍼런스 관리` 대화상자(목록·새 링크·고치기·지우기 확인·거절 문장·닫기)를 실제로 눌러 본다. **PySide6 가 없으면 통째로 건너뛴다**(저장소 CI 에는 PySide6 가 없다).
-가짜 공급자(메모리 — 기본 링크 `쁘띠엘의 작은세상`)로 돌고 이 PC 의 실제 데이터 폴더는 건드리지 않는다."""
+가짜 공급자(메모리 — 예시 링크 `예시 블로그`)로 돌고 이 PC 의 실제 데이터 폴더는 건드리지 않는다."""
 import importlib.util
 import sys
 import unittest
@@ -47,13 +47,13 @@ class ReferenceLinksQtTest(DraftsBase):
         self.assertEqual(self.urls_field(window).value(), "")
         chip.click()
         self.settle(3)
-        self.assertEqual(self.urls_field(window).value(), "https://m.blog.naver.com/yamyam0429")
+        self.assertEqual(self.urls_field(window).value(), "https://example.com")
         self.assertTrue(self.chips(window)["seedlink"].isChecked())
         self.chips(window)["seedlink"].click()
         self.settle(3)
         self.assertEqual(self.urls_field(window).value(), "")
         self.assertFalse(self.chips(window)["seedlink"].isChecked())
-        self.assertEqual(window.state.drafts.ref_links[0].alias, "쁘띠엘의 작은세상")      # 고르기는 저장한 목록을 바꾸지 않는다
+        self.assertEqual(window.state.drafts.ref_links[0].alias, "예시 블로그")      # 고르기는 저장한 목록을 바꾸지 않는다
 
     def test_the_manage_dialog_adds_edits_and_deletes_and_the_chips_follow(self):
         window = self.drafted()
@@ -64,20 +64,20 @@ class ReferenceLinksQtTest(DraftsBase):
         self.assertIsNotNone(form)
         self.assertTrue(window.dialog.is_open)
         labels = [label.plain_text() if isinstance(label, UI.Label) else label.text() for label in form.findChildren(QLabel)]
-        self.assertTrue(any("쁘띠엘의 작은세상" in text and "https://m.blog.naver.com/yamyam0429" in text for text in labels))
+        self.assertTrue(any("예시 블로그" in text and "https://example.com" in text for text in labels))
         form.alias_input.setText("공식 뉴스")
         form.url_input.setText("https://example.com/news")
         self.dialog_button(window, "reflink:save").click()
         self.settle(4)
-        self.assertEqual([link.alias for link in window.ref_links.links], ["쁘띠엘의 작은세상", "공식 뉴스"])
+        self.assertEqual([link.alias for link in window.ref_links.links], ["예시 블로그", "공식 뉴스"])
         self.assertEqual(window.ref_links.notice, "저장했어요.")
-        self.dialog_button(window, "reflink:open:0").click()                    # 기본 링크를 골라 고친다
+        self.dialog_button(window, "reflink:open:0").click()                    # 첫 링크를 골라 고친다
         self.settle(4)
-        self.assertEqual(form.alias_input.text(), "쁘띠엘의 작은세상")
-        form.alias_input.setText("쁘띠엘")
+        self.assertEqual(form.alias_input.text(), "예시 블로그")
+        form.alias_input.setText("예시")
         self.dialog_button(window, "reflink:save").click()
         self.settle(4)
-        self.assertEqual([link.alias for link in window.ref_links.links], ["쁘띠엘", "공식 뉴스"])
+        self.assertEqual([link.alias for link in window.ref_links.links], ["예시", "공식 뉴스"])
         self.dialog_button(window, "reflink:delete:1").click()
         self.settle(4)
         self.assertTrue(window.ref_links.deleting)
@@ -89,12 +89,12 @@ class ReferenceLinksQtTest(DraftsBase):
         self.settle(4)
         self.dialog_button(window, "reflink:delete-yes").click()
         self.settle(4)
-        self.assertEqual([link.alias for link in window.ref_links.links], ["쁘띠엘"])
+        self.assertEqual([link.alias for link in window.ref_links.links], ["예시"])
         self.dialog_button(window, "reflink:close").click()
         self.settle(6)
         self.assertIsNone(window.ref_links_form)
         self.assertEqual(list(self.chips(window)), ["seedlink"])
-        self.assertEqual(self.chips(window)["seedlink"].text(), "쁘띠엘")
+        self.assertEqual(self.chips(window)["seedlink"].text(), "예시")
 
     def test_an_invalid_url_is_refused_with_a_fixed_sentence_and_the_inputs_keep_the_text(self):
         window = self.drafted()

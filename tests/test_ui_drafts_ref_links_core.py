@@ -10,12 +10,11 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(HERE))
 
 from test_ui_drafts_core import GENERIC, drive, made_from  # noqa: E402
-from chanceblog_desktop.service import reference_links as service  # noqa: E402
 from chanceblog_desktop.ui.core import reference_links as core  # noqa: E402
 from chanceblog_desktop.ui.core.draft_rules import options_dict  # noqa: E402
 from chanceblog_desktop.ui.core.text import T  # noqa: E402
 
-SEED = core.SavedLink(service.DEFAULT_ID, service.DEFAULT_ALIAS, service.DEFAULT_URL)
+SEED = core.SavedLink(*core.FAKE_SEED)
 NEWS = core.SavedLink("aaaa1111", "공식 뉴스", "https://example.com/news")
 
 
@@ -32,7 +31,7 @@ class RefLinksControllerTest(unittest.TestCase):
         controller = made_from(GENERIC)
         controller.set_ref_links((SEED, NEWS))
         vm = controller.options_vm()
-        self.assertEqual([chip["label"] for chip in vm["ref_links"]["chips"]], ["쁘띠엘의 작은세상", "공식 뉴스"])
+        self.assertEqual([chip["label"] for chip in vm["ref_links"]["chips"]], ["예시 블로그", "공식 뉴스"])
         self.assertEqual([chip["active"] for chip in vm["ref_links"]["chips"]], [False, False])
         self.assertEqual(controller.toggle_ref_link(SEED.link_id), "added")
         self.assertEqual(controller.fields["urls"], SEED.url)
