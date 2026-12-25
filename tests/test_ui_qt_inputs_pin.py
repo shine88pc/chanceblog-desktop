@@ -135,6 +135,15 @@ class DraftScreensPinTest(PinCheck, PhotoBase):
         self.settle(4)
         self.pin("초안 작성 › AI 자동 보완 켬 › 복사 단계", window.screen_widget, window)
 
+    def test_reference_links_dialog(self):
+        """고정 레퍼런스 관리(D-1191) — 초안 화면 '만드는 방법' 칸의 `고정 레퍼런스 관리` 단추가 여는 대화상자의 별칭·주소 칸 둘."""
+        window = self.drafted()
+        self.ui(window).options_toggle.click()
+        self.settle(3)
+        self.ui(window).ref_manage.click()
+        self.settle(10)
+        self.pin("고정 레퍼런스 관리", window.ref_links_form, window)
+
     def test_photo_sheet_with_one_photo(self):
         window, form = self.sheet()
         self.add_photos(form, fake_path(1))
@@ -423,7 +432,7 @@ class TableCoversTheStatesTest(unittest.TestCase):
 
     STATES = {"주제 후보", "초안 작성", "초안 작성 › 만드는 방법 펼침", "초안 작성 › AI 자동 보완 켬", "초안 작성 › AI 자동 보완 켬 › 복사 단계", "사진 정리(사진 한 장)", "Seed 관리", "Seed 관리 › 새 Seed 등록", "Seed 관리 › Seed 고치기",
               "블로그 관리 › 새 블로그(네이버)", "블로그 관리 › 새 블로그(Blogger)", "블로그 관리 › 새 블로그(GitHub Pages)", "블로그 관리 › 블로그 추가 단계(주소)", "블로그 관리 › 블로그 추가 단계(채움)", "설정", "설정 › 키 등록(AI 보조)", "설정 › 키 등록(이미지 공급자)",
-              "설정 › 키 등록(NAVER API HUB)", "설정 › 키 등록(Blogger)", "설정 › 별칭 바꾸기(AI 보조)", "설정 › 별칭 바꾸기(Blogger)", "설정 › 내 글 문체 참고값", "설정 › 참고 글 보관함",
+              "설정 › 키 등록(NAVER API HUB)", "설정 › 키 등록(Blogger)", "설정 › 별칭 바꾸기(AI 보조)", "설정 › 별칭 바꾸기(Blogger)", "설정 › 내 글 문체 참고값", "설정 › 참고 글 보관함", "고정 레퍼런스 관리",
               "글 검토 › 글 고치기", "글 검토 › Pages 검토 값", "글 검토 › 글 가져오기", "글 검토 › 발행 주소 기록", "글 검토 › Blogger 초안 카드"}
 
     def test_the_states_in_the_doc_table_are_the_ones_this_module_makes_plus_the_places_where_no_part_exists(self):

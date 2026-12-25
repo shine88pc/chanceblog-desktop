@@ -1003,7 +1003,7 @@ class DraftsControllerTest(unittest.TestCase):
         self.assertEqual(normal["options"]["photos"], controller.photos_card())
         self.assertEqual({key: value for key, value in normal["side"]["photos"].items() if key != "remake"}, controller.photos.card(), "컨트롤러의 카드는 사진 카드에 '다시 만들기 안내' 한 칸만 더한다")
         self.assertEqual(normal["side"]["photos"]["remake"], "", "사진을 안 만졌으면 안내가 없다")
-        self.assertEqual(set(normal["options"]) - {"photos"}, {"open", "toggle", "title", "note", "blog_title", "blogs", "type_title", "types", "fields", "apply", "pending", "pending_text"})
+        self.assertEqual(set(normal["options"]) - {"photos"}, {"open", "toggle", "title", "note", "blog_title", "blogs", "type_title", "types", "fields", "ref_links", "apply", "pending", "pending_text"})      # 의도적 갱신: 고정 레퍼런스 고르기 줄(결정 D-1191)
         self.assertEqual(normal["side"]["photos"]["count"], "넣은 사진이 없어요")
 
     def test_making_and_remaking_a_draft_does_not_touch_the_photos_and_having_none_changes_nothing(self):

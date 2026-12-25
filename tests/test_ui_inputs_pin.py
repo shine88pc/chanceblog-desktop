@@ -352,6 +352,7 @@ ROW_KEYS = {
     "T21": ("post_pv_advanced_show", "post_pv_desc_hint"), "T22": ("post_im_title_hint",), "T23": ("post_im_body_hint",),
     "T24": ("post_rec_hint",), "T25": ("bg_labels_label", "bg_labels_hint"),
     "T66": ("bf_hint_home_regions",), "T67": ("bf_hint_day_trip_regions",), "T68": ("assist_tone_hint",),      # 말투 프로필 고르기(D-1173)      # 지역 칸(UXREG-D1-7, D-1169)      # 글 검토(UXREG-D1-4, D-1166) — Pages 검토 값·가져오기·발행 주소 기록·Blogger 라벨 칸의 안내(설명 칸은 고급 접힘 단추 글과 칸 안내)
+    "T69": ("reflink_alias_hint",), "T70": ("reflink_url_hint",),      # 고정 레퍼런스 관리(D-1191) — 별칭·주소 칸 안내
 }
 
 
@@ -553,7 +554,7 @@ class DocNumbersTest(unittest.TestCase):
         self.assertEqual((mine - base, new), (total, total), "D-1099 ③ 의 시험 id 수(새 기준 − 옛 기준·새 id)가 새 시험 수와 다르다")
 
     def test_the_counted_values_are_the_ones_the_old_sentences_said_so_the_check_is_not_an_empty_one(self):
-        self.assertEqual(self.counted(), {"states": 31, "with_parts": 27, "without_parts": 4, "shown": 64, "folded": 63, "decision_rows": 75, "source_rows": 40})      # 의도적 갱신: 블로그 추가 단계·AI 자동 보완 카드(결정 D-1130)에 글 검토 네 상태(T18–T25, UXREG-D1-4·D-1166 — 자리 표시 한 상태가 실제 네 상태로 바뀌고 설명 칸이 접힘)를 더한 값이다
+        self.assertEqual(self.counted(), {"states": 32, "with_parts": 28, "without_parts": 4, "shown": 66, "folded": 63, "decision_rows": 77, "source_rows": 41})      # 의도적 갱신: 고정 레퍼런스 관리 대화상자의 두 칸(T69·T70, D-1191 — 상태 하나, 보임 2)을 더한 값이다(앞선 갱신: 블로그 추가 단계·AI 자동 보완 카드(결정 D-1130)에 글 검토 네 상태(T18–T25, UXREG-D1-4·D-1166 — 자리 표시 한 상태가 실제 네 상태로 바뀌고 설명 칸이 접힘)를 더했다)
 
 
 if __name__ == "__main__":
