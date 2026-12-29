@@ -38,6 +38,7 @@ class DraftsUi:
         self.photos_count = self.photos_button = self.photos_unsaved = self.photos_row_button = None        # 사진 정리(2단계) — 오른쪽 '사진' 카드와 '만드는 방법' 칸의 줄
         self.photos_trash_box = self.photos_trash_text = self.photos_restore = self.photos_restore_note = self.photos_clear = None   # 되돌릴 사본(확인 024) — 지운 초안의 사진 정보를 되살리는 안내와 두 단추
         self.photos_remake = None                                                  # 만든 뒤 사진 정보를 바꿨다 — '다시 만들기' 안내(본문은 몰래 고치지 않는다)
+        self.photos_uncertain = None                                               # 사진 글감 결과가 오독 우려로 표시한 `확인 필요 K장` 배지 줄(결정 D-1200)
         self.photos_request_note = self.photos_request_status = self.photos_request_button = None      # 크루에 이미지 요청(2단계) — 사진 카드 안의 안내·상태 한 줄·단추
         self.accordions = {}
         self.checks_status = None
@@ -410,6 +411,11 @@ def _photos_card(shell, vm, ui):
     ui.photos_remake.set_tone("orange")
     ui.photos_remake.setVisible(bool(vm["remake"]))
     inner.addWidget(ui.photos_remake)
+    ui.photos_uncertain = UI.label(vm.get("uncertain", ""), "body", wrap=True)          # `확인 필요 K장 · 캡션과 대체 글을 확인해 주세요` — 눈에 띄는 배지 줄(오른쪽 '사진' 카드)
+    ui.photos_uncertain.set_tone("orange")
+    ui.photos_uncertain.setAccessibleName(vm.get("uncertain_a11y", ""))
+    ui.photos_uncertain.setVisible(bool(vm.get("uncertain")))
+    inner.addWidget(ui.photos_uncertain)
     ui.photos_button = UI.Button("secondary", vm["button"], size="sm", accessible=vm["button_a11y"], focus_key="drf-photos")
     ui.photos_button.clicked.connect(shell.photos_open)
     inner.addWidget(ui.photos_button, 0, Qt.AlignLeft)
@@ -821,6 +827,11 @@ def refresh_photos(page, card):
     ui.photos_unsaved.setVisible(bool(card["unsaved"]))
     ui.photos_remake.set_text(card["remake"])
     ui.photos_remake.setVisible(bool(card["remake"]))
+    uncertain = card.get("uncertain", "")
+    if ui.photos_uncertain is not None:
+        ui.photos_uncertain.set_text(uncertain)
+        ui.photos_uncertain.setAccessibleName(card.get("uncertain_a11y", "") if uncertain else "")
+        ui.photos_uncertain.setVisible(bool(uncertain))
     for button in (ui.photos_button, ui.photos_row_button):
         if button is not None:
             button.setText(card["button"])

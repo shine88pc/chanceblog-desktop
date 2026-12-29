@@ -12,7 +12,7 @@ from ..errors import AppError
 from ..service.context import make_context
 from .adapters import is_folder
 from .core.draft_rules import build_options, shown
-from .core.drafts import DeletedOutcome, DraftFailure, DraftResult, DraftsProvider, ImageImport, ImageRequestCheck, ImageRequestStarted, ImportedImage, OpenedResult, PhotosRestored, RestoredImageRequest, SavedListing, SavedOutcome, SavedRow, option_failure, photo_failure, restored_result, save_failure
+from .core.drafts import DeletedOutcome, DraftFailure, DraftResult, DraftsProvider, ImageImport, ImageRequestCheck, ImageRequestStarted, ImportedImage, ImportedPhotoDraftPhoto, OpenedResult, PhotoDraftCheck, PhotoDraftImport, PhotoDraftStarted, PhotosRestored, RestoredImageRequest, RestoredPhotoDraft, SavedListing, SavedOutcome, SavedRow, option_failure, photo_failure, restored_result, save_failure
 from .core.jobs import JobCancelled
 from .core.text import T
 
@@ -42,11 +42,20 @@ def failure_of(error):
 
 def image_request_failure(error, fallback_key="pho_crew_send_failed"):
     """크루 이미지 요청·확인·가져오기에서 난 서비스 오류 → 화면용 실패. 서비스가 정한 고정 이유 문장(경로·파일 이름 없음)이 있으면 그것, 없으면 `fallback_key` 의 쉬운 말이다. 오류의 세부는 화면에 나가지 않는다."""
+    return _request_failure(error, "이미지 요청", fallback_key)
+
+
+def photo_draft_failure(error, fallback_key="pdr_send_failed"):
+    """사진 글감 요청·확인·가져오기에서 난 서비스 오류 → 화면용 실패 — 서비스의 고정 이유 문장이 있으면 그것, 없으면 `fallback_key` 의 쉬운 말."""
+    return _request_failure(error, "사진 글감 요청", fallback_key)
+
+
+def _request_failure(error, subject, fallback_key):
     slots = getattr(error, "slots", None) or {}
     code = str(getattr(error, "code", "") or "")
     item = str(slots.get("항목", ""))
     head, separator, reason = item.partition(" — ")
-    if code == "CONTENT_INVALID" and separator and head.startswith("이미지 요청") and reason:
+    if code == "CONTENT_INVALID" and separator and head.startswith(subject) and reason:
         return DraftFailure(reason, code=code, kind="invalid")
     return DraftFailure(T[fallback_key], code=code, kind=KIND_OF_CODE.get(code, "other"))
 
@@ -247,5 +256,75 @@ class ServiceDraftsProvider(DraftsProvider):
             raise JobCancelled()
         return RestoredImageRequest(made, reply.state)
 
+    # ---- 사진으로 글감 만들기(① 주제·레퍼런스) — 로컬 요청 폴더에 요청 파일을 쓰고, 크루가 채운 결과를 다시 검증한다(네트워크 호출 없음) ----
+    def create_photo_draft(self, request, progress, cancelled):
+        """요청 파일 하나를 원자적으로 쓰고 `pending.json` 에 번호를 기억한다 — 키·토큰 모양이나 못 읽는 사진이 있으면 서비스가 쓰지 않고 거절한다."""
+        from ..service import photo_draft as photo_service
+        ctx = self._context()
+        spec = {"title": request.title, "memo": request.memo, "photos": list(request.photos), "ref_ids": list(request.ref_ids)}
+        try:
+            made = photo_service.create_request(ctx, spec)
+        except AppError as error:
+            raise photo_draft_failure(error) from None
+        if cancelled():
+            raise JobCancelled()
+        return PhotoDraftStarted(made["request_id"], made, made.get("requested_at", ""))
 
-__all__ = ["KIND_OF_CODE", "ServiceDraftsProvider", "failure_of", "image_request_failure"]
+    def check_photo_draft(self, request_id, request, progress, cancelled):
+        """보낸 사진 글감 요청의 지금 상태를 본다(읽기뿐)."""
+        from ..service import photo_draft as photo_service
+        ctx = self._context()
+        try:
+            reply = photo_service.check(ctx, request_id, request)
+        except AppError as error:
+            raise photo_draft_failure(error, "pdr_unverified") from None
+        if cancelled():
+            raise JobCancelled()
+        return PhotoDraftCheck(request_id, reply.state)
+
+    def import_photo_draft(self, request_id, request, progress, cancelled):
+        """완료된 결과의 사진들을 다시 검증해 돌려주고 `pending.json` 을 지운다 — 하나라도 검증에 걸리면 고정 문장으로 거절한다."""
+        from ..service import photo_draft as photo_service
+        ctx = self._context()
+        try:
+            verified, missing = photo_service.verified_photos(ctx, request_id, request)
+            result = photo_service.completed_result(ctx, request_id, request)
+            photo_service.clear_pending(ctx)
+        except AppError as error:
+            raise photo_draft_failure(error, "pdr_unverified") from None
+        if cancelled():
+            raise JobCancelled()
+        photos = tuple(ImportedPhotoDraftPhoto(item["path"], item["photo_id"], item["slot"], item["order"], item["section"], item["caption"], item["alt"],
+                                               item["uncertain_label"], item["uncertain_reason"]) for item in verified)
+        photos += tuple(ImportedPhotoDraftPhoto("", item["photo_id"], item["slot"], item["order"]) for item in missing)
+        return PhotoDraftImport(result["draft"]["title"], result["draft"]["body"], tuple(result["draft"]["warnings"]), photos, tuple(item["photo_id"] for item in missing))
+
+    def restore_photo_draft(self, progress, cancelled):
+        """`pending.json` 이 가리키는 보낸 요청을 찾는다(읽기뿐) → 없으면 None."""
+        from ..service import photo_draft as photo_service
+        ctx = self._context()
+        try:
+            found = photo_service.pending_request(ctx)
+        except AppError as error:
+            raise photo_draft_failure(error, "pdr_unverified") from None
+        if cancelled():
+            raise JobCancelled()
+        if found is None:
+            return None
+        request, state = found
+        return RestoredPhotoDraft(request, state)
+
+    def cancel_photo_draft(self, progress, cancelled):
+        """보낸 요청 그만두기 — `pending.json` 을 지운다(요청 폴더는 남긴다, 늦게 온 완료는 무시한다)."""
+        from ..service import photo_draft as photo_service
+        ctx = self._context()
+        try:
+            photo_service.clear_pending(ctx)
+        except AppError as error:
+            raise photo_draft_failure(error, "pdr_send_failed") from None
+        if cancelled():
+            raise JobCancelled()
+        return "cancelled"
+
+
+__all__ = ["KIND_OF_CODE", "ServiceDraftsProvider", "failure_of", "image_request_failure", "photo_draft_failure"]

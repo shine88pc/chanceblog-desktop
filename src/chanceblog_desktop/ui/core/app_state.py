@@ -721,6 +721,7 @@ class AppState:
             vm["topics"] = self.candidates_view()
             row = self.candidates.selected_row()
             vm["topics_pick"] = self.candidates.draft_vm(row) if row is not None else None
+            vm["photo_draft"] = self.drafts.photo_draft_card()                 # ①의 `사진으로 글감 만들기` 카드(사진 → 글감, 결정 D-1200)
             vm["saved_open"] = bool(self.write_saved_open)
             vm["saved_toggle"] = bool(self.drafts.can_save)
             vm["saved"] = self.drafts.saved_section_vm() if self.drafts.can_save and self.write_saved_open else None

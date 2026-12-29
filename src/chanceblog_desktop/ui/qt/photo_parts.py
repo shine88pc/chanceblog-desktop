@@ -292,6 +292,15 @@ class PhotoRowCard(QWidget):
         self.changed_note = UI.label("", "small", wrap=True)
         self.changed_note.set_tone("orange")
         inner.addWidget(self.changed_note)
+        self.uncertain_badge = UI.label("", "body", wrap=True)                          # 사진 글감 결과가 오독 우려로 표시한 `확인 필요` 배지(메모리에만 — 사진 정보에 저장하지 않는다)
+        self.uncertain_badge.set_tone("orange")
+        self.uncertain_badge.setWordWrap(True)
+        inner.addWidget(self.uncertain_badge)
+        self.uncertain_reason = UI.label("", "caption", wrap=True)
+        self.uncertain_reason.set_tone("orange")
+        inner.addWidget(self.uncertain_reason)
+        self.uncertain_alt = UI.label("", "caption", wrap=True)                          # 대체 글 — 확인 화면에만 보인다(사진 정보 14칸에 칸이 없다)
+        inner.addWidget(self.uncertain_alt)
 
     # ---- 그리기 ----
     def _fill_chips(self, host, kind, title, items, current, handler, focus_prefix, a11y):
@@ -391,6 +400,16 @@ class PhotoRowCard(QWidget):
         self.confirm_status.set_tone("green" if vm["confirmed"] else "slate")
         self.changed_note.set_text(vm["changed_note"])
         self.changed_note.setVisible(bool(vm["changed_note"]))
+        uncertain = vm.get("uncertain") or {}
+        flagged = bool(uncertain.get("show"))
+        self.uncertain_badge.setText(f"⚠ {uncertain['badge']}" if flagged else "")
+        self.uncertain_badge.setAccessibleName(uncertain.get("a11y", "") if flagged else "")
+        self.uncertain_badge.setVisible(flagged)
+        self.uncertain_reason.setText(uncertain.get("reason", "") if flagged else "")
+        self.uncertain_reason.setVisible(flagged and bool(uncertain.get("reason")))
+        alt = uncertain.get("alt", "")
+        self.uncertain_alt.setText(alt)
+        self.uncertain_alt.setVisible(bool(alt))
 
     def set_preview(self, pixmap):
         """미리보기 그림(메모리에서만 만든 것) — 없으면 안내 글."""

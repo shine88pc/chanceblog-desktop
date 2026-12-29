@@ -141,7 +141,7 @@ class RulesTest(unittest.TestCase):
     def test_the_new_screen_texts_follow_the_house_rules(self):
         for key, value in photo_text.PHOTO_T.items():
             self.assertIs(T[key], value, key)
-            self.assertTrue(key.startswith("pho_"), key)
+            self.assertTrue(key.startswith(("pho_", "pdr_")), key)
             for word in text.FORBIDDEN:
                 self.assertNotIn(word, value, key)
         self.assertEqual(T["pho_count"].format(n=7, c=3), "사진 7장 · 확인 3/7")
@@ -936,7 +936,7 @@ class ViewTest(unittest.TestCase):
         board.set_type("p001", "간판")
         board.set_setting("p001", "야경")
         row = row_of(board)
-        self.assertEqual(set(row), {"photo_id", "number", "label", "file_name", "a11y", "type", "setting", "subject", "note", "caption", "place", "confirmed", "confirm", "changed_note", "file", "preview", "up", "down", "remove"})
+        self.assertEqual(set(row), {"photo_id", "number", "label", "file_name", "a11y", "type", "setting", "subject", "note", "caption", "place", "confirmed", "confirm", "changed_note", "uncertain", "file", "preview", "up", "down", "remove"})
         self.assertEqual(row["type"]["choices"], list(rules.TYPES))
         self.assertEqual([value for value, _text in row["setting"]["choices"]], ["", *rules.SETTINGS])
         self.assertEqual(row["setting"]["choices"][0], ("", "정하지 않음"))
@@ -1227,6 +1227,12 @@ class SourceRulesTest(unittest.TestCase):
         "render/blogger.py": "BLOGGER 갈래(결정 D-770) — Blogger 초안에 넣는 대표 사진 블록(사진작가 출처 한 줄 — `ui/core/attribution.py` 의 출처 값만 받는다)이라 사진 정리(사진 목록·확정)와 무관하다. 사진 정리 부품은 말하지도 않는다(아래 시험이 지킨다)",
         "content/image_request.py": "크루 이미지 요청 규격(결정 D-1199) — 그림 스타일 이름 `editorial_photo` 가 사진 정리와 무관한 규격 상수일 뿐이다(사진 목록·파일을 모른다)",
         "ui/core/image_request_view.py": "크루 이미지 요청 화면 규칙(결정 D-1199) — 문구 열쇠 이름에 `editorial_photo` 가 들어갈 뿐 사진 정리 부품을 가져오지 않는다(받은 그림은 `PhotoBoard.add_requested` 를 거쳐 사진 정리에 들어간다)",
+        "content/photo_draft.py": "사진 → 글감 요청·결과 규격(결정 D-1200) — 사진 목록·파일을 모른다(사진 정보의 경로·글칸 규칙만 빌린다)",
+        "service/photo_draft.py": "사진 → 글감 요청 보관·확인(결정 D-1200) — 사진은 경로만 가리키고 결과 검증 때 원본을 다시 확인한다(사진 정리 목록은 모른다)",
+        "ui/core/photo_draft_view.py": "사진 → 글감 화면 규칙(결정 D-1200) — 확인 창 고르기·상태 기계·뷰모델만 만든다(받은 사진은 `PhotoBoard.add_photo_draft` 를 거쳐 사진 정리에 들어간다)",
+        "ui/qt/photo_draft_form.py": "사진 → 글감 확인 창(결정 D-1200) — 뷰모델만 그린다(사진 경로·파일을 모른다)",
+        "ui/qt/write_screen.py": "① 주제·레퍼런스의 `사진으로 글감 만들기` 카드(결정 D-1200) — 상태 한 줄·단추만 그린다",
+        "service/context.py": "설정의 `photo_draft_dir`·환경 변수 `CHANCEBLOG_PHOTO_DRAFTS_DIR`(결정 D-1200 — 사진 글감 요청 폴더 자리값)",
     }
 
     def test_only_the_listed_source_files_mention_photos_so_saving_making_exporting_and_backup_are_untouched(self):

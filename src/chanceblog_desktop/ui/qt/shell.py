@@ -64,6 +64,7 @@ from .workers import JobBridge
 
 RELAYOUT_AFTER_RESIZE_MS = 30                                                     # 창 크기가 바뀐 뒤 배치를 다시 계산하기까지 기다리는 시간 — 끌어 바꾸는 동안 계속 미루어진다
 IMAGE_POLL_MS = 5000                                                              # 크루 이미지 요청이 대기·진행 중일 때만 5초마다 상태를 확인한다(끝나거나 화면을 떠나면 멈춘다)
+PHOTO_DRAFT_POLL_MS = 5000                                                        # 사진 글감 요청이 대기·진행 중일 때만 5초마다 상태를 확인한다(끝나거나 그만두면 멈춘다)
 CHOICE_DIALOG_WIDTH = 560                                                            # 세 갈래 확인창의 폭(논리 픽셀) — 단추 셋(`저장`·`저장 안 하고 나가기`·`계속 고치기`)이 한 줄에 들어간다
 WRITE_CLOSE_WAIT = 10.0                                                           # 창을 닫을 때 저장·복제·삭제가 돌고 있으면 끝나기를 기다리는 최대 시간(초) — 쓰기는 중간에 끊을 수 없다
 IMAGE_FILTER = "(*.png *.jpg *.jpeg *.webp)"                                       # 이미지 고르기 대화상자의 파일 종류(JPG·JPEG·PNG·WebP)
@@ -296,6 +297,14 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         self._image_timer = QTimer(self)                                                # 대기·진행 중일 때만 5초마다 상태를 확인한다(화면을 떠나거나 끝나면 멈춘다)
         self._image_timer.setInterval(IMAGE_POLL_MS)
         self._image_timer.timeout.connect(self.drf_image_request_tick)
+        self.photo_draft_bridge = JobBridge(self)                                       # 사진으로 글감 만들기(① 주제·레퍼런스)의 다리 — 요청 쓰기·상태 확인·가져오기·복원·그만두기를 작업 스레드에서 하고 화면 스레드로 넘긴다
+        self.photo_draft_bridge.loaded.connect(self._on_photo_draft_done)
+        self.photo_draft_bridge.failed.connect(self._on_photo_draft_failed)
+        self.photo_draft_bridge.cancelled.connect(self._on_photo_draft_cancelled)
+        self.photo_draft_form = None                                                    # 열려 있는 사진으로 글감 만들기 확인 창의 안쪽 부품(없으면 None)
+        self._photo_draft_timer = QTimer(self)                                          # 대기·진행 중일 때만 5초마다 상태를 확인한다(끝나거나 그만두면 멈춘다)
+        self._photo_draft_timer.setInterval(PHOTO_DRAFT_POLL_MS)
+        self._photo_draft_timer.timeout.connect(self.drf_photo_draft_tick)
         self.style = StyleStudy(style or ServiceStyleProvider())                         # 내 글 문체 참고값 보기(N-3a)의 상태 — 앱이 사는 동안 하나이고 열 때 비우고 닫을 때 버린다(세대 번호가 이어 올라 옛 계산이 새 창에 섞이지 않는다)
         self.style_form = None                                                           # 열려 있는 대화상자의 안쪽 부품(없으면 None)
         self.style_bridge = JobBridge(self)                                              # 문체 숫자 계산(읽기뿐 — 아무것도 저장하지 않는다)의 다리 — `계산하기` 를 눌렀을 때만 시작한다
@@ -335,6 +344,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             return
         if step == 0:
             self.reload()
+            self._start_photo_draft_restore()                                                 # 앱을 다시 켰다 — 보낸 사진 글감 요청(pending.json)이 있으면 이어서 확인한다(없으면 아무 일도 없다)
         elif step == 1:
             self._load_blog_names()                                                           # 다른 화면이 사용자가 정한 별명으로 블로그를 부르도록 블로그 정보도 앱이 열릴 때 한 번 읽는다(읽기만)
         else:
@@ -730,6 +740,9 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
                 self.photos_escape()
                 return
             if self.image_request_form is not None:                              # 크루 이미지 요청 확인 창은 Esc 도 그만두기와 같다
+                self.close_dialog()
+                return
+            if self.photo_draft_form is not None:                                  # 사진으로 글감 만들기 확인 창은 Esc 도 그만두기와 같다
                 self.close_dialog()
                 return
             self.close_dialog()
@@ -3407,6 +3420,227 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             self._image_timer.stop()
             return None
         status, _job = controller.start_image_request_check(**self.image_bridge.callbacks())
+        return status
+
+    # ---- 사진으로 글감 만들기(① 주제·레퍼런스) — 카드·확인 창·대기 중 5초 확인·덮어쓰기 확인. 요청 파일은 이 컴퓨터 안의 폴더에만 쓴다(네트워크 호출 없음) ----
+    def _photo_draft_references(self):
+        """말투 참고로 고를 수 있는 참고 글 보관함의 글 목록(`(번호, 제목)`) — 읽기뿐이고 못 읽으면 빈 목록이다."""
+        rows = []
+        try:
+            listing = self.references.provider.list_rows()
+            rows = [(row.ref_id, row.title) for row in listing.rows]
+        except Exception:                                                    # 보관함을 못 읽어도 확인 창은 열린다(말투 참고만 비어 있다)
+            rows = []
+        return tuple(rows)
+
+    def drf_photo_draft_open(self, _checked=False):
+        """`사진으로 글감 만들기`·`다시 요청` — 확인 창을 연다(① 주제·레퍼런스 화면, 다른 대화상자가 열려 있으면 열지 않는다). 어느 길로든 닫히면 고르기를 버린다."""
+        page = self.screen_widget
+        if self.dialog.is_open or self.state.page != "drafts" or page is None or getattr(page, "write_ui", None) is None:
+            return None
+        vm = self.state.drafts.photo_draft_dialog(self._photo_draft_references())
+        if vm is None:
+            return None
+        from . import photo_draft_form as pdf
+        previous_focus = QApplication.focusWidget()
+        form = pdf.PhotoDraftForm(self, vm)
+        self.dialog.clear()
+        self.dialog.cleanups.append(self._photo_draft_discard)
+        self.dialog.setAccessibleName(vm["title"])
+        self.dialog.layout_.addWidget(form)
+        form.show()
+        if previous_focus is not None:
+            self._dialog_return = previous_focus
+        self.dialog.present(pdf.PHOTO_DRAFT_DIALOG_WIDTH)
+        self._trap_focus(True, self.dialog)
+        form.refresh()
+        form.focus_start()
+        self.photo_draft_form = form
+        return form
+
+    def _photo_draft_discard(self):
+        """확인 창이 닫히거나 바뀔 때 — 고르기를 버린다(보낸 요청 상태는 그대로다)."""
+        form, self.photo_draft_form = self.photo_draft_form, None
+        if form is not None:
+            form.discard()
+        self.state.drafts.photo_draft_cancel()
+
+    def _photo_draft_live(self):
+        form = self.photo_draft_form
+        return form if form is not None and self.dialog.is_open else None
+
+    def drf_photo_draft_pick(self):
+        """`사진 고르기` — 파일 선택 창에서 사진을 골라 8장까지 넣는다(못 넣은 파일은 이름과 이유만 보인다)."""
+        form = self._photo_draft_live()
+        if form is None:
+            return None
+        paths = self._files_picker(self, T["pdr_photos_title"], f"{T['pho_pick_filter']} {IMAGE_FILTER}")
+        result = self.state.drafts.photo_draft_add_paths(paths)
+        paths = None
+        form.refresh()
+        return result
+
+    def drf_photo_draft_move(self, index, delta):
+        """고른 사진의 순서를 위(-1)·아래(+1)로 옮긴다."""
+        form = self._photo_draft_live()
+        if form is None:
+            return None
+        status = self.state.drafts.photo_draft_move(index, delta)
+        form.refresh()
+        return status
+
+    def drf_photo_draft_remove(self, index):
+        """고른 사진 하나를 뺀다."""
+        form = self._photo_draft_live()
+        if form is None:
+            return None
+        status = self.state.drafts.photo_draft_remove(index)
+        form.refresh()
+        return status
+
+    def drf_photo_draft_title(self, text):
+        """제목 칸 — 글을 칠 때는 사진 줄을 다시 그리지 않고 개수·단추만 맞춘다."""
+        form = self._photo_draft_live()
+        if form is None:
+            return None
+        status = self.state.drafts.photo_draft_set_title(text)
+        form.refresh_controls()
+        return status
+
+    def drf_photo_draft_memo(self, text):
+        """메모 칸 — 두 줄·300자까지만 둔다(넘는 줄·글자는 버린다)."""
+        form = self._photo_draft_live()
+        if form is None:
+            return None
+        stored = self.state.drafts.photo_draft_set_memo(text)
+        if isinstance(stored, str) and stored != text:
+            form.sync_memo(stored)
+        form.refresh_controls()
+        return "ok"
+
+    def drf_photo_draft_ref(self, ref_id):
+        """말투 참고 글 체크 — 2편이 차면 나머지는 꺼진다."""
+        form = self._photo_draft_live()
+        if form is None:
+            return None
+        status = self.state.drafts.photo_draft_toggle_ref(ref_id)
+        form.refresh()
+        return status
+
+    def drf_photo_draft_cancel_dialog(self):
+        if self._photo_draft_live() is None:
+            return None
+        self.close_dialog()
+        return "closed"
+
+    def drf_photo_draft_send(self):
+        """`요청 보내기` — 요청 파일을 작업 스레드에서 쓴다. 시작하면 창을 닫고 카드를 맞춘 뒤 5초 확인을 시작한다."""
+        if self._photo_draft_live() is None:
+            return None
+        controller = self.state.drafts
+        status, _job = controller.start_photo_draft(**self.photo_draft_bridge.callbacks())
+        if status != "started":
+            self.notify(T["pdr_photos_need"] if status == "unready" else (T["pdr_waiting_why"] if status == "busy" else T["pdr_send_failed"]))
+            return status
+        self.close_dialog(confirmed=True)
+        self._photo_draft_card_refresh()
+        self._photo_draft_timer.start(PHOTO_DRAFT_POLL_MS)
+        return status
+
+    def drf_photo_draft_cancel_request(self, _checked=False):
+        """① 카드의 `요청 그만두기` — 대기·진행 중인 요청을 그만둔다(`pending.json` 을 지운다, 늦게 온 완료는 무시한다)."""
+        controller = self.state.drafts
+        status, _job = controller.start_photo_draft_cancel(**self.photo_draft_bridge.callbacks())
+        if status != "started":
+            self.notify(T["pdr_waiting_why"] if status == "busy" else T["pdr_send_failed"])
+        return status
+
+    def _start_photo_draft_restore(self):
+        """앱을 다시 켰다 — 보낸 사진 글감 요청(pending.json)이 있으면 찾는다(없으면 아무 일도 없다)."""
+        status, _job = self.state.drafts.start_photo_draft_restore(**self.photo_draft_bridge.callbacks())
+        return status
+
+    def _photo_draft_card_refresh(self):
+        """① 화면의 사진 글감 카드만 지금 상태로 맞춘다."""
+        page = self.screen_widget if self.state.page == "drafts" else None
+        if page is not None and getattr(page, "write_ui", None) is not None:
+            from . import write_screen as ws
+            ws.refresh_photo_draft(page, self.state.drafts.photo_draft_card())
+
+    def _photo_draft_after(self, status):
+        """사진 글감 작업의 답이 왔다 — 카드를 맞추고 이어서 할 일(가져오기·계속 확인·멈춤·덮어쓰기 확인·②로 이동)을 한다."""
+        controller = self.state.drafts
+        self._photo_draft_card_refresh()
+        if status == "import":
+            started, _job = controller.start_photo_draft_import(**self.photo_draft_bridge.callbacks())
+            if started == "started":
+                return started
+            status = "done"
+        if status == "confirm_overwrite":
+            dialog = controller.photo_draft_overwrite_dialog()
+            if dialog is not None:
+                self.show_dialog(dialog["title"], dialog["body"], ok=dialog["ok"], cancel=dialog["cancel"], on_ok=self._photo_draft_overwrite_confirmed,
+                                 safe_focus=True, on_cancel=controller.discard_photo_draft_overwrite)
+            return status
+        if status == "poll":
+            if controller.can_poll_photo_draft() and not self._photo_draft_timer.isActive():
+                self._photo_draft_timer.start(PHOTO_DRAFT_POLL_MS)
+        elif status in ("done", "failed", "left", "cancelled"):
+            self._photo_draft_timer.stop()
+        if controller.notice:
+            self.notify(controller.notice[1], controller.notice[0])
+            controller.notice = None
+        if controller.photo_draft.state == "completed" and controller.result is not None and controller.result.post_type == "사진 글감":
+            self._photo_draft_entered()
+        return status
+
+    def _photo_draft_overwrite_confirmed(self):
+        """덮어쓰기 확인 창에서 `바꾸기` — 받아 둔 글감으로 지금 초안을 바꾸고 ② 초안 작성으로 옮긴다."""
+        controller = self.state.drafts
+        status = controller.confirm_photo_draft_overwrite()
+        if status == "done":
+            self._photo_draft_timer.stop()
+            self._photo_draft_after("done")
+        return status
+
+    def _photo_draft_entered(self):
+        """글감이 ② 초안 작성으로 들어왔다 — 단계를 ②로 옮기고 화면을 다시 그린다."""
+        if self.state.write_step != 2:
+            self.state.write_step = 2
+        self._render_drafts()
+
+    def _on_photo_draft_done(self, result):
+        self._guarded(self._show_photo_draft_done, result, recover=self._recover_photo_draft)
+
+    def _show_photo_draft_done(self, result):
+        status = self.state.drafts.apply_photo_draft_result(result)
+        self._photo_draft_after(status)
+
+    def _on_photo_draft_failed(self, failure):
+        self._guarded(self._show_photo_draft_failed, failure, recover=self._recover_photo_draft)
+
+    def _show_photo_draft_failed(self, failure):
+        status = self.state.drafts.apply_photo_draft_error(failure)
+        if status != "left":
+            self._photo_draft_after(status)
+
+    def _on_photo_draft_cancelled(self):
+        self.state.drafts.apply_photo_draft_cancelled()
+        self._photo_draft_after("left")
+
+    def _recover_photo_draft(self, error):
+        """사진 글감 작업의 답을 받다 예외가 났다 — 쉬운 안내만 하고 카드를 맞춘다."""
+        report_unexpected(type(error), "")
+        self.state.drafts.photo_draft_pending = None
+        self.notify(T["pdr_send_failed"])
+
+    def drf_photo_draft_tick(self):
+        """5초마다 — 대기·진행 중이고 초안 화면이면 상태를 확인하고, 아니면 타이머를 멈춘다."""
+        controller = self.state.drafts
+        if self.state.page != "drafts" or not controller.can_poll_photo_draft():
+            self._photo_draft_timer.stop()
+            return None
+        status, _job = controller.start_photo_draft_check(**self.photo_draft_bridge.callbacks())
         return status
 
     # ---- 되돌릴 사본(사진 연동 3단계, 운영자 확인 024) — 저장한 초안을 지울 때 남긴 사진 정보 사본을 되돌리거나 비운다. 둘 다 사용자가 단추를 눌렀을 때만 시작하는 작업이다(사진 파일은 건드리지 않는다) ----

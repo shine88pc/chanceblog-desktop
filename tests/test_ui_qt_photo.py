@@ -165,10 +165,11 @@ class SourceRulesTest(unittest.TestCase):
     def test_every_photo_text_is_used_and_every_used_text_is_defined(self):
         files = [CORE_DIR / "photo_view.py", CORE_DIR / "photo_rules.py", QT_DIR / "photo_parts.py", QT_DIR / "photo_screen.py", QT_DIR / "shell.py", QT_DIR / "draft_screen.py", CORE_DIR / "drafts_view.py", CORE_DIR / "drafts.py",
                  CORE_DIR / "image_request_view.py", UI_DIR / "drafts_adapter.py", CORE_DIR / "photo_ocr_panel.py", QT_DIR / "photo_ocr_parts.py",
-                 CORE_DIR / "text.py", CORE_DIR / "posts_view.py", CORE_DIR / "blogger_view.py"]          # 글자 읽기(D-513)의 새 문구(`pho_ocr_*`)는 새 두 파일이 쓰고, 플랫폼별 사진 안내 문구는 열쇠 표(`text.py`의 PLATFORM_GUIDE)와 검토·Blogger 뷰모델이 쓴다
+                 CORE_DIR / "photo_draft_view.py", QT_DIR / "photo_draft_form.py", QT_DIR / "write_screen.py",
+                 CORE_DIR / "text.py", CORE_DIR / "posts_view.py", CORE_DIR / "blogger_view.py"]          # 글자 읽기(D-513)의 새 문구(`pho_ocr_*`)는 새 두 파일이 쓰고, 사진 → 글감(D-1200) 문구(`pdr_*`·`pho_uncertain_*`)는 확인 창·① 카드가 쓰고, 플랫폼별 사진 안내 문구는 열쇠 표(`text.py`의 PLATFORM_GUIDE)와 검토·Blogger 뷰모델이 쓴다
         used = set()
         for path in files:
-            used |= set(re.findall(r"""["'](pho_[a-z0-9_]+)["']""", path.read_text(encoding="utf-8")))
+            used |= set(re.findall(r"""["']((?:pho|pdr)_[a-z0-9_]+)["']""", path.read_text(encoding="utf-8")))
         unused = sorted(key for key in photo_text.PHOTO_T if key not in used)
         self.assertEqual(unused, [], "쓰이지 않는 문구가 있다")
         self.assertEqual(sorted(key for key in used if key not in photo_text.PHOTO_T), [], "정의하지 않은 문구를 쓴다")

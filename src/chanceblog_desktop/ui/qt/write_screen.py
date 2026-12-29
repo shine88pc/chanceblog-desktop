@@ -69,6 +69,7 @@ class WriteUi:
         self.fields_row = None
         self.last_stop = None
         self.saved_rows = []
+        self.photo_draft = None                                         # ①의 `사진으로 글감 만들기` 카드 부품(상태·단추·그만두기)
 
 
 # ---- 레퍼런스 카드(①·② 공용 — 늘 보이는 자리) ---------------------------------------------------------------------------------------------------
@@ -136,6 +137,60 @@ def refresh_reference(page, options):
     return rebuilt
 
 
+# ---- ①의 `사진으로 글감 만들기` 카드 (사진 → 글감, 결정 D-1200) ----------------------------------------------------------------------------------------
+def _photo_draft_card(shell, vm, ui):
+    """① 화면의 `사진으로 글감 만들기` 카드 — 사진 여러 장과 제목을 이 컴퓨터 안의 폴더로 크루에 부탁한다(로컬 폴더만, 네트워크 호출 없음).
+    상태 한 줄은 글자로 알리고(색만으로 알리지 않는다), 대기·진행 중에는 단추가 꺼지고 `요청 그만두기` 가 보인다."""
+    frame, inner = UI.Card((K.SPACE["4"], K.SPACE["3"], K.SPACE["4"], K.SPACE["3"]), kind="plain")
+    frame.setProperty("write_part", "photo_draft")
+    frame.setAccessibleName(vm["a11y"])
+    inner.setSpacing(K.SPACE["2"])
+    inner.addWidget(UI.label(vm["title"], "h3"))
+    inner.addWidget(UI.label(vm["desc"], "caption", wrap=True))
+    status = UI.label(vm["text"], "small", wrap=True)
+    inner.addWidget(status)
+    inner.addWidget(UI.label(vm["note"], "caption", wrap=True))
+    row = QHBoxLayout()
+    row.setSpacing(K.SPACE["2"])
+    button = UI.Button("secondary", vm["button"], size="sm", accessible=vm["button_a11y"], focus_key="drf-pdr:open")
+    button.clicked.connect(lambda _=False: shell.drf_photo_draft_open())
+    cancel = UI.Button("ghost", vm["cancel"]["text"], size="sm", accessible=vm["cancel"]["a11y"], focus_key="drf-pdr:cancel-request")
+    cancel.clicked.connect(lambda _=False: shell.drf_photo_draft_cancel_request())
+    row.addWidget(button)
+    row.addWidget(cancel)
+    row.addStretch(1)
+    inner.addLayout(row)
+    ui.photo_draft = {"frame": frame, "status": status, "button": button, "cancel": cancel}
+    apply_photo_draft(vm, ui.photo_draft)
+    return frame
+
+
+def apply_photo_draft(vm, parts):
+    """사진 글감 카드의 상태 한 줄·단추·`요청 그만두기` 보임을 뷰모델에 맞춘다."""
+    if parts is None:
+        return
+    parts["status"].set_text(vm["text"])
+    parts["status"].setAccessibleName(vm["state_a11y"] or vm["text"])
+    parts["status"].set_tone(vm["tone"])
+    parts["status"].setVisible(bool(vm["text"]))
+    parts["button"].setText(vm["button"])
+    parts["button"].setAccessibleName(vm["button_a11y"])
+    parts["button"].setEnabled(bool(vm["enabled"]))
+    if vm["why"]:
+        UI.with_tooltip(parts["button"], vm["why"])
+        parts["button"].setAccessibleDescription(vm["why"])
+    parts["cancel"].setText(vm["cancel"]["text"])
+    parts["cancel"].setAccessibleName(vm["cancel"]["a11y"])
+    parts["cancel"].setVisible(bool(vm["cancel"]["visible"]))
+
+
+def refresh_photo_draft(page, vm):
+    """① 화면의 사진 글감 카드만 그 자리에서 맞춘다(화면 전체를 다시 그리지 않는다)."""
+    ui = getattr(page, "write_ui", None)
+    if ui is not None and getattr(ui, "photo_draft", None) is not None and isinstance(vm, dict):
+        apply_photo_draft(vm, ui.photo_draft)
+
+
 # ---- ① 주제·레퍼런스 -------------------------------------------------------------------------------------------------------------------------------
 def _loading_card(text, a11y):
     card, inner = UI.Card((K.SPACE["6"], K.SPACE["5"], K.SPACE["6"], K.SPACE["5"]))
@@ -163,6 +218,8 @@ def topics_page(shell, vm):
     outer.addLayout(page_head(T["drf_wf_title"], vm.get("step_desc", "") or T["drf_wf_sub"], rights))
     if vm.get("step_hint"):
         outer.addWidget(UI.label(vm["step_hint"], "caption", wrap=True))
+    if isinstance(vm.get("photo_draft"), dict):
+        outer.addWidget(_photo_draft_card(shell, vm["photo_draft"], ui))
     outer.addWidget(reference_card(shell, vm["reference"], ui))
     topics = vm.get("topics") or {}
     pick = vm.get("topics_pick")
