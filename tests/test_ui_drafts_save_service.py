@@ -76,7 +76,8 @@ class FlowTest(unittest.TestCase):
     def test_the_real_provider_has_saving_and_the_screen_shows_the_save_button(self):
         self.assertTrue(self.setup.provider.saving)
         controller = make(self.setup.controller(), self.engine)
-        self.assertEqual([button["key"] for button in controller.view()["normal"]["actions"]["buttons"]][:2], ["save", "title"])
+        self.assertEqual([button["key"] for button in controller.view()["normal"]["actions"]["buttons"]][:2], ["bridge", "save"])
+        self.assertEqual(controller.open_button_vm()["text"], T["drf_wf_publish_open"])
 
     def test_a_saved_draft_comes_back_to_the_character_after_a_restart(self):
         controller = make(self.setup.controller(), self.engine)
@@ -239,7 +240,7 @@ class FlowTest(unittest.TestCase):
         store(again, "list")
         store(again, "open", again.listing.rows[0].draft_id)
         self.assertEqual(again.open_info(), ("https://blog.naver.com/myblogid?Redirect=Write", ""))
-        open_button = next(button for button in again.view()["normal"]["actions"]["buttons"] if button["key"] == "open")
+        open_button = again.open_button_vm()
         self.assertEqual((open_button["enabled"], open_button["url"]), (True, "https://blog.naver.com/myblogid?Redirect=Write"))
 
     def test_the_off_button_says_the_true_reason_for_no_address_and_for_an_unusable_one(self):

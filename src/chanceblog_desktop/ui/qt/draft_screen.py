@@ -29,6 +29,7 @@ class DraftsUi:
         self.title = self.editor = self.count = self.edit = self.inspect = self.inspect_button = self.notice = self.body_card = None
         self.picks, self.copy, self.blog_chips, self.type_chips, self.fields = [], {}, {}, {}, {}
         self.options_panel = self.options_toggle = self.pending_note = None
+        self.step_bar = self.reference = None                                                         # 단일 스텝 막대와 늘 보이는 레퍼런스 카드
         self.shell = None                                                                          # 만드는 방법 칸에서 칩을 새로 만들 때 쓸 셸(`_options_panel` 에서 받는다)
         self.ref_host = self.ref_flow = self.ref_empty = self.ref_manage = self.ref_notice = None      # 고정 레퍼런스 고르기 줄(D-1191)
         self.ref_chips, self.ref_signature = {}, None
@@ -64,7 +65,10 @@ def _head(shell, vm, ui, back=True):
     rights = [UI.SampleBadge(lambda: shell.show_sample_info("drafts"), vm["sample_tip"])] if vm["sample"] else []
     if back:
         ui.back = UI.Button("ghost", vm["back"]["text"], accessible=vm["back"]["a11y"], focus_key="drf-back")
-        ui.back.clicked.connect(lambda: shell.drf_to_topics())
+        if vm["back"].get("step"):
+            ui.back.clicked.connect(lambda: shell.write_step_go(vm["back"]["step"]))
+        else:
+            ui.back.clicked.connect(lambda: shell.drf_to_topics())
         rights.append(ui.back)
         if vm.get("saved_list"):                                                  # 저장 기능이 있으면 머리에서 저장한 초안 목록으로 갈 수 있다(고친 내용이 저장되지 않았으면 떠나기 확인창이 먼저)
             ui.saved_list = UI.Button("ghost", vm["saved_list"]["text"], accessible=vm["saved_list"]["a11y"], focus_key="drf-saved-list")
@@ -301,23 +305,6 @@ def _options_panel(shell, options, ui):
         ui.fields[field["name"]] = edit
         inner.addWidget(edit)
         inner.addWidget(UI.label(field["hint"], "caption", wrap=True))
-    refs = options["ref_links"]                                                                      # 고정 레퍼런스(결정 D-1191) — 저장한 링크를 별칭 칩으로 골라 이번 글의 참고 URL 칸에 넣거나 뺀다
-    inner.addWidget(UI.label(refs["title"], "small"))
-    inner.addWidget(UI.label(refs["note"], "caption", wrap=True))
-    ui.ref_host = QWidget()
-    ui.ref_flow = UI.FlowLayout(ui.ref_host, 8)
-    ui.ref_flow.setContentsMargins(0, 0, 0, 0)
-    inner.addWidget(ui.ref_host)
-    ui.ref_empty = UI.label(refs["empty"], "sub", wrap=True)
-    inner.addWidget(ui.ref_empty)
-    ui.ref_manage = UI.Button("secondary", refs["manage"]["text"], size="sm", accessible=refs["manage"]["a11y"], focus_key="drf-ref-manage")
-    ui.ref_manage.setEnabled(refs["manage"]["enabled"])
-    ui.ref_manage.clicked.connect(lambda _=False: shell.drf_ref_manage())
-    inner.addWidget(ui.ref_manage, 0, Qt.AlignLeft)
-    ui.ref_notice = UI.label(refs["notice"], "caption", wrap=True)
-    ui.ref_notice.set_tone("orange")
-    inner.addWidget(ui.ref_notice)
-    _apply_ref_links(ui, refs)
     photos = options["photos"]
     inner.addWidget(UI.label(photos["row_title"], "small"))
     inner.addWidget(UI.label(photos["row_desc"], "caption", wrap=True))
@@ -511,15 +498,15 @@ def _right(shell, side, ui):
 # ---- 아래 고정 행동 줄 --------------------------------------------------------------------------------------------------------------------------
 def _action_bar(shell, vm, ui):
     """공통 부품 `bars.ActionBar`(UI-C0 — 주요 1·보조 ≤3·폭이 모자라면 `더보기 ⋮` 로 접힘)를 쓴다. 단추를 누르면 `triggered(열쇠)` 가 셸의 `drf_action` 으로 간다."""
-    specs = [{"key": item["key"], "text": item["text"], "kind": {"save": "secondary", "title": "secondary", "body": "secondary", "all": "primary", "bridge": "tertiary", "open": "tertiary"}[item["key"]]} for item in vm["buttons"]]
+    specs = [{"key": item["key"], "text": item["text"], "kind": {"primary": "primary", "secondary": "secondary", "ghost": "tertiary", "tertiary": "tertiary", "danger": "danger"}.get(item["kind"], "secondary")} for item in vm["buttons"]]
     bar = ActionBar(specs, accessible=vm["a11y"])
     bar.triggered.connect(shell.drf_action)
     ui.actions = {}
     for item, button in zip(vm["buttons"], bar.buttons, strict=True):
         bar.set_enabled(item["key"], item["enabled"], item["tip"])
         if item["key"] in ("save", "bridge"):
-            button.setAccessibleName(item["a11y"])                               # 읽는 이름이 보이는 글자와 다른 단추 — `저장`(`초안 저장하기(Ctrl+S)`)·`글 검토로 보내기`(`초안을 글 검토로 보내기`, BRIDGE D-1070)
-        if item["key"] not in ("open", "save", "bridge"):                         # 복사 단추 묶음(복사했어요 표시를 쓰는 것)만 — `글 검토로 보내기`(BRIDGE, D-1070)는 복사가 아니라 이동이다
+            button.setAccessibleName(item["a11y"])                               # 읽는 이름이 보이는 글자와 다른 단추 — `저장`(`초안 저장하기(Ctrl+S)`)·`검토로 보내기`(`초안을 검토 단계로 보내기`)
+        if item["key"] not in ("open", "save", "bridge"):                         # 복사 단추 묶음(복사했어요 표시를 쓰는 것)만 — `검토로 보내기`는 복사가 아니라 단계 이동이다
             button.setProperty("base_text", item["a11y"])
             ui.copy[item["key"]] = button
             if item["copied"]:
@@ -550,11 +537,19 @@ def _normal_page(shell, vm):
     outer.setContentsMargins(pad, pad, pad, pad)
     outer.setSpacing(K.LAYOUT["gap"])
     ui.shell = shell
+    if vm.get("steps"):                                                               # 단일 스텝 글쓰기 ② — 늘 보이는 단계 막대
+        from .write_screen import StepBar, reference_card
+        ui.step_bar = StepBar(vm, shell.write_step_go)
+        outer.addWidget(ui.step_bar)
+    else:
+        from .write_screen import reference_card
     outer.addLayout(_head(shell, vm, ui))
     if vm["notice"]:
         ui.notice = NoticeBar(vm["notice"]["level"], vm["notice"]["text"])
         outer.addWidget(ui.notice)
     outer.addWidget(_context_card(shell, normal, ui))
+    ui.reference = reference_card(shell, normal["reference"], ui)                     # 늘 보이는 `레퍼런스 (선택)` 카드 — 접힌 ‘만드는 방법’ 밖
+    outer.addWidget(ui.reference)
     outer.addWidget(_options_panel(shell, normal["options"], ui))
     left = QVBoxLayout()
     left.setSpacing(K.LAYOUT["gap"])
@@ -589,16 +584,26 @@ def _normal_page(shell, vm):
 
 def _stops(ui):
     """Tab 정거장의 읽는 순서 — 뒤로 → 만드는 방법 → (펼쳤다면 그 안 — 사진 넣기 줄 포함) → 제목 → 제목 후보 → 본문 → 본문 아래 점검표·AI 자동 보완 카드 → 오른쪽 칸(`검사하기` 다음에 글 모양 점검의 `무시` 단추들이 이어지고 이미지·사진 카드의 단추가 뒤따른다) → 아래 행동 줄."""
-    chain = [ui.back, ui.saved_list, ui.options_toggle]
-    chain += [ui.blog_chips.get(key) for key in ("naver_a", "naver_b")] + list(ui.type_chips.values()) + list(ui.fields.values()) + list(ui.ref_chips.values()) + [ui.ref_manage, ui.photos_row_button, ui.apply]
+    chain = [*(getattr(getattr(ui, "step_bar", None), "chips", None) or {}).values()]
+    chain += [ui.back, ui.saved_list, ui.options_toggle]
+    chain += [ui.ref_chips.get(key) for key in ui.ref_chips] + [ui.ref_manage]
+    chain += [ui.blog_chips.get(key) for key in ("naver_a", "naver_b")] + list(ui.type_chips.values()) + list(ui.fields.values()) + [ui.photos_row_button, ui.apply]
     chain += [ui.title, *ui.picks, ui.editor, *(ui.assist.stops() if ui.assist is not None else []), ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_restore, ui.photos_clear]
     chain += [ui.accordions[key].toggle for key in ("specific", "common")]
-    chain += [ui.actions[key] for key in ("save", "title", "body", "all", "bridge", "open") if key in ui.actions]
+    chain += [ui.actions[key] for key in ("bridge", "save", "all", "title", "body", "open") if key in ui.actions]
     return [widget for widget in chain if widget is not None]
 
 
 def drafts_screen(shell, vm):
-    """초안 작성 — 읽는 중·오류·거절·후보 없음은 홈·설정·주제 후보와 같은 틀의 상태 카드, 초안이 있으면 두 칸 화면과 아래 고정 행동 줄. 열 수 있는 모든 상태에서 `← 주제 후보` 로 돌아갈 수 있다."""
+    """글쓰기(단일 스텝) — 같은 화면 안에서 단계가 바뀐다: ① 주제·레퍼런스(`write_screen.topics_page`) · ② 초안 작성(이 파일의 기존 화면) · ③ 검토·수정 · ④ 발행(`write_screen.review_page`).
+    단계 정보가 없는 옛 뷰모델은 예전처럼 ② 초안 작성 화면으로 그린다. 열 수 있는 모든 상태에서 되돌아가기가 있다."""
+    step = vm.get("step", 2)
+    if step == 1:
+        from .write_screen import topics_page
+        return topics_page(shell, vm)
+    if step in (3, 4):
+        from .write_screen import review_page
+        return review_page(shell, vm)
     if vm["state"] == "normal" and vm["normal"] is not None:
         return _normal_page(shell, vm)
     return _state_page(shell, vm)
@@ -717,36 +722,56 @@ def show_text(page, title, body):
 
 
 def refresh_options(page, options):
-    """만드는 방법 칸 — 펼침·접힘·고른 블로그/글 유형 표시·반영하지 않은 글 안내를 그 자리에서 바꾼다."""
+    """만드는 방법 칸과 늘 보이는 레퍼런스 카드 — 펼침·접힘·고른 블로그/글 유형 표시·반영하지 않은 글 안내·고정 레퍼런스 칩·참고 URL 칸을 그 자리에서 바꾼다."""
     ui = _ui(page)
-    if ui is None or ui.options_panel is None:
+    if ui is None:
         return
-    ui.options_panel.setVisible(bool(options["open"]))
-    ui.options_toggle.setText(options["toggle"])
-    ui.options_toggle.setAccessibleName(options["toggle"])
-    for item in options["blogs"]:
-        chip = ui.blog_chips.get(item["key"])
-        if chip is not None:
-            chip.setChecked(item["active"])
-    for item in options["types"]:
-        chip = ui.type_chips.get(item["key"])
-        if chip is not None:
-            chip.setChecked(item["active"])
-    ui.pending_note.setVisible(bool(options["pending"]))
-    ui.apply.setEnabled(options["apply"]["enabled"])
-    for field in options["fields"]:                                                      # 고르기 칩으로 참고 URL 칸이 바뀐 것을 그 자리에서 보인다(글이 다를 때만 넣는다 — {""} 치는 중의 커서·조합은 건드리지 않는다)
-        widget = ui.fields.get(field["name"])
-        if widget is None:
-            continue
-        current = widget.value() if hasattr(widget, "value") else widget.text()
-        if current != field["value"]:
-            widget.set_value(field["value"]) if hasattr(widget, "set_value") else widget.setText(field["value"])
-    if "ref_links" in options:
-        rebuilt = _apply_ref_links(ui, options["ref_links"])
-        if rebuilt:
+    if ui.options_panel is not None and "open" in options:
+        ui.options_panel.setVisible(bool(options["open"]))
+        ui.options_toggle.setText(options["toggle"])
+        ui.options_toggle.setAccessibleName(options["toggle"])
+        for item in options["blogs"]:
+            chip = ui.blog_chips.get(item["key"])
+            if chip is not None:
+                chip.setChecked(item["active"])
+        for item in options["types"]:
+            chip = ui.type_chips.get(item["key"])
+            if chip is not None:
+                chip.setChecked(item["active"])
+        ui.pending_note.setVisible(bool(options["pending"]))
+        ui.apply.setEnabled(options["apply"]["enabled"])
+        for field in options["fields"]:                                                  # 고르기 칩으로 참고 URL 칸이 바뀐 것을 그 자리에서 보인다(글이 다를 때만 넣는다 — {""} 치는 중의 커서·조합은 건드리지 않는다)
+            widget = ui.fields.get(field["name"])
+            if widget is None:
+                continue
+            current = widget.value() if hasattr(widget, "value") else widget.text()
+            if current != field["value"]:
+                widget.set_value(field["value"]) if hasattr(widget, "set_value") else widget.setText(field["value"])
+    refs = options.get("reference") or ({"ref_links": options["ref_links"]} if "ref_links" in options else None)
+    if refs is not None:
+        rebuilt = _apply_ref_links(ui, refs["ref_links"])
+        field = refs.get("field")
+        if field is not None and "urls" in ui.fields:
+            widget = ui.fields["urls"]
+            current = widget.value() if hasattr(widget, "value") else widget.text()
+            if current != field["value"]:
+                widget.set_value(field["value"]) if hasattr(widget, "set_value") else widget.setText(field["value"])
+        if getattr(ui, "reference_applied", None) is not None:
+            ui.reference_applied.set_text(refs.get("applied", ""))
+            ui.reference_applied.setVisible(bool(refs.get("applied")))
+        if rebuilt and ui.options_panel is not None:
             ui.stops = _stops(ui)
             for first, second in zip(ui.stops, ui.stops[1:]):
                 QWidget.setTabOrder(first, second)
+
+
+def refresh_reference_only(page, options):
+    """레퍼런스 카드만 바꿀 때(① 단계)를 찾는 한 곳 — 초안 화면이면 `refresh_options`, ① 이면 `write_screen.refresh_reference`."""
+    if _ui(page) is not None:
+        refresh_options(page, options)
+    else:
+        from .write_screen import refresh_reference
+        refresh_reference(page, options)
 
 
 def refresh_image(page, vm):

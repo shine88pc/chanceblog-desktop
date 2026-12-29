@@ -586,7 +586,8 @@ class DrawerRecordDocTest(unittest.TestCase):
         self.assertIn("self.drawer.set_content(content, detail_footer(self, cand_view))", shell, "후보 서랍에 고정 줄(`이 주제로 만들기`)이 붙는다")
         screen = (QT_DIR / "candidate_screen.py").read_text(encoding="utf-8")
         self.assertIn("bar.triggered.connect(lambda _key: shell.cand_make_draft())", screen[screen.index("def detail_footer("):screen.index("def pane_placeholder(")], "고정 줄의 단추가 `cand_make_draft` 를 부른다")
-        self.assertIn("self.go('drafts')", calls("cand_make_draft"), "`cand_make_draft` 가 서랍이 열린 채 `go(\"drafts\")` 를 부른다")
+        self.assertIn("self._write_make_force(target)", calls("cand_make_draft"))
+        self.assertIn("self.go('drafts')", calls("_write_make_force"), "`_write_make_force` 가 서랍이 열린 채 `go(\"drafts\")` 를 부른다")
         self.assertIn("self.close_drawer_silently()", calls("go"), "`go` 가 서랍을 조용히 닫는다")
         from chanceblog_desktop.ui.core import part_rules
         self.assertEqual((part_rules.detail_layout(1365).mode, part_rules.detail_layout(1366).mode), ("drawer", "fixed"), "논리 폭 1366 미만에서만 후보 상세가 서랍으로 뜬다")

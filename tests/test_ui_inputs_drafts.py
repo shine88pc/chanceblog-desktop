@@ -31,7 +31,13 @@ LISTS = ("must_include", "price_date", "urls")
 
 
 def rows_of(controller):
-    return {row["name"]: row for row in controller.options_vm()["fields"]}
+    """선택 입력 칸들 — 참고 URL 은 늘 보이는 레퍼런스 카드(`reference`)로 옮겨졌다(단일 스텝 글쓰기)."""
+    vm = controller.options_vm()
+    rows = {row["name"]: row for row in vm["fields"]}
+    field = (vm.get("reference") or {}).get("field")
+    if field is not None:
+        rows[field["name"]] = field
+    return rows
 
 
 def refused(options):

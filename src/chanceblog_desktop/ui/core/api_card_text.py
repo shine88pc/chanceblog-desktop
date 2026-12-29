@@ -38,4 +38,15 @@ API_CARD_T = {
     "apicard_reason_busy": "저장하는 중이에요. 끝나면 눌러 주세요.",
     "apicard_reason_readonly": "이 화면에서는 읽기만 할 수 있어요.",
     "apicard_reason_none": "지금 만들 수 있는 키가 없어요.",
+    # 연결 상태 한 줄 목록(설정 기본 탭) — 점·서비스명·한 단어 상태, 상세는 펼침 안
+    "apistatus_title": "연결 상태",
+    "apistatus_desc": "서비스별 연결 상태를 한 줄로 보여 드려요. ‘상세’를 펼치면 키와 등록 시각, 사용량이 보여요.",
+    "apistatus_summary": "연결됨 {connected} · 확인 필요 {check}",
+    "apistatus_none": "아직 등록한 연결 키가 없어요. ‘새 연결 키 등록’으로 하나 더해 보세요.",
+    "apistatus_detail": "상세", "apistatus_detail_close": "접기",
+    "apistatus_detail_a11y": "{name} 연결 상세, {state}",
+    "apistatus_row_a11y": "{name}, {provider}, {state}",
+    "apistatus_state_connected": "연결됨", "apistatus_state_check": "확인 필요", "apistatus_state_auth": "인증 오류", "apistatus_state_limited": "요청 한도 도달",
+    "apistatus_state_not_connected": "연결 안 됨", "apistatus_state_nokey": "키 없음", "apistatus_state_off": "꺼짐", "apistatus_state_prep": "준비 중",
+    "apistatus_more": "외 {n}개",
 }

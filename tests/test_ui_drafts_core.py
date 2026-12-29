@@ -905,9 +905,11 @@ class DraftFlowTest(unittest.TestCase):
         self.assertEqual(sum(1 for item in normal["title_box"]["picks"] if item["selected"]), 1)
         self.assertTrue(420 <= normal["editor"]["min_height"] <= 480)
         self.assertEqual((normal["editor"]["value"], normal["editor"]["edited"], normal["editor"]["edit_text"]), (body.body_text, False, T["drf_edit_none"]))
-        # 의도적 갱신(BRIDGE, D-1070): 행동 줄에 `글 검토로 보내기`(열쇠 bridge, ghost) 가 `네이버 글쓰기 열기` 앞에 하나 더해졌다 — 복사 두 단추·전체 복사(주요 하나)는 그대로다(주요 1·보조 3 한도는 보조가 아니라 건드리지 않는다)
-        self.assertEqual([(item["key"], item["enabled"]) for item in normal["actions"]["buttons"]], [("title", True), ("body", True), ("all", True), ("bridge", True), ("open", True)])
-        self.assertEqual([item["kind"] for item in normal["actions"]["buttons"]], ["secondary", "secondary", "primary", "ghost", "ghost"], "화면의 주요 단추는 하나")
+        # 의도적 갱신(단일 스텝 글쓰기): ② 초안 작성 단계의 주요 단추는 `검토로 보내기`(열쇠 bridge, primary) 하나다 — 복사 단추들은 보조로 남고 `네이버 글쓰기 열기`는 발행 단계(④)로 옮겼다
+        self.assertEqual([(item["key"], item["enabled"]) for item in normal["actions"]["buttons"]], [("bridge", True), ("all", True), ("title", True), ("body", True)])
+        self.assertEqual([item["kind"] for item in normal["actions"]["buttons"]], ["primary", "secondary", "ghost", "ghost"], "화면의 주요 단추는 하나")
+        self.assertEqual(normal["actions"]["buttons"][0]["text"], T["drf_bridge"])
+        self.assertNotIn("open", [item["key"] for item in normal["actions"]["buttons"]], "네이버 글쓰기 열기는 ④ 발행 단계에 있다")
         self.assertEqual(normal["side"]["image"]["state"], "before")
         self.assertEqual(normal["side"]["image"]["state_text"], "이미지 검색 전")
         self.assertEqual([item["text"] for item in (normal["side"]["keywords"]["copy"], normal["side"]["tags"]["copy"], normal["side"]["summary"]["copy"])], ["키워드 복사", "태그 복사", "요약 복사"])
@@ -1011,7 +1013,8 @@ class DraftFlowTest(unittest.TestCase):
         options = controller.view()["normal"]["options"]
         self.assertEqual([item["label"] for item in options["types"]], ["후보 기준", *dv.POST_TYPES])
         self.assertEqual([item["label"] for item in options["blogs"]], ["네이버 블로그 1", "네이버 블로그 2"], "의도적 갱신(blogsel-2, D-510): 블로그 칩의 이름은 별명(없으면 종류 + 번호)")
-        self.assertEqual([item["name"] for item in options["fields"]], ["message", "experience", "opinion", "conclusion", "audience", "must_include", "price_date", "urls"])
+        self.assertEqual([item["name"] for item in options["fields"]], ["message", "experience", "opinion", "conclusion", "audience", "must_include", "price_date"], "참고 URL 은 늘 보이는 레퍼런스 카드로 옮겼다")
+        self.assertEqual(controller.view()["normal"]["reference"]["field"]["name"], "urls")
         self.assertEqual([item["label"] for item in options["fields"]][1], "실제 사용 경험")
         self.assertEqual(options["apply"]["text"], "다시 만들기")
         self.assertFalse(options["open"])
@@ -1381,10 +1384,11 @@ class CopyGateTest(unittest.TestCase):
         self.assertEqual((set(controller.copied), controller.title, controller.body, controller.state), before)
         self.assertTrue(controller.mark_copied("body"))
         self.assertFalse(controller.mark_copied("nothing"))
-        self.assertEqual(controller.view()["normal"]["actions"]["buttons"][1]["text"], "✓ 본문 복사됨")
-        self.assertTrue(controller.view()["normal"]["actions"]["buttons"][1]["copied"])
+        body_button = lambda: next(item for item in controller.view()["normal"]["actions"]["buttons"] if item["key"] == "body")
+        self.assertEqual(body_button()["text"], "✓ 본문 복사됨")
+        self.assertTrue(body_button()["copied"])
         controller.clear_copied("body")
-        self.assertEqual(controller.view()["normal"]["actions"]["buttons"][1]["text"], "본문 복사")
+        self.assertEqual(body_button()["text"], "본문 복사")
         controller.mark_copied("keywords")
         self.assertEqual(controller.view()["normal"]["side"]["keywords"]["copy"]["text"], "✓ 키워드 복사됨")
         self.assertEqual([controller.copied_text(item) for item in ("title", "all", "tags", "summary")], ["✓ 제목 복사됨", "✓ 전체 복사됨", "✓ 태그 복사됨", "✓ 요약 복사됨"])
@@ -1427,7 +1431,7 @@ class OpenAddressTest(unittest.TestCase):
         controller = made(GENERIC)
         url, why = controller.open_info()
         self.assertEqual((url, why), ("https://blog.naver.com/example-blog-a?Redirect=Write", ""))
-        open_button = lambda: next(item for item in controller.view()["normal"]["actions"]["buttons"] if item["key"] == "open")      # 의도적 갱신(BRIDGE, D-1070): 위치 번호([3]) 대신 열쇠로 찾는다 — `bridge` 단추가 `open` 앞에 들어와 번호가 하나 밀렸다
+        open_button = lambda: controller.open_button_vm()      # 의도적 갱신(단일 스텝 글쓰기): `네이버 글쓰기 열기` 는 발행 단계(④)의 단추다
         self.assertEqual(open_button()["url"], url)
         for blog_url in ("", "http://blog.naver.com/a", "https://evil.example/a"):
             with self.subTest(blog_url=blog_url):

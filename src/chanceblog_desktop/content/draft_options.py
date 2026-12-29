@@ -235,6 +235,11 @@ def _url(value):
     return text
 
 
+def check_url(value):
+    """참고 URL 한 줄을 같은 규칙으로 검사해 정리한 주소를 돌려준다(맞지 않으면 `DRAFT_OPTION_INVALID`) — 화면이 참고 URL을 초안 본문에 바로 반영할 때 쓴다."""
+    return _url(value)
+
+
 def _params(text):
     """주소의 `이름=값` 조각들 — `?`·`&`·`;`·`#` 로 끊은 덩어리마다(조각 안의 `?` 인자와 경로에 `;` 로 단 인자도 포함)."""
     for chunk in re.split("[?&;#]", text.split("://", 1)[-1]):

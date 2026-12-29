@@ -108,6 +108,9 @@ def _topics(state):
 def _drafts(state):
     state.drafts.leave()                                     # 초안은 메모리에서 지운다(고친 내용이 있으면 부른 쪽이 먼저 물었어야 한다) → 저장한 초안 목록(저장 기능이 없는 판은 빈 안내)
     state.assist.leave()                                     # 보완 세션·점검표도 글과 함께 버린다(AI-1c)
+    state.write_step, state.write_saved_open = 1, False       # 단일 스텝 글쓰기도 ① 주제·레퍼런스부터
+    if state.posts.open_id is not None:                      # ③·④에서 연 글도 함께 닫는다
+        state.posts.close_post(force=True)
 
 
 def _posts(state):
@@ -151,7 +154,7 @@ def reset_to_root(state, key):
 def surface_unsaved(state, key):
     """지금 눈앞의 화면(초안·열린 Seed 서랍·열린 블로그 폼·고치던 글)에 저장하지 않은 입력이 있나 — 첫 화면으로 가면 사라지는 것이다."""
     if key == "drafts":
-        return state.drafts.has_unsaved()
+        return state.drafts.has_unsaved() or (state.write_step >= 3 and state.posts.edit_dirty)
     if key == "posts":
         return state.posts.edit_dirty                        # 글 고치기에서 고친 곳이 저장되지 않았다(POSTEDIT) — 목록으로 가면 사라진다(고친 곳이 없던 편집 모드는 버릴 것이 없다)
     if key == "seed":
@@ -172,6 +175,8 @@ def root_dialog(state, key):
     `choices`: `save` 저장(하고 간다) · `discard` 저장 안 하고 나가기(입력을 버리고 간다) · `stay` 계속 쓰기(아무것도 바꾸지 않는다, 처음 포커스). `root` 표시 — 셸이 초안 확인창과 가른다.
     글 검토는 고치던 글의 세 갈래 확인창을 그대로 쓴다(`PostsController.edit_leave_dialog` — `posts_edit` 표시, 처음 포커스 `저장`, `계속 쓰기` 대신 `계속 고치기`) — 다른 메뉴로 가는 질문(`leave_guard`)과 같은 한 가지 확인이다(POSTEDIT)."""
     if key == "drafts":
+        if state.write_step >= 3 and state.posts.edit_dirty:
+            return state.posts.edit_leave_dialog("leave")        # 단일 스텝 ③·④에서 고치던 글 — 글 검토 화면의 같은 세 갈래 확인창
         return state.drafts.leave_dialog("leave")
     if key == "posts":
         return state.posts.edit_leave_dialog("leave")        # 고친 곳이 없으면 None — 같은 메뉴를 다시 눌러도 다른 메뉴로 가도 질문은 이 한 가지이고 두 번 묻지 않는다(`go` 는 `leave_guard` 가 없을 때만 `root_guard` 를 본다)

@@ -42,7 +42,7 @@ class PostFlowMixin:
 
     # ---- 화면 ----
     def _render_posts(self):
-        if self.state.page == "posts":                                                # 다른 화면을 보는 중이면 값만 받아 두고 다시 그리지 않는다
+        if self.state.page == "posts" or (self.state.page == "drafts" and self.state.write_step >= 3):     # 글쓰기 ③·④ 단계도 글 검토의 상세 부품을 같은 화면에 그린다
             self.render()
             if self.dialog.is_open and (self.post_import_form is not None or self.post_pages_form is not None or self.post_record_form is not None):
                 self._trap_focus(True, self.dialog)                                   # 다시 그리면서 새로 생긴 위젯으로 Tab 이 대화상자 밖으로 새지 않게 다시 가둔다
@@ -803,7 +803,15 @@ class PostFlowMixin:
 
     def _show_posts_written(self, outcome):
         todo = self.state.posts.apply_write_ok(outcome)
+        write_flow = self.state.page == "drafts" and self.state.write_step >= 2       # 단일 스텝 글쓰기 ③·④ — 같은 화면 안에서 글 검토 결과를 받는다
         if outcome.kind == "same":                                                    # 같은 글이 이미 있다 — 새 글은 만들지 않았다. 대화는 그대로 두고 확인 줄(`그 글 열기`·`그래도 새 글로 가져오기`)만 보인다(BRIDGE, D-1070)
+            if write_flow and self.post_import_form is None:                         # 단일 스텝 — 대화 없이 이미 있는 같은 글을 열어 ③ 단계로 간다
+                project_id = self.state.posts.open_same_post()
+                if project_id is not None:
+                    self.state.write_step = 3
+                    self.state.posts.start_open(project_id, known=True, **self.post_detail_bridge.callbacks())
+                    self.render()
+                    return
             self._render_posts()
             form = self._post_import_live()
             if form is not None:
@@ -813,6 +821,19 @@ class PostFlowMixin:
         self._post_close_finished_forms()                                             # 가져왔다·검토를 시작했다 — 대화를 닫고(정리 훅이 칸을 비운다) 그 글의 상세를 보인다
         if todo.get("reload_list"):
             self.state.posts.start_load(**self.posts_bridge.callbacks())
+        if write_flow and outcome.kind in ("imported", "reviewed", "approved", "revoked", "copied", "uncopied", "recorded", "edited"):
+            if outcome.kind == "imported":
+                blog = self.state.drafts.result.blog if self.state.drafts.result is not None else ""
+                if blog in ("naver_a", "naver_b"):                                # 방금 만든 초안의 네이버 블로그로 검토한다 — 기본값(꺼진 GitHub Pages) 대신 쓸 수 있는 길로
+                    notice = self.state.posts.notice
+                    self.state.posts.select_platform(blog)
+                    self.state.posts.notice = notice
+                self.state.write_step = 3
+            else:
+                self.state.write_sync_after_posts(outcome.kind)
+            self.render()
+            self._restore_focus({"imported": "post:review", "reviewed": "post:approve", "approved": "post:copied", "revoked": "post:review", "copied": "post:record", "uncopied": "post:copied", "recorded": "post:copy:url", "edited": "post:review"}.get(outcome.kind, ""))
+            return
         self._render_posts()
         self._restore_focus({"imported": "post:back", "reviewed": "post:approve", "approved": "post:revoke", "revoked": "post:review", "copied": "post:record", "uncopied": "post:copied", "recorded": "post:copy:url", "edited": "post:review"}.get(outcome.kind, ""))
         if outcome.kind == "edited":
