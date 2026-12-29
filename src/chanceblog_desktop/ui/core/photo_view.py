@@ -329,6 +329,33 @@ class PhotoBoard:
     def clear_rejected(self):
         self.rejected, self.rejected_more = (), RejectedMore()
 
+    def add_requested(self, entries):
+        """크루가 보낸 그림 파일들 — 수동 `사진 추가` 와 **같은 검사**(`add_paths`)를 거쳐 목록에 넣고, 자리가 정한 들어갈 곳(대표는 `도입`, 소제목은 그 소제목 글)과 대체 글을 채운다 → `(넣은 수, 못 넣은 수)`.
+        `entries` 는 `(경로, 들어갈 곳, 대체 글)` 나열이다. 대체 글·들어갈 곳이 규칙(1단계 검사)에 걸리면 그 칸만 넣지 않고 사진은 그대로 둔다. **`확인했어요` 는 켜지 않는다** — 확인은 지금처럼 사용자가 한다."""
+        items = []
+        for entry in (entries or ()):
+            if isinstance(entry, (tuple, list)) and len(entry) == 3 and isinstance(entry[0], str) and entry[0]:
+                items.append((entry[0], entry[1] if isinstance(entry[1], str) else "", entry[2] if isinstance(entry[2], str) else ""))
+        if not items:
+            return 0, 0
+        added, refused = self.add_paths([path for path, _section, _alt in items])
+        for path, section, alt in items:
+            if pm.path_problem(path) is not None:
+                continue
+            key = pm.path_key(path)
+            photo = next((item for item in self.manifest.photos if pm.path_key(item.local_path) == key), None)
+            if photo is None:
+                continue
+            for name, value in (("preferred_section", section), ("caption", alt)):
+                if not value:
+                    continue
+                try:
+                    self.manifest = pm.update_photo(self.manifest, photo.photo_id, photo_types=self.types, **{name: value})
+                except AppError as error:                                                    # 규칙에 걸린 칸은 넣지 않는다(사진은 그대로 목록에 있다)
+                    error.__traceback__ = None
+                    continue
+        return added, refused
+
     def _rejected_more_lines(self):
         """줄로 보이지 못한 못 넣은 파일의 개수 안내(0~2줄) — 이름·경로 없이 개수와 고정 문장만."""
         more, lines = self.rejected_more, []

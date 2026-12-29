@@ -51,6 +51,9 @@ FILE_WRITERS[("tone_profiles.py", "delete_profile")] = {"unlink"}
 # 사진 Manifest 보관(결정 D-496): `service/photo_manifest.py` 가 파일을 쓰는 길도 모두 `context.write_json`(위 허용)이고 깨진 파일을 옮기는 일은 `context.keep_bad_copy`(위 허용)가 한다. 직접 파일을 지우는 곳은 **`delete_manifest` 의 `unlink` 하나**뿐이다 —
 # 초안 번호 모양(`dd-` + 16진수 20자)을 확인한 뒤 `<초안 번호>.json` 파일 하나와 그 번호의 임시 파일만 지운다(`test_service_photo_manifest.py` 의 SourceRulesTest·DeleteTest 가 소스와 동작으로 못박는다).
 FILE_WRITERS[("photo_manifest.py", "delete_manifest")] = {"unlink"}
+# 크루 이미지 요청(2단계 초안 작성, D-1199): `service/image_request.py` 의 `create_request` 가 요청 루트와 `<request_id>` 폴더를 만들고(`mkdir`),
+# 요청 파일은 `context.write_json(unique_temp=True)` 로 원자적으로 쓴다. 지우기·옮기기·이름 바꾸기는 없다(요청 폴더는 앱이 지우지 않는다).
+FILE_WRITERS[("image_request.py", "create_request")] = {"mkdir"}
 # 사진 정보의 되돌릴 사본(운영자 확인 024, 사진 연동 3단계): 초안을 지울 때 사진 정보 파일을 `<초안 번호>.json.trash` 로 **이름만 바꿔 옮기고**(`trash_manifest` — 이미 있던 사본은 덮어쓴다) 되살린 초안에서 도로 옮기며(`restore_manifest` — 먼저 읽어 멀쩡한지·이미 사진 정보가 없는지 본다),
 # 사용자가 사본 비우기를 누르면 그 사본 하나만 지운다(`clear_trash` 의 `unlink` — 확인 필요). 셋 모두 초안 번호 모양을 확인하고 폴더·파일이 링크·폴더이면 거절하며 사진 **파일**은 건드리지 않는다(`test_service_photo_manifest.py` 의 TrashTest·SourceRulesTest 가 못박는다).
 # `trash_manifest` 의 `unlink` 둘(검증 S PS-5·PS-10, impl3c): ① 사진이 0장인 멀쩡한 사진 정보 파일은 사본으로 옮기지 않고 그 파일 하나만 지운다(앞서 둔 사본을 빈 것으로 덮지 않으려고) ② 끝난 뒤 같은 초안 번호의 쓰다 남은 임시 파일만 힘닿는 데까지 지운다.
@@ -67,7 +70,7 @@ OS_CALLS["os.rename"] = {("backup_flow.py", "_finish_folder")}
 # 허용은 (파일, 함수) 단위이고 모드 검사도 그대로다(쓰기·덧붙이기·갱신 모드나 다른 함수의 `open` 은 걸린다 — 합성 소스로 시험한다). 이 서비스는 어떤 파일도 쓰지 않는다(`test_service_ocr_addon.py` 가 소스 모양도 본다).
 READ_OPENS = {("own_posts.py", "_read_prefix"), ("ocr_addon.py", "_open_read")}
 WRITE_CALLS = {"write_text", "write_bytes", "write", "unlink", "mkdir", "rmdir", "replace", "rename", "remove", "rmtree", "copy", "copy2", "copyfile", "copytree", "move", "touch", "open", "makedirs", "chmod"}
-ENV_NAMES = {"CHANCEBLOG_DESKTOP_DATA", "CHANCEBLOG_LOCAL_REPO", "LOCALAPPDATA", "XDG_DATA_HOME", "APPDATA", "USERPROFILE"}      # 뒤의 둘은 PCSEC1 M1 — 데이터 폴더가 사용자 프로필 안인지 문자열로 견주려고 위치만 읽는다(값을 쓰지 않는다)
+ENV_NAMES = {"CHANCEBLOG_DESKTOP_DATA", "CHANCEBLOG_LOCAL_REPO", "CHANCEBLOG_IMAGES_DIR", "LOCALAPPDATA", "XDG_DATA_HOME", "APPDATA", "USERPROFILE"}      # 뒤의 둘은 PCSEC1 M1 — 데이터 폴더가 사용자 프로필 안인지 문자열로 견주려고 위치만 읽는다(값을 쓰지 않는다)
 OTHER_NAMES = {"VERSION", "O_BINARY", "GEMINI_TEST_MODEL", "INVALID_ARGUMENT", "FAILED_PRECONDITION", "PERMISSION_DENIED", "UNAUTHENTICATED", "NOT_FOUND", "RESOURCE_EXHAUSTED", "UNAVAILABLE", "INTERNAL", "DEADLINE_EXCEEDED", "ABORTED", "ALREADY_EXISTS", "OUT_OF_RANGE", "UNIMPLEMENTED", "DATA_LOSS", "UNKNOWN", "CANCELLED"}  # 파일 이름 · 잠금 파일 열기 표시(os.O_BINARY) · 연결 시험 모델 상수 이름과 제공처 오류 이름 허용 목록(D-1179, 환경 변수가 아니다)
 
 

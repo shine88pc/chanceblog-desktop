@@ -32,6 +32,7 @@ _sleep = time.sleep                               # 시험이 기다림 없이 �
 APP_DIR_NAME = "ChanceblogDesktop"
 ENV_DATA_DIR = "CHANCEBLOG_DESKTOP_DATA"
 ENV_REPO = "CHANCEBLOG_LOCAL_REPO"
+ENV_IMAGES_DIR = "CHANCEBLOG_IMAGES_DIR"
 SETTINGS_SCHEMA = 1
 STORE_NAME = "chanceblog.db"
 
@@ -198,16 +199,25 @@ class Settings:
 
     def _read(self):
         if not self.path.exists():
-            return {"schema": SETTINGS_SCHEMA, "repo_path": "", "naver_profiles": {}}
+            return {"schema": SETTINGS_SCHEMA, "repo_path": "", "naver_profiles": {}, "image_request_dir": ""}
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError, RecursionError) as error:             # UnicodeDecodeError 는 ValueError 다. 아주 깊게 겹친 JSON 은 RecursionError(L8 — 조작한 백업의 설정도 쉬운 SETTINGS_INVALID 로 거절한다)
             raise _bad_settings(self.path, f"읽을 수 없다: {type(error).__name__}") from None
         profiles = raw.get("naver_profiles") if isinstance(raw, dict) else None
-        if (not isinstance(raw, dict) or set(raw) != {"schema", "repo_path", "naver_profiles"} or raw["schema"] != SETTINGS_SCHEMA or not isinstance(raw["repo_path"], str)
-                or not isinstance(profiles, dict) or not set(profiles) <= set(NAVER_KEYS) or not all(isinstance(value, dict) for value in profiles.values())):
+        required = {"schema", "repo_path", "naver_profiles"}
+        allowed = required | {"image_request_dir"}
+        if (not isinstance(raw, dict) or not required <= set(raw) or set(raw) - allowed or raw["schema"] != SETTINGS_SCHEMA or not isinstance(raw["repo_path"], str)
+                or not isinstance(profiles, dict) or not set(profiles) <= set(NAVER_KEYS) or not all(isinstance(value, dict) for value in profiles.values())
+                or ("image_request_dir" in raw and not isinstance(raw["image_request_dir"], str))):
             raise _bad_settings(self.path, "칸이 올바르지 않다")
+        raw.setdefault("image_request_dir", "")          # 옛 설정 파일에는 없는 칸이다 — 빈 글로 채워 읽는다(옛 앱과 호환되는 파일)
         return raw
+
+    @staticmethod
+    def _payload(data):
+        """쓰기 직전 설정 — 비어 있는 `image_request_dir` 칸은 파일에 남기지 않는다(옛 앱은 모르는 칸이 있으면 설정을 읽지 않는다)."""
+        return {key: value for key, value in data.items() if key != "image_request_dir" or value}
 
     def repo_path(self):
         return self._read()["repo_path"]
@@ -215,7 +225,7 @@ class Settings:
     def save_repo_path(self, path):
         data = self._read()
         data["repo_path"] = str(path)
-        write_json(self.path, data)
+        write_json(self.path, self._payload(data))
 
     def clear_repo_path(self):
         """연결 해제(PUBPR) — 설정의 `repo_path` **하나만** 비운다(네이버 프로필 같은 다른 칸은 그대로). 저장소 폴더·원격 가지·글은 건드리지 않는다. 연결한 적이 없으면 설정 파일을 만들지도 않는다 → 비웠는가."""
@@ -225,7 +235,7 @@ class Settings:
         if not data["repo_path"]:
             return False
         data["repo_path"] = ""
-        write_json(self.path, data)
+        write_json(self.path, self._payload(data))
         return True
 
     def naver_profile(self, key):
@@ -249,7 +259,21 @@ class Settings:
             raise AppError("CONTENT_INVALID", {"항목": "블로그 프로필"})
         data = self._read()
         data["naver_profiles"][profile.key] = profile.to_dict()
-        write_json(self.path, data)
+        write_json(self.path, self._payload(data))
+
+    def image_request_dir(self):
+        """크루 이미지 요청 폴더 — 저장해 둔 값 또는 빈 글(기본값)."""
+        return self._read()["image_request_dir"]
+
+    def save_image_request_dir(self, path):
+        """크루 이미지 요청 폴더를 저장한다(빈 글은 지워 기본값으로). 이 PC 의 절대 경로만 — 인터넷 주소·네트워크 위치·`..`·260자 초과는 거절한다."""
+        from ..content import image_request as ir
+        text = str(path or "").strip()
+        if text and ir.directory_problem(text) is not None:
+            raise _bad_settings(self.path, "이미지 요청 폴더 경로가 올바르지 않다")
+        data = self._read()
+        data["image_request_dir"] = text
+        write_json(self.path, self._payload(data))
 
 
 @dataclass
@@ -317,6 +341,11 @@ class Context:
             if error.code != "PAGES_LOCAL_REPO_INVALID":
                 raise
             return None
+
+    def image_request_dir(self):
+        """크루 이미지 요청 폴더 — 설정 값 > 환경 변수 `CHANCEBLOG_IMAGES_DIR` > 빈 글(기본값은 서비스가 정한다). 환경 변수는 이 모듈에서만 읽는다."""
+        env = os.environ if self.env is None else self.env
+        return self.settings.image_request_dir() or str(env.get(ENV_IMAGES_DIR) or "").strip()
 
     def local_paths(self):
         """글에 들어가면 안 되는 이 PC 의 폴더 경로들(데이터 폴더·연결한 저장소) — 글 검사가 찾는다."""
