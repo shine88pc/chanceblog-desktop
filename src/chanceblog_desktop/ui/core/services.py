@@ -369,6 +369,7 @@ class ConnectionsData:
     partial: tuple = field(default_factory=tuple)        # 못 읽은 것들: ("keystore",) · ("usage",)
     fake_store: bool = False          # 시험 전용 가짜 보관소(`CHANCEBLOG_KEYSTORE`)를 쓰는 중인가 — 참이면 키 등록 화면이 '시험용 보관소 — 실제 키를 넣지 마세요' 를 눈에 띄게 알린다(PCSEC1 M2)
     store_ready: object = None        # 키 저장소(Windows 자격 증명 관리자)를 이 컴퓨터에서 쓸 수 있나(True·False, 모르면 None) — 거짓이면 키 등록·삭제·시험 단추가 꺼진다(P4f)
+    auto_check: tuple = ()            # 앱을 열 때 자동 연결 시험을 해 볼 후보 — ((용도 열쇠, 항목 번호), …) · 만료·미시험 등 '연결 확인 필요' 인 활성 항목만, 읽기만 해서 고른다(화면은 여기 있는 것만 자동 시험한다)
 
 
 class ConnectionsProvider:

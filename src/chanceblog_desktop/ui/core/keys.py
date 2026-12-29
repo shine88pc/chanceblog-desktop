@@ -140,6 +140,43 @@ class KeysWriter:
         raise NotImplementedError
 
 
+AUTO_CHECK_RESULTS = ("ok", "auth_failed", "rate_limited", "error")      # 실제로 시험을 한 결과
+AUTO_CHECK_SKIPS = ("not_ready", "too_soon", "no_value")                  # 시험을 하지 않은 까닭(준비 중·방금 시험함·보관소에 키 없음)
+
+
+@dataclass(frozen=True)
+class AutoChecked:
+    """자동 연결 시험이 항목 하나에 남긴 결과 — 용도·항목 번호·결과 이름뿐이다(키·글 없음)."""
+    purpose: str
+    ref: str
+    result: str
+
+
+@dataclass(frozen=True)
+class AutoCheckSummary:
+    """앱을 열 때 한 번 돈 자동 연결 시험의 결과 — 항목별 결과와 성공·실패 수만 센다."""
+    results: tuple = ()
+
+    @property
+    def tested(self):
+        return tuple(item for item in self.results if item.result in AUTO_CHECK_RESULTS)
+
+    @property
+    def ok(self):
+        return sum(1 for item in self.results if item.result == "ok")
+
+    @property
+    def failed(self):
+        return sum(1 for item in self.results if item.result in ("auth_failed", "rate_limited", "error"))
+
+
+class AutoConnChecker:
+    """앱을 열 때 만료된 연결을 한 번 자동으로 시험하는 공급자 모양 — 쓰는 공급자(`ServiceKeysProvider`)만 가진다. `auto_check_connections(progress, cancelled)` 는 작업 스레드에서 불리고 `AutoCheckSummary` 를 돌려준다."""
+
+    def auto_check_connections(self, progress, cancelled):
+        raise NotImplementedError
+
+
 def _field_code(text, min_len):
     """키 글 하나의 문제 이름('' 이면 문제 없음) — 글은 이 함수 안에서만 쓰고 돌려주지 않는다(예외가 날 때 호출 흔적에 글이 남지 않게 별도 함수로 둔다)."""
     code = rules.secret_problem(rules.clean_secret(text))
@@ -330,4 +367,4 @@ class FakeKeysProvider(FakeConnectionsProvider, KeysWriter):
         return KeyOutcome("tested", result, ref=ref)
 
 
-__all__ = ["FakeKeysProvider", "KeyFailure", "KeyOutcome", "KeysWriter", "SecretBox", "failure_text", "make_failure"]
+__all__ = ["AUTO_CHECK_RESULTS", "AUTO_CHECK_SKIPS", "AutoCheckSummary", "AutoChecked", "AutoConnChecker", "FakeKeysProvider", "KeyFailure", "KeyOutcome", "KeysWriter", "SecretBox", "failure_text", "make_failure"]

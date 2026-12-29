@@ -18,7 +18,7 @@ from ..service import connection_tests
 from ..service import quota as quota_service
 from .adapters import ServiceConnectionsProvider, is_folder
 from .core.jobs import JobCancelled
-from .core.keys import KeyFailure, KeyOutcome, KeysWriter, make_failure
+from .core.keys import AutoCheckSummary, AutoChecked, AutoConnChecker, KeyFailure, KeyOutcome, KeysWriter, make_failure
 from .core.services import TERMS_PENDING
 from .core.text import T
 
@@ -69,7 +69,7 @@ def failure_of(error, spec=None):
 _DEFAULT_TESTER = object()      # tester 를 아예 안 넘긴 경우(실제 함수)와 None 을 넘긴 경우(시험 함수 없음)를 가른다
 
 
-class ServiceKeysProvider(ServiceConnectionsProvider, KeysWriter):
+class ServiceKeysProvider(ServiceConnectionsProvider, KeysWriter, AutoConnChecker):
     sample = False
 
     def __init__(self, data_dir=None, *, context_factory=None, registry=None, keystore=None, tester=_DEFAULT_TESTER):
@@ -160,3 +160,32 @@ class ServiceKeysProvider(ServiceConnectionsProvider, KeysWriter):
         if not found.ran:
             return KeyOutcome("tested", {"too_soon": "too_soon", "no_value": "no_value"}.get(found.reason, "not_ready"), wait=int(found.wait_seconds or 0), ref=ref)
         return KeyOutcome("tested", found.outcome if found.outcome in ("ok", "auth_failed", "rate_limited") else "error", ref=ref, detail=str(getattr(found, "detail", "") or ""))
+
+    def auto_check_connections(self, progress, cancelled):
+        """앱을 열 때 만료된 연결을 **한 번** 자동으로 시험한다 — 만료·미시험 항목 가운데 실제 호출 코드가 있는 것(`_can_test`)만 각각 최소 호출 한 번이다.
+        시험한 결과는 항목에 기록되고(이후 연결 정보를 다시 읽으면 `연결됨`/경고 상태가 된다) 돌려주는 값에는 용도·항목 번호·결과 이름뿐이다."""
+        def work(ctx):
+            registry = self._registry_of()
+            store = self._keystore
+            if store is None:
+                try:
+                    store = ctx.get_keystore()
+                except AppError:                                                  # 보관소를 못 열면 시험할 수 없다 — 아무것도 바꾸지 않는다
+                    return AutoCheckSummary()
+            data = service.load(ctx, registry)
+            found = []
+            for entry in service.auto_check_candidates(data, now=ctx.now(), registry=registry, keystore=store):
+                if cancelled():
+                    raise JobCancelled()
+                spec = registry[entry.purpose]
+                if not self._can_test(spec):
+                    continue
+                guard = quota_service.QuotaGuard(ctx, registry=registry)
+                result = service.test_entry(ctx, entry.entry_id, self._tester, keystore=store, guard=guard, registry=registry)
+                if result.ran:
+                    outcome = result.outcome if result.outcome in ("ok", "auth_failed", "rate_limited", "error") else "error"
+                else:
+                    outcome = result.reason if result.reason in ("not_ready", "too_soon", "no_value") else "error"
+                found.append(AutoChecked(entry.purpose, entry.entry_id, outcome))
+            return AutoCheckSummary(tuple(found))
+        return self._run("", cancelled, work)
