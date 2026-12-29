@@ -57,7 +57,7 @@ class WriteUi:
 
     def __init__(self):
         self.shell = None
-        self.fields = {}
+        self.ref_fields = {}                                            # 레퍼런스 카드 칸(참고 URL) — `fields` 라는 이름은 거르기 카드(`candidate_screen._filter_card`)가 거르기 드롭다운 위젯으로 덮어쓰므로 쓰지 않는다
         self.ref_host = self.ref_flow = self.ref_empty = self.ref_manage = self.ref_notice = None
         self.ref_chips, self.ref_signature = {}, None
         self.reference_applied = None
@@ -105,7 +105,7 @@ def reference_card(shell, refs, ui):
         edit.set_value(field["value"])
         edit.edited.connect(lambda text, name="urls": shell.drf_option_edited(name, text))
         edit.setToolTip(UI.plain_tooltip(field["hint"]))
-        ui.fields["urls"] = edit
+        ui.ref_fields["urls"] = edit
         inner.addWidget(edit)
         inner.addWidget(UI.label(field["hint"], "caption", wrap=True))
     ui.reference_applied = UI.label(refs.get("applied", "") or T["drf_reference_applied"], "caption", wrap=True)
@@ -126,8 +126,8 @@ def refresh_reference(page, options):
         return
     rebuilt = ds._apply_ref_links(ui, refs["ref_links"])
     field = refs.get("field")
-    if field is not None and "urls" in ui.fields:
-        widget = ui.fields["urls"]
+    if field is not None and "urls" in ui.ref_fields:
+        widget = ui.ref_fields["urls"]
         if widget.value() != field["value"]:
             widget.set_value(field["value"])
     if ui.reference_applied is not None:

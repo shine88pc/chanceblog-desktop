@@ -208,7 +208,7 @@ class FakePostsProvider(PostsProvider):
             same = self._same_post(title, body)
             if same is not None:
                 return PostOutcome("same", same=same)
-        project_id = self.add_post(title, markdown)
+        project_id = self.add_post(title, markdown, references=request.references)
         return PostOutcome("imported", self._detail(self.projects[project_id]))
 
     def _same_post(self, title, body):

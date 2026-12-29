@@ -1853,7 +1853,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             self.state.posts.close_post(force=True)
         self.state.drafts.leave_asked = None
         self.state.write_step, self.state.write_saved_open = 2, False
-        self.state.drafts.open_target(target)
+        self.state.drafts.open_target(target, keep_urls=True)                       # ①에서 적은 참고 URL 을 ②의 참고 URL 칸과 초안 `참고한 자료` 절로 그대로 잇는다
         if self.state.page != "drafts":
             self.go("drafts")
             self._start_draft()

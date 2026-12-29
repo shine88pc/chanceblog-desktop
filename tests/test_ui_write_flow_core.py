@@ -19,7 +19,7 @@ from chanceblog_desktop.content import draft_body  # noqa: E402
 from chanceblog_desktop.content import status as st  # noqa: E402
 from chanceblog_desktop.ui.core import draft_rules as rules, drafts_view as dv, write_flow as wf  # noqa: E402
 from chanceblog_desktop.ui.core.text import T  # noqa: E402
-from test_ui_drafts_core import GENERIC, made  # noqa: E402
+from test_ui_drafts_core import GENERIC, drive, made, new_controller, target_of  # noqa: E402
 
 
 class StepBarTest(unittest.TestCase):
@@ -89,6 +89,14 @@ class ReferenceBodyTest(unittest.TestCase):
         self.assertEqual(wf.split_references(body), (body, False))
         self.assertEqual(wf.apply_reference_urls(body, ["https://new.example/a"]), body + "\n\n참고한 자료\n\nhttps://new.example/a")
 
+    def test_reference_urls_reads_the_trailing_block_and_keeps_only_valid_public_addresses(self):
+        body = "본문이에요.\n\n참고한 자료\n\nhttps://example.com/a\n\nhttps://example.com/b"
+        self.assertEqual(wf.reference_urls(body), ("https://example.com/a", "https://example.com/b"))
+        self.assertEqual(wf.reference_urls("본문만 있어요."), ())
+        self.assertEqual(wf.reference_urls("본문이에요.\n\n참고한 자료\n\n이 절은 사용자가 직접 쓴 글이에요."), ())
+        mixed = "본문\n\n참고한 자료\n\nhttps://example.com/a\n\nhttp://example.com/insecure\n\nhttps://example.com/a"
+        self.assertEqual(wf.reference_urls(mixed), ("https://example.com/a",), "잘못된 줄·겹치는 주소는 뺀다")
+
 
 class DraftReferenceSyncTest(unittest.TestCase):
     def test_typing_a_url_changes_the_body_at_once_without_remake_confirmation(self):
@@ -140,6 +148,24 @@ class DraftReferenceSyncTest(unittest.TestCase):
         with mock.patch.object(type(controller), "busy", new_callable=mock.PropertyMock, return_value=True):
             controller.set_option("urls", "https://example.com/one")
         self.assertEqual(controller.body, before)
+
+    def test_open_target_with_keep_urls_carries_the_reference_field_into_the_new_draft(self):
+        controller = new_controller()
+        controller.set_option("urls", "https://example.com/one")
+        self.assertEqual(controller.reference_vm()["applied"], "", "초안이 아직 없으면 반영 안내를 보이지 않는다")
+        controller.open_target(target_of(GENERIC), keep_urls=True)
+        self.assertEqual(controller.fields.get("urls"), "https://example.com/one")
+        drive(controller)
+        self.assertTrue(controller.body.endswith("\n\n참고한 자료\n\nhttps://example.com/one"))
+        reference = controller.view()["normal"]["reference"]
+        self.assertEqual(reference["field"]["value"], "https://example.com/one")
+        self.assertEqual(reference["applied"], T["drf_reference_applied"])
+
+    def test_open_target_without_the_flag_still_clears_the_reference_field(self):
+        controller = made(GENERIC)
+        controller.set_option("urls", "https://example.com/one")
+        controller.open_target(target_of(GENERIC))
+        self.assertNotIn("urls", controller.fields)
 
 
 class RulesUnchangedTest(unittest.TestCase):

@@ -251,7 +251,7 @@ class ServicePostsProvider(PostsProvider):
                     raise JobCancelled()
                 if same is not None:
                     return PostOutcome("same", same=same)
-            view = project_service.import_html(ctx, title, request.body) if request.kind == "html" else project_service.new_project(ctx, title, request.body)
+            view = project_service.import_html(ctx, title, request.body, references=request.references) if request.kind == "html" else project_service.new_project(ctx, title, request.body, references=request.references)
         except AppError as error:
             if str(error.slots.get("항목", "")).startswith(own_posts.SUBJECT):
                 raise PostFailure(T["post_fail_paste"].format(why=rules.shown(error.detail, 200)), code=error.code, kind="input") from None

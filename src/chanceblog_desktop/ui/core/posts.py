@@ -167,6 +167,7 @@ class ImportRequest:
     title: str = field(repr=False)
     body: str = field(repr=False)
     check_same: bool = False                                 # 참이면(초안 화면의 `글 검토로 보내기` 가 연 가져오기 대화 — BRIDGE, D-1070) 같은 제목·같은 본문의 글이 이미 있을 때 새 글을 만들지 않고 `same` 결과를 돌려준다. 그 밖의 가져오기는 예전 그대로다
+    references: tuple = ()                                   # 글이 기대는 출처 주소 — 초안 화면에서 보낸 글(BRIDGE)의 본문 끝 `참고한 자료` 절 주소들을 그대로 들고 와 글의 출처 칸에 넣는다(③ 미리보기의 `출처 N개` 가 이것을 센다)
 
 
 @dataclass(frozen=True)

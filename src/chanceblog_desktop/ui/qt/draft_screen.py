@@ -28,6 +28,7 @@ class DraftsUi:
     def __init__(self):
         self.title = self.editor = self.count = self.edit = self.inspect = self.inspect_button = self.notice = self.body_card = None
         self.picks, self.copy, self.blog_chips, self.type_chips, self.fields = [], {}, {}, {}, {}
+        self.ref_fields = {}                                                                       # 레퍼런스 카드의 참고 URL 칸 — `fields` 는 ‘만드는 방법’ 칸들이고 거르기 카드가 `fields` 를 위젯으로 덮어쓰므로 따로 둔다
         self.options_panel = self.options_toggle = self.pending_note = None
         self.step_bar = self.reference = None                                                         # 단일 스텝 막대와 늘 보이는 레퍼런스 카드
         self.shell = None                                                                          # 만드는 방법 칸에서 칩을 새로 만들 때 쓸 셸(`_options_panel` 에서 받는다)
@@ -586,7 +587,7 @@ def _stops(ui):
     """Tab 정거장의 읽는 순서 — 뒤로 → 만드는 방법 → (펼쳤다면 그 안 — 사진 넣기 줄 포함) → 제목 → 제목 후보 → 본문 → 본문 아래 점검표·AI 자동 보완 카드 → 오른쪽 칸(`검사하기` 다음에 글 모양 점검의 `무시` 단추들이 이어지고 이미지·사진 카드의 단추가 뒤따른다) → 아래 행동 줄."""
     chain = [*(getattr(getattr(ui, "step_bar", None), "chips", None) or {}).values()]
     chain += [ui.back, ui.saved_list, ui.options_toggle]
-    chain += [ui.ref_chips.get(key) for key in ui.ref_chips] + [ui.ref_manage]
+    chain += [ui.ref_chips.get(key) for key in ui.ref_chips] + [ui.ref_manage, *ui.ref_fields.values()]
     chain += [ui.blog_chips.get(key) for key in ("naver_a", "naver_b")] + list(ui.type_chips.values()) + list(ui.fields.values()) + [ui.photos_row_button, ui.apply]
     chain += [ui.title, *ui.picks, ui.editor, *(ui.assist.stops() if ui.assist is not None else []), ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_restore, ui.photos_clear]
     chain += [ui.accordions[key].toggle for key in ("specific", "common")]
@@ -751,8 +752,8 @@ def refresh_options(page, options):
     if refs is not None:
         rebuilt = _apply_ref_links(ui, refs["ref_links"])
         field = refs.get("field")
-        if field is not None and "urls" in ui.fields:
-            widget = ui.fields["urls"]
+        if field is not None and "urls" in ui.ref_fields:
+            widget = ui.ref_fields["urls"]
             current = widget.value() if hasattr(widget, "value") else widget.text()
             if current != field["value"]:
                 widget.set_value(field["value"]) if hasattr(widget, "set_value") else widget.setText(field["value"])

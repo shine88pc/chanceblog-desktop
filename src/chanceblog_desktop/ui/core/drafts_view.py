@@ -131,9 +131,13 @@ class DraftsController:
         return tuple(body.titles) if body is not None else ()
 
     # ---- 후보를 고르고 초안을 만든다 ----
-    def open_target(self, target):
-        """후보를 골라 이 화면으로 왔다 — 이전 초안·고친 내용·선택은 모두 지운다(고친 내용이 있었다면 부른 쪽이 먼저 물었어야 한다: `leave_dialog`). 후보가 없으면 빈 화면."""
+    def open_target(self, target, *, keep_urls=False):
+        """후보를 골라 이 화면으로 왔다 — 이전 초안·고친 내용·선택은 모두 지운다(고친 내용이 있었다면 부른 쪽이 먼저 물었어야 한다: `leave_dialog`). 후보가 없으면 빈 화면.
+        `keep_urls` 가 참이면 단일 스텝 ①에서 적은 `참고 URL` 칸(`fields['urls']`)만은 그대로 이어 간다 — ①→② 로 넘어갈 때 ②의 참고 URL 칸과 초안 본문 끝 `참고한 자료` 절에 그대로 반영되게."""
+        urls = self.fields.get("urls", "") if keep_urls else ""
         self._clear_draft()
+        if isinstance(urls, str) and urls.strip():
+            self.fields["urls"] = urls
         self.target = target
         self.state = "loading" if target is not None else "empty"
         if target is not None and target.stop:
@@ -1275,9 +1279,10 @@ class DraftsController:
                 "manage": {"text": T["drf_refs_manage"], "a11y": T["drf_refs_manage_a11y"], "enabled": not self.busy}, "notice": self.ref_links_notice}
 
     def _reference(self):
-        """늘 보이는 `레퍼런스 (선택)` 카드의 뷰모델 — 고정 레퍼런스 칩(`ref_links`)과 `참고 URL` 칸 하나(`field`). 접힌 ‘만드는 방법’ 밖에 둔다."""
+        """늘 보이는 `레퍼런스 (선택)` 카드의 뷰모델 — 고정 레퍼런스 칩(`ref_links`)과 `참고 URL` 칸 하나(`field`). 접힌 ‘만드는 방법’ 밖에 둔다.
+        `applied` 안내는 초안 본문이 있을 때만(`result is not None`) — ① 단계처럼 아직 본문이 없으면 적은 주소는 초안을 만들 때 반영된다."""
         field = next((row for row in self._fields() if row["name"] == "urls"), None)
-        return {"title": T["drf_reference_title"], "note": T["drf_reference_note"], "applied": T["drf_reference_applied"] if str(self.fields.get("urls", "")).strip() else "",
+        return {"title": T["drf_reference_title"], "note": T["drf_reference_note"], "applied": T["drf_reference_applied"] if self.result is not None and str(self.fields.get("urls", "")).strip() else "",
                 "field": field, "ref_links": self._ref_links()}
 
     def reference_vm(self):
