@@ -192,6 +192,11 @@ PHOTO_OCR_T = {
     "pho_ocr_regen_body": "저장해 둔 글에 사진 속 글자 문단이 들어 있었다면, 지금 확인한 글자가 없는 사진의 문단은 새 글에서 빠져요. 읽은 결과 목록은 저장되지 않아요. 넣으려면 먼저 사진 정리에서 그 사진의 글자를 다시 읽고 맞아요를 누른 뒤 사진을 다시 확인했어요로 해 주세요.",
     "pho_ocr_regen_more": "저장해 둔 글의 사진 속 글자 문단도 새 글에서 빠질 수 있어요. 읽은 결과 목록은 저장되지 않아서 지금은 확인한 글자가 없어요.",
     "pho_ocr_regen_ok": "그래도 다시 만들기",
+}
+PHOTO_T.update(PHOTO_OCR_T)
+
+# 사진 → 글감(결정 D-1200) — ① 주제·레퍼런스의 `사진으로 글감 만들기` 카드·확인 창·상태·`확인 필요` 표시. 새 문구는 `pdr_*`·`pho_uncertain_*` 키로 이곳에 두고 같은 표(PHOTO_T)에 합친다.
+PHOTO_DRAFT_T = {
     # 사진 → 글감(결정 D-1200) — ① 주제·레퍼런스의 `사진으로 글감 만들기` 카드·확인 창·상태·받은 결과 표시. 사진은 이 컴퓨터 안의 폴더로만 오가고 네트워크 호출은 없다
     "pdr_card_title": "사진으로 글감 만들기",
     "pdr_card_desc": "사진 여러 장과 제목을 주면 크루가 초안과 사진 배치·캡션을 만들어요. 사진은 이 컴퓨터 안에서만 써요.",
@@ -237,5 +242,5 @@ PHOTO_OCR_T = {
     "pho_uncertain_badge": "확인 필요", "pho_uncertain_reason": "확인 필요 — {reason}", "pho_uncertain_alt": "대체 글: {alt}",
     "pho_uncertain_a11y": "사진 {n}번 확인 필요 — {reason}",
 }
-PHOTO_T.update(PHOTO_OCR_T)
+PHOTO_T.update(PHOTO_DRAFT_T)
 
