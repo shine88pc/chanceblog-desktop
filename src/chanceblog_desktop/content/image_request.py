@@ -206,7 +206,7 @@ def directory_problem(path):
         return _R_DIR
     if "*" in path or "?" in path or (path[2:] if _DRIVE.match(path) else path).count(":"):
         return _R_DIR
-    absolute = _WIN_ABS.match(path) is not None or (os.name != "nt" and path.startswith("/"))
+    absolute = _WIN_ABS.match(path) is not None or path.startswith("/")          # 드라이브 절대 경로 또는 맨 앞 슬래시(윈도의 현재 드라이브 뿌리 포함)
     parts = [part for part in _SEPARATORS.split(path) if part and not _DRIVE.fullmatch(part)]
     if not absolute or ".." in parts:
         return _R_DIR

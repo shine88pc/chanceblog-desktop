@@ -123,7 +123,9 @@ class CreateTest(Base):
 
     def test_root_precedence_is_settings_then_environment_then_default(self):
         fresh = ss.make_ctx(self.tmp.name, clock=self.clock)
-        if os.name != "nt":
+        if os.name == "nt":
+            self.assertEqual(str(svc.root_of(fresh)), "E:\\work\\chanceblog-images")
+        else:
             self.assertEqual(svc.root_of(fresh), fresh.workspace.root / "image-requests")
         env_root = self.tmp / "env-shots"
         from_env = dataclasses.replace(fresh, env={"CHANCEBLOG_IMAGES_DIR": str(env_root)})
