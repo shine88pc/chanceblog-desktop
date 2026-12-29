@@ -164,7 +164,12 @@ def home_screen(shell, vm):
     shell.refresh_button = refresh
     rights.append(refresh)
     outer.addLayout(page_head(vm["title"], vm["sub"], rights, role="h1", note=vm["fetched"]))
-    outer.addWidget(FlowGrid([board.KpiCard(item) for item in data["kpi"]], part_rules.HOME_KPI_OPTIONS, K.LAYOUT["kpi_min_col"], part_rules.HOME_KPI_GAP))      # KPI 는 눌러서 가는 곳이 없다
+    cards = []
+    for item in data["kpi"]:
+        card = board.KpiCard(item)
+        card.opened.connect(shell.home_kpi)                                                           # KPI 카드 클릭 — 그 카드의 화면/탭으로 옮긴다(추천 주제 → 주제 후보, 작성 완료 → 글 검토, 발행 완료 → 발행 기록, 저장된 아이디어 → 보류 거른 주제 후보)
+        cards.append(card)
+    outer.addWidget(FlowGrid(cards, part_rules.HOME_KPI_OPTIONS, K.LAYOUT["kpi_min_col"], part_rules.HOME_KPI_GAP))
     if vm["banner"]:
         outer.addWidget(UI.Banner(*vm["banner"]))
     if vm["state"] == "loading":

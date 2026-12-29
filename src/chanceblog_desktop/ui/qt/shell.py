@@ -232,6 +232,11 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         self.conn_bridge.loaded.connect(self._on_conn_loaded)
         self.conn_bridge.failed.connect(self._on_conn_failed)
         self.conn_bridge.cancelled.connect(self._on_conn_cancelled)
+        self.auto_bridge = JobBridge(self)                                              # 앱을 열 때 만료된 연결을 한 번 자동으로 시험하는 작업의 다리 — 앱 시작을 막지 않는다
+        self.auto_bridge.loaded.connect(self._on_auto_loaded)
+        self.auto_bridge.failed.connect(self._on_auto_failed)
+        self.auto_bridge.cancelled.connect(self._on_auto_cancelled)
+        self._pending_conn = None                                                       # 자동 시험을 기다리는 동안 잠시 붙잡아 둔 연결 정보 (data, 시각) — 경고를 먼저 보이지 않는다
         self.blogs_bridge = JobBridge(self)                                             # 블로그 관리 화면을 읽는 작업의 다리(P4b) — 홈·설정 읽기와 따로 돈다
         self.blogs_bridge.loaded.connect(self._on_blogs_loaded)
         self.blogs_bridge.failed.connect(self._on_blogs_failed)
@@ -953,12 +958,83 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
     def _on_conn_cancelled(self):
         self._guarded(self._show_conn_cancelled, recover=self._recover_conn)
 
+    # ---- 앱을 열 때 만료된 연결 자동 시험 — 작업 스레드에서 한 번, 시작을 막지 않는다 ----
+    def _hold_for_auto_check(self, data):
+        """앱을 열 때 읽은 연결 정보에 자동 시험할 후보(만료·미시험)가 있으면 **잠시 붙잡고** 자동 시험을 시작한다 — 시험이 실제로 실패하기 전에는 경고를 보이지 않게 한다.
+        시험이 끝나 연결 정보를 다시 읽으면 그 결과를 반영한다. 시험이 도는 동안 들어온 다른 읽기 결과도 그때까지 붙잡아 둔다. → 붙잡았으면 True"""
+        if self._startup_step is None:                                                 # 시험·예시처럼 자동으로 열리지 않은 창은 하지 않는다(앱 시작 때 한 번)
+            return False
+        if self.state.conn_auto_running:
+            self._pending_conn = (data, self.clock.now())
+            return True
+        if not self.state.auto_check_wanted(data):
+            return False
+        job = self.state.start_auto_conn_check(**self.auto_bridge.callbacks())
+        if job is None:
+            return False
+        self._pending_conn = (data, self.clock.now())
+        self._render_connections()
+        return True
+
+    def _on_auto_loaded(self, summary):
+        self._guarded(self._show_auto_done, summary, recover=self._recover_auto)
+
+    def _on_auto_failed(self, failure):
+        self._guarded(self._show_auto_failed, failure, recover=self._recover_auto)
+
+    def _on_auto_cancelled(self):
+        self._guarded(self._show_auto_cancelled, recover=self._recover_auto)
+
+    def _show_auto_done(self, summary):
+        pending, self._pending_conn = self._pending_conn, None
+        notice = self.state.apply_auto_check(summary)
+        if notice:                                                                     # 실제 시험 실패일 때만 경고를 보인다 — 성공하면 조용히 갱신한다
+            self.notify(notice, "warning")
+        if summary is not None and getattr(summary, "tested", ()):                     # 시험이 항목을 바꿨다 — 새 상태를 읽어 `연결됨`/경고로 갱신한다
+            job = self.state.start_conn_load(**self.conn_bridge.callbacks())
+            if job is None and pending is not None:
+                self.state.apply_connections(pending[0], pending[1])
+            self._render_connections()
+            return
+        if pending is not None:                                                        # 시험한 항목이 없으면 붙잡아 둔 값을 그대로 반영한다
+            self.state.apply_connections(pending[0], pending[1])
+        self._render_connections()
+
+    def _show_auto_failed(self, failure):
+        pending, self._pending_conn = self._pending_conn, None
+        self.state.conn_auto_started = True
+        self.state.conn_auto_notice = T["conn_auto_warn"]
+        if pending is not None:
+            self.state.apply_connections(pending[0], pending[1])
+        self._render_connections()
+        self.notify(T["conn_auto_warn"], "warning")
+
+    def _show_auto_cancelled(self):
+        pending, self._pending_conn = self._pending_conn, None
+        self.state.conn_auto_started = True
+        if pending is not None:
+            self.state.apply_connections(pending[0], pending[1])
+        self._render_connections()
+
+    def _recover_auto(self, error):
+        report_unexpected(type(error), error)
+        pending, self._pending_conn = self._pending_conn, None
+        self.state.conn_auto_started = True
+        if pending is not None:
+            self.state.apply_connections(pending[0], pending[1])
+        try:
+            self._render_connections()
+        except Exception:
+            self.notify(T["job_failed"])
+
     def _render_connections(self):
         """연결 정보를 받은 뒤 다시 그린다 — 그 값을 쓰는 화면(설정, 그리고 홈의 `연결 상태` 한 줄 — UI-C1d)을 보는 중일 때만. 설정 화면에서 홈으로 빨리 돌아와도 읽는 중이던 홈의 한 줄이 '읽고 있어요' 에 멈추지 않는다."""
         if self.state.page in ("settings", "home"):
             self.render()
 
     def _show_conn_loaded(self, data):
+        if self._hold_for_auto_check(data):
+            return
         self.state.apply_connections(data, self.clock.now())
         self._reload_after_keys()                                                     # 쓰기가 끝났을 때 이미 돌고 있던 읽기였다면 그 읽기는 쓰기 전 값일 수 있어 한 번 더 읽는다
         self._render_connections()
@@ -2370,6 +2446,12 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
     def home_saved_drafts(self):
         """홈의 `저장한 초안 보기` — 초안 작성 화면의 저장한 초안 목록으로 간다(이미 있는 완성된 화면으로 가는 길 하나 — D-364). 초안이 열려 있지 않으면 `go` 가 목록을 읽는다."""
         self.go("drafts")
+
+    def home_kpi(self, key):
+        """홈 KPI 카드를 눌렀을 때 — 그 카드가 가리키는 화면/탭으로 옮긴다(가는 곳은 `board_view.kpi_target` 이 정하고, 주제 후보 거르기는 `AppState.kpi_go_target` 이 맞춘다). 모르는 열쇠면 아무것도 하지 않는다."""
+        screen = self.state.kpi_go_target(key)
+        if screen is not None:
+            self.go(screen)
 
     def drf_saved_retry(self):
         self._start_saved_list()

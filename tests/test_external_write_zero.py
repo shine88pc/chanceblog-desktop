@@ -224,7 +224,7 @@ class EveryScreenActionTest(unittest.TestCase):
                             found.add(f"{prefix}.{item.name}")
         expected = {"home.load_home", "home.load_connections", "blogs.load_blogs", "blogs.save_blog", "blogs.clone_blog", "blogs.clear_blog", "candidates.load_candidates", "candidates.preview_make",
                     "candidates.make_candidates", "candidates.recover_store", "candidates.delete_candidates", "candidates.reset_candidates", "drafts.make_draft", "drafts.save_draft", "drafts.list_saved", "drafts.open_saved", "drafts.restore_photos", "drafts.clear_photos_trash", "drafts.delete_saved", "seeds.load_seeds", "seeds.set_state", "seeds.set_states", "seeds.edit_seed", "seeds.create_seed", "seeds.preview_import",
-                    "seeds.apply_import", "keys.add_key", "keys.remove_key", "keys.set_key_state", "keys.rename_key", "keys.move_key", "keys.test_key",
+                    "seeds.apply_import", "keys.add_key", "keys.remove_key", "keys.set_key_state", "keys.rename_key", "keys.move_key", "keys.test_key", "keys.auto_check_connections",
                     "backups.load_backups", "backups.create_backup", "backups.restore_backup", "backups.revert_interrupted",
                     "pages.load_connection", "pages.connect", "pages.disconnect", "pages.check_access", "pages.plan_publish", "pages.publish", "pages.merge_check", "pages.abandon", "pages.check_deploy", "pages.cancel_legacy",
                     "blogger.load_state", "blogger.load_post_state", "blogger.login", "blogger.check_blog", "blogger.list_blogs", "blogger.disconnect", "blogger.review", "blogger.approve", "blogger.revoke", "blogger.save_draft", "blogger.set_switch",

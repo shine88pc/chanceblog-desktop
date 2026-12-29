@@ -40,6 +40,7 @@ MAX_NAME_CHARS = 40
 MAX_PROJECT_CHARS = 60
 CHECK_VALID_HOURS = 24                 # 연결 시험 성공이 '연결됨' 으로 인정되는 시간
 TEST_MIN_INTERVAL = 60                 # 같은 키를 이 초 안에 다시 시험하지 않는다
+AUTO_CHECK_COOLDOWN = 3600             # 앱을 열 때 자동 연결 시험이 한 번 실패한 뒤 같은 키를 다시 자동으로 시험하지 않는 시간(초) — 다시 열어도 이 안에는 부르지 않는다
 KEYS_LOCK_WAIT = 10.0                  # 연결 설정 잠금을 기다리는 시간(초)
 MIN_PREFIX = 4                         # 항목 번호 앞부분으로 고를 때 최소 글자 수
 DELETE_PREFIX = 8                      # 지울 때 받는 번호 앞부분의 최소 글자 수 — 목록에 보이는 '번호 앞 8자'
@@ -499,6 +500,31 @@ def primary_entry(data, purpose):
 
 
 AUTH_CLEAR, AUTH_BAD, AUTH_UNCLEAR = "clear", "auth_failed", "unclear"
+
+
+def auto_check_candidates(data, *, now, registry=PURPOSES, keystore=None, cooldown=AUTO_CHECK_COOLDOWN):
+    """앱을 열었을 때 **자동으로 연결 시험을 해 볼 항목들** — 만료돼 '연결 확인 필요' 인 활성 항목 가운데 실제 호출 코드가 있고(`implemented`) 보관소에 키가 있고,
+    인증 거절로 멈추지 않았고(`auth_failed` 는 사람이 키를 고쳐야 하므로 다시 부르지 않는다) 최근 `cooldown` 초 안에 시험한 적이 없는 것만.
+    읽기만 한다(보관소에는 값이 있는지만 묻는다). 순서는 `numbered` 순서다."""
+    if keystore is None:
+        return ()
+    found = []
+    for row in numbered(data.entries, registry):
+        entry, spec = row.entry, registry.get(row.entry.purpose)
+        if spec is None or spec.legacy_to or not spec.takes_keys or not is_implemented(spec):
+            continue
+        if entry.state != ACTIVE or entry.check_result == CHECK_AUTH:
+            continue
+        if secret_present(None, entry, keystore) is not True:
+            continue
+        if entry_status(entry, spec, now=now, secret_present=True) != NEEDS_CHECK:
+            continue
+        if entry.checked_at:
+            waited = (now - _parse_stamp(entry.checked_at)).total_seconds()
+            if 0 <= waited < cooldown:                                     # 방금 실패한 키를 앱을 다시 열었다는 이유로 또 부르지 않는다
+                continue
+        found.append(entry)
+    return tuple(found)
 
 
 def auth_state(entry, *, now, valid_hours=CHECK_VALID_HOURS):

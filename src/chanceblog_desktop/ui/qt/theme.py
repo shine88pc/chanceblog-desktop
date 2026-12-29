@@ -193,6 +193,8 @@ QFrame#brandcard {{ background: {c['surface']}; border: 1px solid {c['border']};
 QFrame[card="true"] {{ background: {c['surface']}; border: 1px solid {c['border']}; border-radius: {r['card']}px; }}
 QFrame[card="true"]:focus {{ border: {K.FOCUS_RING_PX}px solid {c['border_focus']}; }}
 {_card_states(c)}
+QFrame[kpi="true"]:hover {{ background: {c['surface_hover']}; border-color: {c['border_hover']}; }}
+QFrame[kpi="true"]:focus, QFrame[kpi="true"]:hover:focus {{ border: {K.FOCUS_RING_PX}px solid {c['border_focus']}; }}
 QFrame[slot="true"] {{ background: {c['surface']}; border: 1px solid {c['border']}; border-left: 4px solid {c['border_strong']}; border-radius: {r['card']}px; }}
 QFrame[slot="true"]:hover {{ background: {c['surface_hover']}; }}
 QFrame[slot="true"][selected="true"] {{ border: {K.FOCUS_RING_PX}px solid {c['primary']}; border-left: 4px solid {c['primary']}; background: {c['surface']}; }}

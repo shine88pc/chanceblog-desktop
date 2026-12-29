@@ -98,6 +98,7 @@ def tabs_for(page, settings_tab="basic"):
     return None
 LOAD_KEY = "home-load"
 CONN_KEY = "settings-load"                                           # 설정 화면(연결 관리)을 읽는 작업의 이름 — 홈 불러오기와 따로 돈다
+CONN_AUTO_KEY = "settings-auto-check"                                # 앱을 열 때 만료된 연결을 자동으로 시험하는 작업의 이름 — 한 번만 돈다
 BLOG_NAMES = {"A": "블로그 A", "B": "블로그 B"}
 TREND_ICON = {"up": "trend_up", "flat": "trend_flat", "down": "trend_down"}
 # 오류 한 줄에서 지울 경로의 시작 모양 넷 — ① 드라이브 경로(`C:\`·`C:/`; 앞이 영숫자면 `https:/` 같은 주소의 한 조각이라 아니다) ② 네트워크 경로(`\\서버\공유`)
@@ -206,6 +207,9 @@ class AppState:
         self.conn_loaded_at = None
         self.conn_open = None                                        # 펼친 묶음 이름들 — None 이면 아직 정하지 않았다(처음 받은 데이터로 정한다). 화면을 껐다 켜도 기억할 뿐 파일에는 쓰지 않는다
         self.conn_load_count = 0
+        self.conn_auto_started = False                               # 앱을 연 뒤 자동 연결 시험을 시작했나 — 한 번만 돈다(중복 실행 없음)
+        self.conn_auto_summary = None                                # 마지막 자동 연결 시험 결과(`AutoCheckSummary`) — 시험하지 않았으면 None
+        self.conn_auto_notice = ""                                   # 자동 시험이 실패했을 때만 남는 경고 글 — 성공하면 빈 글
         # 블로그 관리 화면(P4b) — 읽기와 쓰기를 가르는 상태는 `BlogsController`(순수)가 들고 있다. 처음 파일에 쓰는 화면이라 홈·설정 상태와 섞지 않는다
         paired_blogs = getattr(self.provider, "blogs_provider", None)
         self.blogs_provider = blogs if blogs is not None else (paired_blogs() if paired_blogs else FakeBlogsProvider())
@@ -507,6 +511,19 @@ class AppState:
             "board": bv.build_board_view(data, state, conn_data=self.conn_data, conn_state=self.conn_state, conn_loading=self.conn_loading),
         }
 
+    def kpi_go_target(self, key):
+        """홈 KPI 카드를 눌렀을 때 갈 화면 열쇠 — 모르는 열쇠면 None(2026-12-29 KPI 카드 클릭 이동). 가는 곳은 `board_view.kpi_target` 이 정한다.
+        주제 후보로 가는 카드(추천 주제·저장된 아이디어)는 거르기를 먼저 맞춘다 — 남은 거르기를 모두 풀어 카드가 센 전체 수와 같은 목록을 보이고, 저장된 아이디어는 `보류` 만 거른다.
+        화면을 옮기는 일은 하지 않는다(그 일은 화면 틀 `shell.go` 의 몫) — 화면을 보내기 전에 거르기만 맞춰 둔다."""
+        target = bv.kpi_target(key)
+        if target is None:
+            return None
+        if target["reset_filters"]:
+            self.candidates.reset_filters()
+            if target["status"]:
+                self.candidates.set_status(target["status"])
+        return target["screen"]
+
     def drawer_view(self):
         topic = self.drawer_topic(self.drawer_id) if self.drawer_id else None
         if topic is None:
@@ -559,7 +576,38 @@ class AppState:
     # ---- 설정 화면(연결 관리) — 읽기만 한다 ----
     @property
     def conn_loading(self):
-        return self.runner.running(CONN_KEY)
+        return self.runner.running(CONN_KEY) or self.runner.running(CONN_AUTO_KEY)
+
+    @property
+    def conn_auto_running(self):
+        return self.runner.running(CONN_AUTO_KEY)
+
+    def auto_check_wanted(self, data):
+        """앱을 열 때 자동 연결 시험을 시작해야 하나 — 아직 시작하지 않았고, 읽은 데이터에 만료·미시험 후보(`auto_check`)가 있고, 공급자가 자동 시험을 할 줄 알아야 한다.
+        아직 만료 전(`연결됨`)이면 후보가 없어 거짓이다 — 불필요하게 다시 시험하지 않는다."""
+        check = getattr(self.conn_provider, "auto_check_connections", None)
+        return bool(not self.conn_auto_started and callable(check) and data is not None and getattr(data, "auto_check", ()))
+
+    def start_auto_conn_check(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """만료된 연결을 작업 스레드에서 **한 번** 자동으로 시험한다 — 앱 시작을 막지 않는다. 이미 시작했거나 공급자가 자동 시험을 하지 않으면 None. 콜백은 작업 스레드에서 불린다."""
+        if self.conn_auto_started:
+            return None
+        check = getattr(self.conn_provider, "auto_check_connections", None)
+        if not callable(check):
+            return None
+        job = self.runner.start(CONN_AUTO_KEY, check, on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            return None
+        self.conn_auto_started = True
+        return job
+
+    def apply_auto_check(self, summary):
+        """자동 연결 시험 결과를 받는다 — 시험이 실제로 실패한 항목이 있을 때만 경고 글을 남긴다(성공하면 빈 글). → 남긴 경고 글"""
+        self.conn_auto_started = True
+        self.conn_auto_summary = summary
+        failed = bool(summary is not None and getattr(summary, "failed", 0))
+        self.conn_auto_notice = T["conn_auto_warn"] if failed else ""
+        return self.conn_auto_notice
 
     def start_conn_load(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
         """연결 정보(키 항목의 이름·상태, 사용량 기록)를 작업 스레드에서 읽는다 — 보관소 읽기도 여기서 한다(화면 스레드를 막지 않는다). 이미 읽는 중이면(중복 클릭) None 을 돌려주고 아무것도 하지 않는다.

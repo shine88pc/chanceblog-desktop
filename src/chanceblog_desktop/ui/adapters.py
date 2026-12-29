@@ -493,4 +493,6 @@ class ServiceConnectionsProvider(ConnectionsProvider):
             raise JobCancelled()
         if "usage" not in partial and any(info.usage is not None and not info.usage.readable for info in infos):      # 사용량 기록을 못 읽은 용도가 있다 — 그 줄은 숫자 대신 '확인할 수 없어요' 이고 화면 위에 안내가 붙는다
             partial.append("usage")
-        return ConnectionsData(purposes=tuple(infos), sample=False, partial=tuple(partial), store_ready=store is not None, fake_store=bool(getattr(store, "is_fake", False)))
+        auto = connection_service.auto_check_candidates(data, now=ctx.now(), registry=registry, keystore=store) if store is not None else ()
+        auto_check = tuple((entry.purpose, entry.entry_id) for entry in auto if self._can_test(registry[entry.purpose]))      # 앱을 열 때 자동으로 시험해 볼 후보 — 읽기만 해서 고른다
+        return ConnectionsData(purposes=tuple(infos), sample=False, partial=tuple(partial), store_ready=store is not None, fake_store=bool(getattr(store, "is_fake", False)), auto_check=auto_check)
