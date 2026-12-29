@@ -907,6 +907,124 @@ class MakeFlowTest(unittest.TestCase):
         self.assertNotIn("터짐", " ".join(all_strings(view)))
 
 
+# ---- 6b) 후보 지우기·초기화 ---------------------------------------------------------------------------------------------------------------
+class SlowFake(cd.FakeCandidatesProvider):
+    """지우기가 시험이 문을 열어 줄 때까지 기다리는 가짜 공급자."""
+
+    def __init__(self):
+        super().__init__()
+        self.gate = threading.Event()
+
+    def delete_candidates(self, candidate_ids, progress, cancelled):
+        self.gate.wait(30)
+        return super().delete_candidates(candidate_ids, progress, cancelled)
+
+
+class DeleteFlowTest(unittest.TestCase):
+    def test_the_delete_dialog_is_required_and_cancel_discards_the_mark(self):
+        controller = new_controller()
+        first = controller.rows()[0].candidate
+        self.assertEqual(controller.start_delete(), ("unconfirmed", None), "확인창 없이는 아무것도 지우지 않는다")
+        dialog = controller.delete_dialog(first.candidate_id)
+        self.assertEqual(dialog["title"], T["cand_delete_title"])
+        self.assertIn("예시 후보 가", dialog["body"])
+        self.assertIn(rules.status_name(first.work_status), dialog["body"])
+        self.assertEqual((dialog["ok"], dialog["cancel"]), (T["cand_delete_ok"], T["cand_delete_cancel"]))
+        self.assertEqual(controller.delete_asked, first.candidate_id)
+        controller.discard_delete()
+        self.assertEqual(controller.start_delete(), ("unconfirmed", None), "취소·Esc 로 닫으면 표시를 거둔다")
+        self.assertEqual(len(controller.rows()), 14)
+        self.assertIsNone(controller.delete_dialog("c-not-there"))
+
+    def test_a_confirmed_delete_writes_once_removes_the_candidate_and_reports_the_count(self):
+        provider = cd.FakeCandidatesProvider()
+        controller = new_controller(provider)
+        first = controller.rows()[0].candidate
+        controller.delete_dialog(first.candidate_id)
+        self.assertEqual(drive(controller, controller.start_delete), ("started", "ok"))
+        self.assertEqual(provider.calls, ["load", "delete"], "확인창에서 지우기를 누를 때 한 번만 부른다")
+        self.assertEqual(controller.notice, ("ok", T["cand_deleted"].format(n=1)))
+        controller.apply_loaded(provider.load_candidates(SAFE, NEVER))
+        self.assertEqual(len(controller.rows()), 13)
+        self.assertNotIn(first.candidate_id, [row.candidate.candidate_id for row in controller.rows()])
+        self.assertEqual(controller.start_delete(), ("unconfirmed", None), "한 번 지운 확인은 다시 쓰지 않는다")
+        self.assertTrue(all(card["delete"]["enabled"] for card in controller.view()["grid"]["cards"]))
+        self.assertIn(T["cand_delete_a11y"].format(title=rules.shown(controller.rows()[0].candidate.topic, rules.TITLE_LIMIT)), [card["delete"]["a11y"] for card in controller.view()["grid"]["cards"]])
+
+    def test_the_clear_dialog_offers_the_filtered_count_and_the_total_and_needs_the_dialog(self):
+        controller = new_controller()
+        self.assertEqual(controller.start_clear("all"), ("unconfirmed", None))
+        self.assertEqual(controller.start_clear("filtered"), ("unconfirmed", None))
+        dialog = controller.clear_dialog()
+        self.assertEqual([choice["key"] for choice in dialog["choices"]], ["cancel", "all"], "거르지 않으면 전체만 고를 수 있다")
+        self.assertEqual(dialog["choices"][0]["text"], T["cand_clear_cancel"])
+        self.assertEqual(dialog["choices"][1]["text"], T["cand_clear_all"].format(n=14))
+        self.assertEqual(dialog["first"], "cancel")
+        controller.discard_clear()
+        self.assertEqual(controller.start_clear("all"), ("unconfirmed", None), "취소·Esc 로 닫으면 표시를 거둔다")
+        controller.set_channel("naver_a")
+        dialog = controller.clear_dialog()
+        self.assertEqual([choice["key"] for choice in dialog["choices"]], ["cancel", "filtered", "all"])
+        self.assertEqual(dialog["choices"][1]["text"], T["cand_clear_filtered"].format(n=len(controller.found())))
+        self.assertEqual(dialog["choices"][2]["text"], T["cand_clear_all"].format(n=14))
+        controller.discard_clear()
+        self.assertEqual(controller.start_clear("filtered"), ("unconfirmed", None))
+
+    def test_clearing_filtered_and_all_uses_the_counts_and_empties_the_candidates(self):
+        provider = cd.FakeCandidatesProvider()
+        controller = new_controller(provider)
+        controller.set_channel("naver_a")
+        filtered = len(controller.found())
+        controller.clear_dialog()
+        self.assertEqual(drive(controller, lambda **callbacks: controller.start_clear("filtered", **callbacks)), ("started", "ok"))
+        self.assertEqual(controller.notice, ("ok", T["cand_deleted"].format(n=filtered)))
+        controller.apply_loaded(provider.load_candidates(SAFE, NEVER))
+        self.assertEqual(len(controller.rows()), 14 - filtered)
+        self.assertTrue(all(row.candidate.channel != "naver_a" for row in controller.rows()))
+        self.assertEqual(controller.start_clear("filtered"), ("unconfirmed", None))
+        controller.reset_filters()
+        controller.clear_dialog()
+        self.assertEqual(drive(controller, lambda **callbacks: controller.start_clear("all", **callbacks)), ("started", "ok"))
+        self.assertEqual(controller.notice, ("ok", T["cand_deleted"].format(n=14 - filtered)))
+        controller.apply_loaded(provider.load_candidates(SAFE, NEVER))
+        self.assertEqual(controller.rows(), ())
+
+    def test_a_failed_delete_shows_the_easy_sentence_and_leaves_the_list(self):
+        failure = cd.CandidateFailure("원본 글", code="TOPIC_STORE_LOCKED", kind="busy")
+        provider = cd.FakeCandidatesProvider(fail={"delete": failure, "reset": failure})
+        controller = new_controller(provider)
+        first = controller.rows()[0].candidate
+        controller.delete_dialog(first.candidate_id)
+        self.assertEqual(drive(controller, controller.start_delete), ("started", "failed"))
+        self.assertEqual(controller.notice, ("error", T["cand_delete_failed"]))
+        self.assertNotIn("원본 글", controller.notice[1])
+        self.assertEqual(len(controller.rows()), 14)
+        controller.clear_dialog()
+        self.assertEqual(drive(controller, lambda **callbacks: controller.start_clear("all", **callbacks)), ("started", "failed"))
+        self.assertEqual(controller.notice, ("error", T["cand_delete_failed"]))
+        self.assertEqual(len(controller.rows()), 14, "실패하면 목록은 그대로다")
+
+    def test_while_deleting_no_dialog_opens_and_restoring_blocks_the_start(self):
+        provider = SlowFake()
+        controller = new_controller(provider)
+        first = controller.rows()[0].candidate
+        controller.delete_dialog(first.candidate_id)
+        status, job = controller.start_delete()
+        self.assertEqual(status, "started")
+        self.assertTrue(controller.busy)
+        self.assertIsNone(controller.delete_dialog(first.candidate_id), "쓰는 중에는 확인창을 열지 않는다")
+        self.assertIsNone(controller.clear_dialog())
+        self.assertFalse(controller.view()["grid"]["cards"][0]["delete"]["enabled"])
+        provider.gate.set()
+        job.join(10)
+        self.assertFalse(controller.busy)
+        controller.save_gate = lambda: True
+        controller.delete_dialog(controller.rows()[0].candidate.candidate_id)
+        self.assertEqual(controller.start_delete(), ("restoring", None), "복원 중에는 지우지 않는다")
+        controller.clear_dialog()
+        self.assertEqual(controller.start_clear("all"), ("restoring", None))
+
+
 # ---- 7) 글 ------------------------------------------------------------------------------------------------------------------------------
 class TextTest(unittest.TestCase):
     def test_every_candidate_text_is_used_easy_and_free_of_promises_search_counts_and_codes(self):

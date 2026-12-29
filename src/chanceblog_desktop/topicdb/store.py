@@ -3,11 +3,11 @@
 기존 보관함 `chanceblog.db`(판 2)와 **다른 파일**이고(이름표 `application_id` 도 다르다) 서로 모른다 — 엔진 후보는 기존 후보 JSON 에 칸을 더하지 않고 여기에만 둔다. 여는 규칙(낯선·더 새로운 파일은 한 바이트도 바꾸지 않고 거절·읽기 전용 열기·
 쓰기 잠금 뒤 판 번호를 다시 읽고 사전 사본을 둔 뒤 한 트랜잭션으로 올리기)은 `file.py` 의 `EngineFile` 이 한다. 이 파일은 표와 읽고 쓰기다.
   · 후보 이력(`candidates`): 엔진 후보 JSON(`TopicCandidate.to_dict()`) + 찾기용 칸(번호·채널·작업 상태·추천 구간·최종 점수·만든 시각·`review_expires_at`·`normalized_topic_hash`·씨앗 번호). 새 후보만 더한다
-    (`add_candidates` — 읽고 판단하고 쓰는 것이 한 트랜잭션이라 두 창이 동시에 더해도 겹치지 않고, 하나라도 안 되면 하나도 저장되지 않는다). 후보를 지우는 길은 90일 뒤 상세 정리 하나뿐이다(아래 `hold_history` — 사용자가 확인했을 때만이고, 제외·보류는 작업 상태일 뿐 후보를 지우지 않는다).
+    (`add_candidates` — 읽고 판단하고 쓰는 것이 한 트랜잭션이라 두 창이 동시에 더해도 겹치지 않고, 하나라도 안 되면 하나도 저장되지 않는다). 후보를 지우는 길은 사용자가 확인한 뒤의 지우기·초기화(`delete_candidates` — 후보 표의 그 행만 지우고 딸린 표는 외래 키로 함께 지운다)와 90일 뒤 상세 정리(아래 `hold_history`) 둘뿐이고, 제외·보류는 작업 상태일 뿐 후보를 지우지 않는다).
   · 보류함(`hold_box`): 점수 구간 보류(50~64점) 후보의 **머문 기간**. 기한의 기준은 **최초로 보류함에 든 때**(`entered_at` + 90일)이고 **다시 평가해도 앞당기거나 미루지 않는다**(`re_evaluate`) — 구간 밖으로 나갔다가
     자동으로 돌아와도 최초 시각(과 기한)을 그대로 쓴다(P3b-1 이 D-62 의 '다시 들어오면 새로 센다' 를 정정했다). 새 주기는 **사용자가 직접 다시 활성화할 때만**(`set_work_status` 의 `REACTIVATIONS`) 시작한다. 기한이 지나도 후보를 지우지 않고
     '지났다' 는 표시만 한다(`topics/hold.py`). 90일이 지나도 변화가 없는 후보의 상세 데이터는 사용자가 확인했을 때만(`cleanup_hold` — `topics hold cleanup --yes`) 정리하고 이력 11칸(`hold_history`)만 남긴다.
-  · 정리한 보류 이력(`hold_history`, 판 2): 정리한 후보의 이력 13칸과 행 열쇠(`candidate_id`) — 같은 후보를 계속 알아보고 정리한 주제를 새 후보로 다시 만들 최소 정보를 남긴다(`hold_history_keys`·`recreate_candidate`). 후보를 지우는 길은 이 정리 하나뿐이다(사용자 확인 뒤).
+  · 정리한 보류 이력(`hold_history`, 판 2): 정리한 후보의 이력 13칸과 행 열쇠(`candidate_id`) — 같은 후보를 계속 알아보고 정리한 주제를 새 후보로 다시 만들 최소 정보를 남긴다(`hold_history_keys`·`recreate_candidate`). 후보를 지우는 길은 사용자 확인 뒤의 `delete_candidates` 와 이 정리 둘이다(사용자 확인 뒤).
     **정리한 후보 번호는 영구히 다시 쓰지 않는다**(D-120): `add_candidates` 는 이력·관계에 있는 번호를 거절하고(`used_candidate_ids` = 후보 ∪ 이력 ∪ 관계의 번호), 다시 만들 때는 새 번호를 받아 `candidate_lineage` 에 `RECREATED_FROM` 한 줄을 같은 트랜잭션으로 적는다.
   · 점수 스냅샷(`score_snapshots`): 평가할 때마다 한 줄(처음 저장·다시 평가) — 점수가 어떻게 변했는지 남긴다.
   · 관심도 조회 캐시 틀(`trend_cache`): 값이 있는 조회 결과만 키워드·기간·비교 그룹별로 둔다(조회 불가·조회 안 함은 담지 않는다 — 다음에 다시 물을 수 있게). 실제 호출은 P5 다.
@@ -217,8 +217,33 @@ class TopicStore(EngineFile):
             raise AppError("TOPIC_CANDIDATE_NOT_FOUND", {"항목": candidate_id})
         return self._decode(candidate_id, rows[0][0])
 
+    def delete_candidates(self, candidate_ids=None):
+        """후보를 **한 트랜잭션**으로 지운다 — 후보 표(`candidates`)의 그 번호 행만 지우고, 후보에 딸린 표(`hold_box`·`score_snapshots`·`candidate_links`·`provenance`)는 외래 키(`ON DELETE CASCADE` — 열 때 켠다)로 함께 지워진다.
+        `candidate_ids` 가 None 이면 지금 보관함의 모든 후보를, 번호 목록이면 그 가운데 지금 있는 것만 지운다(없는 번호·겹친 번호는 건너뛴다). 하나라도 안 되면 하나도 지우지 않는다.
+        발행 이력 장부(`history_ledger`)·관심도 캐시(`trend_cache`)·점검 기록(`review_log`)·정리 이력(`hold_history`)·재생성 관계(`candidate_lineage`)는 건드리지 않는다 — 글·설정·기록은 그대로다.
+        지운 후보 번호를 저장한 순서대로 돌려준다. 이 저장소 밖의 글·초안 파일도 건드리지 않는다."""
+        def work(db):
+            if candidate_ids is None:
+                ids = [row[0] for row in db.execute("SELECT candidate_id FROM candidates ORDER BY rowid").fetchall()]
+            else:
+                if isinstance(candidate_ids, str):
+                    raise candidate_invalid("후보 번호", "번호 목록이어야 합니다")
+                ids, seen = [], set()
+                for raw in candidate_ids:
+                    candidate_id = _check_id(raw)
+                    if candidate_id in seen:
+                        continue
+                    seen.add(candidate_id)
+                    if db.execute("SELECT 1 FROM candidates WHERE candidate_id = ?", (candidate_id,)).fetchone() is not None:
+                        ids.append(candidate_id)
+            for candidate_id in ids:
+                db.execute("DELETE FROM candidates WHERE candidate_id = ?", (candidate_id,))
+            return tuple(ids)
+
+        return self._write(work)
+
     def list_candidates(self, *, channel=None, work_status=None, band=None):
-        """후보 목록(**저장한 순서** — 행 번호 순. 후보를 지우는 길은 90일 뒤 정리(`cleanup_hold`)뿐이라 그 전에는 한 번 정해진 순서가 바뀌지 않는다(정리하면 뒤 후보의 순번이 당겨진다): 같은 날 두 번 저장해도 기존 후보의 순번은 그대로이고 새 후보가 뒤에 붙는다, D-70). `channel`·`work_status`·`band` 로 거를 수 있다(알려진 값이어야 한다). 깨진 후보가 하나라도 걸리면 TOPIC_STORE_CORRUPT 로 멈춘다."""
+        """후보 목록(**저장한 순서** — 행 번호 순. 후보를 지우는 길은 사용자 확인 뒤의 `delete_candidates` 와 90일 뒤 정리(`cleanup_hold`)뿐이라 그 전에는 한 번 정해진 순서가 바뀌지 않는다(지우면 뒤 후보의 순번이 당겨진다): 같은 날 두 번 저장해도 기존 후보의 순번은 그대로이고 새 후보가 뒤에 붙는다, D-70). `channel`·`work_status`·`band` 로 거를 수 있다(알려진 값이어야 한다). 깨진 후보가 하나라도 걸리면 TOPIC_STORE_CORRUPT 로 멈춘다."""
         clauses, params = [], []
         for name, value, allowed in (("channel", channel, CHANNELS), ("work_status", work_status, STATUSES), ("band", band, BANDS)):
             if value is None:
@@ -387,7 +412,7 @@ class TopicStore(EngineFile):
     def cleanup_hold(self, *, now, token):
         """정리 대상(`hold_cleanup_targets`)마다 이력 13칸을 `hold_history` 에 남기고 후보의 상세 데이터를 지운다 — **대상 후보마다 SAVEPOINT 로 따로** 처리해 행별 결과(`CleanupRow`: `cleaned`·`skipped`·`conflict`·`failed`)를 돌려준다.
         한 행의 충돌·실패가 나머지 정리를 막지 않는다(그 행만 되돌린다). 바깥은 한 트랜잭션이라 행을 처리하다 말고 멈추는 큰 실패(디스크·잠금 …)는 전부 되돌린다 — 원자성은 '행 안'에서 지킨다: 한 행의 이력 삽입과 후보 삭제는 함께 되거나 함께 안 된다.
-        쓰기 잠금을 잡은 **뒤** 대상을 다시 고른다. 지워지는 것은 `topics/hold.py` 의 `CLEANUP_ERASES`(후보 행 전체 — 점수·선정 이유 같은 상세 JSON 포함·점수 스냅샷·출처 스냅샷·보류함 기록)이고, 이 보관함에서 후보를 지우는 길은 이것 하나뿐이다.
+        쓰기 잠금을 잡은 **뒤** 대상을 다시 고른다. 지워지는 것은 `topics/hold.py` 의 `CLEANUP_ERASES`(후보 행 전체 — 점수·선정 이유 같은 상세 JSON 포함·점수 스냅샷·출처 스냅샷·보류함 기록)이고, 이 보관함에서 후보를 지우는 길은 사용자 확인 뒤의 `delete_candidates` 와 이것 둘이다.
         **확인 번호가 꼭 있어야 한다**(D-120): 잠금 안에서 다시 고른 대상의 확인 번호(`hold.cleanup_token`)가 미리 본 번호와 같을 때만 정리하고, 없거나 다르면 아무것도 바꾸지 않고 `CleanupTokenMismatch` 를 던진다
         (대상이 없는데 번호도 없으면 할 일이 없어 빈 결과). 같은 번호의 이력이 이미 있는 후보는 `conflict` 로 두고 이력도 후보도 건드리지 않는다."""
         _stamp(now, "지금 시각")

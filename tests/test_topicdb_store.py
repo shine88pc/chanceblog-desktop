@@ -480,14 +480,57 @@ class CandidateWriteTest(unittest.TestCase):
             self.assertEqual([(item.evaluated_at, item.band) for item in history], [(CREATED, band)])
             self.assertEqual(history[0].scores, self.store.load_candidate(f"cid-00{number}").scores)
 
-    def test_there_is_no_way_to_delete_a_candidate(self):
+    def test_deleting_a_candidate_is_only_through_cleanup_hold_or_the_confirmed_delete_candidates(self):
         names = {name for name in dir(TopicStore) if not name.startswith("_")}
-        self.assertFalse({name for name in names if "delete" in name or "remove" in name or "drop" in name or "purge" in name or "clear" in name}, "지우는 이름의 도구는 없다 — 지울지는 운영자가 정한다")
+        self.assertEqual({name for name in names if "delete" in name or "remove" in name or "drop" in name or "purge" in name or "clear" in name}, {"delete_candidates"}, "지우는 이름의 도구는 사용자가 확인한 뒤에만 부르는 delete_candidates 하나다")
         source = Path(topic_store.__file__).read_text(encoding="utf-8")
-        # P3b-1 의도적 갱신(2026-11-06 운영자 결정 — 90일 뒤 변화가 없으면 상세 데이터 정리, 자동 삭제 금지): 후보를 지우는 길은 `cleanup_hold` 하나뿐이다(사용자가 `--yes` 로 확인했을 때만 서비스가 부른다)
-        self.assertEqual(source.count("DELETE FROM candidates"), 1)
-        body = source[source.index("    def cleanup_hold(self"):source.index("    def hold_history(self")]
-        self.assertIn("DELETE FROM candidates", body, "그 한 곳이 `cleanup_hold` 안이다")
+        # 2026-12-29 의도적 갱신(운영자 지적 2 — 후보 삭제·초기화): 후보를 지우는 SQL 은 `cleanup_hold` 와 `delete_candidates` 두 곳뿐이다(둘 다 사용자가 확인했을 때만 서비스가 부른다)
+        self.assertEqual(source.count("DELETE FROM candidates"), 2)
+        cleanup = source[source.index("    def cleanup_hold(self"):source.index("    def hold_history(self")]
+        self.assertIn("DELETE FROM candidates", cleanup, "그 하나는 `cleanup_hold` 안이다")
+        deletion = source[source.index("    def delete_candidates(self"):source.index("    def list_candidates(self")]
+        self.assertIn("DELETE FROM candidates", deletion, "다른 하나는 `delete_candidates` 안이다")
+        for forbidden in ("DELETE FROM history_ledger", "DELETE FROM trend_cache", "DELETE FROM review_log", "DELETE FROM hold_history", "DELETE FROM candidate_lineage", "UPDATE candidates"):
+            self.assertNotIn(forbidden, deletion, "후보 표와 거기 딸린 표 밖의 것은 건드리지 않는다")
+
+    def test_delete_candidates_removes_only_the_named_rows_and_their_side_tables_and_keeps_the_records(self):
+        record = hs.HistoryRecord(channel="naver_a", title="예시 이력 글", ref="p1", origin="naver_items")
+        self.store.add_candidates(lambda existing: [cand(1, final=85), hold_cand(2), cand(3)], now=NOW, history=[record])
+        self.store.save_link(CandidateLink.of(self.store.load_candidate("cid-001")), now=NOW)
+        self.store.save_provenance("cid-001", Provenance.of(self.store.load_candidate("cid-001")), taken_at=NOW)
+        deleted = self.store.delete_candidates(["cid-001", "cid-001", "cid-404"])
+        self.assertEqual(deleted, ("cid-001",), "지운 번호만 저장한 순서대로 돌려준다 — 겹친 번호·없는 번호는 건너뛴다")
+        self.assertEqual([item.candidate_id for item in self.store.list_candidates()], ["cid-002", "cid-003"], "나머지 후보는 그대로다")
+        for table, column in (("hold_box", "candidate_id"), ("score_snapshots", "candidate_id"), ("candidate_links", "engine_candidate_id"), ("provenance", "engine_candidate_id")):
+            with self.subTest(table=table):
+                self.assertEqual(raw(self.path, f"SELECT COUNT(*) FROM {table} WHERE {column} = 'cid-001'"), [(0,)], "후보에 딸린 표는 외래 키로 함께 지워진다")
+        self.assertEqual(raw(self.path, "SELECT COUNT(*) FROM hold_box WHERE candidate_id = 'cid-002'"), [(1,)], "다른 후보의 딸린 표는 그대로다")
+        self.assertEqual(len(self.store.history_records()), 1, "발행 이력 장부는 그대로다")
+        self.assertEqual(self.store.check(), [])
+
+    def test_delete_candidates_with_none_empties_the_store_and_keeps_trend_review_and_history(self):
+        from chanceblog_desktop.topics import trend as trendmod
+        record = hs.HistoryRecord(channel="naver_a", title="예시 이력 글", ref="p1", origin="naver_items")
+        self.store.add_candidates(lambda existing: [cand(1, final=85), hold_cand(2)], now=NOW, history=[record], reviewed_on="2026-11-10")
+        reading = trendmod.TrendReading(queried=True, trend_status="rising", trend_ratio=73, trend_period="최근 1년", trend_compared_group=("기준", "예시"), trend_queried_on="2026-11-10", data_status="sufficient")
+        self.store.put_trend("예시 키워드", reading, now=NOW)
+        self.assertEqual(self.store.delete_candidates(None), ("cid-001", "cid-002"), "모든 후보를 저장한 순서대로 지운다")
+        self.assertEqual((self.store.count(), self.store.list_candidates()), (0, []))
+        for table in ("candidates", "hold_box", "score_snapshots", "candidate_links", "provenance"):
+            with self.subTest(table=table):
+                self.assertEqual(raw(self.path, f"SELECT COUNT(*) FROM {table}"), [(0,)])
+        self.assertEqual(len(self.store.history_records()), 1, "발행 이력 장부는 그대로다")
+        self.assertEqual(set(self.store.review_log().values()), {"2026-11-10"}, "점검 기록은 남는다")
+        self.assertEqual(raw(self.path, "SELECT COUNT(*) FROM review_log"), [(4,)], "점검 기록은 지우지 않는다")
+        self.assertEqual(raw(self.path, "SELECT COUNT(*) FROM trend_cache"), [(1,)], "관심도 캐시는 지우지 않는다")
+        self.assertEqual(self.store.check(), [])
+
+    def test_delete_candidates_refuses_a_bad_number_before_deleting_anything(self):
+        self.store.add_candidates(lambda existing: [cand(1)], now=NOW)
+        for bad in ("cid-001", ["bad id!"], ["cid-001", "bad id!"]):
+            with self.subTest(bad=bad):
+                self.assertEqual(code_of(self.store.delete_candidates, bad), "CANDIDATE_INVALID")
+                self.assertEqual([item.candidate_id for item in self.store.list_candidates()], ["cid-001"], "아무것도 지우지 않았다")
 
     def test_nothing_is_saved_when_the_plan_fails_halfway_or_gives_a_wrong_object_or_a_taken_number(self):
         record = hs.HistoryRecord(channel="naver_a", title="예시 이력 글", ref="p1", origin="naver_items")

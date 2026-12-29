@@ -1655,6 +1655,48 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         self.state.candidates.reset_filters()
         self.render()
 
+    def cand_delete(self, candidate_id):
+        """카드의 `삭제` — 확인창이 먼저다(처음 포커스는 취소). 이 후보 하나만 지우고 확인창 전에는 아무것도 지우지 않는다."""
+        controller = self.state.candidates
+        if self.state.save_blocked():
+            self._notify_restoring()
+            return
+        dialog = controller.delete_dialog(candidate_id)
+        if dialog is not None:
+            self.show_dialog(dialog["title"], dialog["body"], ok=dialog["ok"], cancel=dialog["cancel"], on_ok=self.cand_delete_confirmed, danger=True, safe_focus=True, on_cancel=controller.discard_delete)
+
+    def cand_delete_confirmed(self):
+        status, _detail = self.state.candidates.start_delete(**self.cand_write_bridge.callbacks())
+        if status == "started":
+            self.render()
+        elif status == "restoring":
+            self.state.candidates.discard_delete()
+            self._notify_restoring()
+        elif status == "busy":
+            self.notify(T["load_busy"])
+
+    def cand_clear(self):
+        """`후보 정리` — 거른 후보·전체 후보 가운데 지울 대상을 고르는 확인창(처음 포커스는 취소). 고른 뒤에만 지운다."""
+        controller = self.state.candidates
+        if self.state.save_blocked():
+            self._notify_restoring()
+            return
+        dialog = controller.clear_dialog()
+        if dialog is None:
+            return
+        handlers = {choice["key"]: (None if choice["key"] == "cancel" else (lambda key=choice["key"]: self.cand_clear_confirmed(key))) for choice in dialog["choices"]}
+        self.show_choice_dialog(dialog["title"], dialog["body"], [(choice["key"], choice["text"], choice["kind"], handlers[choice["key"]]) for choice in dialog["choices"]], first=dialog["first"], on_cancel=controller.discard_clear)
+
+    def cand_clear_confirmed(self, scope):
+        status, _detail = self.state.candidates.start_clear(scope, **self.cand_write_bridge.callbacks())
+        if status == "started":
+            self.render()
+        elif status == "restoring":
+            self.state.candidates.discard_clear()
+            self._notify_restoring()
+        elif status == "busy":
+            self.notify(T["load_busy"])
+
     def cand_recover(self, *_):
         """후보 보관함의 정리 못 한 저장(저널) 복구(D1-7) — 오류 화면 단추를 눌렀을 때만 정리하고, 끝나면 목록을 다시 읽는다."""
         status, _detail = self.state.candidates.start_recover(**self.cand_write_bridge.callbacks())

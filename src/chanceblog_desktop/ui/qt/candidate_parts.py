@@ -166,8 +166,10 @@ class ChannelAvatar(QWidget):
 
 # ---- 후보 카드 ---------------------------------------------------------------------------------------------------------------------------
 class CandidateCard(UI.Pressable):
-    """후보 카드 한 장 — 전체가 누르는 칸이고(마우스·Enter·Space) 누르면 `opened(번호)` 신호가 나간다. 선택된 카드는 2px 포레스트 그린 테두리, 가리키면 테두리 색만 바뀐다. 포커스 링은 스타일시트가 그린다."""
+    """후보 카드 한 장 — 전체가 누르는 칸이고(마우스·Enter·Space) 누르면 `opened(번호)` 신호가 나간다. 선택된 카드는 2px 포레스트 그린 테두리, 가리키면 테두리 색만 바뀐다. 포커스 링은 스타일시트가 그린다.
+    푸터 줄 끝의 휴지통 단추(이름·툴팁 있음)는 이 후보 하나를 지우는 길이다 — 누르면 `removed(번호)` 신호만 나가고 실제 지우기는 셸의 확인창 뒤에만 한다."""
     opened = Signal(str)
+    removed = Signal(str)
 
     def __init__(self, vm):
         super().__init__(vm["a11y"])
@@ -207,6 +209,9 @@ class CandidateCard(UI.Pressable):
         footer.addLayout(names, 1)
         self.score = ScoreWithLabel(vm["score"], None, "card", missing_text=T["cand_score_none"])
         footer.addWidget(self.score, 0, Qt.AlignVCenter)
+        self.delete_button = UI.IconButton("trash", vm["delete"]["a11y"], focus_key="cand-del:" + vm["id"])
+        self.delete_button.clicked.connect(lambda: self.removed.emit(self.candidate_id))
+        footer.addWidget(self.delete_button, 0, Qt.AlignVCenter)
         layout.addLayout(footer)
         self.activated.connect(lambda: self.opened.emit(self.candidate_id))
         self.update_from(vm)
@@ -216,6 +221,7 @@ class CandidateCard(UI.Pressable):
         self.setAccessibleName(vm["a11y"])
         self.setAccessibleDescription(vm["desc"])
         self.set_selected(vm["selected"])
+        self.delete_button.setEnabled(bool(vm["delete"]["enabled"]))
 
     def set_selected(self, selected):
         selected = bool(selected)
@@ -234,6 +240,7 @@ class CandidateGrid(QWidget):
     """카드 격자 — **열 수는 규칙이 정한다**(`part_rules.detail_layout`: 3열·2열 — 고정 상세 창이 400 이면 폭이 3열을 담아도 2열이다). 같은 번호의 카드는 다시 짓지 않고 갱신한다(거르기·검색·더 보기 때 빠르다).
     3열일 때 카드는 폭 300 을 넘지 않고(문서 권장 260~300) 격자는 가운데에 놓인다. 비어 있으면 안내 카드 하나, 더 있으면 `더 보기` 단추 하나."""
     opened = Signal(str)
+    removed = Signal(str)
     more = Signal()
     reset = Signal()
     blogs = Signal()
@@ -283,6 +290,7 @@ class CandidateGrid(QWidget):
             if card is None:
                 card = CandidateCard(card_vm)
                 card.opened.connect(self.opened)
+                card.removed.connect(self.removed)
                 self.cards[card_vm["id"]] = card
             else:
                 card.update_from(card_vm)

@@ -171,6 +171,23 @@ class SourceRulesTest(unittest.TestCase):
         self.assertGreaterEqual(len(shell_methods), 25)
         self.assertEqual([word for word in words if word in "월 검색량 기준"], ["월 검색량", "검색량"], "대조: 식이 금지어를 실제로 알아본다")
 
+    def test_the_delete_and_clear_writes_start_only_from_the_confirmed_dialog_callbacks(self):
+        methods = methods_of(QT_DIR / "shell.py", "AppShell")
+        for name, expected in (("start_delete", ["cand_delete_confirmed"]), ("start_clear", ["cand_clear_confirmed"])):
+            callers = sorted({method for method, function in methods.items() for node in ast.walk(function)
+                              if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == name and ast.unparse(node.func.value).endswith(".candidates")})
+            self.assertEqual(callers, expected, f"{name}: 확인창의 확인을 누른 콜백 한 곳에서만 시작한다")
+        dialog = next(node for node in ast.walk(methods["cand_delete"]) if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "show_dialog")
+        keywords = {keyword.arg: keyword.value for keyword in dialog.keywords}
+        self.assertEqual(ast.unparse(keywords["on_ok"]), "self.cand_delete_confirmed")
+        self.assertEqual(ast.unparse(keywords["on_cancel"]), "controller.discard_delete")
+        self.assertIs(keywords["danger"].value, True, "지우기는 위험 단추")
+        self.assertIs(keywords["safe_focus"].value, True, "처음 포커스는 취소")
+        choice = next(node for node in ast.walk(methods["cand_clear"]) if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "show_choice_dialog")
+        choice_keywords = {keyword.arg: keyword.value for keyword in choice.keywords}
+        self.assertEqual(ast.unparse(choice_keywords["first"]), "dialog['first']")
+        self.assertEqual(ast.unparse(choice_keywords["on_cancel"]), "controller.discard_clear")
+
     def test_the_screen_builder_takes_the_window_and_the_view_model_only_and_the_menu_table_has_the_topic_line(self):
         screens = (QT_DIR / "screens.py").read_text(encoding="utf-8")
         self.assertIn('"topics": _topics_builder', screens)
@@ -410,7 +427,9 @@ class ScreenTest(Base):
                 self.assertEqual(card.more_chip.text(), f"+{card_vm['more']}")
             self.assertEqual((card.accessibleName(), card.accessibleDescription()), (card_vm["a11y"], card_vm["desc"]))
             self.assertEqual(card.focusPolicy(), Qt.StrongFocus)
-            self.assertEqual([w for w in card.findChildren(QWidget) if w.focusPolicy() != Qt.NoFocus], [], "카드 안의 글·배지·링은 따로 정거장이 아니다")
+            self.assertEqual([w for w in card.findChildren(QWidget) if w.focusPolicy() != Qt.NoFocus], [card.delete_button], "카드 안의 글·배지·링은 따로 정거장이 아니고 삭제 단추 하나만 키보드로 닿는다(2026-12-29 의도적 갱신 — 후보 삭제)")
+            self.assertEqual(card.delete_button.property("focus_key"), "cand-del:" + card_vm["id"])
+            self.assertEqual(card.delete_button.accessibleName(), card_vm["delete"]["a11y"])
             self.assertGreaterEqual(card.height(), tokens.SIZE["hit"])
             self.assertEqual(card.sample_label.text(), "예시")
             self.assertLessEqual(card.title_label.height(), math.ceil(2 * card.title_label._pitch()) + 1, "제목은 둘째 줄까지")
@@ -430,7 +449,8 @@ class ScreenTest(Base):
             self.assertIsInstance(card.image, candidate_parts.CardImage)
             self.assertEqual(card.image.toolTip(), T["cand_image_state"])
             self.assertEqual(card.image.height(), tokens.CARD["image_h"])
-            self.assertEqual([button for button in card.findChildren(QAbstractButton)], [], "카드 안에는 즐겨찾기 별 같은 눌리는 부품이 없다")
+            self.assertEqual([button for button in card.findChildren(QAbstractButton)], [card.delete_button], "카드 안의 눌리는 부품은 삭제 단추 하나뿐이다 — 즐겨찾기 별 같은 것은 없다(2026-12-29 의도적 갱신 — 후보 삭제)")
+            self.assertEqual(card.delete_button.text(), "", "휴지통 아이콘 단추 — 이름은 접근 이름과 툴팁에 있다")
         for word in ("썸네일", "즐겨찾기", "★", "☆", "월 검색량", "상위노출", "상위 노출", "노출 확률"):
             self.assertFalse([value for value in self.everything(window) if word in value], word)
 
@@ -1361,6 +1381,105 @@ class KeyboardTest(Base):
         grid = self.ui(window).grid
         self.assertEqual(grid.accessibleName(), "후보 카드 목록")
         self.assertEqual(window.detail_pane.accessibleName(), "후보 상세 정보")
+
+
+class DeleteAndFilterLayoutTest(Base):
+    def test_the_filter_card_shows_a_visible_name_for_each_dropdown_and_wraps_from_four_to_two_columns_when_narrow(self):
+        window = self.make(size=(1600, 960))
+        texts = self.texts(window.screen_widget)
+        for title in (T["cand_filter_channel"], T["cand_filter_status"], T["cand_filter_band"], T["cand_filter_cluster"]):
+            self.assertIn(title, texts, "드롭다운마다 무엇을 거르는 칸인지 보이는 이름이 있다")
+        combos = [self.combo(window.screen_widget, key) for key in ("cand:channel", "cand:status", "cand:band", "cand:cluster")]
+        edit = self.button_edit(window)
+        tops = [box.mapTo(window.screen_widget, box.rect().topLeft()).y() for box in combos]
+        self.assertLessEqual(max(tops) - min(tops), 2, "넓을 때는 네 드롭다운이 한 줄(4열)이다")
+        edit_bottom = edit.mapTo(window.screen_widget, edit.rect().bottomLeft()).y()
+        self.assertGreater(min(tops), edit_bottom, "검색줄 아래 둘째 줄에 드롭다운이 있다")
+        self.assertEqual(self.button(window.screen_widget, "cand-clear").text(), T["cand_clear"])
+        window.resize(900, 560)
+        self.settle(10)
+        combos = [self.combo(window.screen_widget, key) for key in ("cand:channel", "cand:status", "cand:band", "cand:cluster")]
+        tops = [box.mapTo(window.screen_widget, box.rect().topLeft()).y() for box in combos]
+        self.assertEqual(len({round(value / 10) for value in tops}), 2, "좁은 창에서는 2열로 접힌다")
+        self.assertEqual(ui_offscreen.find_clipping(window), [])
+        self.assertEqual(window.scroll.horizontalScrollBar().maximum(), 0)
+        for box in combos:
+            self.assertGreaterEqual(box.width(), 100, "2열일 때도 칸이 뭉개지지 않는다")
+
+    def test_deleting_one_card_opens_the_confirm_dialog_with_cancel_focused_and_only_a_confirmed_click_deletes(self):
+        provider = cd.FakeCandidatesProvider()
+        window = self.make(provider)
+        ids = self.ids(window)
+        first = ids[0]
+        delete = self.button(self.card(window, first), "cand-del:" + first)
+        self.assertTrue(delete.accessibleName())
+        self.assertEqual(delete.toolTip(), delete.accessibleName())
+        delete.click()
+        self.settle(6)
+        self.assertTrue(window.dialog.is_open)
+        buttons = self.dialog_buttons(window)
+        self.assertEqual(sorted(buttons), sorted([T["cand_delete_ok"], T["cand_delete_cancel"]]))
+        self.assertEqual(window.dialog_default.text(), T["cand_delete_cancel"], "처음 포커스는 취소")
+        self.assertEqual(provider.calls, ["load"], "확인창을 여는 것만으로는 아무것도 지우지 않는다")
+        buttons[T["cand_delete_cancel"]].click()
+        self.settle(6)
+        self.assertFalse(window.dialog.is_open)
+        self.assertEqual(self.ids(window), ids, "취소하면 목록이 그대로다")
+        self.assertEqual(len(provider.candidates), 14)
+        self.assertFalse(window.state.candidates.delete_asked)
+        delete.click()
+        self.settle(6)
+        self.dialog_buttons(window)[T["cand_delete_ok"]].click()
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: first not in self.ids(window) and not window.state.candidates.busy and not window.state.candidates.loading, 10))
+        self.wait_idle(window)
+        self.assertEqual(len(self.ids(window)), 13)
+        self.assertIn(T["cand_deleted"].format(n=1), self.notice_texts(window))
+        self.assertEqual(provider.calls.count("delete"), 1, "확인을 누를 때 한 번만 지운다")
+        self.assertEqual(len(provider.candidates), 13)
+
+    def test_the_clear_button_opens_a_counted_choice_dialog_and_deletes_only_after_a_choice(self):
+        provider = cd.FakeCandidatesProvider()
+        window = self.make(provider)
+        ids = self.ids(window)
+        clear = self.button(window.screen_widget, "cand-clear")
+        clear.click()
+        self.settle(6)
+        self.assertTrue(window.dialog.is_open)
+        buttons = self.dialog_buttons(window)
+        self.assertEqual(sorted(buttons), sorted([T["cand_clear_cancel"], T["cand_clear_all"].format(n=14)]), "거르지 않았을 때는 취소·전체 둘")
+        self.assertEqual(window.dialog_default.text(), T["cand_clear_cancel"], "처음 포커스는 취소")
+        self.assertEqual(provider.calls, ["load"])
+        buttons[T["cand_clear_cancel"]].click()
+        self.settle(6)
+        self.assertEqual(self.ids(window), ids, "취소하면 아무것도 지우지 않는다")
+        self.assertFalse(window.state.candidates.clear_asked)
+        self.pick(window.screen_widget, "cand:channel", "naver_a")
+        self.settle(6)
+        filtered = len(self.ids(window))
+        clear = self.button(window.screen_widget, "cand-clear")
+        clear.click()
+        self.settle(6)
+        buttons = self.dialog_buttons(window)
+        self.assertEqual(sorted(buttons), sorted([T["cand_clear_cancel"], T["cand_clear_filtered"].format(n=filtered), T["cand_clear_all"].format(n=14)]), "거른 뒤에는 거른 후보 건수도 단추 글에 있다")
+        buttons[T["cand_clear_filtered"].format(n=filtered)].click()
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: not window.state.candidates.busy and not window.state.candidates.loading and window.state.candidates.pending is None, 10))
+        self.wait_idle(window)
+        self.assertIn(T["cand_deleted"].format(n=filtered), self.notice_texts(window))
+        self.assertEqual(len(provider.candidates), 14 - filtered)
+        self.assertEqual([item.channel for item in provider.candidates].count("naver_a"), 0, "거른 후보만 지워졌다")
+        self.button(window.screen_widget, "cand-filter-reset").click()
+        self.settle(6)
+        self.assertEqual(len(self.ids(window)), 14 - filtered)
+        self.button(window.screen_widget, "cand-clear").click()
+        self.settle(6)
+        remaining = 14 - filtered
+        self.dialog_buttons(window)[T["cand_clear_all"].format(n=remaining)].click()
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: len(window.state.candidates.rows()) == 0 and not window.state.candidates.busy and not window.state.candidates.loading, 10))
+        self.wait_idle(window)
+        self.assertIn(T["cand_deleted"].format(n=remaining), self.notice_texts(window))
+        self.assertEqual(provider.candidates, [])
+        self.assertEqual(self.ids(window), [])
+        self.assertFalse(self.has_button(window.screen_widget, "cand-clear"), "후보가 없으면 거르기 카드와 정리 단추도 없다")
 
 
 if __name__ == "__main__":

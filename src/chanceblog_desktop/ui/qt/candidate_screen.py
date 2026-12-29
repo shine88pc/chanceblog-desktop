@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from ..core import tokens as K
 from ..core.text import T
@@ -27,6 +27,9 @@ class CandidatesUi:
         self.columns = 2
         self.result = None
         self.reset = None
+        self.clear = None
+        self.fields = None
+        self.last_stop = None
 
 
 def _filter_combo(title, items, focus_key, on_pick):
@@ -48,30 +51,84 @@ def _filter_combo(title, items, focus_key, on_pick):
 
 
 def _filter_card(shell, vm, ui):
-    """1줄 필터 바(clean-editorial-ui, D-1182) — 검색 + 채널·상태·점수 구간·주제 묶음 드롭다운 + 결과 개수·거르기 풀기를 한 줄에 둔다. 칩을 여러 줄로 감지 않는다."""
+    """거르기 카드 — 1행: 검색칸(넓게)·거르기 풀기·후보 정리, 2행: 채널·작업 상태·점수 구간·주제 묶음 드롭다운(보이는 이름과 함께, 넓으면 4열·좁으면 2열), 그 아래 결과 개수. 칩을 여러 줄로 감지 않는다."""
     filters = vm["filters"]
     frame, inner = UI.Card((16, 12, 16, 12))
+    inner.setSpacing(K.SPACE["3"])
     frame.setAccessibleName(filters["a11y"])
-    row = QHBoxLayout()
-    row.setSpacing(K.SPACE["2"])
+    top = QHBoxLayout()
+    top.setSpacing(K.SPACE["2"])
     edit = UI.TextInput(filters["query"]["label"], filters["query"]["placeholder"])
     edit.setProperty("focus_key", "cand-query")
     edit.setText(filters["query"]["value"])
     edit.textEdited.connect(shell.cand_query)
-    row.addWidget(edit, 1)
-    row.addWidget(_filter_combo(filters["channel_title"], filters["channel"], "cand:channel", shell.cand_channel))
-    row.addWidget(_filter_combo(filters["status_title"], filters["status"], "cand:status", shell.cand_status))
-    row.addWidget(_filter_combo(filters["band_title"], filters["band"], "cand:band", shell.cand_band))
-    if len(filters["cluster"]) > 1:
-        row.addWidget(_filter_combo(filters["cluster_title"], filters["cluster"], "cand:cluster", shell.cand_cluster))
-    ui.result = UI.label(filters["result"], "caption", wrap=True)
-    row.addWidget(ui.result)
+    top.addWidget(edit, 1)
     ui.reset = UI.Button("ghost", filters["reset"], size="sm", focus_key="cand-filter-reset")
     ui.reset.clicked.connect(shell.cand_reset_filters)
     ui.reset.setVisible(bool(filters["active"]))
-    row.addWidget(ui.reset)
-    inner.addLayout(row)
+    top.addWidget(ui.reset)
+    ui.clear = UI.Button("ghost", filters["clear"]["text"], size="sm", accessible=filters["clear"]["a11y"], focus_key="cand-clear")
+    ui.clear.setEnabled(bool(filters["clear"]["enabled"]))
+    ui.clear.clicked.connect(shell.cand_clear)
+    top.addWidget(ui.clear)
+    inner.addLayout(top)
+    titles = (filters["channel_title"], filters["status_title"], filters["band_title"], filters["cluster_title"])
+    combos = [_filter_combo(filters["channel_title"], filters["channel"], "cand:channel", shell.cand_channel),
+              _filter_combo(filters["status_title"], filters["status"], "cand:status", shell.cand_status),
+              _filter_combo(filters["band_title"], filters["band"], "cand:band", shell.cand_band)]
+    if len(filters["cluster"]) > 1:
+        combos.append(_filter_combo(filters["cluster_title"], filters["cluster"], "cand:cluster", shell.cand_cluster))
+    ui.fields = FilterFields([_filter_field(title, combo) for title, combo in zip(titles, combos)])
+    inner.addWidget(ui.fields)
+    ui.result = UI.label(filters["result"], "caption", wrap=True)
+    inner.addWidget(ui.result)
+    chain = [edit, *combos, ui.reset, ui.clear]
+    for first, second in zip(chain, chain[1:]):
+        QWidget.setTabOrder(first, second)
+    ui.last_stop = ui.clear
     return frame
+
+
+class FilterFields(QWidget):
+    """거르기 드롭다운 칸들 — 넓으면 4열 한 줄, 좁으면 2열로 접어 내려 칸이 겹치거나 잘리지 않는다."""
+    FOUR_COLUMNS_MIN = 620
+
+    def __init__(self, fields):
+        super().__init__()
+        self._fields, self._columns = fields, 0
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(K.SPACE["3"])
+        self._grid.setVerticalSpacing(K.SPACE["2"])
+        self._arrange(len(fields))
+
+    def _arrange(self, columns):
+        columns = max(1, int(columns))
+        if columns == self._columns:
+            return
+        for box in self._fields:
+            self._grid.removeWidget(box)
+        for index, box in enumerate(self._fields):
+            self._grid.addWidget(box, index // columns, index % columns)
+        for column in range(max(len(self._fields), self._columns)):
+            self._grid.setColumnStretch(column, 1 if column < columns else 0)
+        self._columns = columns
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._arrange(4 if event.size().width() >= self.FOUR_COLUMNS_MIN else 2)
+
+
+def _filter_field(title, combo):
+    """드롭다운 하나와 보이는 이름 — 좁은 폭에서도 무엇을 거르는 칸인지 글이 함께 있다."""
+    box = QWidget()
+    layout = QVBoxLayout(box)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(K.SPACE["1"])
+    layout.addWidget(UI.label(title, "caption"))
+    layout.addWidget(combo)
+    box.combo = combo
+    return box
 
 
 def _prep_card(shell, prep):
@@ -152,10 +209,11 @@ def candidates_screen(shell, vm):
             outer.addWidget(_filter_card(shell, vm, ui))
         ui.grid = CandidateGrid(layout.columns, K.CARD["gap"] if wide else K.CARD["gap_narrow"])
         ui.grid.opened.connect(shell.cand_open)
+        ui.grid.removed.connect(shell.cand_delete)
         ui.grid.more.connect(shell.cand_more)
         ui.grid.reset.connect(shell.cand_reset_filters)
         ui.grid.blogs.connect(shell.cand_go_blogs)
-        ui.grid.set_content(vm["grid"], layout.columns, after=ui.reset)
+        ui.grid.set_content(vm["grid"], layout.columns, after=ui.last_stop)
         outer.addWidget(ui.grid)
         outer.addStretch(1)
     return page
@@ -165,7 +223,7 @@ def refilter_candidates_live(page, vm):
     """글 검색을 칠 때 — 카드 격자만 새로 놓고(검색 칸은 그대로라 커서가 안 튄다) 결과 글·거르기 풀기 단추를 바꾼다."""
     ui = getattr(page, "cand_ui", None)
     if ui is not None and ui.grid is not None and vm["state"] == "normal" and vm["filters"] is not None:
-        ui.grid.set_content(vm["grid"], ui.columns, after=ui.reset)
+        ui.grid.set_content(vm["grid"], ui.columns, after=ui.last_stop)
         ui.result.set_text(vm["filters"]["result"])
         ui.reset.setVisible(bool(vm["filters"]["active"]))
 

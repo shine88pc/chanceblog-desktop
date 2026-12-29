@@ -658,7 +658,7 @@ class SourceRulesTest(unittest.TestCase):
     def test_the_choice_dialog_is_built_in_one_place_and_the_leave_dialogs_all_go_through_it(self):
         methods = self.methods()
         builders = [name for name, function in methods.items() if "show_choice_dialog" in self.calls(function)]
-        self.assertEqual(builders, ["_show_leave_choices"])
+        self.assertEqual(sorted(builders), ["_show_leave_choices", "cand_clear"], "의도적 갱신(2026-12-29): 주제 후보 정리 확인창(거른 후보/전체 후보 고르기)이 더해졌다")
         users = sorted(name for name, function in methods.items() if "_show_leave_choices" in self.calls(function))
         self.assertEqual(users, ["closeEvent", "drf_show_saved", "go"])
 

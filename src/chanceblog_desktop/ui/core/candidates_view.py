@@ -1,11 +1,11 @@
 """주제 후보 화면의 상태·동작·뷰모델 — 순수 파이썬(화면 도구를 모른다). Qt 화면은 `view()`·`detail_view()` 가 만든 딕셔너리를 그리기만 한다: 어떤 후보를 보일지·어느 단추를 켤지·어떤 문장을 보일지는 여기서 정한다.
 
 흐름과 규칙:
-  · **읽기와 쓰기를 가른다**: 화면을 열고(`start_load`) 거르고 찾고 고르고 상세를 열고 창 크기를 바꾸는 것은 파일에 닿지 않는다. 파일에 쓰는 일은 `start_make`(확인창에서 `만들기` 를 눌렀을 때만)와 저널 정리 `start_recover`(D1-7, 오류 화면 단추를 눌렀을 때만)뿐이다(공급자 함수 — 작업 스레드에서).
-    만들 후보를 미리 보는 `start_preview` 는 읽기뿐이다. **자동 실행은 없다**: 화면을 열 때·앱을 열 때 후보를 만들지 않는다.
-  · **확인창이 먼저다**: `make_dialog` 를 부르지 않고(= 확인창을 보이지 않고) `start_make` 를 부르면 아무것도 하지 않는다(`unconfirmed`). 새 후보가 하나도 없으면(`can_make` 가 거짓) 확인창도 쓰기 길도 없고 무엇이 모자란지 `prep` 카드가 말한다.
-    취소·Esc 로 확인창을 닫으면 '확인창을 보였다' 표시도 거둔다. 만드는 중에 또 눌러도 새로 시작하지 않는다(`busy`).
-  · 실패하면(다른 창이 씀·디스크 가득·쓰기 실패·더 새 판·깨진 보관함·설정 파일) 종류별 쉬운 문장을 보이고 **후보 목록은 그대로**다(서비스가 한 트랜잭션이라 쓰기 전 상태 그대로).
+  · **읽기와 쓰기를 가른다**: 화면을 열고(`start_load`) 거르고 찾고 고르고 상세를 열고 창 크기를 바꾸는 것은 파일에 닿지 않는다. 파일에 쓰는 일은 `start_make`(확인창에서 `만들기` 를 눌렀을 때만), 후보 지우기 `start_delete`(`delete_dialog` 확인 뒤 `지우기`), 후보 초기화 `start_clear`(`clear_dialog` 확인 뒤 대상 선택), 저널 정리 `start_recover`(D1-7, 오류 화면 단추를 눌렀을 때만)뿐이다(공급자 함수 — 작업 스레드에서).
+    만들 후보를 미리 보는 `start_preview` 는 읽기뿐이다. **자동 실행은 없다**: 화면을 열 때·앱을 열 때 후보를 만들거나 지우지 않는다.
+  · **확인창이 먼저다**: `make_dialog`·`delete_dialog`·`clear_dialog` 를 부르지 않고(= 확인창을 보이지 않고) `start_make`·`start_delete`·`start_clear` 를 부르면 아무것도 하지 않는다(`unconfirmed`). 새 후보가 하나도 없으면(`can_make` 가 거짓) 확인창도 쓰기 길도 없고 무엇이 모자란지 `prep` 카드가 말한다.
+    취소·Esc 로 확인창을 닫으면 '확인창을 보였다' 표시도 거둔다. 쓰는 중에 또 눌러도 새로 시작하지 않는다(`busy`).
+  · 실패하면(다른 창이 씀·디스크 가득·쓰기 실패·더 새 판·깨진 보관함·설정 파일) 종류별 쉬운 문장을 보이고 **후보 목록은 그대로**다(서비스가 한 트랜잭션이라 쓰기 전 상태 그대로). 지우기·초기화는 후보 표만 건드리고 글·설정·기록은 그대로다.
   · 선택은 컨트롤러가 들고 있어 상세 창 방식(고정 ↔ 서랍)이 바뀌어도 유지된다. 서랍 방식으로 줄 때 서랍이 저절로 열리지는 않는다. 닫기·Esc 는 선택을 푼다.
   · 점수·구간은 홈과 같은 규칙(`candidate_rules`)이고, 점수를 확인할 수 없어 뺀 후보는 개수로만 알린다. 후보가 수백 개여도 한 번에 `PAGE` 장만 그린다. 오류 문장은 쉬운 말뿐이다(파이썬 목록·내부 예외·오류 코드·경로 없음).
 실제 후보 제목·키워드·블로그 이름은 이 코드에 없다(저장된 값을 보이기만 하고, 보일 때는 비밀 모양을 가린 뒤 줄인다).
@@ -54,9 +54,11 @@ class CandidatesController:
         self.opened = False                                  # 서랍 방식에서 서랍이 열려 있나(고정 방식에서는 고른 후보가 늘 보인다)
         self.mode = "fixed"                                  # 상세 창 방식 — 셸이 창 폭으로 정해 알려 준다(`set_layout`)
         self.notice = None                                   # (수준, 글) — 마지막 동작의 결과
-        self.pending = None                                  # 돌고 있는 일: {"kind": "plan"|"make"}
+        self.pending = None                                  # 돌고 있는 일: {"kind": "plan"|"make"|"delete"|"clear"|"recover"}
         self.preview = None                                  # 읽어 본 미리 보기(`MakePreview`) — 확인창을 보이고 나서야 만든다
         self.make_asked = False
+        self.delete_asked = None                             # 지우기 확인창을 보인 후보 번호
+        self.clear_asked = None                              # 정리 확인창을 보인 대상 `{"filtered": 번호들, "all": None}`(확인창을 보인 뒤에만 시작한다)
         self.load_count = 0
         self._index = {}
         self._notices = {}
@@ -106,7 +108,7 @@ class CandidatesController:
     def apply_unexpected(self, error, when=None):
         """화면 스레드의 슬롯에서 예상하지 못한 예외가 났다 — 받아 둔 값을 버리고 오류 상태로(쉬운 문장 + 예외 이름만 진단 정보에)."""
         from .app_state import clean_failure
-        self.data, self.pending, self.preview, self.make_asked, self.selected, self.opened = None, None, None, False, None, False
+        self.data, self.pending, self.preview, self.make_asked, self.delete_asked, self.clear_asked, self.selected, self.opened = None, None, None, False, None, None, None, False
         self._index, self._notices = {}, {}
         self.failure, self.failed_at = clean_failure(JobFailure(T["job_failed"], code=type(error).__name__)), when
         self.state = "error"
@@ -322,6 +324,73 @@ class CandidatesController:
             self.notice = ("info", T["cand_make_working"])
         return started
 
+    # ---- 후보 지우기·초기화(확인창이 먼저, 후보 표만 건드린다) ----
+    def delete_dialog(self, candidate_id):
+        """카드의 `삭제` 를 눌렀다 — 확인창의 글(처음 포커스는 취소). 목록에 없는 번호이거나 읽거나 쓰는 중이면 None. 이 확인창을 보인 뒤에만 `start_delete` 가 지운다."""
+        row = self._index.get(candidate_id) if self.data is not None and self.state == "normal" else None
+        if row is None or self.busy or self.loading:
+            return None
+        item = row.candidate
+        self.delete_asked = candidate_id
+        body = T["cand_delete_body"].format(title=rules.shown(item.topic, 60), status=rules.status_name(item.work_status))
+        return {"title": T["cand_delete_title"], "body": body, "ok": T["cand_delete_ok"], "cancel": T["cand_delete_cancel"]}
+
+    def discard_delete(self):
+        """삭제 확인창을 확인 없이 닫았다(취소·Esc) — '확인창을 보였다' 표시를 거둔다."""
+        self.delete_asked = None
+
+    @blocked_while_restoring
+    def start_delete(self, **callbacks):
+        """확인창에서 `지우기` 를 눌렀을 때만 — 확인창을 보이지 않았거나 목록에 없는 번호이면 아무것도 하지 않는다(`unconfirmed`). 이미 도는 중이면 새로 시작하지 않는다(`busy`). `(상태, 작업)`: `unconfirmed`·`busy`·`started`."""
+        candidate_id = self.delete_asked
+        if candidate_id is None or candidate_id not in self._index:
+            return "unconfirmed", None
+        if self.busy or self.loading:
+            return "busy", None
+        provider = self.provider
+        started = self._start("delete", {"count": 1}, lambda progress, cancelled: provider.delete_candidates((candidate_id,), progress, cancelled), callbacks)
+        if started[0] == "started":
+            self.delete_asked = None
+            self.notice = ("info", T["cand_delete_working"])
+        return started
+
+    def clear_dialog(self):
+        """`후보 정리` — 거른 후보와 전체 후보 가운데 지울 대상을 고르는 확인창(처음 포커스는 취소). 단추 글에 대상 건수를 보인다. 지울 후보가 없거나 읽거나 쓰는 중이면 None."""
+        if self.data is None or self.state != "normal" or not self.rows() or self.busy or self.loading:
+            return None
+        choices, scopes = [{"key": "cancel", "text": T["cand_clear_cancel"], "kind": "secondary"}], {}
+        found, total = self.found(), self.data.total
+        if self.filters_active() and found and len(found) < total:                   # 거른 결과가 전체보다 적을 때만 '거른 후보' 를 고를 수 있다
+            scopes["filtered"] = tuple(row.candidate.candidate_id for row in found)
+            choices.append({"key": "filtered", "text": T["cand_clear_filtered"].format(n=len(found)), "kind": "danger"})
+        scopes["all"] = None
+        choices.append({"key": "all", "text": T["cand_clear_all"].format(n=total), "kind": "danger"})
+        self.clear_asked = scopes
+        return {"title": T["cand_clear_title"], "body": T["cand_clear_body"], "choices": choices, "first": "cancel"}
+
+    def discard_clear(self):
+        """정리 확인창을 확인 없이 닫았다(취소·Esc) — '확인창을 보였다' 표시를 거둔다."""
+        self.clear_asked = None
+
+    @blocked_while_restoring
+    def start_clear(self, scope, **callbacks):
+        """확인창에서 지울 대상을 골랐을 때만 — 확인창을 보이지 않았거나 그 대상이 아니면 아무것도 하지 않는다(`unconfirmed`). `scope`: `filtered`(확인창이 보일 때 거르던 후보들) · `all`(보관함의 모든 후보). `(상태, 작업)`: `unconfirmed`·`busy`·`started`."""
+        allowed = self.clear_asked
+        if not isinstance(allowed, dict) or scope not in allowed:
+            return "unconfirmed", None
+        if self.busy or self.loading:
+            return "busy", None
+        provider = self.provider
+        if scope == "all":
+            started = self._start("clear", {"scope": "all", "count": self.data.total if self.data is not None else 0}, lambda progress, cancelled: provider.reset_candidates(progress, cancelled), callbacks)
+        else:
+            ids = allowed[scope]
+            started = self._start("clear", {"scope": scope, "count": len(ids)}, lambda progress, cancelled: provider.delete_candidates(ids, progress, cancelled), callbacks)
+        if started[0] == "started":
+            self.clear_asked = None
+            self.notice = ("info", T["cand_clear_working"])
+        return started
+
     @blocked_while_restoring
     def start_recover(self, **callbacks):
         """정리 못 한 저장(저널) 복구(D1-7) — 읽기 오류가 그 종류(`pending`)일 때만, 사용자가 오류 화면 단추를 눌렀을 때만 시작한다. 후보를 만들거나 지우지 않는다."""
@@ -336,13 +405,17 @@ class CandidatesController:
         return started
 
     def apply_write_ok(self, result):
-        """미리 보기나 만들기가 끝났다 — 미리 보기는 받아 두고, 만든 뒤에는 결과 알림 줄을 정한다(목록은 셸이 다시 읽는다)."""
+        """미리 보기나 만들기·지우기·초기화가 끝났다 — 미리 보기는 받아 두고, 쓰기 뒤에는 결과 알림 줄을 정한다(목록은 셸이 다시 읽는다)."""
         work, self.pending = self.pending or {"kind": "plan"}, None
         if work["kind"] == "plan":
             self.preview, self.make_asked, self.notice = result, False, None
             return
         if work["kind"] == "recover":
             self.notice = ("ok", T["cand_recovered"])
+            return
+        if work["kind"] in ("delete", "clear"):
+            self.preview, self.make_asked = None, False
+            self.notice = ("ok", T["cand_deleted"].format(n=getattr(result, "deleted", 0)))
             return
         self.preview, self.make_asked = None, False
         made = getattr(result, "made", 0)
@@ -354,10 +427,13 @@ class CandidatesController:
         self.notice = ("ok", " ".join(parts))
 
     def apply_write_failed(self, failure):
-        """미리 보기나 만들기가 실패했다 — 후보 목록은 그대로다. 문장은 종류별로 정해진 쉬운 말뿐이다."""
+        """미리 보기·만들기·지우기·초기화가 실패했다 — 후보 목록은 그대로다. 문장은 종류별로 정해진 쉬운 말뿐이다."""
         work, self.pending = self.pending or {"kind": "make"}, None
         kind = failure.kind if isinstance(failure, CandidateFailure) else "other"
         self.preview, self.make_asked = None, False
+        if work["kind"] in ("delete", "clear"):
+            self.notice = ("error", T["cand_delete_failed"])
+            return kind
         if work["kind"] == "plan":
             self.notice = ("error", T["cand_plan_failed"] if kind in ("other", "invalid", "corrupt", "pending") else T[FAILURE_TEXT.get(kind, "cand_fail_other")])
         else:
@@ -365,8 +441,9 @@ class CandidatesController:
         return kind
 
     def apply_write_unexpected(self, error):
-        self.pending, self.preview, self.make_asked = None, None, False
-        self.notice = ("error", T["cand_fail_other"])
+        work = self.pending or {}
+        self.pending, self.preview, self.make_asked, self.delete_asked, self.clear_asked = None, None, False, None, None
+        self.notice = ("error", T["cand_delete_failed"] if work.get("kind") in ("delete", "clear") else T["cand_fail_other"])
 
     # ---- 뷰모델 ----
     def _channel_vm(self, key):
@@ -389,7 +466,8 @@ class CandidatesController:
         return {"id": item.candidate_id, "title": title, "summary": text or T["cand_summary_none"], "summary_missing": not text, "keywords": chips, "more": more, "more_text": T["cand_more_keywords"].format(n=more) if more else "",
                 "badges": badges, "channel": info, "score": score, "ring": score is not None, "band": band.key if band else None, "band_label": band.name if band else "", "score_text": str(score) if score is not None else T["cand_score_none"],
                 "icon": icon, "tone": tone, "image_state": T["cand_image_state"], "sample": sample, "sample_tag": T["cand_card_sample"] if sample else "", "selected": selected,
-                "a11y": spoken + (", " + T["cand_card_sample"] if sample else ""), "desc": hint + (", " + T["cand_card_selected"] if selected else "")}
+                "a11y": spoken + (", " + T["cand_card_sample"] if sample else ""), "desc": hint + (", " + T["cand_card_selected"] if selected else ""),
+                "delete": {"text": T["cand_delete"], "a11y": T["cand_delete_a11y"].format(title=title), "enabled": not self.busy}}
 
     def _chips(self, keys, labels, counts, current, a11y_key, full=None):
         """거르기 칩들 — `labels` 는 칩에 보이는 글, `full`(있으면)은 줄이기 전 전체 이름이고 접근 이름과 툴팁(`tip` — 줄였을 때만)이 그것을 쓴다(POLISH-1 Q3-2)."""
@@ -421,6 +499,7 @@ class CandidatesController:
                 "band_title": T["cand_filter_band"], "band": self._chips(("all", *rules.BAND_KEYS), band_labels, band_counts, self.band, "cand_filter_band_a11y"),
                 "cluster_title": T["cand_filter_cluster"], "cluster": self._chips(("all", *clusters), cluster_labels, cluster_counts, self.cluster, "cand_filter_cluster_a11y"),
                 "query": {"label": T["cand_search_label"], "placeholder": T["cand_search_placeholder"], "value": self.query},
+                "clear": {"text": T["cand_clear"], "a11y": T["cand_clear_a11y"], "enabled": not self.busy},
                 "more": {"text": "", "open": more_open, "available": False},
                 "result": T["cand_filter_result"].format(shown=shown, found=len(found), total=len(rows)), "active": self.filters_active(), "reset": T["cand_filter_reset"]}
 
