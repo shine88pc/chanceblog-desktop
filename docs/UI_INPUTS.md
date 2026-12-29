@@ -158,7 +158,7 @@
 
 글 검토 화면(T18–T25)의 행은 UXREG-D1-4(결정 D-1166)에서 같은 표에 채웠다 — Pages 검토 값 대화(설명 칸은 `고급` 접힘이라 처음 보임이 접힘이다)·글 가져오기 대화·발행 주소 기록 대화·Blogger 초안 카드의 네 상태다. 글 고치기 카드의 두 칸(T58·T59)은 글 고치기(POSTEDIT) 병합 뒤의 재바탕에서 이 갈래가 결정표(1-5)·3-1·3-2 까지 올렸다 — 결정은 ‘유지’ 이고 화면은 바꾸지 않았으며, 실제 카드와 맞추는 것은 `tests/test_ui_qt_inputs_pin.py` 의 `PostEditPinTest` 다.
 
-3-2 표의 상태는 32곳이고 그중 글 받는 부품이 있는 상태가 28곳이다(나머지 4곳은 부품 없음 자리 — 설정 본 화면·검색광고 키 등록·사진 목록 고치기·읽은 글 줄). 부품 수의 전후 비교(`docs/DECISIONS.md` D-1099 ①의 ‘화면 24 상태’)는 화면 겹 탐색이 실제로 찾은 상태 20곳(부품이 있는 19 상태 + 설정 본 화면 1곳)에 AI 자동 보완 카드를 켠 두 상태(AI-1c)와 블로그 추가 단계 두 상태(UXREG-B)를 더한 24곳을 센 것이다 — 부품 합계(보임 66·접힘 63)는 표와 같다.
+3-2 표의 상태는 32곳이고 그중 글 받는 부품이 있는 상태가 28곳이다(나머지 4곳은 부품 없음 자리 — 설정 본 화면·검색광고 키 등록·사진 목록 고치기·읽은 글 줄). 부품 수의 전후 비교(`docs/DECISIONS.md` D-1099 ①의 ‘화면 24 상태’)는 화면 겹 탐색이 실제로 찾은 상태 20곳(부품이 있는 19 상태 + 설정 본 화면 1곳)에 AI 자동 보완 카드를 켠 두 상태(AI-1c)와 블로그 추가 단계 두 상태(UXREG-B)를 더한 24곳을 센 것이다 — 부품 합계(보임 69·접힘 60)는 표와 같다.
 
 ### 3-1. 글 받는 부품을 만드는 곳(소스 겹)
 
@@ -179,6 +179,7 @@
 | draft_screen.py | _body_card | TextArea | 1 | 초안 작성 › 본문(T03) |
 | draft_screen.py | _options_panel | TextArea | 1 | 만드는 방법의 줄마다 적는 칸 셋(T09–T11) |
 | draft_screen.py | _options_panel | TextInput | 1 | 만드는 방법의 한 줄 칸 다섯(T04–T08) |
+| write_screen.py | reference_card | TextArea | 1 | 글쓰기 ①·② › 늘 보이는 레퍼런스 › 참고 URL(T11 — 접힘 밖, 단일 스텝 글쓰기) |
 | draft_screen.py | _title_card | TitleInput | 1 | 초안 작성 › 제목(T02) |
 | key_parts.py | KeyDialog._build_input | OpenInput | 1 | 키 등록 › 글자로 보이는 값 칸(T45·T47·T52) |
 | key_parts.py | KeyDialog._build_input | SecretInput | 1 | 키 등록 › 가려 보이는 값 칸(T46·T48–T51·T53) |
@@ -224,7 +225,7 @@
 | 초안 작성 | 한 줄 | drf-field:audience | 접힘 | T08 |
 | 초안 작성 | TextArea | drf-field:must_include | 접힘 | T09 |
 | 초안 작성 | TextArea | drf-field:price_date | 접힘 | T10 |
-| 초안 작성 | TextArea | drf-field:urls | 접힘 | T11 |
+| 초안 작성 | TextArea | drf-field:urls | 보임 | T11 |
 | 초안 작성 | TitleInput | drf-title | 보임 | T02 |
 | 초안 작성 | TextArea | drf-body | 보임 | T03 |
 | 초안 작성 › 만드는 방법 펼침 | 한 줄 | drf-field:message | 보임 | T04 |
@@ -244,7 +245,7 @@
 | 초안 작성 › AI 자동 보완 켬 | 한 줄 | drf-field:audience | 접힘 | T08 |
 | 초안 작성 › AI 자동 보완 켬 | TextArea | drf-field:must_include | 접힘 | T09 |
 | 초안 작성 › AI 자동 보완 켬 | TextArea | drf-field:price_date | 접힘 | T10 |
-| 초안 작성 › AI 자동 보완 켬 | TextArea | drf-field:urls | 접힘 | T11 |
+| 초안 작성 › AI 자동 보완 켬 | TextArea | drf-field:urls | 보임 | T11 |
 | 초안 작성 › AI 자동 보완 켬 | TitleInput | drf-title | 보임 | T02 |
 | 초안 작성 › AI 자동 보완 켬 | TextArea | drf-body | 보임 | T03 |
 | 초안 작성 › AI 자동 보완 켬 | TextArea | assist-ask | 보임 | T63 |
@@ -257,7 +258,7 @@
 | 초안 작성 › AI 자동 보완 켬 › 복사 단계 | 한 줄 | drf-field:audience | 접힘 | T08 |
 | 초안 작성 › AI 자동 보완 켬 › 복사 단계 | TextArea | drf-field:must_include | 접힘 | T09 |
 | 초안 작성 › AI 자동 보완 켬 › 복사 단계 | TextArea | drf-field:price_date | 접힘 | T10 |
-| 초안 작성 › AI 자동 보완 켬 › 복사 단계 | TextArea | drf-field:urls | 접힘 | T11 |
+| 초안 작성 › AI 자동 보완 켬 › 복사 단계 | TextArea | drf-field:urls | 보임 | T11 |
 | 초안 작성 › AI 자동 보완 켬 › 복사 단계 | TitleInput | drf-title | 보임 | T02 |
 | 초안 작성 › AI 자동 보완 켬 › 복사 단계 | TextArea | drf-body | 보임 | T03 |
 | 초안 작성 › AI 자동 보완 켬 › 복사 단계 | TextArea | assist-ask | 보임 | T63 |

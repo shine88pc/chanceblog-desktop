@@ -257,6 +257,12 @@ def info_vm(data, opened, loaded_at, version, open_state=None):
             "copy": {"text": T["diag_copy"], "note": T["diag_copy_note"]}}                # 진단 정보 복사 단추의 글과 담기는 것 안내 한 줄(L3, D-539) — 복사되는 글은 누를 때 `AppState.diagnostic_report` 가 만든다(이 뷰모델에는 없다)
 
 
+def _status_vm(data, keys=None):
+    """연결 상태 한 줄 목록의 뷰모델 — `status_view.py`(순수)에 있고 여기서는 늦게 가져온다(서로 가져오지 않게)."""
+    from . import status_view
+    return status_view.rows_vm(data, keys)
+
+
 def diag_text(data, when=None):
     """설정 화면의 '진단 정보'(기본 화면에는 안 보이고 펼칠 때만) — 읽은 시각·용도와 항목 수·읽은 곳(보관소·사용량)의 성공 여부뿐이다. 키 값도, 항목 이름도, 끝 글자도 담지 않는다."""
     stamp = (when or datetime.datetime.now()).strftime("%Y-%m-%d %H:%M:%S")
@@ -284,6 +290,7 @@ def build_settings_view(data, state, *, failure=None, error_diag="", loaded_at=N
         "section": {"title": T["conn_title"], "desc": T["conn_desc_write" if writable else "conn_desc"]}, "groups": groups, "keys_note": T["conn_keys_note_write" if writable else "conn_keys_note"],
         "writable": writable, "notice": {"level": keys.notice[0], "text": keys.notice[1]} if writable and keys.notice else None, "busy": bool(writable and keys.busy),
         "api_cards": api_cards.section_vm(data, keys if writable else None) if groups else None,                  # 'API 카드' 구역(확인 079 ①) — 키 하나가 카드 하나, 기존 용도 카드는 아래에 fallback 으로 남는다. 읽기 전용 공급자에서는 단추 없는 카드만 보인다
+        "status": _status_vm(data, keys if writable else None) if groups else None,                                 # 기본 탭 맨 위 `연결 상태` 한 줄 목록 — 점·서비스명·한 단어 상태, 나머지는 펼침 안
         "prep": prep_vm(groups, data.purposes, PREP_GROUP in opened) if groups else None,                  # 쓰임이 없는 키 칸을 모은 접힌 구역(INPUTS-1) — 키를 쓰는 공급자일 때만 있다
         "info": info_vm(data, INFO_GROUP in opened, loaded_at, version),
         "loading": {"text": T["conn_loading"], "a11y": T["conn_loading_a11y"]},

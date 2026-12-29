@@ -22,6 +22,7 @@ from . import draft_garbage as garbage
 from . import channel_names as cn
 from . import draft_rules as rules
 from . import reference_links as link_rules
+from . import write_flow
 from .board_view import time_text
 from .drafts import DraftFailure, DraftRequest, DraftTarget, SaveRequest, review_health
 from .jobs import Job, JobFailure
@@ -304,7 +305,7 @@ class DraftsController:
 
     def toggle_ref_link(self, link_id):
         """고르기 칩 하나 — 별칭에 맞는 링크의 주소를 기존 `참고 URL` 칸(초안 메모리의 `fields`)에 줄 하나로 넣거나 뺀다(저장·다른 글에 넘기지 않는다 — 이번 글에만).
-        넣을 줄이 이미 10줄이면 아무것도 바꾸지 않고 안내 문장을 남긴다 → `added`·`removed`·`exists`·`limit`·`missing`. 고르지 않으면 이 칸은 손대지 않는다."""
+        넣을 줄이 이미 10줄이면 아무것도 바꾸지 않고 안내 문장을 남긴다 → `added`·`removed`·`exists`·`limit`·`missing`. 고르지 않으면 이 칸은 손대지 않는다. 바뀐 주소는 본문 끝 ‘참고한 자료’ 절에 바로 반영한다."""
         link = next((item for item in self.ref_links if item.link_id == link_id), None)
         if link is None:
             return "missing"
@@ -312,6 +313,7 @@ class DraftsController:
         if link_rules.has_url(text, link.url):
             self.fields["urls"] = link_rules.remove_url(text, link.url)
             self.ref_links_notice = ""
+            self._sync_reference_body()
             return "removed"
         changed, state = link_rules.add_url(text, link.url)
         if state == "limit":
@@ -319,7 +321,19 @@ class DraftsController:
             return "limit"
         self.fields["urls"] = changed
         self.ref_links_notice = ""
+        self._sync_reference_body()
         return state
+
+    def _sync_reference_body(self):
+        """참고 URL 칸의 공개 주소들을 지금 본문 끝 ‘참고한 자료’ 절에 그 자리에서 넣고 뺀다(`write_flow.apply_reference_urls`) — 다시 만들기 없이 바로 반영하고, 고친 제목·본문은 그대로 둔다. 바꿨으면 True."""
+        if self.result is None or self.state != "normal" or self.locked:
+            return False
+        urls = write_flow.valid_urls(self.fields.get("urls", ""))
+        updated = write_flow.apply_reference_urls(self.body, urls)
+        if updated == self.body:
+            return False
+        self.body = updated
+        return True
 
     def set_option(self, name, text):
         if name in dict(rules.OPTION_FIELDS) and isinstance(text, str):
@@ -327,6 +341,8 @@ class DraftsController:
                 self.fields.pop(name, None)                         # 미리 넣은 글 그대로다 — 사용자가 적은 것이 아니라서 '적은 칸' 으로 치지 않는다(보내지 않는다)
                 return True
             self.fields[name] = text
+            if name == "urls":
+                self._sync_reference_body()
             return True
         return False
 
@@ -364,7 +380,12 @@ class DraftsController:
         return body is not None and self.body != body.body_text
 
     def options_pending(self):
-        return self.result is not None and rules.options_dict(self.fields) != dict(self.result.options)
+        """‘다시 만들기’를 눌러야 반영되는 선택 입력이 남았나 — 참고 URL 은 본문에 바로 반영하므로 세지 않는다."""
+        if self.result is None:
+            return False
+        current = {name: value for name, value in rules.options_dict(self.fields).items() if name != "urls"}
+        applied = {name: value for name, value in dict(self.result.options or {}).items() if name != "urls"}
+        return current != applied
 
     def has_unsaved(self):
         """떠나거나 닫을 때 확인해야 할 고친 내용이 있는가 — 글(`text_unsaved`)이거나 사진 정보(`photos_unsaved`)이거나 저장할 길 없이 넣어 둔 사진 정보(`photos_lost`)."""
@@ -1190,6 +1211,10 @@ class DraftsController:
             empty["saved"] = self._saved_section()
         return empty
 
+    def saved_section_vm(self):
+        """① 단계의 `저장한 초안에서 이어서` 목록 뷰모델(저장 기능이 없으면 None)."""
+        return self._saved_section() if self.can_save else None
+
     def _saved_section(self):
         """저장한 초안 목록의 뷰모델 — 줄마다 제목·후보·블로그·고친 시각·본문 글자 수와 `열기`·`지우기`(읽을 수 없는 초안은 `지우기` 만). 내부 번호(`id`)는 눌렀을 때 넘기는 열쇠일 뿐 글에 나가지 않는다."""
         listing, state = self.listing, self.list_state
@@ -1234,11 +1259,12 @@ class DraftsController:
                  *({"key": kind, "label": kind, "active": self.post_type == kind, "a11y": T["drf_type_a11y"].format(name=kind)} for kind in POST_TYPES)]
         pending = self.options_pending()
         return {"open": self.options_open, "toggle": T["drf_options_close" if self.options_open else "drf_options_open"], "title": T["drf_options_title"], "note": T["drf_options_note"],
-                "blog_title": T["drf_blog_label"], "blogs": blogs, "type_title": T["drf_type_label"], "types": kinds, "fields": self._fields(), "ref_links": self._ref_links(),
+                "blog_title": T["drf_blog_label"], "blogs": blogs, "type_title": T["drf_type_label"], "types": kinds,
+                "fields": [row for row in self._fields() if row["name"] != "urls"],                 # 참고 URL 은 늘 보이는 레퍼런스 카드로 옮겼다
                 "apply": {"text": T["drf_remake"], "tip": T["drf_remake_tip"], "enabled": not self.busy}, "pending": pending, "pending_text": T["drf_options_pending"] if pending else "", "photos": self.photos_card()}
 
     def _ref_links(self):
-        """`만드는 방법` 칸의 고정 레퍼런스 고르기 — 저장한 링크마다 별칭 칩 하나(누르면 이번 글의 참고 URL 칸에 그 주소를 넣거나 뺀다). 고른 표시는 그 칸에 주소 줄이 있는지다."""
+        """고정 레퍼런스 고르기 — 저장한 링크마다 별칭 칩 하나(누르면 이번 글의 참고 URL 칸에 그 주소를 넣거나 뺀다). 고른 표시는 그 칸에 주소 줄이 있는지다."""
         text = str(self.fields.get("urls", ""))
         chips = []
         for link in self.ref_links:
@@ -1247,6 +1273,16 @@ class DraftsController:
                           "a11y": T["drf_refs_chip_a11y"].format(alias=alias), "tip": rules.shown(link.url, 200)})
         return {"title": T["drf_refs_title"], "note": T["drf_refs_note"], "chips": chips, "empty": T["drf_refs_empty"] if not chips else "",
                 "manage": {"text": T["drf_refs_manage"], "a11y": T["drf_refs_manage_a11y"], "enabled": not self.busy}, "notice": self.ref_links_notice}
+
+    def _reference(self):
+        """늘 보이는 `레퍼런스 (선택)` 카드의 뷰모델 — 고정 레퍼런스 칩(`ref_links`)과 `참고 URL` 칸 하나(`field`). 접힌 ‘만드는 방법’ 밖에 둔다."""
+        field = next((row for row in self._fields() if row["name"] == "urls"), None)
+        return {"title": T["drf_reference_title"], "note": T["drf_reference_note"], "applied": T["drf_reference_applied"] if str(self.fields.get("urls", "")).strip() else "",
+                "field": field, "ref_links": self._ref_links()}
+
+    def reference_vm(self):
+        """레퍼런스 카드 뷰모델만 — 참고 URL을 적거나 고르기 칩을 눌렀을 때 그 자리에서 바꾼다."""
+        return self._reference()
 
     def title_picks(self):
         """제목 후보 셋의 줄 — 지금 제목 칸의 글과 같은 후보가 선택으로 보인다(글을 칠 때마다 이것만 다시 만들어 보인다)."""
@@ -1262,8 +1298,11 @@ class DraftsController:
         return self._inspect_card()
 
     def options_vm(self):
-        """만드는 방법 칸의 뷰모델 — 펼침·고른 블로그/글 유형·적은 칸·반영하지 않은 글 안내."""
-        return self._options()
+        """만드는 방법 칸과 늘 보이는 레퍼런스 카드의 뷰모델 — 펼침·고른 블로그/글 유형·적은 칸·참고 URL·반영하지 않은 글 안내."""
+        options = self._options()
+        options["reference"] = self._reference()
+        options["ref_links"] = options["reference"]["ref_links"]
+        return options
 
     def _inspect_card(self):
         title = {"title": T["drf_side_inspect"], "button": T["drf_inspect_btn"], "button_a11y": T["drf_inspect_btn_a11y"], "hint": T["drf_inspect_hint"]}
@@ -1311,7 +1350,7 @@ class DraftsController:
     def _source_status(self, specific, common):
         """출처와 확인 필요 상태 한 줄(완료 조건 ⑭) — 이 초안은 규칙 기반이라 외부 자료를 읽지 않는다. 기대는 출처는 **사용자가 `참고 URL` 칸에 적어 반영한 주소**뿐이고(앱은 주소를 열지 않는다), 없으면 '사실·가격·날짜는 직접 확인' 을 말한다.
         확인 필요는 확인 권장의 줄 수(이 글에만 해당 + 모든 글 공통)와 그중 이 글에만 해당하는 수다."""
-        urls = [line for line in str((self.result.options or {}).get("urls", "")).splitlines() if line.strip()]
+        urls = write_flow.valid_urls(str(self.fields.get("urls", ""))) if str(self.fields.get("urls", "")).strip() else ()
         source = T["drf_chk_source_some"].format(n=len(urls)) if urls else T["drf_chk_source_none"]
         return T["drf_chk_status"].format(source=source, total=len(specific) + len(common), specific=len(specific))
 
@@ -1335,18 +1374,23 @@ class DraftsController:
         return self._save_vm() if self.can_save and self.result is not None else None
 
     def _actions(self):
+        """아래 고정 행동 줄 — 단일 스텝 글쓰기의 ② 초안 작성 단계라 주요 단추는 `검토로 보내기` 하나다(③으로 이어 간다).
+        복사 단추들은 보조로 남기고, `네이버 글쓰기 열기` 는 발행 단계(④)로 옮겼다."""
         enabled = self.state == "normal" and not self.busy
-        url, why = self.open_info()
-        buttons = []
+        buttons = [{"key": "bridge", "text": T["drf_bridge"], "kind": "primary", "copied": False, "enabled": enabled, "a11y": T["drf_bridge_a11y"], "tip": T["drf_bridge_tip"] if enabled else T["drf_bridge_why_making"]}]      # 검토로 보내기 — 같은 화면의 ③ 검토·수정 단계로
         if self.can_save:
             save = self._save_vm()["button"]
             buttons.append({"key": "save", "text": save["text"], "kind": "secondary", "copied": False, "enabled": save["enabled"], "a11y": save["a11y"], "tip": save["tip"]})
-        for key, text, kind in (("title", T["drf_copy_title"], "secondary"), ("body", T["drf_copy_body"], "secondary"), ("all", T["drf_copy_all"], "primary")):
+        for key, text, kind in (("all", T["drf_copy_all"], "secondary"), ("title", T["drf_copy_title"], "ghost"), ("body", T["drf_copy_body"], "ghost")):
             done = key in self.copied
             buttons.append({"key": key, "text": self.copied_text(key) if done else text, "kind": kind, "copied": done, "enabled": enabled, "a11y": text, "tip": T["drf_copy_tip_" + key]})
-        buttons.append({"key": "bridge", "text": T["drf_bridge"], "kind": "ghost", "copied": False, "enabled": enabled, "a11y": T["drf_bridge_a11y"], "tip": T["drf_bridge_tip"] if enabled else T["drf_bridge_why_making"]})      # 글 검토로 보내기(BRIDGE, D-1070) — 복사가 아니라 '이동' 이다(복사 단추 묶음에 들지 않는다)
-        buttons.append({"key": "open", "text": T["drf_open_naver"], "kind": "ghost", "copied": False, "enabled": enabled and bool(url), "a11y": T["drf_open_naver"], "tip": why or T["drf_open_tip"], "url": url})
         return {"a11y": T["drf_actions_a11y"], "buttons": buttons}
+
+    def open_button_vm(self):
+        """발행 단계(④)의 `네이버 글쓰기 열기` — `(주소, 못 켜는 까닭)` 을 단추 모양으로."""
+        url, why = self.open_info()
+        enabled = self.state == "normal" and not self.busy and bool(url)
+        return {"text": T["drf_wf_publish_open"], "a11y": T["drf_wf_publish_open_a11y"], "enabled": enabled, "tip": why or T["drf_open_tip"], "url": url}
 
     def editor_status(self):
         """편집기 아래 줄 — 글자 수와 고친 정도. 글자를 칠 때마다 이것만 다시 만들어 보인다(화면 전체를 다시 그리지 않는다)."""
@@ -1368,6 +1412,7 @@ class DraftsController:
             "context": {"candidate": T["drf_ctx_candidate"].format(title=rules.shown(self.target.title, 80)) if self.target is not None and self.target.title else "",
                         "made": T["drf_ctx_made"].format(blog=_blog_label(result.blog, names), post_type=result.post_type), "a11y": T["drf_ctx_a11y"]},
             "options": self._options(),
+            "reference": self._reference(),
             "title_box": {"label": T["drf_title_label"], "value": self.title, "a11y": T["drf_title_input_a11y"], "picks_title": T["drf_title_picks"], "picks": title_pick, "edited": self.title_edited(),
                           "editable": not self.locked, "locked_text": T["drf_edit_locked"] if self.locked else ""},
             "editor": {"label": T["drf_body_label"], "value": self.body, "a11y": T["drf_body_a11y"], "min_height": rules.EDITOR_MIN_HEIGHT, "editable": not self.locked, "locked_text": T["drf_edit_locked"] if self.locked else "", **self.editor_status()},
@@ -1378,6 +1423,7 @@ class DraftsController:
     def view(self, diag_text=""):
         state = self.state
         vm = {"state": state, "busy": self.busy, **self._head(), **self._sample(), "notice": {"level": self.notice[0], "text": self.notice[1]} if self.notice else None,
+              "reference": self._reference(),
               "loading": {"text": T["drf_saved_opening"] if self.opening else T["drf_loading"], "a11y": T["drf_loading_a11y"]},
               "error": {"title": T["drf_error_title"], "desc": T["drf_error_desc"], "button": T["drf_error_btn"], "diag": diag_text, "user": getattr(self.failure, "user_message", "") if self.failure else ""},
               "empty": self._empty(), "refused": self._refused(), "notfound": {"title": T["drf_notfound_title"], "desc": T["drf_notfound_desc"], "button": T["drf_to_topics"]},

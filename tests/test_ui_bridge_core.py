@@ -519,12 +519,12 @@ class OpenThatPostTest(unittest.TestCase):
 
 
 class DraftBridgeTest(unittest.TestCase):
-    def test_the_button_is_a_third_level_action_before_the_naver_open_button_and_is_not_a_copy_button(self):
+    def test_the_bridge_button_is_the_primary_action_in_step_two_and_is_not_a_copy_button(self):
         controller = dc.made(dc.GENERIC)
         buttons = controller.view()["normal"]["actions"]["buttons"]
-        self.assertEqual([item["key"] for item in buttons], ["title", "body", "all", "bridge", "open"])
-        bridge = buttons[3]
-        self.assertEqual((bridge["text"], bridge["a11y"], bridge["kind"], bridge["enabled"], bridge["copied"], bridge["tip"]), (T["drf_bridge"], T["drf_bridge_a11y"], "ghost", True, False, T["drf_bridge_tip"]))
+        self.assertEqual([item["key"] for item in buttons], ["bridge", "all", "title", "body"])        # 의도적 갱신(단일 스텝 글쓰기): `검토로 보내기` 가 ② 초안 작성의 주요 단추, `네이버 글쓰기 열기` 는 ④ 발행 단계로
+        bridge = buttons[0]
+        self.assertEqual((bridge["text"], bridge["a11y"], bridge["kind"], bridge["enabled"], bridge["copied"], bridge["tip"]), (T["drf_bridge"], T["drf_bridge_a11y"], "primary", True, False, T["drf_bridge_tip"]))
         self.assertEqual([item["kind"] for item in buttons].count("primary"), 1, "주요 단추는 여전히 하나")
         self.assertNotIn("url", bridge, "주소를 여는 단추가 아니다")
 
@@ -720,13 +720,17 @@ class SourceRulesTest(unittest.TestCase):
         self.assertEqual(len(busy), 1)
         self.assertIn("self.notify", calls_of(busy[0].body), "이미 읽는 중이라 못 열 때도 알림으로 말한다")
 
-    def test_the_bridge_arrival_goes_through_the_only_move_function_and_the_text_is_not_kept_in_any_controller(self):
+    def test_the_bridge_runs_in_place_with_the_only_write_function_and_the_text_is_not_kept_in_any_controller(self):
         shell = (UI_DIR / "qt" / "shell.py").read_text(encoding="utf-8")
         tree = ast.parse(shell)
         bridge = self.function(tree, "drf_bridge", "AppShell")
         calls = [ast.unparse(node) for node in ast.walk(bridge) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("go", "nav", "navigate")]
-        self.assertEqual(calls, ["self.go('posts', arrive=arrive)"], "새 이동 길이 없다 — `go` 하나")
-        self.assertIn("bridge_text()", ast.unparse(bridge))
+        self.assertEqual(calls, [], "의도적 갱신(단일 스텝 글쓰기): 다른 탭으로 옮기지 않는다 — 같은 화면 안에서 ③ 검토·수정 단계로 간다")
+        source = ast.unparse(bridge)
+        self.assertIn("bridge_text()", source)
+        self.assertIn("start_import", source)                                         # 글 검토의 기존 가져오기 길 하나로 지금 글의 제목·본문을 넘긴다
+        self.assertIn("open_bridge", source)
+        self.assertIn("write_step = 3", source)
         for name in ("DraftsController", "PostsController"):
             controller = ast.parse((UI_DIR / "core" / ("drafts_view.py" if name == "DraftsController" else "posts_view.py")).read_text(encoding="utf-8"))
             assigned = {target.attr for node in ast.walk(controller) if isinstance(node, ast.Assign) for target in node.targets if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id == "self"}

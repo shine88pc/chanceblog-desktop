@@ -831,8 +831,13 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
                 self._pages_opened()                                                      # 'GitHub 에 올리기' 구역과 병합 기다리는 띠가 쓸 연결 정보(파일만 읽는다 — 올리기 스위치가 닫힌 판은 읽지 않는다)
             elif key == "history":                                                    # 발행 기록 화면도 열 때마다 목록(과 펼쳐 둔 작업 로그)을 읽는다(읽기만 — 파일도 폴더도 만들지 않는다)
                 self._history_opened()
-            elif key == "drafts" and self.state.drafts.state == "empty":              # 초안 작성 화면을 후보 없이 열면 저장한 초안 목록을 읽는다(읽기만 — 저장 기능이 있는 공급자만)
-                self._start_saved_list(render=False)
+            elif key == "drafts":                                                     # 글쓰기 화면을 열면 후보·목록·저장한 초안을 읽는다(읽기만 — 저장 기능이 있는 공급자만). 단일 스텝 ① 주제·레퍼런스부터
+                if self.state.candidates.data is None and not self.state.candidates.loading:
+                    self.state.candidates.start_load(**self.cand_bridge.callbacks())
+                if self.state.posts.data is None and not self.state.posts.loading:
+                    self.state.posts.start_load(**self.posts_bridge.callbacks())
+                if self.state.drafts.state == "empty":
+                    self._start_saved_list(render=False)
             if previous_page == "blogs" and key != "blogs":
                 self.blog_wizard_menu_left()
             self.render()
@@ -1626,7 +1631,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         return True
 
     def _render_candidates(self):
-        if self.state.page == "topics":                                          # 다른 화면을 보는 중이면 값만 받아 두고 다시 그리지 않는다
+        if self.state.page == "topics" or (self.state.page == "drafts" and self.state.write_step == 1):    # 다른 화면을 보는 중이면 값만 받아 두고 다시 그리지 않는다 — 글쓰기 ① 단계는 같은 후보 목록을 보여 준다
             self.render()
 
     def cand_channel(self, key):
@@ -1835,9 +1840,25 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         target = self.state.candidates.draft_target()
         if target is None:
             return
+        if self.state.page == "drafts" and self.state.drafts.result is not None:       # 단일 스텝 ①에서 다른 주제로 새 초안을 만들며 고친 초안이 사라지면 세 갈래 확인창이 먼저다
+            dialog = self.state.drafts.leave_dialog("leave")
+            if dialog is not None:
+                self._show_leave_choices(dialog, ("make", target))
+                return
+        self._write_make_force(target)
+
+    def _write_make_force(self, target):
+        """고른 후보로 ② 초안 작성 단계를 열고 초안을 만든다(확인창을 지난 뒤) — 같은 화면 안에서 ①→②."""
+        if self.state.posts.open_id is not None:                                   # 단일 스텝 ③·④에서 보던 이전 글은 놓는다(새 초안의 검토 단계는 새 글이다)
+            self.state.posts.close_post(force=True)
+        self.state.drafts.leave_asked = None
+        self.state.write_step, self.state.write_saved_open = 2, False
         self.state.drafts.open_target(target)
-        self.go("drafts")
-        self._start_draft()
+        if self.state.page != "drafts":
+            self.go("drafts")
+            self._start_draft()
+        else:                                                                       # ① 주제·레퍼런스 단계에서 바로 ② 초안 작성으로 — 같은 화면 안
+            self._start_draft()
 
     def _start_draft(self):
         status, _job = self.state.drafts.start_make(**self.drafts_bridge.callbacks())
@@ -1933,7 +1954,50 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
 
     def drf_option_edited(self, name, text):
         if self.state.drafts.set_option(name, text):
-            self._live_drafts(options=True)
+            if name == "urls":                                                     # 참고 URL 은 본문 끝 ‘참고한 자료’ 절에 바로 반영된다 — 편집기·검사 카드도 그 자리에서 맞춘다
+                page = self._drafts_screen()
+                controller = self.state.drafts
+                if page is not None and controller.result is not None:
+                    from . import draft_screen as ds
+                    ds.show_text(page, controller.title, controller.body)
+                    self._live_drafts(picks=True, status=True, inspect=True, garbage=True, options=True)
+                else:
+                    self._live_reference()
+            else:
+                self._live_drafts(options=True)
+
+    def _live_reference(self):
+        """단일 스텝 ①·② 화면의 레퍼런스 카드만 그 자리에서 맞춘다(참고 URL·고정 레퍼런스 칩)."""
+        page = self.screen_widget
+        if self.state.page != "drafts" or page is None:
+            return
+        from . import draft_screen as ds
+        ds.refresh_reference_only(page, self.state.drafts.options_vm())
+
+    # ---- 단일 스텝 글쓰기(① 주제·레퍼런스 → ② 초안 작성 → ③ 검토·수정 → ④ 발행) — 같은 화면 안에서 단계만 바꿘다 ----
+    def write_step_go(self, step):
+        """단계 막대의 단계 칩 — 같은 화면 안에서 그 단계로 옮긴다(갈 수 없는 단계는 그대로 둔다). 옮겼으면 렌더한다."""
+        if self.state.write_step_go(step):
+            self._rendered_page = None                                                 # 단계가 바뀌었 — 단계 맨 위부터
+            self.render()
+            self._restore_focus(f"wstep:{step}")
+            return True
+        return False
+
+    def write_toggle_saved(self):
+        """① 단계의 `저장한 초안에서 이어서` — 목록을 펼치거나 접는다(읽기만)."""
+        self.state.write_saved_open = not self.state.write_saved_open
+        if self.state.write_saved_open and self.state.drafts.listing is None:
+            self._start_saved_list(render=False)
+        self.render()
+
+    def write_go_topics(self):
+        """① 주제·레퍼런스로 돌아가며 후보 목록이 낡았으면 다시 읽는다(읽기만)."""
+        if self.state.write_step_go(1):
+            if self.state.candidates.data is None and not self.state.candidates.loading:
+                self.state.candidates.start_load(**self.cand_bridge.callbacks())
+            self._rendered_page = None
+            self.render()
 
     def drf_pick(self, index):
         """제목 후보를 고른다 — 고친 제목이 있으면 사라지므로 확인창이 먼저다(처음 포커스는 취소)."""
@@ -2029,9 +2093,16 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             self._live_drafts(options=True)
 
     def drf_ref_toggle(self, link_id):
-        """고정 레퍼런스 칩 하나를 누르면 — 그 링크의 주소를 이번 글의 `참고 URL` 칸에 넣거나 뺀다(저장하지 않는다 — 초안 메모리에만, 미선택이면 칸 그대로)."""
+        """고정 레퍼런스 칩 하나를 누르면 — 그 링크의 주소를 이번 글의 `참고 URL` 칸에 넣거나 뺀다(저장하지 않는다 — 초안 메모리에만, 미선택이면 칸 그대로). 본문 끝 ‘참고한 자료’ 절에도 바로 반영한다."""
         if self.state.drafts.toggle_ref_link(link_id) != "missing":
-            self._live_drafts(options=True)
+            page = self._drafts_screen()
+            controller = self.state.drafts
+            if page is not None and controller.result is not None:
+                from . import draft_screen as ds
+                ds.show_text(page, controller.title, controller.body)
+                self._live_drafts(picks=True, status=True, inspect=True, garbage=True, options=True)
+            else:
+                self._live_reference()
 
     def _ref_links_sync(self):
         """초안 화면의 고정 레퍼런스 칩 — 저장한 링크 목록을 읽어 컨트롤러에 넣는다(읽기뿐 — 파일이 없으면 기본 링크를 보여 줄 뿐 파일을 만들지 않는다). 읽지 못하면 빈 목록이다."""
@@ -2043,12 +2114,14 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         return links
 
     def _drf_refs_changed(self):
-        """고정 레퍼런스 목록이 바뀌었다 — 초안 컨트롤러에 다시 넣고 지금 초안 화면의 고르기 칩을 그 자리에서 맞춘다."""
+        """고정 레퍼런스 목록이 바뀌었다 — 초안 컨트롤러에 다시 넣고 지금 초안 화면(①·②)의 고르기 칩을 그 자리에서 맞춘다."""
         self._ref_links_sync()
         page = self._drafts_screen()
         if page is not None and self.state.drafts.result is not None:
             from . import draft_screen as ds
             ds.refresh_options(page, self.state.drafts.options_vm())
+        else:
+            self._live_reference()
 
     def drf_ref_manage(self):
         """`고정 레퍼런스 관리` — 대화상자를 연다(다른 대화상자가 열려 있으면 열지 않는다). 어느 길로든 닫히면 목록·칸을 모두 버린다."""
@@ -2204,23 +2277,29 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             self.drf_copy(key)
 
     def drf_bridge(self):
-        """`글 검토로 보내기`(BRIDGE, D-1070) — 지금 편집기의 제목·본문(저장하지 않고 고친 곳도 함께)을 글 검토의 `글 가져오기` 창에 채워서 연다. 다시 붙여 넣지 않는다.
-        화면을 옮기는 길은 예전 그대로 `go('posts')` 하나다(새 이동 길은 없다): 고친 내용이 있으면 **예전과 같은 세 갈래 확인창**(저장 / 저장 안 하고 나가기 / 계속 고치기)이 먼저고, 글은 확인창을 띄우기 **전에** 한 번 읽어
-        `arrive` 에 붙들어 둔다 — 그래서 `저장 안 하고 나가기` 로 초안이 메모리에서 지워져도, `저장` 이 끝난 뒤 이어서 옮겨도 글은 가져오기 창에 남고, `계속 고치기` 는 아무것도 바꾸지 않는다(글을 상태로 두지 않아 어디에도 낡은 글이 남지 않는다).
-        글 검토가 다른 글 쓰기로 바쁘면 옮기기 **전에** 알려 초안을 그대로 둔다."""
+        """`검토로 보내기`(단일 스텝 글쓰기 ②→③) — 지금 편집기의 제목·본문(저장하지 않고 고친 곳도 함께)을 그 자리에서 글 검토에 넘기고,
+        다른 탭으로 옮기지 않고 같은 화면의 ③ 검토·수정 단계로 간다. 사전 채운 `글 가져오기` 대화상자는 띄우지 않는다.
+        같은 제목·본문의 글이 이미 있으면 그 글을 열어 ③ 으로 간다(새 글을 늘리지 않는다). 실패하면 초안은 그대로 두고 한 줄로 알린다."""
         sent = self.state.drafts.bridge_text()
         if sent is None:
             self.notify(T["drf_bridge_why_making"])
             return
-        if self.state.posts.busy or self.state.posts.import_open:
+        posts = self.state.posts
+        if posts.busy or posts.import_open:
             self.notify(T["post_busy"])
             return
         title, body = sent
-
-        def arrive():
-            self._post_open_bridge(title, body)                                       # 도착해 화면을 그린 뒤 — 글은 이 닫힘(값)에만 있다
-
-        self.go("posts", arrive=arrive)
+        if not posts.open_bridge():
+            self.notify(T["post_busy"])
+            return
+        status, _job = posts.start_import(title, body, **self.posts_write_bridge.callbacks())
+        if status == "started":
+            self.state.write_step = 3
+            self.render()
+            return
+        posts.close_import()
+        self.notify(T["post_fail_input_plain"] if status == "invalid" else T["post_approve_why_restoring"] if status == "restoring" else T["drf_wf_send_failed"])
+        return status
 
     def drf_copy(self, item):
         """복사 단추 — **복사 전 관문**을 지난 글만 클립보드에 쓴다: 키·토큰 모양이면 막고(안내창), 이 글에만 해당하는 확인 권장·분야 못 읽음·점검 걸림·거의 안 고침이 있으면 확인창이 먼저다(처음 포커스는 취소).
@@ -2321,6 +2400,10 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
                 self._render_drafts()
         elif op == "open":
             if controller.apply_opened(result):
+                if self.state.page == "drafts":                                  # 저장한 초안을 열었다 — 단일 스텝 ② 초안 작성으로 이어서
+                    if self.state.posts.open_id is not None:
+                        self.state.posts.close_post(force=True)
+                    self.state.write_step = 2
                 self._render_drafts()
         elif op == "delete":
             if controller.apply_deleted(result):
@@ -2388,7 +2471,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             self.show_dialog(dialog["title"], dialog["body"], ok=dialog["ok"], cancel=dialog["cancel"], on_ok=lambda: self._continue_after(after), safe_focus=True, on_cancel=controller.discard_leave)
 
     def _continue_after(self, after):
-        """저장한 뒤(또는 저장 안 하고) 하려던 일 — 화면 옮기기·저장한 초안 목록 보기·앱 닫기."""
+        """저장한 뒤(또는 저장 안 하고) 하려던 일 — 화면 옮기기·저장한 초안 목록 보기·앱 닫기·다른 주제로 새 초안."""
         kind, payload = after
         if kind == "leave":
             payload()                                                                  # `go` 가 만들어 둔 이동 함수(`go(key, force=True)`)
@@ -2396,6 +2479,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             self._drf_show_saved_now()
         elif kind == "close":
             self._close_after_drafts()
+        elif kind == "make":
+            self._write_make_force(payload)
 
     def _show_leave_choices(self, dialog, after):
         """떠나기·앱 닫기 앞의 세 갈래 확인창 — `저장`(처음 포커스) / `저장 안 하고 나가기`(위험 단추) / `계속 고치기`(취소·Esc 와 같다)."""

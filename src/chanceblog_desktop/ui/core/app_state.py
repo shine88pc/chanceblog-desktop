@@ -14,6 +14,7 @@ from . import board_view as bv
 from . import channel_names
 from . import diagnostics as dg
 from . import settings_view as sv
+from . import write_flow
 from .assist_fake import FakeAssistProvider
 from .assist_view import AssistBoard, DraftHost, PostHost
 from .backup_view import BackupController
@@ -189,6 +190,8 @@ class AppState:
         self.version = version                                       # 앱이 이미 읽어 둔 버전(`VersionInfo`) — 설정 화면의 '정보' 묶음이 보인다. 이 순수 상태는 파일을 읽지 않는다(못 받으면 '개발 버전')
         self.toasts = ToastPolicy()
         self.page = "home"
+        self.write_step = 1                                           # 글쓰기 화면의 단일 스텝 단계(① 주제·레퍼런스 → ② 초안 작성 → ③ 검토·수정 → ④ 발행) — 같은 화면 안에서만 바뀐다
+        self.write_saved_open = False                                 # ① 단계에서 ‘저장한 초안에서 이어서’ 목록을 펼쳤나(기억만 한다)
         self.settings_tab = "basic"                                   # 설정 화면의 탭(기본·고급) — 화면을 옮길 때마다 기본으로 돌아온다. 관심 주제(seed)·블로그 관리(blogs) 화면은 늘 고급 탭이다
         self.resume = None                                           # 글 검토를 떠날 때 열려 있던 글(`nav_root.ResumePost`) — 돌아오면 목록부터 보이고 목록 위 한 줄로 이어서 본다(NAV, D-1050)
         self.list_state = "loading"
@@ -300,6 +303,10 @@ class AppState:
             if dialog is not None:
                 return dialog
         if self.page == "drafts" and key != "drafts" and key in SCREENS:
+            if self.write_step >= 3 and self.posts.edit_dirty:                                       # 글을 고치던 중이고 고친 곳이 저장되지 않았다(단일 스텝 ③·④ — 글 검토 화면의 같은 질문)
+                dialog = self.assist.annotate_leave(self.posts.edit_leave_dialog("leave"))
+                if dialog is not None:
+                    return dialog
             return self.assist.annotate_leave(self.drafts.leave_dialog("leave"))                  # 되돌릴 AI 반영이 있으면 본문 끝에 한 줄(AI-1c — 단추·흐름은 그대로)
         return None
 
@@ -349,10 +356,15 @@ class AppState:
         if key not in SCREENS or key == self.page:
             return False
         if self.page == "drafts":
+            if self.write_step >= 3 and self.posts.edit_dirty and not force:
+                return False                                         # 고치던 글이 저장되지 않았다 — 묻는 것은 화면 틀(`leave_guard`)의 몫이다
             if self.drafts.has_unsaved() and not force:
                 return False
             self.drafts.leave()
             self.assist.leave()                                      # 보완 세션·점검표는 글과 함께 버린다(도는 일은 끊는다 — AI-1c)
+            if self.posts.open_id is not None:                        # 단일 스텝 ③·④에서 연 글 — 떠나며 닫는다
+                self.posts.close_post(force=True)
+            self.write_step, self.write_saved_open = 1, False
         if self.page == "posts":
             if self.posts.edit_dirty and not force:
                 return False                                         # 고치던 글이 저장되지 않았다 — 묻는 것은 화면 틀(`leave_guard`)의 몫이고, 묻지 않고 부르는 길이 있어도 고친 글은 사라지지 않는다(POSTEDIT, D-1065)
@@ -698,9 +710,82 @@ class AppState:
         return self.candidates.detail_view() if self.page == "topics" and self.candidates.drawer_wanted() else None
 
     def drafts_view(self):
-        """초안 작성 화면 뷰모델 — 만드는 일은 `DraftsController.view`(순수)가 한다. 오류의 진단 정보는 홈과 같은 규칙(오류 코드·시각뿐)이다."""
+        """글쓰기 화면 뷰모델 — 초안 컨트롤러의 뷰모델에 단일 스텝 정보(지금 단계·단계 막대·단계별 내용)를 얹는다.
+        ① 주제·레퍼런스: 후보 목록 뷰모델(`topics`)·고른 후보의 초안 단추(`topics_pick`)·저장한 초안 목록(`saved`).
+        ③·④: 글 검토 뷰모델(`post`)·발행 준비(네이버 글쓰기 열기 `publish`)를 얹는다."""
         failure = self.drafts.failure
-        return self.drafts.view(diagnostic_text(failure, self.drafts.failed_at) if failure else "")
+        vm = self.drafts.view(diagnostic_text(failure, self.drafts.failed_at) if failure else "")
+        step = self.write_step
+        vm.update(self.write_view_meta())
+        if step == 1:
+            vm["topics"] = self.candidates_view()
+            row = self.candidates.selected_row()
+            vm["topics_pick"] = self.candidates.draft_vm(row) if row is not None else None
+            vm["saved_open"] = bool(self.write_saved_open)
+            vm["saved_toggle"] = bool(self.drafts.can_save)
+            vm["saved"] = self.drafts.saved_section_vm() if self.drafts.can_save and self.write_saved_open else None
+            vm["back"] = {"text": T["drf_back"], "a11y": T["drf_back_a11y"]}
+        elif step == 2:
+            vm["back"] = {"text": T["drf_wf_go_step1"], "a11y": T["drf_wf_go_step1_a11y"], "step": 1}
+        else:
+            post_vm = self.posts_view()
+            vm["post"] = post_vm
+            detail = post_vm.get("detail") if post_vm.get("mode") == "detail" else None
+            state = self.posts.detail.platform(self.posts.platform) if self.posts.detail is not None else None
+            publish_ready = bool(detail is not None and state is not None and write_flow.publish_ready(state.status))
+            vm["publish"] = {"ready": publish_ready, "title": T["drf_wf_publish_title"], "note": T["drf_wf_publish_note"], "hint": T["drf_wf_publish_naver_hint"],
+                             "open": self.drafts.open_button_vm(), "no_draft": T["drf_wf_publish_no_draft"],
+                             "platform": self.posts.platform, "naver": self.posts.platform in ("naver_a", "naver_b")}
+            vm["empty_post"] = write_flow.empty_hint(step, has_draft=self.drafts.result is not None, has_post=self.posts.open_id is not None)
+            if self.posts.open_id is None:
+                vm["post"] = None
+        return vm
+
+    # ---- 단일 스텝 글쓰기 ----
+    def write_step_available(self, step):
+        """그 단계를 누를 수 있나 — ①은 늘, ②는 초안이 있거나 만드는 중일 때, ③은 검토할 글이 열려 있을 때, ④는 그 글이 승인되어 발행 준비가 됐을 때."""
+        if step == 1:
+            return True
+        if step == 2:
+            return self.drafts.result is not None or self.drafts.target is not None or self.drafts.state in ("loading", "refused", "notfound", "error")
+        if step == 3:
+            return self.posts.open_id is not None
+        if step == 4:
+            detail = self.posts.detail
+            if self.posts.open_id is None or detail is None:
+                return False
+            state = detail.platform(self.posts.platform)
+            return bool(state is not None and write_flow.publish_ready(state.status))
+        return False
+
+    def write_view_meta(self):
+        """단일 스텝 막대의 뷰모델 — 지금 단계·단계별 표시(✓ 끝남 · ● 지금 · ○ 아직)·누를 수 있나·단계 안내 한 줄."""
+        step = self.write_step
+        available = [number for number in write_flow.STEPS if self.write_step_available(number)]
+        return {"step": step, "steps": write_flow.step_items(step, available), "step_title": write_flow.step_title(step), "step_desc": write_flow.step_desc(step),
+                "step_hint": write_flow.current_hint(step), "stepbar_a11y": T["drf_wf_stepbar_a11y"], "write_title": T["drf_wf_title"], "write_sub": T["drf_wf_sub"]}
+
+    def write_step_go(self, step):
+        """단일 스텝의 단계를 바꾼다 → 바꿨으면 True. 갈 수 없는 단계는 그대로 둔다(화면을 옮기지 않는다 — 같은 화면 안에서 단계만 바뀐다)."""
+        if step not in write_flow.STEPS or not self.write_step_available(step):
+            return False
+        if step == self.write_step:
+            return False
+        self.write_step = step
+        return True
+
+    def write_sync_after_posts(self, outcome_kind):
+        """글 검토 쓰기 결과를 받은 뒤 단일 스텝의 단계를 맞춘다 — 승인·복사·기록이면 4(발행), 승인이 풀리면 3(검토·수정). 바뀌었으면 새 단계."""
+        if self.page != "drafts" or self.write_step < 3 or self.posts.detail is None:
+            return self.write_step
+        state = self.posts.detail.platform(self.posts.platform)
+        if state is None:
+            return self.write_step
+        step = write_flow.step_after_write(outcome_kind, state.status)
+        if step == self.write_step:
+            return step
+        self.write_step = step
+        return step
 
     def posts_view(self):
         """글 검토 화면 뷰모델 — 만드는 일은 `PostsController.view`(순수)가 한다. 읽기 오류의 진단 정보는 홈과 같은 규칙(오류 코드·시각뿐)이다."""

@@ -14,6 +14,7 @@ from ..core.text import T
 from . import board
 from . import components as UI
 from .api_card_parts import api_card_section
+from .status_parts import api_status_section
 from .backup_parts import backup_section
 from .bars import TabBar
 from .blog_parts import NoticeBar
@@ -449,9 +450,9 @@ def settings_screen(shell, vm):
         info = vm["info"]                                                           # 연결 설정을 못 읽어도 버전·`진단 정보 복사` 는 보인다(L3 F022·F040, D-540) — 접힌 묶음이 아니라 오류 카드 바로 아래의 카드 하나, 진단 정보(코드·시각)는 위 오류 카드의 것 하나뿐
         inner.addWidget(info_card(info, shell, with_diag=False))
     else:
-        lead = bool(vm.get("api_cards") and vm["api_cards"].get("create"))            # 화면의 주 행동은 `새 연결 키 등록` 하나 — 그 단추가 있으면 다른 구역들의 주요 단추는 보조로 그린다(Track A P2-2)
-        if vm.get("api_cards") is not None:                                          # 'API 카드' 구역(확인 079 ①) — 용도 묶음 위에 늘 펼쳐 보인다. 아래 용도 카드는 fallback 으로 그대로 있다
-            inner.addWidget(api_card_section(vm["api_cards"], shell))
+        lead = bool(vm.get("status") and vm["status"].get("create"))                    # 화면의 주 행동은 `새 연결 키 등록` 하나 — 그 단추가 있으면 다른 구역들의 주요 단추는 보조로 그린다(Track A P2-2)
+        if vm.get("status") is not None:                                              # 기본 탭 맨 위 `연결 상태` 한 줄 목록 — 점·서비스명·한 단어 상태, 나머지는 펼침 안으로(상태 한 줄 요약)
+            inner.addWidget(api_status_section(vm["status"], shell))
         prep = vm.get("prep")
         apart = {item["key"] for item in prep["items"]} if prep else set()          # 키 구역이 '준비 중' 구역으로 간 용도(INPUTS-1)
         for group in vm["groups"]:
@@ -471,7 +472,7 @@ def settings_screen(shell, vm):
     if state in ("normal", "partial", "offline"):
         outer.addWidget(UI.label(vm["keys_note"], "sub", wrap=True))
     if vm.get("backup"):                                                                    # 백업·복원 카드(BACKUPUI) — 연결 정보와 따로 읽고 그리므로 연결 정보를 못 읽은 상태에서도 보인다
-        outer.addWidget(backup_section(vm["backup"], shell, primary=not (state in ("normal", "partial", "offline") and bool(vm.get("api_cards") and vm["api_cards"].get("create")))))
+        outer.addWidget(backup_section(vm["backup"], shell, primary=not (state in ("normal", "partial", "offline") and bool(vm.get("status") and vm["status"].get("create")))))
     outer.addWidget(style_entry_card(shell))                                           # 맨 아래의 작은 카드 — 내 글 문체 참고값 보기(N-3a)를 여는 읽기 전용 대화상자의 진입점(연결 상태와 상관없이 늘 있다)
     outer.addStretch(1)
     return page

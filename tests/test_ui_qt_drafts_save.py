@@ -660,7 +660,7 @@ class SourceRulesTest(unittest.TestCase):
         builders = [name for name, function in methods.items() if "show_choice_dialog" in self.calls(function)]
         self.assertEqual(sorted(builders), ["_show_leave_choices", "cand_clear"], "의도적 갱신(2026-12-29): 주제 후보 정리 확인창(거른 후보/전체 후보 고르기)이 더해졌다")
         users = sorted(name for name, function in methods.items() if "_show_leave_choices" in self.calls(function))
-        self.assertEqual(users, ["closeEvent", "drf_show_saved", "go"])
+        self.assertEqual(users, ["cand_make_draft", "closeEvent", "drf_show_saved", "go"], "의도적 갱신(단일 스텝 글쓰기): ① 에서 다른 주제로 새 초안을 만들 때도 같은 세 갈래 확인창을 쓴다")
 
     def test_the_only_ctrl_s_binding_is_the_save_shortcut(self):
         source = (QT_DIR / "shell.py").read_text(encoding="utf-8")

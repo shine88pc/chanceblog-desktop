@@ -162,7 +162,7 @@ class SourceRulesTest(unittest.TestCase):
     def test_every_draft_text_is_used_somewhere(self):
         from chanceblog_desktop.ui.core import draft_text
         used, prefixes = set(), set()
-        paths = [*(UI_DIR / "core").glob("draft*.py"), *(QT_DIR).glob("draft*.py"), QT_DIR / "shell.py", UI_DIR / "core" / "app_state.py", UI_DIR / "drafts_adapter.py", UI_DIR / "core" / "candidates_view.py", QT_DIR / "candidate_screen.py"]
+        paths = [*(UI_DIR / "core").glob("draft*.py"), *(QT_DIR).glob("draft*.py"), QT_DIR / "shell.py", QT_DIR / "write_screen.py", UI_DIR / "core" / "app_state.py", UI_DIR / "core" / "write_flow.py", UI_DIR / "drafts_adapter.py", UI_DIR / "core" / "candidates_view.py", QT_DIR / "candidate_screen.py"]
         for path in paths:
             if path.name == "draft_text.py":
                 continue

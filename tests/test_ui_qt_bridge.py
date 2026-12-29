@@ -464,11 +464,12 @@ class SourceRulesTest(unittest.TestCase):
         import ast
         return sorted({ast.unparse(node.func) for node in ast.walk(function) if isinstance(node, ast.Call)})
 
-    def test_the_bridge_handler_only_reads_the_draft_text_notifies_and_moves_with_go(self):
+    def test_the_bridge_handler_only_reads_the_draft_text_and_runs_the_in_place_import(self):
         handler = self.functions(self.SHELL, "AppShell")["drf_bridge"]
         calls = self.calls(handler)
-        self.assertEqual(sorted(call for call in calls if call.startswith("self.go")), ["self.go"])
-        self.assertTrue(all(call.startswith(("self.state.drafts.bridge_text", "self.state.posts", "self.notify", "self.go", "self._post_open_bridge")) or call in ("arrive",) for call in calls), calls)
+        self.assertEqual([call for call in calls if call.startswith("self.go")], [], "의도적 갱신(단일 스텝 글쓰기): 다른 탭으로 옮기지 않는다 — 같은 화면의 ③ 검토·수정 단계로")
+        allowed = ("self.state.drafts.bridge_text", "posts.open_bridge", "posts.start_import", "posts.close_import", "self.posts_write_bridge.callbacks", "self.notify", "self.render")
+        self.assertTrue(all(call.startswith(allowed) for call in calls), calls)
         self.assertFalse([call for call in calls if "provider" in call or "service" in call or call in ("open", "write_text", "mkdir")])
 
     def test_the_post_handlers_of_the_bridge_and_the_practice_never_touch_providers_files_or_the_network(self):

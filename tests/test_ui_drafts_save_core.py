@@ -119,9 +119,10 @@ class SaveStateTest(unittest.TestCase):
         normal = view["normal"]
         self.assertTrue(controller.can_save)
         self.assertEqual(controller.save_state(), "unsaved")
-        self.assertEqual([button["key"] for button in normal["actions"]["buttons"]], ["save", "title", "body", "all", "bridge", "open"])        # 의도적 갱신(BRIDGE, D-1070): `글 검토로 보내기`(bridge) 가 `open` 앞에 더해졌다
-        self.assertEqual(normal["actions"]["buttons"][0]["kind"], "secondary")
-        self.assertEqual([button["kind"] for button in normal["actions"]["buttons"]].count("primary"), 1, "화면의 주요 단추는 하나 — 전체 복사")
+        self.assertEqual([button["key"] for button in normal["actions"]["buttons"]], ["bridge", "save", "all", "title", "body"])        # 의도적 갱신(단일 스텝 글쓰기): 주요 단추 `검토로 보내기` 가 맨 앞, `네이버 글쓰기 열기` 는 ④ 발행 단계로
+        self.assertEqual(normal["actions"]["buttons"][0]["kind"], "primary")
+        self.assertEqual(normal["actions"]["buttons"][1]["kind"], "secondary")
+        self.assertEqual([button["kind"] for button in normal["actions"]["buttons"]].count("primary"), 1, "화면의 주요 단추는 하나 — 검토로 보내기")
         self.assertEqual(normal["save"]["state"], "unsaved")
         self.assertEqual(normal["save"]["text"], T["drf_state_unsaved"])
         self.assertEqual(normal["save"]["a11y"], T["drf_state_a11y_unsaved"])
@@ -136,7 +137,7 @@ class SaveStateTest(unittest.TestCase):
         controller = made()
         view = controller.view()
         self.assertFalse(controller.can_save)
-        self.assertEqual([button["key"] for button in view["normal"]["actions"]["buttons"]], ["title", "body", "all", "bridge", "open"])        # 의도적 갱신(BRIDGE, D-1070): 저장 기능이 없는 공급자에도 `글 검토로 보내기`(bridge) 는 있다 — 글 검토로 옮기는 일이지 초안 저장이 아니다
+        self.assertEqual([button["key"] for button in view["normal"]["actions"]["buttons"]], ["bridge", "all", "title", "body"])        # 의도적 갱신(단일 스텝 글쓰기): 저장 기능이 없어도 `검토로 보내기` 는 주요 단추로 맨 앞에 있다
         self.assertNotIn("save", view["normal"])
         self.assertNotIn("save_text", view["normal"]["editor"])
         self.assertNotIn("saved_list", view)
