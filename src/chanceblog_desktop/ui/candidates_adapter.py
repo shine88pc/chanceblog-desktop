@@ -1,4 +1,4 @@
-"""주제 후보 화면의 실제 공급자 — 서비스(`service/topics.py`)를 화면이 아는 모양(`ui/core/candidates.py`)으로 맞추는 얇은 어댑터다. **쓰는 길은 `make_candidates` 의 `generate_candidates` 와 저널 정리 `recover_store` 둘뿐**이다(D1-7) —
+"""주제 후보 화면의 실제 공급자 — 서비스(`service/topics.py`)를 화면이 아는 모양(`ui/core/candidates.py`)으로 맞추는 얇은 어댑터다. **쓰는 길은 `make_candidates` 의 `generate_candidates`, 확인창 뒤의 후보 지우기·초기화(`delete_candidates`·`reset_candidates` → 서비스 `delete_candidates`·`reset_candidates`), 저널 정리 `recover_store` 뿐**이다(D1-7) —
 화면 코드(`ui/qt`·`ui/core`)에는 파일을 쓰는 호출이 없다(시험이 소스를 훑는다). 홈·설정·블로그 관리·Seed 관리 어댑터는 그대로다.
 
 읽기(`load_candidates`)는 서비스의 `list_candidates`(후보 전부 — 읽기 전용 열기라 보관함 파일도 폴더도 만들지 않는다)와 설정 읽기 `topic_files.load_profiles`·`load_seeds`(없으면 기본값·빈 목록 — 파일을 만들지 않는다)뿐이고,
@@ -17,7 +17,7 @@ from ..topics import model
 from ..topics import seeds as seedmod
 from .adapters import engine_failure, is_folder
 from .core.candidate_rules import shown
-from .core.candidates import CandidateFailure, CandidateRow, CandidatesData, CandidatesProvider, ChannelInfo, ChannelPreview, MakeOutcome, MakePreview, SeedInfo
+from .core.candidates import CandidateFailure, CandidateRow, CandidatesData, CandidatesProvider, ChannelInfo, ChannelPreview, DeleteOutcome, MakeOutcome, MakePreview, SeedInfo
 from .core.jobs import JobCancelled
 from .core.text import T
 
@@ -159,6 +159,24 @@ class ServiceCandidatesProvider(CandidatesProvider):
             return service.recover_store(ctx, confirmed=True)
         except AppError as error:
             raise failure_of(error) from None
+
+    def delete_candidates(self, candidate_ids, progress, cancelled):
+        """**후보 지우기** — 사용자가 확인창에서 `지우기` 를 누른 뒤에만 불린다. 서비스의 `delete_candidates`(후보 표만 한 트랜잭션으로 지운다)를 부르고 지운 수·남은 수만 돌려준다."""
+        ctx = self._context()
+        try:
+            result = service.delete_candidates(ctx, candidate_ids, confirmed=True)
+        except AppError as error:
+            raise failure_of(error) from None
+        return DeleteOutcome(len(result.deleted), result.remaining)
+
+    def reset_candidates(self, progress, cancelled):
+        """**후보 전체 초기화** — 사용자가 확인창에서 전체 지우기를 누른 뒤에만 불린다. 서비스의 `reset_candidates`(후보 표만 비운다)를 부르고 지운 수를 돌려준다."""
+        ctx = self._context()
+        try:
+            result = service.reset_candidates(ctx, confirmed=True)
+        except AppError as error:
+            raise failure_of(error) from None
+        return DeleteOutcome(len(result.deleted), result.remaining)
 
 
 __all__ = ["KIND_OF_CODE", "ServiceCandidatesProvider", "channels_of", "failure_of", "preview_from", "seeds_of", "trusted_rows"]

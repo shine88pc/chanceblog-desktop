@@ -36,9 +36,11 @@ from chanceblog_desktop.service import topic_files as tf  # noqa: E402
 from chanceblog_desktop.service import topics as topic_service  # noqa: E402
 from chanceblog_desktop.topicdb import store as topic_store  # noqa: E402
 from chanceblog_desktop.topics import channels as ch  # noqa: E402
+from chanceblog_desktop.topics import history as hs  # noqa: E402
 from chanceblog_desktop.topics import hold as holdmod  # noqa: E402
 from chanceblog_desktop.topics import score as scoremod  # noqa: E402
 from chanceblog_desktop.topics import seeds as sd  # noqa: E402
+from chanceblog_desktop.topics import trend as trendmod  # noqa: E402
 from chanceblog_desktop.topics.model import check_candidate_score  # noqa: E402
 from chanceblog_desktop.ui import adapters, candidates_adapter  # noqa: E402
 from chanceblog_desktop.ui.core import app_state, board_view, candidates as cd, candidates_view as cv, gauges, jobs, services, text  # noqa: E402
@@ -763,23 +765,153 @@ class KeepsWorkingTest(unittest.TestCase):
         self.assertEqual(results[1][1][0], "ok")
 
 
+# ---- 4b) 후보 지우기·초기화(운영자 지적 2 — 확인 뒤에만, 후보 표만) -----------------------------------------------------------------------------
+class CandidateDeleteServiceTest(unittest.TestCase):
+    """후보 지우기·초기화는 확인창 뒤에만 쓰고, 후보 표만 바꾸며 글·설정·기록(발행 이력·점검 기록·관심도 캐시)은 그대로 둔다."""
+
+    def test_a_single_delete_needs_the_dialog_and_removes_only_that_candidate(self):
+        world = World(self, seeds=approved_seeds())
+        world.add(candidate(1, 85), candidate(2, 80, channel="naver_b"), candidate(3, 70))
+        ids = [item.candidate_id for item in world.stored()]
+        before = world.tree()
+        controller = world.controller()
+        load(controller)
+        self.assertEqual(controller.start_delete(), ("unconfirmed", None), "확인창 없이는 아무것도 지우지 않는다")
+        dialog = controller.delete_dialog(ids[0])
+        self.assertEqual(dialog["title"], T["cand_delete_title"])
+        self.assertIn("예시 후보 001", dialog["body"])
+        self.assertIn("지워요", dialog["body"])
+        controller.discard_delete()
+        self.assertEqual(controller.start_delete(), ("unconfirmed", None), "취소·Esc 로 닫은 확인창은 표시를 거둔다")
+        self.assertEqual(world.tree(), before, "확인 전에는 한 바이트도 바뀌지 않는다")
+        controller.delete_dialog(ids[0])
+        self.assertEqual(drive(controller, controller.start_delete), ("started", "ok"))
+        self.assertEqual(controller.notice, ("ok", T["cand_deleted"].format(n=1)))
+        self.assertEqual([item.candidate_id for item in world.stored()], ids[1:], "고른 후보 하나만 사라진다")
+        load(controller)
+        self.assertEqual([row.candidate.candidate_id for row in controller.rows()], ids[1:])
+        self.assertEqual(controller.start_delete(), ("unconfirmed", None), "한 번 지운 확인은 다시 쓰지 않는다")
+
+    def test_the_filtered_clear_removes_only_the_filtered_candidates_and_keeps_the_rest(self):
+        world = World(self, seeds=approved_seeds())
+        world.add(candidate(1, 85), candidate(2, 80, channel="naver_b"), candidate(3, 70))
+        ids = [item.candidate_id for item in world.stored()]
+        controller = world.controller()
+        load(controller)
+        self.assertEqual(controller.start_clear("filtered"), ("unconfirmed", None), "확인창 없이는 아무것도 지우지 않는다")
+        controller.set_channel("naver_b")
+        dialog = controller.clear_dialog()
+        self.assertEqual([choice["key"] for choice in dialog["choices"]], ["cancel", "filtered", "all"])
+        self.assertEqual(dialog["choices"][1]["text"], T["cand_clear_filtered"].format(n=1))
+        self.assertEqual(dialog["choices"][2]["text"], T["cand_clear_all"].format(n=3), "실수하지 않게 대상을 건수로 보인다")
+        self.assertEqual(dialog["first"], "cancel", "처음 포커스는 취소")
+        self.assertEqual(drive(controller, lambda **callbacks: controller.start_clear("filtered", **callbacks)), ("started", "ok"))
+        self.assertEqual([item.candidate_id for item in world.stored()], [ids[0], ids[2]], "거른 후보 하나만 지워졌다")
+        self.assertEqual(controller.start_clear("filtered"), ("unconfirmed", None), "한 번 쓴 확인은 다시 쓰지 않는다")
+
+    def test_the_full_clear_empties_only_the_candidates_and_keeps_records_and_settings(self):
+        world = World(self, seeds=approved_seeds())
+        world.add(candidate(1, 85), candidate(2, 60), candidate(3, 70))
+        with topic_store.TopicStore.open(world.paths.database) as store:
+            store.record_reviews("2026-11-10")
+            reading = trendmod.TrendReading(queried=True, trend_status="rising", trend_ratio=73, trend_period="최근 1년", trend_compared_group=("기준", "예시"), trend_queried_on="2026-11-10", data_status="sufficient")
+            store.put_trend("예시 키워드", reading, now=STAMP)
+            store.sync_history([hs.HistoryRecord(channel="naver_a", title="예시 이력 글", ref="p1", origin="naver_items")], now=STAMP)
+        seeds_before = world.paths.seeds.read_bytes()
+        listing_before = world.listing()
+        controller = world.controller()
+        load(controller)
+        dialog = controller.clear_dialog()
+        self.assertEqual(dialog["choices"][-1], {"key": "all", "text": T["cand_clear_all"].format(n=3), "kind": "danger"})
+        self.assertEqual(drive(controller, lambda **callbacks: controller.start_clear("all", **callbacks)), ("started", "ok"))
+        self.assertEqual(controller.notice, ("ok", T["cand_deleted"].format(n=3)))
+        self.assertEqual(world.stored(), [], "모든 후보가 사라졌다")
+        self.assertEqual(world.listing(), listing_before, "새 파일·사본 없이 보관함 하나만 바뀌었다")
+        self.assertEqual(world.paths.seeds.read_bytes(), seeds_before, "설정 파일은 한 바이트도 안 바뀐다")
+        with topic_store.open_read_only(world.paths.database) as store:
+            self.assertEqual(store.count(), 0)
+            self.assertEqual([stay for stay in store.hold_stays(open_only=False)], [])
+            self.assertEqual(set(store.review_log().values()), {"2026-11-10"}, "점검 기록은 남는다")
+            self.assertEqual(len(store.history_records()), 1, "발행 이력 장부는 남는다")
+            self.assertEqual(len(store.links()), 0)
+        with sqlite3.connect(str(world.paths.database)) as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM trend_cache").fetchone()[0], 1, "관심도 캐시는 남는다")
+            for table in ("hold_box", "score_snapshots", "candidate_links", "provenance"):
+                self.assertEqual(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0, table)
+
+    def test_service_delete_and_reset_refuse_without_confirmation_and_never_create_a_store(self):
+        world = World(self)
+        before = world.tree()
+        self.assertEqual(topic_service.delete_candidates(world.ctx, ["cid-001"], confirmed=True).to_dict(), {"deleted": 0, "remaining": 0}, "보관함이 없으면 아무것도 만들지 않는다")
+        self.assertEqual(topic_service.reset_candidates(world.ctx, confirmed=True).to_dict(), {"deleted": 0, "remaining": 0})
+        self.assertEqual(world.tree(), before, "보관함 폴더도 만들지 않는다")
+        world.add(candidate(1, 85))
+        before = world.tree()
+        for call in (lambda: topic_service.delete_candidates(world.ctx, ["tc-naver_a-seed-0000000000000001"], confirmed=False), lambda: topic_service.reset_candidates(world.ctx, confirmed=False)):
+            with self.assertRaises(AppError) as caught:
+                call()
+            self.assertEqual(caught.exception.code, "CONFIRMATION_REQUIRED")
+        self.assertEqual(world.tree(), before, "확인 표시가 없으면 한 바이트도 바뀌지 않는다")
+        self.assertEqual(len(world.stored()), 1)
+
+    def test_delete_and_reset_refuse_an_old_structure_store_without_upgrading_it(self):
+        world = World(self)
+        world.add(candidate(1, 85), store_class=v1_class())
+        before = world.tree()
+        for call in (lambda: topic_service.delete_candidates(world.ctx, ["tc-naver_a-seed-0000000000000001"], confirmed=True), lambda: topic_service.reset_candidates(world.ctx, confirmed=True)):
+            with self.assertRaises(AppError) as caught:
+                call()
+            self.assertEqual(caught.exception.code, "CONTENT_INVALID")
+        self.assertEqual(world.tree(), before, "옛 구조 보관함은 올리거나 지우지 않는다")
+
+    def test_a_failed_delete_says_so_in_an_easy_sentence_and_leaves_the_list(self):
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            self.skipTest("관리자(root)는 읽기 전용 파일도 쓸 수 있다")
+        world = World(self, seeds=approved_seeds())
+        world.add(candidate(1, 85), candidate(2, 80))
+        controller = world.controller()
+        load(controller)
+        ids = [row.candidate.candidate_id for row in controller.rows()]
+        os.chmod(world.paths.database, stat.S_IREAD)
+        self.addCleanup(os.chmod, world.paths.database, stat.S_IWRITE | stat.S_IREAD)
+        before, listing = world.tree(), world.listing()
+        controller.delete_dialog(ids[0])
+        self.assertEqual(drive(controller, controller.start_delete), ("started", "failed"))
+        self.assertEqual(controller.notice, ("error", T["cand_delete_failed"]))
+        self.assertEqual(world.tree(), before, "쓰기 전 상태 그대로")
+        self.assertEqual(world.listing(), listing)
+        self.assertEqual(len(world.stored()), 2)
+
+    def test_the_fake_provider_deletes_in_memory_and_reports_the_counts(self):
+        fake = cd.FakeCandidatesProvider()
+        data = fake.load_candidates(SAFE, NEVER)
+        target = data.rows[0].candidate.candidate_id
+        outcome = fake.delete_candidates((target, "missing-id"), SAFE, NEVER)
+        self.assertEqual((outcome.deleted, outcome.remaining), (1, len(data.rows) - 1))
+        outcome = fake.reset_candidates(SAFE, NEVER)
+        self.assertEqual((outcome.deleted, outcome.remaining), (len(data.rows) - 1, 0))
+        self.assertEqual(fake.load_candidates(SAFE, NEVER).rows, ())
+
+
 # ---- 5) 소스 규칙 ----------------------------------------------------------------------------------------------------------------------
 class SourceRulesTest(unittest.TestCase):
     def test_the_adapter_reaches_the_service_only_through_three_topic_functions_and_three_setting_reads(self):
         tree = ast.parse((UI_DIR / "candidates_adapter.py").read_text(encoding="utf-8"))
         used = sorted({ast.unparse(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call) and ast.unparse(node.func).startswith(("service.", "topic_files."))})
-        self.assertEqual(used, ["service.generate_candidates", "service.list_candidates", "service.plan_candidates", "service.recover_store", "topic_files.load_profiles", "topic_files.load_seeds", "topic_files.topic_paths"])  # 의도적 갱신(D1-7): 저널 정리 복구 함수 하나 추가
+        self.assertEqual(used, ["service.delete_candidates", "service.generate_candidates", "service.list_candidates", "service.plan_candidates", "service.recover_store", "service.reset_candidates", "topic_files.load_profiles", "topic_files.load_seeds", "topic_files.topic_paths"])  # 의도적 갱신(2026-12-29): 사용자 확인 뒤의 후보 지우기·초기화 함수 둘 추가
         text_of = (UI_DIR / "candidates_adapter.py").read_text(encoding="utf-8")
         writes = [ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Call) and ast.unparse(node.func) == "service.generate_candidates"]
         self.assertEqual(writes, ["service.generate_candidates(ctx, confirmed=True, trend=None)"], "쓰는 서비스 호출은 한 곳이고 확인 표시와 관심도 없음이 늘 같이 간다")
+        for call in [ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Call) and ast.unparse(node.func) in ("service.delete_candidates", "service.reset_candidates")]:
+            self.assertIn("confirmed=True", call, "지우기·초기화도 확인 표시가 늘 같이 간다")
         self.assertNotIn("security.keystore", text_of)
         for banned in ("os.", "open(", "write_json", "save_seeds", "init_topics", "cleanup_hold", "open_for_write", "sqlite3", "shutil"):
             self.assertNotIn(banned, text_of)
 
     def test_the_only_function_that_writes_is_make_candidates(self):
         tree = ast.parse((UI_DIR / "candidates_adapter.py").read_text(encoding="utf-8"))
-        writers = [node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and ("generate_candidates" in ast.unparse(node) or "recover_store" in ast.unparse(node))]
-        self.assertEqual(writers, ["make_candidates", "recover_store"], "쓰는 길은 후보 만들기와 저널 정리 둘뿐이다(D1-7)")
+        writers = [node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and any(name in ast.unparse(node) for name in ("generate_candidates", "recover_store", "service.delete_candidates", "service.reset_candidates"))]
+        self.assertEqual(writers, ["make_candidates", "recover_store", "delete_candidates", "reset_candidates"], "쓰는 길은 후보 만들기·저널 정리·지우기·초기화 넷뿐이다")
         self.assertIn("confirmed", ast.unparse(next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "make_candidates")))
 
     def test_the_service_test_allow_list_for_low_level_writes_was_not_widened(self):

@@ -33,6 +33,15 @@ CAND_T = {
     "cand_filter_channel_a11y": "채널 {name}, {n}개", "cand_filter_status_a11y": "작업 상태 {name} {n}개", "cand_filter_band_a11y": "점수 구간 {name} {n}개", "cand_filter_cluster_a11y": "주제 묶음 {name}, {n}개",
     "cand_search_label": "후보 찾기", "cand_search_placeholder": "제목이나 키워드로 찾아요", "cand_filter_result": "{shown}장을 보여 줘요(조건에 맞는 후보 {found}개 · 전체 {total}개)",
     "cand_filter_reset": "거르기 풀기", "cand_more": "{n}개 더 보기", "cand_more_a11y": "후보 {n}개 더 보기", "cand_grid_a11y": "후보 카드 목록",
+    # 후보 지우기·초기화 — 확인창이 먼저다(되돌릴 수 없다)
+    "cand_clear": "후보 정리", "cand_clear_a11y": "후보 정리 — 거른 후보나 전체 후보 지우기",
+    "cand_clear_title": "후보를 지울까요?", "cand_clear_body": "고른 후보는 되돌릴 수 없어요. 연결한 글과 설정, 관심 주제는 그대로 남아요.",
+    "cand_clear_filtered": "거른 후보 {n}개 지우기", "cand_clear_all": "전체 후보 {n}개 지우기", "cand_clear_cancel": "취소",
+    "cand_clear_working": "후보를 지우는 중이에요…", "cand_deleted": "후보 {n}개를 지웠어요.",
+    "cand_delete": "삭제", "cand_delete_a11y": "‘{title}’ 후보 지우기",
+    "cand_delete_title": "이 후보를 지울까요?", "cand_delete_body": "‘{title}’ 후보({status})를 지워요. 지운 후보는 되돌릴 수 없어요. 연결한 글과 설정, 관심 주제는 그대로 남아요.",
+    "cand_delete_ok": "지우기", "cand_delete_cancel": "취소", "cand_delete_working": "후보를 지우는 중이에요…",
+    "cand_delete_failed": "후보를 지우지 못했어요. 아무것도 지우지 않았어요. 잠시 뒤에 다시 해 보세요. 계속되면 진단 정보를 함께 알려 주세요.",
     # 카드
     "cand_card_a11y": "{title}, {channel}, 점수 {score}점 {band}", "cand_card_a11y_none": "{title}, {channel}, 점수 계산 전", "cand_card_sample": "예시",
     "cand_card_hint": "누르면 점수와 이유가 열려요.", "cand_card_state": "작업 상태 {status}", "cand_card_selected": "선택됨",

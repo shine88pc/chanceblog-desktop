@@ -42,6 +42,7 @@ from ..topics import trend as trendmod
 from ..topics.channels import CHANNELS, invalid_in
 from ..topics.model import check_candidate_score
 from . import topic_files as tf
+from .projects import require_confirmation
 
 SUBJECT = "주제 엔진"
 KST = timezone(timedelta(hours=9), "KST")
@@ -1004,6 +1005,59 @@ def cleanup_hold(ctx, *, confirmed, token=None, today=None):
         return CleanupResult(bool(done), stamp, tuple(item for item in targets if item.candidate_id in done), STORE_READY, len(store.hold_history()), copy, rows=rows)
 
 
+# ---- 후보 지우기·초기화(사용자 확인 뒤, 후보 표만) -----------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class DeleteResult:
+    deleted: tuple                    # 지운 후보 번호들(저장한 순서)
+    remaining: int                    # 지운 뒤 남은 후보 수
+
+    def to_dict(self):
+        return {"deleted": len(self.deleted), "remaining": self.remaining}
+
+
+def _deletable_store(paths):
+    """지우기 전에 보관함 상태를 본다 — 지울 수 있으면 참, 파일이 없거나 비어 있으면 거짓, 옛 구조면 올리지 않고 거절한다."""
+    if not paths.database.exists() or _is_empty_file(paths.database):
+        return False
+    store, state = _read_store(paths)
+    store.close()
+    if state == STORE_OLD:
+        raise invalid_in(SUBJECT, "후보 지우기", "후보 보관함이 옛 구조라 지우지 않았습니다 — 먼저 후보 만들기로 새 구조로 올린 뒤에 지웁니다")
+    return True
+
+
+def delete_candidates(ctx, candidate_ids, *, confirmed):
+    """주어진 번호의 후보들을 지운다 — 확인(`confirmed=True`)이 있어야 하고 없으면 아무것도 지우지 않고 CONFIRMATION_REQUIRED.
+    한 트랜잭션으로 후보 표의 그 행만 지우고(점수 스냅샷·보류함 기록·연결·출처는 외래 키로 함께 지워진다) 글·설정·발행 이력 장부·관심도 캐시·점검 기록·정리 이력은 건드리지 않는다.
+    지금 없는 번호는 건너뛴다(다른 창이 먼저 지웠을 수 있다). 보관함 파일이 없으면 아무것도 만들지 않고 빈 결과다."""
+    require_confirmation(confirmed, "후보 지우기")
+    if isinstance(candidate_ids, str) or candidate_ids is None:
+        raise invalid_in(SUBJECT, "후보 번호", "지울 후보 번호 목록이어야 합니다")
+    ids = tuple(candidate_ids)
+    if not ids:
+        raise invalid_in(SUBJECT, "후보 번호", "지울 후보 번호가 없습니다")
+    paths = tf.topic_paths(ctx.workspace)
+    if not _deletable_store(paths):
+        return DeleteResult((), 0)
+    with open_for_write(paths.database) as store:
+        deleted = store.delete_candidates(ids)
+        remaining = store.count()
+    return DeleteResult(deleted, remaining)
+
+
+def reset_candidates(ctx, *, confirmed):
+    """보관함의 모든 후보를 지운다(후보 초기화) — 확인(`confirmed=True`)이 있어야 하고 없으면 아무것도 지우지 않고 CONFIRMATION_REQUIRED.
+    후보 표의 행만 지우고 글·설정·발행 이력 장부·관심도 캐시·점검 기록·정리 이력은 그대로 둔다. 보관함 파일이 없거나 비어 있으면 아무것도 만들지 않고 빈 결과다."""
+    require_confirmation(confirmed, "후보 전체 지우기")
+    paths = tf.topic_paths(ctx.workspace)
+    if not _deletable_store(paths):
+        return DeleteResult((), 0)
+    with open_for_write(paths.database) as store:
+        deleted = store.delete_candidates(None)
+        remaining = store.count()
+    return DeleteResult(deleted, remaining)
+
+
 # ---- 씨앗 제안 파일 불러오기 -----------------------------------------------------------------------------------------------------------------
 MAX_SHOWN_IMPORT = 10
 
@@ -1117,7 +1171,7 @@ def restore_topics(ctx, ref=None, *, latest=False, confirmed):
 
 
 __all__ = [
-    "ChannelPlan", "CheckResult", "CleanupResult", "FileState", "HistoryChannel", "HistoryReading", "InitResult", "ListResult", "PlanResult", "ReviewItem", "ReviewResult", "Row", "SeedImport", "ShowResult", "StatusResult", "TopChannel",
-    "TopResult", "backup_topics", "backups_folder", "check_channel", "check_files", "check_target", "check_today", "cleanup_hold", "generate_candidates", "import_seeds", "init_topics", "list_candidates", "merge_history", "now_stamp",
-    "plan_candidates", "read_blog_history", "recover_store", "resolve", "restore_topics", "review_holds", "short_ref", "show_candidate", "status", "today_of", "top_candidates",
+    "ChannelPlan", "CheckResult", "CleanupResult", "DeleteResult", "FileState", "HistoryChannel", "HistoryReading", "InitResult", "ListResult", "PlanResult", "ReviewItem", "ReviewResult", "Row", "SeedImport", "ShowResult", "StatusResult", "TopChannel",
+    "TopResult", "backup_topics", "backups_folder", "check_channel", "check_files", "check_target", "check_today", "cleanup_hold", "delete_candidates", "generate_candidates", "import_seeds", "init_topics", "list_candidates", "merge_history", "now_stamp",
+    "plan_candidates", "read_blog_history", "recover_store", "reset_candidates", "resolve", "restore_topics", "review_holds", "short_ref", "show_candidate", "status", "today_of", "top_candidates",
 ]

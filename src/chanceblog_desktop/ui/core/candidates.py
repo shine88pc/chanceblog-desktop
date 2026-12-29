@@ -1,6 +1,6 @@
 """주제 후보 화면이 아는 값과 공급자의 모양 + 가짜 공급자 — 화면은 이 모양만 안다. 실제 서비스(`service/topics.py`)는 얇은 어댑터(`ui/candidates_adapter.py`)가 같은 모양으로 맞춘다.
 
-이 화면은 **`후보 만들기` 확인창에서 `만들기` 를 눌렀을 때만** 후보 보관함에 쓴다 — 쓰는 길은 공급자의 `make_candidates` 와 저널 정리 `recover_store`(D1-7) 둘뿐이다(읽기 `load_candidates` 와 미리 보기 `preview_make` 는 파일도 폴더도 만들지 않는다).
+이 화면은 **`후보 만들기` 확인창에서 `만들기` 를 눌렀을 때만** 후보 보관함에 쓴다 — 쓰는 길은 공급자의 `make_candidates`, 확인창에서 `지우기` 를 누른 뒤의 후보 지우기·초기화(`delete_candidates`·`reset_candidates`), 저널 정리 `recover_store`(D1-7) 뿐이다(읽기 `load_candidates` 와 미리 보기 `preview_make` 는 파일도 폴더도 만들지 않는다).
 가짜 공급자(`FakeCandidatesProvider` — `--sample`·시험·사진)는 **메모리에서만** 일한다: 파일·보관소·서비스를 부르지 않으므로 만들어도 이 PC 에 아무것도 남지 않는다. 제목·키워드·이름은 모두 지어낸 예시다(실제 후보·블로그가 아니다).
 후보 한 건은 엔진의 `TopicCandidate` 그대로다 — 점수·구간·안전 표시는 엔진이 정한 값이고 이 화면은 새 점수·새 구간 규칙을 만들지 않는다. PySide6 도 파일도 모른다.
 """
@@ -113,8 +113,14 @@ class MakeOutcome:
     withheld: int = 0                                        # 키·토큰 모양 글이 들어 있어 저장하지 않은 후보 수
 
 
+@dataclass(frozen=True)
+class DeleteOutcome:
+    deleted: int = 0                                         # 지운 후보 수
+    remaining: int = 0                                       # 지운 뒤 남은 후보 수
+
+
 class CandidatesProvider:
-    """주제 후보 화면 데이터 공급자 공통 모양 — 모든 메서드는 작업 스레드에서 불린다(화면 스레드가 아니다). 읽기는 `load_candidates`·`preview_make`, **쓰기는 `make_candidates` 하나**(사용자가 확인창에서 `만들기` 를 눌렀을 때만)."""
+    """주제 후보 화면 데이터 공급자 공통 모양 — 모든 메서드는 작업 스레드에서 불린다(화면 스레드가 아니다). 읽기는 `load_candidates`·`preview_make`, **쓰기는 `make_candidates`·`delete_candidates`·`reset_candidates`·`recover_store`**(모두 사용자가 확인창에서 확인한 뒤에만)."""
     sample = False
 
     def load_candidates(self, progress, cancelled):
@@ -124,6 +130,12 @@ class CandidatesProvider:
         raise NotImplementedError
 
     def make_candidates(self, preview, progress, cancelled):
+        raise NotImplementedError
+
+    def delete_candidates(self, candidate_ids, progress, cancelled):
+        raise NotImplementedError
+
+    def reset_candidates(self, progress, cancelled):
         raise NotImplementedError
 
     def recover_store(self, progress, cancelled):
@@ -254,5 +266,20 @@ class FakeCandidatesProvider(CandidatesProvider):
         self._enter("recover", cancelled)
         return True
 
+    def delete_candidates(self, candidate_ids, progress, cancelled):
+        """메모리에서만 후보를 지운다 — 번호가 맞는 후보만 빼고 남은 수를 알린다."""
+        self._enter("delete", cancelled)
+        wanted = set(candidate_ids)
+        before = len(self.candidates)
+        self.candidates = [item for item in self.candidates if item.candidate_id not in wanted]
+        return DeleteOutcome(before - len(self.candidates), len(self.candidates))
 
-__all__ = ["CandidateFailure", "CandidateRow", "CandidatesData", "CandidatesProvider", "ChannelInfo", "ChannelPreview", "FakeCandidatesProvider", "MakeOutcome", "MakePreview", "SeedInfo", "build_candidate"]
+    def reset_candidates(self, progress, cancelled):
+        """메모리에서만 모든 후보를 비운다."""
+        self._enter("reset", cancelled)
+        removed = len(self.candidates)
+        self.candidates = []
+        return DeleteOutcome(removed, 0)
+
+
+__all__ = ["CandidateFailure", "CandidateRow", "CandidatesData", "CandidatesProvider", "ChannelInfo", "ChannelPreview", "DeleteOutcome", "FakeCandidatesProvider", "MakeOutcome", "MakePreview", "SeedInfo", "build_candidate"]
