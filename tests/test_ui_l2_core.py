@@ -335,7 +335,8 @@ class SeedCloseRuleTest(unittest.TestCase):
 GUARDED = {"blogs_view.py": {"start_save", "start_clone", "start_clear"}, "seeds_view.py": {"start_save", "start_state", "start_bulk", "start_create", "start_import_apply"},
            "candidates_view.py": {"start_make", "start_recover", "start_delete", "start_clear"}, "drafts_view.py": {"start_save", "start_delete"}}
 NOT_GUARDED = {"blogs_view.py": {"start_load", "start_adding"}, "seeds_view.py": {"start_load", "start_import_preview"}, "candidates_view.py": {"start_load", "start_preview"},
-               "drafts_view.py": {"start_make", "start_regenerate", "start_list", "start_open_saved", "start_restore_photos", "start_clear_trash", "start_garbage"}}      # 읽기이거나 복원이 바꾸는 파일에 쓰지 않는 시작 함수
+               "drafts_view.py": {"start_make", "start_regenerate", "start_list", "start_open_saved", "start_restore_photos", "start_clear_trash", "start_garbage",
+                                  "start_image_request", "start_image_request_check", "start_image_request_import", "start_image_request_restore"}}      # 읽기이거나 복원이 바꾸는 파일에 쓰지 않는 시작 함수 — 크루 이미지 요청은 데이터 폴더 밖의 로컬 요청 폴더에만 쓴다(결정 D-1199)
 
 
 def held_state():
