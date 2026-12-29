@@ -507,6 +507,19 @@ class AppState:
             "board": bv.build_board_view(data, state, conn_data=self.conn_data, conn_state=self.conn_state, conn_loading=self.conn_loading),
         }
 
+    def kpi_go_target(self, key):
+        """홈 KPI 카드를 눌렀을 때 갈 화면 열쇠 — 모르는 열쇠면 None(2026-12-29 KPI 카드 클릭 이동). 가는 곳은 `board_view.kpi_target` 이 정한다.
+        주제 후보로 가는 카드(추천 주제·저장된 아이디어)는 거르기를 먼저 맞춘다 — 남은 거르기를 모두 풀어 카드가 센 전체 수와 같은 목록을 보이고, 저장된 아이디어는 `보류` 만 거른다.
+        화면을 옮기는 일은 하지 않는다(그 일은 화면 틀 `shell.go` 의 몫) — 화면을 보내기 전에 거르기만 맞춰 둔다."""
+        target = bv.kpi_target(key)
+        if target is None:
+            return None
+        if target["reset_filters"]:
+            self.candidates.reset_filters()
+            if target["status"]:
+                self.candidates.set_status(target["status"])
+        return target["screen"]
+
     def drawer_view(self):
         topic = self.drawer_topic(self.drawer_id) if self.drawer_id else None
         if topic is None:

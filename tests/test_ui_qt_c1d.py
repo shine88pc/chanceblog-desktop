@@ -290,18 +290,23 @@ class RowLookTest(QtBase):
 
 
 class KpiLookTest(QtBase):
-    def test_the_kpi_cards_show_label_number_and_sub_text_with_the_icon_and_nothing_to_click(self):
+    def test_the_kpi_cards_show_label_number_and_sub_text_with_the_icon_and_are_clickable(self):
+        """의도적 갱신(2026-12-29, KPI 카드 클릭 이동): 옛 시험은 KPI 카드가 눌러서 가는 곳이 없다(포커스도 안 받는다)를 봤다 — 이제 카드마다 포커스를 받고 손가락 커서로 누를 수 있으며,
+        누르면 어디로 가는지 읽기용 설명(`hint`)을 가진다. 글자·숫자·아이콘의 모습은 그대로다."""
         window = self.make()
         cards = window.screen_widget.findChildren(board_module.KpiCard)
         self.assertEqual([(card.kpi["label"], card.kpi["text"]) for card in cards], [("추천 주제", "9개"), ("작성 완료", "3개"), ("발행 완료", "2개"), ("저장된 아이디어", "2개")])
         for card in cards:
             self.assertEqual(card.value_label.property("role"), "metric")                                    # 숫자 28px 굵게
             self.assertEqual(tokens.type_style("metric").size, 28)
-            self.assertEqual(card.focusPolicy(), Qt.NoFocus)                                                 # 눌러서 가는 곳이 없다
-            self.assertNotEqual(card.cursor().shape(), Qt.PointingHandCursor)
+            self.assertEqual(card.focusPolicy(), Qt.StrongFocus)                                              # Tab 이 서고 Enter·Space 로 누른다
+            self.assertEqual(card.cursor().shape(), Qt.PointingHandCursor)                                    # 손가락 커서
+            self.assertTrue(card.accessibleDescription().strip())                                             # 누르면 어디로 가는지 말로도 알려 준다
+            self.assertEqual(card.accessibleDescription(), card.kpi["hint"])
             self.assertEqual(len(card.findChildren(UI.ToneSwatch)), 1)                                       # 아이콘 바탕
             self.assertEqual(card.accessibleName(), card.kpi["a11y"])
             self.assertGreaterEqual(card.height(), tokens.SIZE["kpi_min_h"])
+        self.assertEqual([card.accessibleDescription() for card in cards], [text.T["kpi_hint_topics"], text.T["kpi_hint_done"], text.T["kpi_hint_pub"], text.T["kpi_hint_ideas"]])
 
     def test_a_kpi_that_is_not_connected_or_counted_shows_its_word_and_never_a_zero(self):
         window = self.make(services.FakeHomeProvider(board=None))
@@ -566,10 +571,12 @@ class AccessibilityTest(QtBase):
             stops = self.ring(window)
             rows = [stop for stop in stops if isinstance(stop, board_module.BoardRow)]
             self.assertEqual([row.row["channel"] for row in rows], ["A"] * 5 + ["B"] * 4, size)
+            kpis = [stop for stop in stops if isinstance(stop, board_module.KpiCard)]
+            self.assertEqual([card.kpi["key"] for card in kpis], ["topics", "done", "pub", "ideas"], size)    # 의도적 갱신(2026-12-29, KPI 카드 클릭 이동): KPI 카드 넷이 Tab 정거장이 되었다
             for group in (rows[:5], rows[5:]):
                 tops = [row.mapTo(window.scroll.widget(), row.rect().topLeft()).y() for row in group]
                 self.assertEqual(tops, sorted(tops), size)                                                  # 구역 안에서는 아래로 간다
-            self.assertEqual(len(stops), 20, size)          # 의도적 갱신(D1-3): 연결 상태 설정 단추 한 정거장 추가(옛 값 19)                                                          # 의도적 갱신(글 흐름 1a, D-620·D-638): 글 검토 메뉴가 더해져 메뉴 일곱(옛 값 17) / 메뉴 여섯(홈·주제 후보·초안 작성·Seed 관리·블로그 관리·설정 — UI-C1d 때는 둘, P4b 와 Seed 관리가 하나씩 더했고 의도적 갱신(P4d, D-270)으로 주제 후보가, 의도적 갱신(P4e, D-282)으로 초안 작성이 하나씩 더했다)·예시 데이터·다시 불러오기·추천 줄 아홉 — 다른 정거장이 끼지 않는다 / 의도적 갱신(글 흐름 1b, D-651): 발행 기록 메뉴가 더해져 Tab 한 바퀴가 18 에서 19(옛 값 18)
+            self.assertEqual(len(stops), 21, size)          # 의도적 갱신(2026-12-29, KPI 카드 클릭 이동): KPI 카드 넷이 더해져 17 → 21(메뉴 넷·탭 하나·예시 데이터·다시 불러오기·KPI 카드 넷·추천 줄 아홉·연결 상태 설정 단추); 옛 값 20 은 메뉴 여덟이던 시절의 값이었다(D-1186 뒤 17)
             window.close()
 
     def test_shift_tab_walks_the_same_ring_backwards_and_every_stop_has_a_name(self):
@@ -609,8 +616,11 @@ class AccessibilityTest(QtBase):
                 if widget.focusPolicy() != Qt.NoFocus and widget.isVisible():
                     self.assertIsInstance(widget, (QAbstractButton, UI.Pressable), type(widget).__name__)
                     self.assertTrue(widget.accessibleName().strip(), type(widget).__name__)
-            for card in window.screen_widget.findChildren(board_module.KpiCard) + window.screen_widget.findChildren(board_module.ListRow):
-                self.assertEqual(card.focusPolicy(), Qt.NoFocus)                                            # 눌리지 않는 카드·글 줄은 Tab 이 서지 않는다
+            for card in window.screen_widget.findChildren(board_module.ListRow):
+                self.assertEqual(card.focusPolicy(), Qt.NoFocus)                                            # 눌리지 않는 글 줄은 Tab 이 서지 않는다
+            for card in window.screen_widget.findChildren(board_module.KpiCard):                            # 의도적 갱신(2026-12-29, KPI 카드 클릭 이동): KPI 카드는 이제 Tab 이 서는 누르는 카드다
+                self.assertEqual(card.focusPolicy(), Qt.StrongFocus)
+                self.assertTrue(card.accessibleName().strip())
             window.close()
 
 

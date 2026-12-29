@@ -34,6 +34,8 @@ T = {
     "home_title": "오늘은 어떤 주제로 써 볼까요?",
     "sum_topics": "추천 주제", "sum_done": "작성 완료", "sum_pub": "발행 완료", "sum_ideas": "저장된 아이디어",
     "sum_unavailable": "아직 집계하지 않아요",
+    "kpi_hint_topics": "누르면 주제 후보 화면이 열려요", "kpi_hint_done": "누르면 글 검토 화면이 열려요", "kpi_hint_pub": "누르면 발행 기록 화면이 열려요",
+    "kpi_hint_ideas": "누르면 보류로 저장한 주제 후보가 열려요",       # KPI 카드의 접근 설명 — 누르면 어디로 가는지(2026-12-29 클릭 이동)
     "blog_a": "블로그 A", "blog_b": "블로그 B",
     "unit_demand": "회", "unit_docs": "건",                  # `unit_*` 는 서랍의 월간 검색량·검색 결과 수 단위다(홈에는 없다). 옛 `make_small`(서랍의 초안 단추가 '다음 단계' 안내에 쓰던 이름)은 가짜 단추와 함께 없앴다(FLOW U-10)
     "trend_up": "상승", "trend_flat": "보통", "trend_down": "하락",

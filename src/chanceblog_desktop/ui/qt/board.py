@@ -3,7 +3,7 @@
 모양을 정하는 값(글·상태·아이콘·계열)은 뷰모델(`ui/core/board_view.py`)이 주고 여기서는 부품(`components.py`·`gauges.py`)으로 조립하기만 한다 — 목록을 거르거나 문구를 만들거나 어떤 상태인지 정하지 않고, Qt 기본 위젯
 (`QPushButton`·`QLabel` …)을 직접 만들지도 않는다(시험이 지킨다). 색·글자 크기·반경은 토큰(스타일시트)에서만 오고 여기에 `#rrggbb`·글자 크기·반경이 없다.
 
-- `KpiCard`: 숫자 28px 굵게·이름 13px·보조 글 12px·아이콘 바탕(카드 전체에 강한 색을 칠하지 않는다). 숫자를 모르면 0 이 아니라 `연결 전`·`집계 전` 글이 (큰 숫자 모양이 아니라) 17px 굵은 상태 낱말로 보인다. 눌러서 가는 곳이 없다(포커스도 받지 않는다).
+- `KpiCard`: 숫자 28px 굵게·이름 13px·보조 글 12px·아이콘 바탕(카드 전체에 강한 색을 칠하지 않는다). 숫자를 모르면 0 이 아니라 `연결 전`·`집계 전` 글이 (큰 숫자 모양이 아니라) 17px 굵은 상태 낱말로 보인다. 누르면(마우스·Enter·Space) `opened(열쇠)` 신호가 나가고 화면 틀이 그 카드의 화면으로 옮긴다(주제 후보·글 검토·발행 기록) — 가리키면 밝은 바탕과 진한 테두리로 바뀐다.
 - `BoardRow`: 추천 줄 — 점수 링(숫자만, 44) + 구간 이름(링 옆 글) + 제목 + 관심도(상대값의 방향) 또는 `관심도 데이터 부족` + 채널 열쇠(A·B). 점수가 없으면 링 없이 `점수 계산 전`. 눌러서(Enter·Space 포함) 기존 상세 서랍을 연다.
 - `ListRow`: 글 한 줄(제목 + 상태·시각) — 눌리지 않는다(포커스도 받지 않는다). 연한 면(`plain` 카드)이라 눌리는 추천 줄(흰 면·가리키면 바뀜)과 구분된다.
 """
@@ -22,14 +22,18 @@ TONE_COLORS = {"ok": "success_text", "warning": "warning_text", "danger": "dange
 TREND_COLORS = {"up": "success_text", "flat": "warning_text", "down": "danger_text"}                                  # 관심도 아이콘 색 — 글자(상승·보통·하락)와 늘 함께
 
 
-class KpiCard(QFrame):
-    """KPI 카드 하나 — 아이콘 바탕 + 이름 + 숫자(또는 `연결 전`·`집계 전`) + 보조 글. 뷰모델의 KPI 한 칸(`board_view.kpi_vm`)을 그린다."""
+class KpiCard(UI.Pressable):
+    """KPI 카드 하나 — 아이콘 바탕 + 이름 + 숫자(또는 `연결 전`·`집계 전`) + 보조 글. 뷰모델의 KPI 한 칸(`board_view.kpi_vm`)을 그린다.
+    마우스로 누르거나 키보드(Enter·Space)로 연다 — `opened(열쇠)` 신호가 나가고 화면 틀이 그 카드의 화면으로 옮긴다(`shell.home_kpi`). 포커스 링·가리킴 강조는 스타일시트가 그린다(`QFrame[kpi="true"]`)."""
+    opened = Signal(str)
 
     def __init__(self, kpi):
-        super().__init__()
+        super().__init__(kpi["a11y"])
         self.setProperty("card", "true")
+        self.setProperty("kpi", "true")
+        self.setProperty("focus_key", "kpi:" + kpi["key"])
         self.setMinimumHeight(K.SIZE["kpi_min_h"])
-        self.setAccessibleName(kpi["a11y"])
+        self.setAccessibleDescription(kpi.get("hint", ""))
         self.kpi = kpi
         layout = QHBoxLayout(self)
         layout.setContentsMargins(K.SPACE["4"], K.SPACE["4"], K.SPACE["4"], K.SPACE["4"])
@@ -48,6 +52,7 @@ class KpiCard(QFrame):
         body.addWidget(self.sub_label)
         layout.addLayout(body, 1)
         UI.set_card_state(self, "default", layout)                                           # 카드 기본 모습(그림자 `0 2 8`) — 글이 다 들어간 뒤 한 번만 입힌다
+        self.activated.connect(lambda: self.opened.emit(self.kpi["key"]))
 
 
 def section_card(title, count_text="", badges=(), accessible=None):

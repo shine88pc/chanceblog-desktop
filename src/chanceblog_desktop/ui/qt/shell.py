@@ -2329,6 +2329,12 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         """홈의 `저장한 초안 보기` — 초안 작성 화면의 저장한 초안 목록으로 간다(이미 있는 완성된 화면으로 가는 길 하나 — D-364). 초안이 열려 있지 않으면 `go` 가 목록을 읽는다."""
         self.go("drafts")
 
+    def home_kpi(self, key):
+        """홈 KPI 카드를 눌렀을 때 — 그 카드가 가리키는 화면/탭으로 옮긴다(가는 곳은 `board_view.kpi_target` 이 정하고, 주제 후보 거르기는 `AppState.kpi_go_target` 이 맞춘다). 모르는 열쇠면 아무것도 하지 않는다."""
+        screen = self.state.kpi_go_target(key)
+        if screen is not None:
+            self.go(screen)
+
     def drf_saved_retry(self):
         self._start_saved_list()
 
