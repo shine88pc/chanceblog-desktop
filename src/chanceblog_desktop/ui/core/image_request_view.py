@@ -15,7 +15,7 @@ PRESET_TEXT_KEYS = {ir.PRESET_NATURAL: "pho_crew_preset_natural_snapshot", ir.PR
                     ir.PRESET_MINIMAL: "pho_crew_preset_minimal_illustration"}
 PRESET_DESC_KEYS = {ir.PRESET_NATURAL: "pho_crew_preset_desc_natural_snapshot", ir.PRESET_EDITORIAL: "pho_crew_preset_desc_editorial_photo", ir.PRESET_DIAGRAM: "pho_crew_preset_desc_simple_diagram",
                     ir.PRESET_MINIMAL: "pho_crew_preset_desc_minimal_illustration"}
-STATE_TONES = {"idle": "muted", "queued": "blue", "in_progress": "blue", "completed": "green", "failed": "orange", "timeout": "orange", "invalid": "orange"}
+STATE_TONES = {"idle": "slate", "queued": "blue", "in_progress": "blue", "completed": "green", "failed": "orange", "timeout": "orange", "invalid": "orange"}
 ACTIVE_STATES = ("queued", "in_progress")
 RETRY_STATES = ("completed", "failed", "timeout", "invalid")
 KNOWABLE_STATES = ("idle",) + ACTIVE_STATES + RETRY_STATES
@@ -166,7 +166,7 @@ class ImageRequestBoard:
         text = self.status_text()
         retry = self.state in RETRY_STATES
         enabled = bool(allow) and self.state not in ACTIVE_STATES
-        return {"state": self.state, "text": text, "tone": STATE_TONES.get(self.state, "muted"), "a11y": T["pho_crew_state_a11y"].format(text=text) if text else "",
+        return {"state": self.state, "text": text, "tone": STATE_TONES.get(self.state, "slate"), "a11y": T["pho_crew_state_a11y"].format(text=text) if text else "",
                 "button": T["pho_crew_btn_again"] if retry else T["pho_crew_btn"], "button_a11y": T["pho_crew_again_a11y"] if retry else T["pho_crew_btn_a11y"],
                 "enabled": enabled, "why": T["pho_crew_waiting_why"] if self.state in ACTIVE_STATES else ("" if allow else T["pho_crew_need_draft"]), "note": T["pho_crew_note"],
                 "active": self.active}

@@ -434,7 +434,7 @@ def _apply_request(ui, request):
         return
     status.set_text(request["text"])
     status.setAccessibleName(request["a11y"])
-    status.set_tone(request["tone"] if request["text"] else "muted")
+    status.set_tone(request["tone"])
     status.setVisible(bool(request["text"]))
     button.setText(request["button"])
     button.setAccessibleName(request["button_a11y"])
