@@ -86,19 +86,47 @@ def valid_urls(text):
     return tuple(found)
 
 
-def split_references(body):
-    """본문 끝의 `참고한 자료` 절을 가른다 → `(앞부분, 그 절이 있었나)`. 끝 절이 고정 소제목과 주소 줄들로만 되어 있을 때만 뺀다
-    (사용자가 쓴 다른 글은 건드리지 않는다 — 맨 끝에서 찾고, 소제목 뒤가 모두 주소 모양일 때만)."""
+def _split_tail(body):
+    """본문 끝의 `참고한 자료` 절을 가른다 → `(앞부분, 주소 줄들 또는 None)`. 끝 절이 고정 소제목과 주소 줄들로만 되어 있을 때만 뺀다(사용자가 쓴 다른 글은 건드리지 않는다 — 맨 끝에서 찾고, 소제목 뒤가 모두 주소 모양일 때만)."""
     text = str(body or "")
     marker = "\n\n" + REFERENCES_HEADING
     index = text.rfind(marker)
     if index < 0:
-        return text, False
+        return text, None
     tail = text[index + 2:]
     pieces = tail.split("\n\n")
     if pieces and pieces[0] == REFERENCES_HEADING and all(piece.startswith(("http://", "https://")) for piece in pieces[1:]):
-        return text[:index], True
-    return text, False
+        return text[:index], tuple(pieces[1:])
+    return text, None
+
+
+def split_references(body):
+    """본문 끝의 `참고한 자료` 절을 가른다 → `(앞부분, 그 절이 있었나)`. 끝 절이 고정 소제목과 주소 줄들로만 되어 있을 때만 뺀다
+    (사용자가 쓴 다른 글은 건드리지 않는다 — 맨 끝에서 찾고, 소제목 뒤가 모두 주소 모양일 때만)."""
+    base, urls = _split_tail(body)
+    return base, urls is not None
+
+
+def reference_urls(body):
+    """본문 끝 `참고한 자료` 절에 적힌 공개 주소들 — 초안 참고 URL 칸과 같은 규칙(`content.draft_options.check_url`)으로 검사해 정리한 것만 돌려준다(맞지 않는 줄·겹치는 주소는 뺀다 — `valid_urls` 와 같은 셈). 절이 없거나 넣을 주소가 없으면 빈 튜플.
+    검토 글이 이 주소들을 `출처`(`references`)로 들고 있어야 ③ 미리보기의 `출처 N개` 가 본문 끝에 적힌 자료 수와 같아진다."""
+    from ...content import draft_options
+    from ...errors import AppError
+    _base, lines = _split_tail(body)
+    if not lines:
+        return ()
+    found = []
+    for line in lines:
+        if len(found) >= link_rules.MAX_URLS:
+            break
+        try:
+            url = draft_options.check_url(line)
+        except AppError:
+            continue
+        if not url or any(link_rules.same_url(url, seen) for seen in found):
+            continue
+        found.append(url)
+    return tuple(found)
 
 
 def apply_reference_urls(body, urls):

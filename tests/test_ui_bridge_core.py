@@ -336,6 +336,27 @@ class BridgeImportTest(unittest.TestCase):
         self.assertEqual((controller.open_id, controller.detail_state, controller.detail.title, controller.import_open, controller.import_origin), (created, "normal", "초안에서 온 글", False, ""))
         self.assertEqual(controller.notice, ("ok", T["post_im_done"].format(title="초안에서 온 글")))
 
+    def test_a_bridged_draft_carries_its_trailing_reference_urls_as_the_post_sources(self):
+        provider = Recording("empty")
+        controller = posts_view.PostsController(provider, pc.jobs.JobRunner())
+        reload_list(controller)
+        body = BODY + "\n\n참고한 자료\n\nhttps://example.com/one\n\nhttps://example.com/two"
+        bridge_import(controller, "참고 글이 있는 초안", body)
+        created = provider.projects[controller.open_id]
+        self.assertEqual(created.references, ("https://example.com/one", "https://example.com/two"), "초안 화면에서 보낸 글의 본문 끝 `참고한 자료` 주소가 글의 출처로 등록된다")
+        self.assertEqual(controller.detail.preview.refs, 2, "③ 미리보기 `출처 N개` 가 그 주소 수를 센다")
+        self.assertIn("출처 2개", controller.view()["detail"]["preview"]["info"])
+
+    def test_a_pasted_or_html_import_keeps_its_sources_empty_as_before(self):
+        provider = Recording("empty")
+        controller = posts_view.PostsController(provider, pc.jobs.JobRunner())
+        reload_list(controller)
+        controller.open_import()
+        pc.drive(controller, lambda **cb: controller.start_import("붙여 넣은 글", BODY + "\n\n참고한 자료\n\nhttps://example.com/one", **cb))
+        created = provider.projects[controller.open_id]
+        self.assertEqual(created.references, ())
+        self.assertEqual(controller.detail.preview.refs, 0)
+
 
 class SameContentTest(unittest.TestCase):
     def setup_existing(self, title="같은 제목"):

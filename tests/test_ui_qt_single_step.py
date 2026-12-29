@@ -145,6 +145,24 @@ class SingleStepFlowTest(Base):
         self.assertEqual((window.state.page, window.state.write_step), ("drafts", 2))
         self.assertIn("내가 고친 문단이에요.", window.screen_widget.drf_ui.editor.toPlainText())
 
+    def test_a_reference_url_typed_at_step_one_is_kept_into_step_two_and_counted_in_review(self):
+        window = self.make()
+        self.url_field(window).setPlainText("https://example.com/one")
+        self.settle(3)
+        self.assertEqual(window.state.drafts.fields.get("urls"), "https://example.com/one")
+        self.assertFalse(window.screen_widget.write_ui.reference_applied.isVisibleTo(window.screen_widget), "초안이 아직 없으면 반영 안내는 숨긴다")
+        self.to_draft(window)
+        self.assertEqual(window.state.write_step, 2)
+        self.assertEqual(self.url_field(window).toPlainText(), "https://example.com/one", "①에서 적은 참고 URL 이 ② 칸에 그대로 남는다")
+        self.assertTrue(window.state.drafts.body.endswith("\n\n참고한 자료\n\nhttps://example.com/one"), "초안 본문 끝 참고한 자료 절에도 반영된다")
+        self.assertTrue(window.screen_widget.drf_ui.reference_applied.isVisibleTo(window.screen_widget))
+        self.buttons(window)["act:bridge"].click()
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: window.state.write_step == 3 and window.state.posts.open_id is not None
+                                                and window.state.posts.detail_state == "normal" and not window.state.posts.busy, 15))
+        self.settle(4)
+        info = window.state.drafts_view()["post"]["detail"]["preview"]["info"]
+        self.assertIn("출처 1개", info, "③ 미리보기 출처 수가 본문 끝 참고한 자료의 주소 수와 같다")
+
     def test_reference_url_is_applied_at_once_without_overwriting_the_edited_body(self):
         window = self.make()
         self.to_draft(window)

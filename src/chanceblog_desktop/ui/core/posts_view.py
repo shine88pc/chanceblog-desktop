@@ -24,6 +24,7 @@ from ...content.model import MAX_TITLE
 from . import flow_rules
 from . import post_rules as rules
 from . import post_practice
+from . import write_flow
 from .jobs import JobFailure
 from .open_state import read_open_state
 from .posts import (KINDS, LANGS, NAVER_PLATFORMS, PAGES, PLATFORMS, ApproveRequest, CopiedRequest, EditRequest, ImportRequest, RecordRequest, ReviewRequest, RevokeRequest)
@@ -418,7 +419,8 @@ class PostsController:
         if not isinstance(title, str) or not title.strip() or not isinstance(body, str) or not body.strip():
             self.import_message = T["post_fail_input_plain"]
             return "invalid", None
-        request = ImportRequest(self.import_kind, title, body, check_same=self.import_origin == "bridge" and not self.import_again)
+        references = write_flow.reference_urls(body) if self.import_origin == "bridge" else ()      # 초안 화면에서 보낸 글 — 본문 끝 `참고한 자료` 절의 주소를 글의 출처로 들고 간다(③ 미리보기 `출처 N개`)
+        request = ImportRequest(self.import_kind, title, body, check_same=self.import_origin == "bridge" and not self.import_again, references=references)
         self.import_message, self.import_note, self.import_ask, self.import_quit, self.import_same = "", "", False, False, None
         return self._start("import", {}, lambda progress, cancelled: self.provider.import_post(request, progress, cancelled), callbacks)
 
