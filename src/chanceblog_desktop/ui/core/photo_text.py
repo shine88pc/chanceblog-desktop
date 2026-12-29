@@ -30,7 +30,6 @@ PHOTO_T = {
     "pho_crew_headings_note": "고르지 않으면 대표(썸네일) 1장만 요청해요.", "pho_crew_headings_empty": "소제목이 없어 대표(썸네일) 1장만 요청할 수 있어요.",
     "pho_crew_heading_a11y": "소제목 그림 고르기: {heading}", "pho_crew_heading_full": "소제목 그림은 최대 2장까지 고를 수 있어요.",
     "pho_crew_count": "요청할 그림: 모두 {n}장", "pho_crew_ok": "요청 보내기", "pho_crew_cancel": "그만두기",
-    "pho_crew_slot_thumb": "대표(썸네일)", "pho_crew_slot_section": "소제목 그림",
     # 플랫폼별 사진 안내(안내 통일) — 규칙은 플랫폼마다 다르지만 안내 위치·모양은 같다. 문구는 이 파일 한 곳에 모은다
     "pho_platform_title": "사진 안내",
     "pho_platform_naver": "네이버: 사진은 편집기에서 직접 올려 주세요.",
