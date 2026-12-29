@@ -182,6 +182,60 @@ class RestoredImageRequest:
     state: str = "queued"
 
 
+@dataclass(frozen=True)
+class PhotoDraftSpec:
+    """`사진으로 글감 만들기` 확인 창에서 보내는 값 — 제목·메모(선택)·고른 사진 경로(1~8장)·말투 참고 글 번호(0~2편). 파일 이름은 없다."""
+    title: str = ""
+    memo: str = ""
+    photos: tuple = field(default=(), repr=False)             # 사진 절대 경로(상태 메모리에만 — `repr` 에도 없다)
+    ref_ids: tuple = ()
+
+
+@dataclass(frozen=True)
+class PhotoDraftStarted:
+    """사진 글감 요청 파일을 보냈다 — 요청 번호와 쓴 요청 내용(검증된 것), 요청 시각."""
+    request_id: str
+    request: object
+    requested_at: str = ""
+
+
+@dataclass(frozen=True)
+class PhotoDraftCheck:
+    """사진 글감 요청 하나를 지금 보니 어떤 상태인가 — `queued`·`in_progress`·`completed`·`failed`·`rejected`·`timeout`·`invalid`."""
+    request_id: str
+    state: str = "queued"
+
+
+@dataclass(frozen=True)
+class ImportedPhotoDraftPhoto:
+    """검증을 통과한 사진 글감 사진 하나 — 파일 위치(`repr`·화면에 나오지 않는다)·요청 사진 번호·자리·순서·들어갈 곳·설명 글·대체 글·확인 필요 표시."""
+    path: str = field(repr=False)
+    photo_id: str = ""
+    slot: int = 0
+    order: int = 0
+    section: str = field(default="", repr=False)
+    caption: str = field(default="", repr=False)
+    alt: str = field(default="", repr=False)
+    uncertain_label: bool = False
+    uncertain_reason: str = field(default="", repr=False)
+
+
+@dataclass(frozen=True)
+class PhotoDraftImport:
+    """완료된 사진 글감 결과에서 검증한 사진들과 초안 글 — ② 초안 작성과 사진 정리(`PhotoBoard.add_photo_draft`)로만 간다."""
+    title: str = field(default="", repr=False)
+    body: str = field(default="", repr=False)
+    warnings: tuple = field(default=(), repr=False)
+    photos: tuple = ()
+    missing: tuple = ()                                     # 요청 뒤 파일이 달라져 넣지 못한 사진 번호들
+
+
+@dataclass(frozen=True)
+class RestoredPhotoDraft:
+    """앱을 다시 켜서 `pending.json` 으로 찾은 사진 글감 요청 — 요청 내용(검증된 것)과 지금 상태."""
+    request: object
+    state: str = "queued"
+
 
 @dataclass(frozen=True)
 class SavedRow:
@@ -352,6 +406,26 @@ class DraftsProvider:
         """저장한 초안 번호로 가장 새 요청을 찾는다 → `RestoredImageRequest` 또는 None."""
         raise NotImplementedError
 
+    def create_photo_draft(self, request, progress, cancelled):
+        """사진으로 글감 만들기 — 로컬 요청 폴더에 요청 파일 하나를 원자적으로 쓴다 → `PhotoDraftStarted`."""
+        raise NotImplementedError
+
+    def check_photo_draft(self, request_id, request, progress, cancelled):
+        """보낸 사진 글감 요청의 지금 상태를 본다(읽기뿐) → `PhotoDraftCheck`."""
+        raise NotImplementedError
+
+    def import_photo_draft(self, request_id, request, progress, cancelled):
+        """완료된 결과의 사진들을 다시 검증해 돌려준다 → `PhotoDraftImport`(검증에 걸리면 실패)."""
+        raise NotImplementedError
+
+    def restore_photo_draft(self, progress, cancelled):
+        """`pending.json` 이 가리키는 보낸 사진 글감 요청을 찾는다(읽기뿐) → `RestoredPhotoDraft` 또는 None."""
+        raise NotImplementedError
+
+    def cancel_photo_draft(self, progress, cancelled):
+        """보낸 요청 그만두기 — `pending.json` 을 지운다."""
+        raise NotImplementedError
+
 
 @lru_cache(maxsize=4096)
 def _stage_of(unit):
@@ -397,6 +471,7 @@ class FakeDraftsProvider(DraftsProvider):
         self.save_fail, self.save_calls, self.saved, self.ticks = save_fail, [], dict(saved or {}), 0
         self.photo_files, self.photo_trash, self.photo_fail = {}, {}, None                  # 사진 정보(메모리에서만) — 초안 번호 → `PhotoManifest`. `photo_fail` 이 있으면 사진 정보 저장만 그 이유로 실패한다
         self.image_requests, self.image_states, self.image_files = [], {}, {}                  # 크루 이미지 요청(메모리에서만) — 보낸 요청들·요청 번호별 상태·요청 번호별 도착 파일
+        self.photo_drafts, self.photo_states, self.photo_imports = [], {}, {}                  # 사진 → 글감(메모리에서만) — 보낸 요청들·요청 번호별 상태·요청 번호별 도착 결과
 
     def make_draft(self, request, progress, cancelled):
         from ...content import candidates as legacy
@@ -575,7 +650,50 @@ class FakeDraftsProvider(DraftsProvider):
                 return RestoredImageRequest(made, self.image_states.get(made["request_id"], "queued"))
         return None
 
+    # ---- 사진 → 글감(메모리에서만) — 서비스와 같은 규격(`content/photo_draft.py`)을 쓴다 ----
+    def create_photo_draft(self, request, progress, cancelled):
+        from ...content import photo_draft as pd
+        _pause(self.delay, cancelled)
+        seq = len(self.photo_drafts) + 1
+        moment = f"{SAMPLE_DAY}T{9 + self.ticks // 60:02d}:{self.ticks % 60:02d}:00+09:00"
+        self.ticks += 1
+        photos = [pd.build_photo(index, path, 100 + index, "a" * 64) for index, path in enumerate(request.photos)]
+        refs = [pd.build_style_ref(ref_id, "말투 참고 글", f"{ref_id}의 본문이에요.") for ref_id in request.ref_ids]
+        made = pd.build_request(request_id=f"pd-20261105-09{seq % 100:02d}00-{seq:04x}", title=request.title, memo=request.memo, photos=photos, style_references=refs, requested_at=moment)
+        self.photo_drafts.append(made)
+        self.photo_states[made["request_id"]] = "queued"
+        return PhotoDraftStarted(made["request_id"], made, moment)
 
-__all__ = ["DeletedOutcome", "DraftFailure", "DraftRequest", "DraftResult", "DraftTarget", "DraftsProvider", "FakeDraftsProvider", "ImageImport", "ImageRequestCheck", "ImageRequestSpec", "ImageRequestStarted", "ImportedImage",
-           "KINDS_OF_FAILURE", "OpenedResult", "PHOTO_EXISTS_REASON", "PhotosRestored", "RestoredBody", "RestoredImageRequest", "SaveRequest", "SavedListing", "SavedOutcome", "SavedRow", "option_failure", "photo_failure",
-           "restored_result", "review_health", "save_failure", "secret_failure"]
+    def check_photo_draft(self, request_id, request, progress, cancelled):
+        _pause(self.delay, cancelled)
+        return PhotoDraftCheck(request_id, self.photo_states.get(request_id, "queued"))
+
+    def import_photo_draft(self, request_id, request, progress, cancelled):
+        _pause(self.delay, cancelled)
+        if request_id in self.photo_imports:
+            return self.photo_imports[request_id]
+        photos = []
+        for item in request.get("photos", ()) if isinstance(request, dict) else ():
+            photos.append(ImportedPhotoDraftPhoto(f"C:/example/{item['photo_id']}.jpg", item["photo_id"], item["order"], item["order"], "도입", f"시험 사진 {item['order']} 설명", f"시험 사진 {item['order']}을 찍은 모습이에요"))
+        lines = [f"{request.get('title', '')}에 대한 첫 문단이에요."]
+        for item in request.get("photos", ()) if isinstance(request, dict) else ():
+            lines.append(f"[이미지 {item['order']}]")
+        return PhotoDraftImport(request.get("title", ""), "\n\n".join(lines), ("시험 확인 안내",), tuple(photos), ())
+
+    def restore_photo_draft(self, progress, cancelled):
+        _pause(self.delay, cancelled)
+        for made in reversed(self.photo_drafts):
+            if self.photo_states.get(made["request_id"], "queued") in ("queued", "in_progress", "completed"):
+                return RestoredPhotoDraft(made, self.photo_states.get(made["request_id"], "queued"))
+        return None
+
+    def cancel_photo_draft(self, progress, cancelled):
+        _pause(self.delay, cancelled)
+        for made in self.photo_drafts:
+            self.photo_states[made["request_id"]] = "cancelled"
+        return "cancelled"
+
+
+__all__ = ["DeletedOutcome", "DraftFailure", "DraftRequest", "DraftResult", "DraftTarget", "DraftsProvider", "FakeDraftsProvider", "ImageImport", "ImageRequestCheck", "ImageRequestSpec", "ImageRequestStarted", "ImportedImage", "ImportedPhotoDraftPhoto",
+           "KINDS_OF_FAILURE", "OpenedResult", "PHOTO_EXISTS_REASON", "PhotoDraftCheck", "PhotoDraftImport", "PhotoDraftSpec", "PhotoDraftStarted", "PhotosRestored", "RestoredBody", "RestoredImageRequest", "RestoredPhotoDraft", "SaveRequest", "SavedListing", "SavedOutcome", "SavedRow",
+           "option_failure", "photo_failure", "restored_result", "review_health", "save_failure", "secret_failure"]

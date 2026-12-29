@@ -352,3 +352,18 @@ python -X utf8 scripts/release_check.py --json                             같�
 
 크루 쪽 짝은 같은 폴더 규격을 읽는 별도 저장소(`Crew` 의 이미지 요청 중계 모듈)이고, 이 앱은 그 규격만 지킨다. 시험: `tests/test_content_image_request.py` · `tests/test_service_image_request.py` · `tests/test_ui_image_request_core.py` · `tests/test_ui_qt_image_request.py`.
 
+
+## 사진 → 글감 — ① 주제·레퍼런스에서 사진으로 초안·배치·캡션을 맡는다 (D-1200)
+
+① 주제·레퍼런스 화면(단계 안내와 레퍼런스 카드 사이)의 `사진으로 글감 만들기` 카드를 누르면 확인 창에서 사진 1~8장(순서 ↑↓·빼기)·제목(필수)·선택 메모(300자·두 줄)·말투 참고(최대 2편)를 고른다. `요청 보내기` 는 이 PC 안의 로컬 요청 폴더에 요청 파일 하나를 원자적으로 쓰고, 크루가 채운 결과를 다시 검증해 ② 초안 작성(제목·본문, `[이미지 N]` → `{{사진 K}}`)과 `사진 정리`(사진·캡션·들어갈 곳·순서, `확인했어요` 는 꺼진 채)로 넣는다. 네트워크 호출 0.
+
+| 층 | 파일 | 하는 일 |
+|---|---|---|
+| 순수 규격 | `content/photo_draft.py` | `chanceblog.photo-draft-request/1`(칸 11개·사진 1~8장·20MB/100MB·제목 80·메모 300 두 줄·말투 참고 0~2편 `style_only`·규칙 7칸) · `chanceblog.photo-draft-result/1`(완료일 때만 `draft`·`placements`, `[이미지 N]` 1..count 각각 한 번·`{{ }}` 금지·`확인 필요` 와 사유) · 30분 시간 초과 · 자리 바꾸기(`placeholder_map`·`converted_body`) |
+| 서비스 | `service/photo_draft.py` | `create_request`(검사→`security.scan`→폴더 만들기→`write_json(unique_temp=True)`→`pending.json`) · `check`(결과 읽기·상태) · `verified_photos`(파일 크기·SHA-256 재확인, 달라진 사진은 넣지 않고 사진 번호만) · `pending_request`(재시작 복원) · `clear_pending` |
+| 화면 규칙 | `ui/core/photo_draft_view.py` | `PhotoDraftBoard` — 상태 기계(`idle`·`queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`), 확인 창 고르기(사진·순서·제목·메모·말투 참고 ≤2편), 대기·진행 중 새 요청 차단, 카드·확인 창 뷰모델 |
+| 초안 컨트롤러 | `ui/core/drafts_view.py` · `ui/core/drafts.py` · `ui/drafts_adapter.py` | 공급자 메서드 다섯(`create_photo_draft`·`check_photo_draft`·`import_photo_draft`·`restore_photo_draft`·`cancel_photo_draft`), `PHOTO_DRAFT_KEY` 작업, 완료되면 `PhotoBoard.add_photo_draft`(확인은 꺼진 채, `확인 필요` 배지·대체 글은 메모리에만), ②에 글이 있으면 덮어쓰기 확인 뒤에만 넣기, `pending.json` 복원 |
+| 화면 | `ui/qt/write_screen.py` · `ui/qt/photo_draft_form.py` · `ui/qt/draft_screen.py` · `ui/qt/photo_parts.py` · `ui/qt/shell.py` | ① 카드(`사진으로 글감 만들기`/`다시 요청`·상태 한 줄·`요청 그만두기`), 확인 창(`PhotoDraftForm`), 대기·진행 중일 때만 5초 `QTimer` 상태 확인, 덮어쓰기 중앙 팝업(처음 포커스 취소), 사진 카드의 `확인 필요 K장` 줄과 사진 줄의 `확인 필요` 배지·사유·대체 글 |
+| 설정 | `service/context.py` | `settings.json` 의 `photo_draft_dir` 칸(빈 값이면 쓰지 않아 옛 파일과 호환) · 환경 변수 `CHANCEBLOG_PHOTO_DRAFTS_DIR` · 기본값(윈도 `E:\work\chanceblog-photo-drafts`, 그 밖은 데이터 폴더 아래 `photo-drafts`) |
+
+크루 쪽 짝은 같은 폴더 규격을 읽는 별도 저장소(`Crew` PR #213 `agent-hub/photo-draft-queue.js`)이고, 이 앱은 그 규격만 지킨다. 시험: `tests/test_content_photo_draft.py` · `tests/test_service_photo_draft.py` · `tests/test_ui_photo_draft_core.py` · `tests/test_ui_qt_photo_draft.py`.

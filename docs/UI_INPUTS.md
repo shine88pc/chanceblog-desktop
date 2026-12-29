@@ -186,6 +186,8 @@
 | key_parts.py | KeyDialog._build_input | TextInput | 1 | 키 등록 › 별칭(T44) |
 | key_parts.py | RenameForm.__init__ | TextInput | 1 | 키 줄 › 별칭 바꾸기(T54) |
 | photo_ocr_parts.py | OcrLineRow.__init__ | LineEditor | 1 | 사진 정리 › 읽은 글 줄 고치기(T17 — 글자 읽기가 꺼져 있어 지금은 화면에 없다) |
+| photo_draft_form.py | PhotoDraftForm.__init__ | TitleInput | 1 | 글쓰기 ① › 사진으로 글감 만들기 확인 창 › 제목(80자까지, 결정 D-1200 — 말투 참고·주제 칸은 단추·칩이라 글을 받지 않는다) |
+| photo_draft_form.py | PhotoDraftForm.__init__ | TextArea | 1 | 글쓰기 ① › 사진으로 글감 만들기 확인 창 › 선택 메모(300자·두 줄까지, 결정 D-1200) |
 | photo_parts.py | FieldBox.__init__ | TextInput | 1 | 사진 정리 › 사진마다 한 줄 칸(T12–T14) |
 | photo_screen.py | PhotoSheet._build_lists | TextInput | 1 | 사진 정리 › 목록 고치기의 새 이름(T15·T16 — 스위치가 꺼져 있어 만들지 않는다) |
 | post_edit_parts.py | edit_card | TextArea | 1 | 글 검토 › 글 고치기 › 본문(T59 — 글 상세 안의 편집 카드, 평문) |

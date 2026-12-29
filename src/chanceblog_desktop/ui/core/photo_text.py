@@ -195,3 +195,52 @@ PHOTO_OCR_T = {
 }
 PHOTO_T.update(PHOTO_OCR_T)
 
+# 사진 → 글감(결정 D-1200) — ① 주제·레퍼런스의 `사진으로 글감 만들기` 카드·확인 창·상태·`확인 필요` 표시. 새 문구는 `pdr_*`·`pho_uncertain_*` 키로 이곳에 두고 같은 표(PHOTO_T)에 합친다.
+PHOTO_DRAFT_T = {
+    # 사진 → 글감(결정 D-1200) — ① 주제·레퍼런스의 `사진으로 글감 만들기` 카드·확인 창·상태·받은 결과 표시. 사진은 이 컴퓨터 안의 폴더로만 오가고 네트워크 호출은 없다
+    "pdr_card_title": "사진으로 글감 만들기",
+    "pdr_card_desc": "사진 여러 장과 제목을 주면 크루가 초안과 사진 배치·캡션을 만들어요. 사진은 이 컴퓨터 안에서만 써요.",
+    "pdr_card_a11y": "사진으로 글감 만들기 — 사진과 제목으로 초안을 부탁하는 카드",
+    "pdr_card_note": "사진은 이 컴퓨터 안의 폴더로만 보내요. 크루가 깨어 있을 때 처리해요.",
+    "pdr_btn": "사진으로 글감 만들기", "pdr_btn_again": "다시 요청",
+    "pdr_btn_a11y": "사진으로 글감 만들기 — 사진과 제목을 고르는 창", "pdr_again_a11y": "사진으로 글감 다시 요청 — 사진과 제목을 고르는 창",
+    "pdr_cancel_request": "요청 그만두기", "pdr_cancel_request_a11y": "보낸 사진 글감 요청 그만두기",
+    "pdr_state_a11y": "사진 글감 요청 상태: {text}",
+    "pdr_queued": "크루에 글감을 부탁했어요 · 기다리는 중", "pdr_in_progress": "크루가 글감을 쓰고 있어요",
+    "pdr_completed": "크루가 사진 {n}장으로 글감을 만들었어요 · 사진 정리에 넣었어요", "pdr_completed_partial": "크루가 사진 {n}장으로 글감을 만들었어요 · {m}장은 넣지 못했어요",
+    "pdr_confirm_wait": "받은 글감이 있어요 · 초안을 바꿀지 정해 주세요",
+    "pdr_failed": "글감을 만들지 못했어요 · 다시 요청할 수 있어요", "pdr_timeout": "시간이 지났어요 · 다시 요청할 수 있어요",
+    "pdr_unverified": "받은 결과를 확인할 수 없어 불러오지 않았어요", "pdr_send_failed": "사진 글감 요청을 보내지 못했어요 · 다시 시도할 수 있어요",
+    "pdr_waiting_why": "요청을 기다리는 중이에요", "pdr_cancelled_notice": "요청을 그만뒀어요",
+    "pdr_missing_notice": "사진 {numbers}를 넣지 못했어요 · 사진 정리에서 확인해 주세요", "pdr_discard_notice": "지금 초안을 그대로 뒀어요",
+    "pdr_dialog_title": "사진으로 글감 만들기",
+    "pdr_intro": "사진과 제목을 이 컴퓨터 안의 요청 폴더에 적어 크루에 맡겨요. 밖으로 보내지 않아요.",
+    "pdr_rule_style": "말투 참고 글은 문체·형식만 참고하고, 내용·사실은 복사하지 않도록 요청해요",
+    "pdr_rule_truth": "사진에 없는 사실은 지어내지 않고, 확실하지 않은 물건은 '확인 필요'로 표시해요",
+    "pdr_photos_title": "사진 고르기 (1~8장)",
+    "pdr_photos_note": "고른 차례가 그대로 사진 순서가 돼요. ↑·↓로 순서를 바꾸고 필요 없는 사진은 뺄 수 있어요.",
+    "pdr_photos_pick": "사진 고르기", "pdr_photos_pick_a11y": "사진 파일 고르기 — JPG·PNG·WebP 사진을 8장까지",
+    "pdr_photos_empty": "아직 고른 사진이 없어요.", "pdr_photos_count": "고른 사진: {n}장 (최대 8장)", "pdr_photos_full": "사진은 8장까지만 고를 수 있어요.",
+    "pdr_photo_row_a11y": "{n}번째 사진 {name}",
+    "pdr_up": "↑", "pdr_up_a11y": "{n}번째 사진을 위로 옮기기", "pdr_down": "↓", "pdr_down_a11y": "{n}번째 사진을 아래로 옮기기",
+    "pdr_remove": "빼기", "pdr_remove_a11y": "{n}번째 사진 빼기",
+    "pdr_rejected_title": "넣지 못한 사진", "pdr_rejected_row": "{name} — {reason}",
+    "pdr_photos_need": "사진을 1장 이상 고르고 제목을 적어 주세요",
+    "pdr_title_label": "제목 (필수)", "pdr_title_a11y": "글 제목 — 80자까지", "pdr_title_placeholder": "예: 아이랑 동네 도서관 다녀온 날", "pdr_title_count": "{n}/80자",
+    "pdr_memo_label": "메모 (선택)", "pdr_memo_a11y": "오늘 있었던 일을 적는 메모 — 300자, 두 줄까지",
+    "pdr_memo_hint": "오늘 있었던 일을 한두 줄 적으면 개인사를 보완해요. 비워도 돼요.", "pdr_memo_count": "{n}/300자",
+    "pdr_refs_title": "말투 참고 (선택, 최대 2편)",
+    "pdr_refs_note": "문체와 형식 참고로만 쓰고 내용은 옮기지 않아요. 본문이 긴 글은 앞 4,000자까지만 보내요.",
+    "pdr_refs_empty": "말투 참고로 쓸 글이 없어요 — 참고 글 보관함에 본문을 올려 두면 골라 보낼 수 있어요.",
+    "pdr_refs_fixed_note": "주소만 있는 고정 레퍼런스는 말투 참고로 보낼 수 없어요 — 참고 글 보관함에 본문을 올려 주세요.",
+    "pdr_refs_full": "말투 참고 글은 최대 2편까지 고를 수 있어요.", "pdr_ref_a11y": "말투 참고 글로 고르기: {title}",
+    "pdr_ok": "요청 보내기", "pdr_cancel": "그만두기",
+    "pdr_overwrite_title": "초안을 바꿀까요?", "pdr_overwrite_body": "지금 초안을 이 내용으로 바꿀까요?", "pdr_overwrite_ok": "바꾸기", "pdr_overwrite_cancel": "취소",
+    # 사진 정리·사진 카드의 `확인 필요` 표시(오독 우려 사진) — 사진 정보 14칸에는 저장하지 않고 메모리에만 둔다
+    "pho_card_uncertain": "확인 필요 {n}장 · 캡션과 대체 글을 확인해 주세요",
+    "pho_card_uncertain_a11y": "확인 필요 {n}장 — 캡션과 대체 글을 확인해 주세요",
+    "pho_uncertain_badge": "확인 필요", "pho_uncertain_reason": "확인 필요 — {reason}", "pho_uncertain_alt": "대체 글: {alt}",
+    "pho_uncertain_a11y": "사진 {n}번 확인 필요 — {reason}",
+}
+PHOTO_T.update(PHOTO_DRAFT_T)
+

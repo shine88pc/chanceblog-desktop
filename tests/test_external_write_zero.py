@@ -24,7 +24,7 @@ from chanceblog_desktop.ui.adapters import ServiceHomeProvider  # noqa: E402
 from chanceblog_desktop.ui.core.blogger import ApproveRequest, CheckRequest, ListBlogsRequest, LoginRequest, ReviewRequest, RevokeRequest, SwitchRequest  # noqa: E402
 from chanceblog_desktop.ui.core.blogger import DisconnectRequest as BloggerDisconnectRequest  # noqa: E402
 from chanceblog_desktop.ui.core.blogger import SaveRequest as SaveRequest_  # noqa: E402
-from chanceblog_desktop.ui.core.drafts import ImageRequestSpec, SaveRequest  # noqa: E402
+from chanceblog_desktop.ui.core.drafts import ImageRequestSpec, PhotoDraftSpec, SaveRequest  # noqa: E402
 from chanceblog_desktop.ui.core.blog_wizard import ReadStateRequest, SaveBlogRequest, WizardCheckRequest, WizardLoginRequest  # noqa: E402
 from chanceblog_desktop.ui.core.pages import (AbandonRequest, ConnectRequest, DeployRequest, DisconnectRequest, LegacyCancelRequest, MergeCheckRequest, PlanRequest, PublishRequest)  # noqa: E402
 
@@ -151,6 +151,10 @@ class EveryScreenActionTest(unittest.TestCase):
             snap = {"host": "draft", "title": "시험 글", "body": "시험 본문 첫째 문단" + chr(10) * 2 + "시험 본문 둘째 문단", "kind": "naver", "blog": "naver_a", "post_type": "정보형", "context": None}
             image_spec = ImageRequestSpec(title="시험 글", summary="요약", headings=("소제목 하나",), selected_headings=("소제목 하나",), preset="minimal_illustration", tone="haeyo", blog="naver_a", post_type="정보형", keywords=("시험",))
             image_made = {}                                                                             # 앞 동작이 쓴 요청 — 확인·가져오기가 진짜 요청으로도 돈다
+            sample_photo = Path(tmp) / "sample-photo.jpg"                                                # 사진 → 글감 요청이 실을 작은 시험 사진(임시 폴더)
+            sample_photo.write_bytes(b"\xff\xd8\xff\xe0" + b"test" * 8)
+            photo_spec = PhotoDraftSpec(title="시험 글", memo="한 줄 메모", photos=(str(sample_photo),), ref_ids=())
+            photo_made = {}
             Path(data).mkdir(parents=True, exist_ok=True)                                               # 데이터 폴더를 먼저 만든다 — 없으면 어댑터가 첫 줄에서 `DATA_DIR_NOT_FOUND` 로 끝나 실제 길이 돌지 않는다
             calls = [
                 ("home.load_home", lambda: home.load_home(progress, cancelled)), ("home.load_connections", lambda: home.load_connections(progress, cancelled)),
@@ -169,6 +173,11 @@ class EveryScreenActionTest(unittest.TestCase):
                 ("drafts.check_image_request", lambda: drafts.check_image_request(image_made["made"].request_id, image_made["made"].request, progress, cancelled)),
                 ("drafts.import_image_request", lambda: drafts.import_image_request(image_made["made"].request_id, image_made["made"].request, progress, cancelled)),                                  # 결과가 아직 없어 고정 문장으로 거절된다
                 ("drafts.restore_image_request", lambda: drafts.restore_image_request(MISSING_DRAFT, progress, cancelled)),
+                ("drafts.create_photo_draft", lambda: photo_made.update(made=drafts.create_photo_draft(photo_spec, progress, cancelled))),                                                         # 사진 → 글감(①) — 이 PC 데이터 폴더 안 요청 폴더에만 쓴다
+                ("drafts.check_photo_draft", lambda: drafts.check_photo_draft(photo_made["made"].request_id, photo_made["made"].request, progress, cancelled)),
+                ("drafts.import_photo_draft", lambda: drafts.import_photo_draft(photo_made["made"].request_id, photo_made["made"].request, progress, cancelled)),                                # 결과가 아직 없어 고정 문장으로 거절된다
+                ("drafts.restore_photo_draft", lambda: drafts.restore_photo_draft(progress, cancelled)),
+                ("drafts.cancel_photo_draft", lambda: drafts.cancel_photo_draft(progress, cancelled)),
                 ("seeds.load_seeds", lambda: seeds.load_seeds(progress, cancelled)), ("seeds.set_state", lambda: seeds.set_state("s1", "paused", "0", progress, cancelled)),
                 ("seeds.set_states", lambda: seeds.set_states(["s1"], "paused", "0", progress, cancelled)), ("seeds.edit_seed", lambda: seeds.edit_seed("s1", {"keyword": "시험"}, "0", progress, cancelled)),
                 ("seeds.create_seed", lambda: seeds.create_seed({"keyword": "시험"}, "0", progress, cancelled)),
@@ -229,7 +238,7 @@ class EveryScreenActionTest(unittest.TestCase):
                         if isinstance(item, ast.FunctionDef) and not item.name.startswith("_") and item.args.args[-2:] and [arg.arg for arg in item.args.args[-2:]] == ["progress", "cancelled"]:
                             found.add(f"{prefix}.{item.name}")
         expected = {"home.load_home", "home.load_connections", "blogs.load_blogs", "blogs.save_blog", "blogs.clone_blog", "blogs.clear_blog", "candidates.load_candidates", "candidates.preview_make",
-                    "candidates.make_candidates", "candidates.recover_store", "candidates.delete_candidates", "candidates.reset_candidates", "drafts.make_draft", "drafts.save_draft", "drafts.list_saved", "drafts.open_saved", "drafts.restore_photos", "drafts.clear_photos_trash", "drafts.delete_saved", "drafts.create_image_request", "drafts.check_image_request", "drafts.import_image_request", "drafts.restore_image_request", "seeds.load_seeds", "seeds.set_state", "seeds.set_states", "seeds.edit_seed", "seeds.create_seed", "seeds.preview_import",
+                    "candidates.make_candidates", "candidates.recover_store", "candidates.delete_candidates", "candidates.reset_candidates", "drafts.make_draft", "drafts.save_draft", "drafts.list_saved", "drafts.open_saved", "drafts.restore_photos", "drafts.clear_photos_trash", "drafts.delete_saved", "drafts.create_image_request", "drafts.check_image_request", "drafts.import_image_request", "drafts.restore_image_request", "drafts.create_photo_draft", "drafts.check_photo_draft", "drafts.import_photo_draft", "drafts.restore_photo_draft", "drafts.cancel_photo_draft", "seeds.load_seeds", "seeds.set_state", "seeds.set_states", "seeds.edit_seed", "seeds.create_seed", "seeds.preview_import",
                     "seeds.apply_import", "keys.add_key", "keys.remove_key", "keys.set_key_state", "keys.rename_key", "keys.move_key", "keys.test_key", "keys.auto_check_connections",
                     "backups.load_backups", "backups.create_backup", "backups.restore_backup", "backups.revert_interrupted",
                     "pages.load_connection", "pages.connect", "pages.disconnect", "pages.check_access", "pages.plan_publish", "pages.publish", "pages.merge_check", "pages.abandon", "pages.check_deploy", "pages.cancel_legacy",

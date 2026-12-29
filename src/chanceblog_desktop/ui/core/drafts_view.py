@@ -24,8 +24,9 @@ from . import draft_rules as rules
 from . import reference_links as link_rules
 from . import write_flow
 from .board_view import time_text
-from .drafts import DraftFailure, DraftRequest, DraftTarget, ImageRequestSpec, SaveRequest, review_health
+from .drafts import DraftFailure, DraftRequest, DraftResult, DraftTarget, ImageRequestSpec, PhotoDraftSpec, SaveRequest, review_health
 from .image_request_view import ImageRequestBoard
+from .photo_draft_view import PhotoDraftBoard
 from .jobs import Job, JobFailure
 from .photo_rules import short_name
 from .photo_view import PhotoBoard
@@ -49,6 +50,8 @@ def _reason_before_question(body, reason):
 DRAFT_KEY = "drafts-make"                                    # 초안을 만드는 작업의 이름(후보·홈·설정 읽기와 따로 돈다)
 STORE_KEY = "drafts-store"                                   # 저장한 초안의 저장·목록·열기·지우기 작업의 이름 — 넷은 한 번에 하나만 돈다(서로 겹쳐 보관함을 두 번 쓰지 않는다)
 IMAGE_REQUEST_KEY = "drafts-image-request"                   # 크루 이미지 요청·상태 확인·가져오기·복원 작업의 이름 — 한 번에 하나만 돈다
+PHOTO_DRAFT_KEY = "drafts-photo-draft"                     # 사진으로 글감 만들기(요청 쓰기·상태 확인·가져오기·복원·그만두기) 작업의 이름 — 한 번에 하나만 돈다
+MAX_PHOTO_DRAFT_PHOTOS = 8                                 # 확인 창에서 고를 수 있는 사진 수(1~8장)
 SAVE_STATES = ("none", "unsaved", "saved", "changed", "saving")
 STATES = ("empty", "loading", "normal", "refused", "notfound", "error")
 FAILURE_TEXT = {"io": "drf_fail_io", "newer": "drf_fail_newer", "corrupt": "drf_fail_corrupt", "invalid": "drf_fail_invalid", "notfound": "drf_fail_notfound", "stopped": "drf_refused_desc", "channel": "drf_channel_desc", "other": "drf_fail_other"}
@@ -77,6 +80,8 @@ class DraftsController:
         self.photos = PhotoBoard()                           # 사진 정리(사진 연동 2단계, D-499) — 사진 목록은 이 화면의 메모리에 있고 초안을 저장할 때 사진 정보 파일로 함께 저장되며(3단계 `start_save`·`apply_opened`) 새 초안·떠남·저장한 초안 열기에서 비워진다
         self.image_request = ImageRequestBoard()             # 크루에 이미지 요청(2단계 초안 작성) — 로컬 요청 폴더로 맡기고 받은 그림을 사진 정리에 넣는다(네트워크 호출 없음)
         self.image_pending = None                            # 도는 크루 이미지 요청 작업 하나 `{"op": create|check|import|restore, …}`
+        self.photo_draft = PhotoDraftBoard()                 # 사진으로 글감 만들기(① 주제·레퍼런스) — 로컬 요청 폴더로 맡기고 받은 초안·사진을 ② 초안 작성과 사진 정리에 넣는다(네트워크 호출 없음)
+        self.photo_draft_pending = None                      # 도는 사진 글감 요청 작업 하나 `{"op": create|check|import|restore|cancel, …}`
         self.ref_links = ()                                  # 저장한 고정 레퍼런스(`SavedLink` — 앱이 사는 동안 셸이 읽어 넣는다, D-1191). 초안마다 비우지 않는다
         self.ref_links_notice = ""                           # 고르기 칩을 눌러 참고 URL 칸이 가득 찼을 때의 안내
         self._clear_draft()
@@ -118,6 +123,8 @@ class DraftsController:
         self.photos.clear()                                  # 새 초안·떠남·저장한 초안 열기 — 사진 목록도 비운다
         self.image_request.clear()                           # 크루 이미지 요청 상태·확인 창 고르기도 비운다(받은 그림은 사진 목록에 남는다)
         self.image_pending = None
+        self.photo_draft.clear()                             # 사진으로 글감 만들기 상태·확인 창 고르기도 비운다
+        self.photo_draft_pending = None
         self.photos_baseline = None                          # 저장한(또는 연) 사진 정보 — 지금 사진 목록이 이것과 다르면 '사진 정보를 고쳤어요'(None = 비어 있는 것)
         self.photos_state = "none"                           # 연 초안의 사진 정보 파일 상태: none · ok · broken(깨졌다 — 건드리지 않는다) · unreadable(지금 못 연다)
         self.photos_trash = False                            # 이 초안에 되돌릴 사본이 남아 있다(확인 024 — 지운 뒤 되살린 초안)
@@ -525,6 +532,7 @@ class DraftsController:
         """화면을 떠난다 — 초안은 메모리에서 지운다(저장하지 않는다. 고친 내용이 있으면 부른 쪽이 먼저 물었어야 한다). 돌고 있던 만들기는 취소하고 늦게 오는 답은 버린다."""
         self.runner.cancel(DRAFT_KEY)
         self.runner.cancel(IMAGE_REQUEST_KEY)
+        self.runner.cancel(PHOTO_DRAFT_KEY)
         self._clear_draft()
         self.target, self.pending, self.state = None, None, "empty"
         if self.store_pending is not None and self.store_pending.get("op") == "open":
@@ -1083,6 +1091,348 @@ class DraftsController:
         self.image_pending = None
         if op == "create":
             self.image_request.send_failed()
+        return "cancelled"
+
+    # ---- 사진으로 글감 만들기(① 주제·레퍼런스) — 로컬 요청 폴더로 크루에 맡기고(네트워크 0) 받은 초안·사진을 ② 초안 작성과 사진 정리에 넣는다(확인은 사용자가) ----
+    def photo_draft_card(self):
+        """① 화면의 `사진으로 글감 만들기` 카드 뷰모델."""
+        return self.photo_draft.card(allow=True)
+
+    def photo_draft_dialog(self, references=None):
+        """`사진으로 글감 만들기` 단추 — 확인 창을 열고 뷰모델을 돌려준다. `references` 는 참고 글 보관함의 `(번호, 제목)` 나열이다."""
+        if not self.photo_draft.asking:
+            self.photo_draft.reset_ask(references or ())
+        return self.photo_draft.dialog()
+
+    def photo_draft_dialog_vm(self):
+        """열려 있는 확인 창의 뷰모델(열려 있지 않으면 None)."""
+        return self.photo_draft.dialog()
+
+    def photo_draft_add_paths(self, paths):
+        """확인 창에서 고른 사진 파일들 — 사진 정리와 같은 검사(위치 모양 → inspect → judge → 20MB)로 걸러 8장까지 넣는다 → `(넣은 수, 못 넣은 수)`.
+        못 넣은 파일은 이름과 고정 이유만 확인 창에 보인다(경로·글 없음)."""
+        board = self.photo_draft
+        if not board.asking:
+            return 0, 0
+        from ...content import photo_manifest as pm
+        from . import imagerules as R
+        from .photo_rules import BADGE_KEY
+        accepted, rejected, seen = [], [], set()
+        provider = self.photos.provider
+        for path in [path for path in (paths or ()) if isinstance(path, str) and path]:
+            name = short_name(path) or T["pho_gate_no_name"]
+            if board.count() + len(accepted) >= MAX_PHOTO_DRAFT_PHOTOS:
+                rejected.append((name, T["pdr_photos_full"]))
+                continue
+            reason = ""
+            problem = pm.path_problem(path)
+            if problem is not None:
+                reason = problem
+            elif pm.path_key(path) in seen or path in [item["path"] for item in board.ask["photos"]]:
+                reason = T["pho_rejected_dup"]
+            else:
+                try:
+                    place, message = provider.inspect(path)              # 읽기 전에 먼저(lstat 뿐) — 링크·폴더·내려받지 않은 파일은 거절한다
+                except Exception:
+                    place, message = R.UNREADABLE, ""
+                if place != R.OK:
+                    reason = message or T[BADGE_KEY.get(place, "pho_file_unknown")]
+                else:
+                    try:
+                        verdict = provider.judge(path)
+                    except Exception:
+                        verdict = None
+                    if verdict is None or not verdict.ok:
+                        reason = (getattr(verdict, "message", "") if verdict is not None else "") or T["img_local_unreadable"]
+            if reason:
+                rejected.append((name, reason))
+            else:
+                accepted.append((path, name))
+                seen.add(pm.path_key(path))
+        added = board.add_photos(accepted, rejected)
+        return added, len(rejected)
+
+    def photo_draft_move(self, index, delta):
+        return self.photo_draft.move_photo(index, delta)
+
+    def photo_draft_remove(self, index):
+        return self.photo_draft.remove_photo(index)
+
+    def photo_draft_set_title(self, text):
+        return self.photo_draft.set_title(text)
+
+    def photo_draft_set_memo(self, text):
+        return self.photo_draft.set_memo(text)
+
+    def photo_draft_toggle_ref(self, ref_id):
+        return self.photo_draft.toggle_ref(ref_id)
+
+    def photo_draft_cancel(self):
+        self.photo_draft.close_ask()
+        return "closed"
+
+    def start_photo_draft(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """확인 창에서 `요청 보내기` — 요청 파일을 작업 스레드에서 쓴다 → `(상태, 작업)`: `unconfirmed`·`unready`(사진·제목이 모자라다)·`busy`·`started`. 대기·진행 중이면 새 요청을 막는다."""
+        if not self.photo_draft.asking:
+            return "unconfirmed", None
+        if not self.photo_draft.ready():
+            return "unready", None
+        if self.photo_draft.active or self.runner.running(PHOTO_DRAFT_KEY):
+            return "busy", None
+        title, memo, paths, refs = self.photo_draft.selection()
+        spec = PhotoDraftSpec(title, memo, tuple(paths), tuple(ref_id for ref_id, _title in refs))
+        provider = self.provider
+        self.photo_draft_pending = {"op": "create"}
+        job = self.runner.start(PHOTO_DRAFT_KEY, lambda progress, cancelled: provider.create_photo_draft(spec, progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.photo_draft_pending = None
+            return "busy", None
+        self.photo_draft.close_ask()
+        return "started", job
+
+    def can_poll_photo_draft(self):
+        """지금 상태를 확인할 수 있는가 — 대기·진행 중이고 그 작업이 돌고 있지 않다."""
+        return self.photo_draft.active and not self.runner.running(PHOTO_DRAFT_KEY)
+
+    def start_photo_draft_check(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """보낸 사진 글감 요청의 상태를 작업 스레드에서 확인한다(읽기뿐) → `(상태, 작업)`: `unavailable`·`busy`·`started`."""
+        if not self.can_poll_photo_draft():
+            return "unavailable", None
+        request_id, request = self.photo_draft.request_id, self.photo_draft.request
+        if not request_id or not isinstance(request, dict):
+            return "unavailable", None
+        provider = self.provider
+        self.photo_draft_pending = {"op": "check", "request_id": request_id}
+        job = self.runner.start(PHOTO_DRAFT_KEY, lambda progress, cancelled: provider.check_photo_draft(request_id, request, progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.photo_draft_pending = None
+            return "busy", None
+        return "started", job
+
+    def start_photo_draft_import(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """완료된 사진 글감 결과를 작업 스레드에서 다시 검증해 가져온다 → `(상태, 작업)`: `unavailable`·`busy`·`started`."""
+        if self.photo_draft.state != "completed" or self.runner.running(PHOTO_DRAFT_KEY):
+            return "unavailable", None
+        request_id, request = self.photo_draft.request_id, self.photo_draft.request
+        if not request_id or not isinstance(request, dict):
+            return "unavailable", None
+        provider = self.provider
+        self.photo_draft_pending = {"op": "import", "request_id": request_id}
+        job = self.runner.start(PHOTO_DRAFT_KEY, lambda progress, cancelled: provider.import_photo_draft(request_id, request, progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.photo_draft_pending = None
+            return "busy", None
+        return "started", job
+
+    def start_photo_draft_restore(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """앱을 다시 켰을 때 — `pending.json` 이 가리키는 보낸 요청을 작업 스레드에서 찾는다(읽기뿐) → `(상태, 작업)`."""
+        if self.runner.running(PHOTO_DRAFT_KEY):
+            return "unavailable", None
+        provider = self.provider
+        self.photo_draft_pending = {"op": "restore"}
+        job = self.runner.start(PHOTO_DRAFT_KEY, lambda progress, cancelled: provider.restore_photo_draft(progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.photo_draft_pending = None
+            return "busy", None
+        return "started", job
+
+    def start_photo_draft_cancel(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """대기·진행 중인 요청 그만두기 — `pending.json` 을 지운다(요청 폴더는 남긴다). `(상태, 작업)`: `unavailable`·`busy`·`started`."""
+        if not self.photo_draft.active or self.runner.running(PHOTO_DRAFT_KEY):
+            return "unavailable", None
+        provider = self.provider
+        self.photo_draft_pending = {"op": "cancel"}
+        job = self.runner.start(PHOTO_DRAFT_KEY, lambda progress, cancelled: provider.cancel_photo_draft(progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.photo_draft_pending = None
+            return "busy", None
+        return "started", job
+
+    def _draft_text_present(self):
+        """2단계에 이미 쓰던 글이 있나 — 덮어쓰기 전에 반드시 묻는다."""
+        return self.result is not None and (bool((self.body or "").strip()) or bool((self.title or "").strip()))
+
+    def photo_draft_overwrite_dialog(self):
+        """덮어쓰기 확인 창의 글 — 기다리는 결과가 없으면 None. 처음 포커스는 취소(바꾸지 않음)다."""
+        if self.photo_draft.pending_import is None:
+            return None
+        return {"title": T["pdr_overwrite_title"], "body": T["pdr_overwrite_body"], "ok": T["pdr_overwrite_ok"], "cancel": T["pdr_overwrite_cancel"]}
+
+    def confirm_photo_draft_overwrite(self):
+        """확인 창에서 `바꾸기` — 받아 둔 글감으로 지금 초안을 바꾼다."""
+        imported, self.photo_draft.pending_import = self.photo_draft.pending_import, None
+        if imported is None:
+            return "unavailable"
+        return self._apply_photo_draft_import(imported)
+
+    def discard_photo_draft_overwrite(self):
+        """확인 창에서 `취소`·Esc — 지금 초안을 그대로 두고 받아 둔 결과를 버린다."""
+        self.photo_draft.discard_pending()
+        self.notice = ("info", T["pdr_discard_notice"])
+        return "discarded"
+
+    def _apply_photo_draft_import(self, imported):
+        """검증을 마친 사진 글감 결과를 ② 초안 작성과 사진 정리에 넣는다 — 제목·본문을 채우고 `[이미지 N]` 을 `{{사진 K}}` 로 바꿔 `사진 정리` 에 사진을 넣는다(`확인했어요` 는 0/N)."""
+        from ...content import photo_draft as pd
+        entries = [{"path": item.path, "photo_id": item.photo_id, "order": item.order, "section": item.section, "caption": item.caption, "alt": item.alt,
+                    "uncertain_label": item.uncertain_label, "uncertain_reason": item.uncertain_reason} for item in imported.photos if item.path]
+        added, refused, numbers = self.photos.add_photo_draft(entries)
+        mapping = {}
+        for item in imported.photos:
+            number = numbers.get(item.photo_id) or (int(item.photo_id[1:]) if isinstance(item.photo_id, str) and item.photo_id[1:].isdigit() else 0)
+            if number and isinstance(item.slot, int):
+                mapping[item.slot] = number
+        converted = pd.converted_body(imported.body, mapping)
+        blog = self.blog or "naver_a"
+        self.result = DraftResult("", self._photo_draft_body(imported, converted, blog), blog, "사진 글감", {}, (), "", False, False, False, False, "none")
+        self.target = None
+        self.title, self.body = imported.title, converted
+        self.blog, self.post_type = blog, "사진 글감"
+        self.ai_marks, self.ai_trail = rules.NO_AI_MARKS, []
+        self.fields = {}
+        self.made_photos = self._photos_to_place() or ()
+        self.photos_baseline, self.photos_trash, self.photos_state = None, False, "none"
+        self.opened_saved = False
+        self.saved_id = self.saved_rev = self.saved_snapshot = None
+        self.saved_at = ""
+        self.ack, self.copied, self.inspection, self.inspected_for = {}, set(), None, None
+        self.copy_asked = self.pick_asked = self.leave_asked = None
+        self.regen_asked = False
+        self._cancel_garbage()
+        self.failure, self.state = None, "normal"
+        self.photo_draft.apply_import(added, refused, len(imported.missing))
+        if imported.missing:
+            numbers = ", ".join(str(int(photo_id[1:])) for photo_id in imported.missing if isinstance(photo_id, str) and photo_id[1:].isdigit()) or "일부"
+            self.notice = ("error" if not added else "info", T["pdr_missing_notice"].format(numbers=numbers))
+        elif not added:
+            self.notice = ("error", T["pdr_unverified"])
+        else:
+            self.notice = ("ok", T["pdr_completed"].format(n=added))
+        return "done"
+
+    def _photo_draft_body(self, imported, converted, blog):
+        """사진 글감 결과 → 초안 화면이 아는 `DraftBody` — 제목 후보 1개, 본문 블록(도입 + 들어갈 곳 소제목마다), `warnings` 는 확인 권장으로."""
+        from ...content import draft_body as db
+        heading_keys = {}
+        for item in imported.photos:
+            section = item.section if isinstance(item.section, str) else ""
+            if section and section != "도입":
+                heading_keys[" ".join(section.split())] = section
+        blocks, paras, buf = [], [], []
+
+        def flush():
+            if buf:
+                text = "\n".join(buf).strip()
+                if text:
+                    paras.append(text)
+                buf.clear()
+
+        kind, heading = "intro", ""
+        for line in converted.split("\n"):
+            key = " ".join(line.split())
+            if key and key in heading_keys and not buf:
+                flush()
+                blocks.append(db.BodyBlock(kind, "", heading, tuple(paras), tuple(False for _ in paras)))
+                kind, heading, paras = "section", heading_keys[key], []
+                continue
+            if not line.strip():
+                flush()
+            else:
+                buf.append(line)
+        flush()
+        blocks.append(db.BodyBlock(kind, "", heading, tuple(paras), tuple(False for _ in paras)))
+        title = imported.title
+        chars = len("".join(converted.split()))
+        spaced = sum(len(line) for line in converted.split("\n"))
+        return db.DraftBody(blog=blog, keyword="", topic="", post_type="사진 글감", style="haeyo", domain="", audience="", titles=(title,), selected_title=title, blocks=tuple(blocks),
+                            core_keywords=(), sub_keywords=(), tags=(), category="", summary="", checks=tuple(imported.warnings), title_text=title, body_text=converted,
+                            plain_text=title + "\n\n" + converted, tags_text="", chars=chars, chars_with_spaces=spaced, used=(), sponsor_slot=False, sensitive=None, dropped=0, replaced=None)
+
+    def apply_photo_draft_result(self, result):
+        """사진 글감 요청 작업의 답 → `poll`(계속 확인)·`import`(가져오기 시작)·`confirm_overwrite`(덮어쓰기 확인 창)·`done`·`failed`·`left`(그 사이 떠났다)."""
+        pending, self.photo_draft_pending = self.photo_draft_pending, None
+        if pending is None:
+            return "left"
+        op = pending.get("op")
+        if op == "create":
+            request = getattr(result, "request", None)
+            if not isinstance(request, dict):
+                self.photo_draft.send_failed()
+                self.notice = ("error", T["pdr_send_failed"])
+                return "failed"
+            self.photo_draft.remember(request)
+            self.notice = ("info", T["pdr_queued"])
+            return "poll"
+        if op == "check":
+            if getattr(result, "request_id", "") != self.photo_draft.request_id:
+                return "left"
+            state = str(getattr(result, "state", "invalid"))
+            if self.photo_draft.apply_state(state) != "ok":
+                return "left"
+            if state == "completed":
+                return "import"
+            if state in ("queued", "in_progress"):
+                return "poll"
+            self.notice = ("error", T["pdr_unverified"]) if state == "invalid" else None
+            return "done"
+        if op == "import":
+            if self.photo_draft.request_id != pending.get("request_id"):
+                return "left"
+            if result is None or not hasattr(result, "photos"):
+                self.photo_draft.apply_state("invalid")
+                self.notice = ("error", T["pdr_unverified"])
+                return "failed"
+            if self._draft_text_present():
+                self.photo_draft.pending_import = result
+                return "confirm_overwrite"
+            return self._apply_photo_draft_import(result)
+        if op == "restore":
+            if result is None:
+                return "done"
+            request = getattr(result, "request", None)
+            if not isinstance(request, dict):
+                return "done"
+            self.photo_draft.remember(request)
+            state = str(getattr(result, "state", "queued"))
+            if self.photo_draft.apply_state(state) != "ok":
+                return "done"
+            if state == "completed":
+                return "import"
+            return "poll" if state in ("queued", "in_progress") else "done"
+        if op == "cancel":
+            self.photo_draft.send_failed()
+            self.notice = ("info", T["pdr_cancelled_notice"])
+            return "cancelled"
+        return "left"
+
+    def apply_photo_draft_error(self, failure):
+        """사진 글감 작업이 실패했다 — 고정 문장만 알리고 다시 시도할 수 있게 둔다 → `failed`·`left`."""
+        pending, self.photo_draft_pending = self.photo_draft_pending, None
+        if pending is None:
+            return "left"
+        op = pending.get("op")
+        message = getattr(failure, "user_message", "") or T["pdr_send_failed"]
+        if op == "create":
+            self.photo_draft.send_failed()
+        elif op == "import":
+            self.photo_draft.apply_state("invalid")
+        elif op == "restore":
+            return "left"
+        self.notice = ("error", message)
+        return "failed"
+
+    def apply_photo_draft_cancelled(self):
+        op = (self.photo_draft_pending or {}).get("op")
+        self.photo_draft_pending = None
+        if op in ("create", "cancel"):
+            self.photo_draft.send_failed()
+        if op == "cancel":
+            self.notice = ("info", T["pdr_cancelled_notice"])
         return "cancelled"
 
     # ---- 점검 ----

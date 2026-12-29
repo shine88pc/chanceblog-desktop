@@ -154,6 +154,8 @@ class PhotoBoard:
         self.rejected_more = RejectedMore()
         self.errors = {}                                    # (사진 번호, 칸) → 고정 이유 문장 — 글은 담지 않는다
         self.notes = {}                                     # 사진 번호 → 한 번 보이는 안내('확인 표시를 풀었어요')
+        self.flags = {}                                     # 사진 번호 → `확인 필요` 사유(사진 글감 결과가 오독 우려로 표시한 사진 — 사진 정보 파일에는 저장하지 않는다)
+        self.alt = {}                                       # 사진 번호 → 대체 글(사진 정보 14칸에 칸이 없어 확인 화면에만 보인다 — 저장하지 않는다)
         self.undo = None                                    # 방금 지운 한 장을 되돌릴 목록(지운 직후에만 — 다른 어떤 고침이 있으면 사라진다)
         self.confirm_all_asked = 0                          # 0 이 아니면 '모두 확인했어요' 확인 줄을 보이는 중 — 확인할 사진 수
         self.notice = None                                  # (수준, 글)
@@ -189,6 +191,11 @@ class PhotoBoard:
     @property
     def full(self):
         return self.count >= pm.MAX_PHOTOS
+
+    @property
+    def uncertain_count(self):
+        """`확인 필요` 표시가 붙은 사진 수(오독 우려 — 사용자가 고치거나 확인하면 사라진다)."""
+        return sum(1 for photo in self.manifest.photos if photo.photo_id in self.flags)
 
     def photo(self, photo_id):
         found = [item for item in self.manifest.photos if item.photo_id == photo_id]
@@ -356,6 +363,53 @@ class PhotoBoard:
                     continue
         return added, refused
 
+    def add_photo_draft(self, entries):
+        """크루가 보낸 사진 글감 사진들 — 수동 `사진 추가` 와 **같은 검사**(`add_paths`)를 거쳐 목록에 넣고, 결과의 들어갈 곳(`section`)·사진 설명 글(`caption`)·순서(`order`)를 채운다 → `(넣은 수, 못 넣은 수, {사진 번호: 사진 정리 번호})`.
+        `entries` 는 `{path, photo_id, order, section, caption, alt, uncertain_label, uncertain_reason}` 의 나열이다. 대체 글(`alt`)은 사진 정보 14칸에 칸이 없어 **저장하지 않고 확인 화면에만** 보이며, `uncertain_label` 인 사진에는 `확인 필요` 표시(사유)를 메모리에만 둔다.
+        **`확인했어요` 는 켜지 않는다** — 확인은 지금처럼 사용자가 한다. 같은 파일이 이미 목록에 있으면 그 사진을 그대로 쓴다."""
+        items = [entry for entry in (entries or ()) if isinstance(entry, dict) and isinstance(entry.get("path"), str) and entry["path"]]
+        if not items:
+            return 0, 0, {}
+        items.sort(key=lambda entry: entry.get("order") if isinstance(entry.get("order"), int) and not isinstance(entry.get("order"), bool) else 0)
+        added, refused = self.add_paths([entry["path"] for entry in items])
+        numbers = {}
+        for entry in items:
+            path = entry["path"]
+            if pm.path_problem(path) is not None:
+                continue
+            key = pm.path_key(path)
+            photo = next((item for item in self.manifest.photos if pm.path_key(item.local_path) == key), None)
+            if photo is None:
+                continue
+            number = photo.number
+            if isinstance(entry.get("photo_id"), str) and entry["photo_id"]:
+                numbers[entry["photo_id"]] = number
+            changes = {}
+            if isinstance(entry.get("section"), str) and entry["section"] and photo.preferred_section != entry["section"]:
+                changes["preferred_section"] = entry["section"]
+            if isinstance(entry.get("caption"), str) and entry["caption"] and photo.caption != entry["caption"]:
+                changes["caption"] = entry["caption"]
+            if changes:
+                try:
+                    self.manifest = pm.update_photo(self.manifest, photo.photo_id, photo_types=self.types, **changes)
+                except AppError as error:                                                    # 규칙에 걸린 칸은 넣지 않는다(사진은 그대로 목록에 있다)
+                    error.__traceback__ = None
+            order = entry.get("order")
+            if isinstance(order, int) and not isinstance(order, bool):
+                target = max(1, min(self.count, order))
+                current = self.photo(photo.photo_id)
+                if current is not None and current.display_order != target:
+                    try:
+                        self.manifest = pm.move_photo(self.manifest, photo.photo_id, target)
+                    except AppError as error:
+                        error.__traceback__ = None
+            if isinstance(entry.get("alt"), str) and entry["alt"]:
+                self.alt[photo.photo_id] = entry["alt"]
+            if entry.get("uncertain_label") is True:
+                reason = entry.get("uncertain_reason") if isinstance(entry.get("uncertain_reason"), str) and entry["uncertain_reason"] else T["pho_uncertain_badge"]
+                self.flags[photo.photo_id] = reason
+        return added, refused, numbers
+
     def _rejected_more_lines(self):
         """줄로 보이지 못한 못 넣은 파일의 개수 안내(0~2줄) — 이름·경로 없이 개수와 고정 문장만."""
         more, lines = self.rejected_more, []
@@ -385,6 +439,8 @@ class PhotoBoard:
         lost = pm.lost_confirmation(self.manifest, updated)        # 확정이 풀린 사진 번호(1단계 규칙이 알려 준다)
         self.manifest = updated
         self.undo, self.confirm_all_asked = None, 0
+        self.flags.pop(photo_id, None)                             # 사진을 고치면 `확인 필요` 표시·대체 글 안내가 사라진다(사용자가 바로 확인한 셈)
+        self.alt.pop(photo_id, None)
         for number in lost:
             self.notes[pm.photo_id_of(number)] = T["pho_unconfirmed_note"]
         return "ok"
@@ -467,6 +523,9 @@ class PhotoBoard:
         before = self.manifest
         self.manifest = pm.set_confirmed(self.manifest, photo_id, on)
         self.notes.pop(photo_id, None)
+        if on:
+            self.flags.pop(photo_id, None)                     # 사용자가 확인했어요를 누르면 `확인 필요` 표시가 사라진다
+            self.alt.pop(photo_id, None)
         self.confirm_all_asked = 0
         if self.manifest == before:
             return "unchanged"
@@ -492,6 +551,8 @@ class PhotoBoard:
             if not photo.confirmed_by_user and not self.is_reading(photo.photo_id):          # 읽는 중·기다리는 사진은 건너뛴다
                 self.manifest = pm.set_confirmed(self.manifest, photo.photo_id, True)
                 self.notes.pop(photo.photo_id, None)
+                self.flags.pop(photo.photo_id, None)
+                self.alt.pop(photo.photo_id, None)
                 done += 1
         self.confirm_all_asked = 0
         self.undo = None
@@ -530,6 +591,8 @@ class PhotoBoard:
         for key in [key for key in self.errors if key[0] == photo_id]:
             self.errors.pop(key)
         self.notes.pop(photo_id, None)
+        self.flags.pop(photo_id, None)
+        self.alt.pop(photo_id, None)
         self.confirm_all_asked = 0
         self.undo = snapshot
         self._flag("info", T["pho_removed"].format(n=number))
@@ -634,7 +697,9 @@ class PhotoBoard:
                 "a11y": T["pho_card_count_a11y"].format(n=count, c=confirmed) if count else T["pho_card_none"], "hint": T["pho_card_hint"], "unsaved": T["pho_card_unsaved"] if unsaved else "", "trash": {"text": T["pho_card_trash"], "restore": T["pho_restore_btn"], "restore_a11y": T["pho_restore_btn_a11y"], "clear": T["pho_trash_clear_btn"], "clear_a11y": T["pho_trash_clear_btn_a11y"],
                   "restore_note": T["pho_restore_blocked"] if count else ""} if trash else None,
                 "button": T["pho_card_open"] if count else T["pho_card_add"], "button_a11y": T["pho_card_open_a11y"] if count else T["pho_card_add_a11y"],
-                "row_title": T["pho_row_title"], "row_desc": T["pho_row_desc"]}
+                "row_title": T["pho_row_title"], "row_desc": T["pho_row_desc"],
+                "uncertain": T["pho_card_uncertain"].format(n=self.uncertain_count) if self.uncertain_count else "",
+                "uncertain_a11y": T["pho_card_uncertain_a11y"].format(n=self.uncertain_count) if self.uncertain_count else ""}
 
     def _file_vm(self, photo):
         state = self.states.get(photo.photo_id) or FileState(photo.photo_id)
@@ -671,11 +736,19 @@ class PhotoBoard:
                       "nth": {"visible": rules.needs_nth(placement.kind), "label": T["pho_nth"], "value": placement.nth, "text": T["pho_nth_value"].format(k=placement.nth) if placement.nth else "",
                               "less": T["pho_nth_less"], "less_a11y": T["pho_nth_less_a11y"].format(n=number), "more": T["pho_nth_more"], "more_a11y": T["pho_nth_more_a11y"].format(n=number)}},
             "confirmed": photo.confirmed_by_user, "confirm": {"text": T["pho_confirm"], "a11y": T["pho_confirm_a11y"].format(n=number), "status": confirm_text}, "changed_note": self.notes.get(photo.photo_id, ""),
+            "uncertain": self._uncertain_vm(photo),
             "file": self._file_vm(photo),
             "preview": {"blocked": state.preview_blocked, "blocked_text": T["pho_preview_blocked"], "a11y": T["pho_preview_a11y"].format(n=number), "wait_text": T["pho_preview_wait"], "failed_text": T["pho_preview_failed"]},
             "up": {"text": T["pho_up"], "a11y": T["pho_up_a11y"].format(n=number), "enabled": index > 0}, "down": {"text": T["pho_down"], "a11y": T["pho_down_a11y"].format(n=number), "enabled": index < self.count - 1},
             "remove": {"text": T["pho_remove"], "a11y": T["pho_remove_a11y"].format(n=number)},
         }
+
+    def _uncertain_vm(self, photo):
+        """사진 글감 결과가 오독 우려로 붙인 `확인 필요` 표시·대체 글 안내 — 없으면 빈 값들(사용자가 고치거나 확인하면 사라진다)."""
+        reason = self.flags.get(photo.photo_id, "")
+        alt = self.alt.get(photo.photo_id, "")
+        return {"show": bool(reason), "badge": T["pho_uncertain_badge"], "reason": T["pho_uncertain_reason"].format(reason=reason) if reason else "",
+                "alt": T["pho_uncertain_alt"].format(alt=alt) if alt else "", "a11y": T["pho_uncertain_a11y"].format(n=photo.number, reason=reason) if reason else ""}
 
     def _lists_vm(self):
         in_use = {photo.photo_type for photo in self.manifest.photos}, {photo.setting for photo in self.manifest.photos}
