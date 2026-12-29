@@ -726,7 +726,7 @@ def refresh_options(page, options):
     ui = _ui(page)
     if ui is None:
         return
-    if ui.options_panel is not None:
+    if ui.options_panel is not None and "open" in options:
         ui.options_panel.setVisible(bool(options["open"]))
         ui.options_toggle.setText(options["toggle"])
         ui.options_toggle.setAccessibleName(options["toggle"])

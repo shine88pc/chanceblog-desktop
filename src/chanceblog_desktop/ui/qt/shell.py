@@ -1967,12 +1967,14 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
                 self._live_drafts(options=True)
 
     def _live_reference(self):
-        """단일 스텝 ①·② 화면의 레퍼런스 카드만 그 자리에서 맞춘다(참고 URL·고정 레퍼런스 칩)."""
+        """단일 스텝 ①·② 화면의 레퍼런스 카드만 그 자리에서 맞춘다(참고 URL·고정 레퍼런스 칩). 초안이 아직 없으면 레퍼런스 카드만 만든다."""
         page = self.screen_widget
         if self.state.page != "drafts" or page is None:
             return
         from . import draft_screen as ds
-        ds.refresh_reference_only(page, self.state.drafts.options_vm())
+        controller = self.state.drafts
+        options = controller.options_vm() if controller.result is not None and controller.state == "normal" else {"reference": controller.reference_vm()}
+        ds.refresh_reference_only(page, options)
 
     # ---- 단일 스텝 글쓰기(① 주제·레퍼런스 → ② 초안 작성 → ③ 검토·수정 → ④ 발행) — 같은 화면 안에서 단계만 바꿘다 ----
     def write_step_go(self, step):
