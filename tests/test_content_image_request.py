@@ -91,7 +91,8 @@ class RequestTest(unittest.TestCase):
             "스타일": dict(good, style_preset="photo-real"), "자리 비율": dict(good, slots=[dict(good["slots"][0], aspect_ratio="16:9"), good["slots"][1]]),
             "자리 크기": dict(good, slots=[good["slots"][0], dict(good["slots"][1], target_size="1024x1024")]),
             "자리 순서": dict(good, slots=[good["slots"][0], dict(good["slots"][1], slot="section-2")]),
-            "자리 수": dict(good, count=3), "모르는 칸": dict(good, extra=1), "요청자": dict(good, requester="other"),
+            "자리 수": dict(good, count=3), "네 장": dict(good, count=4, slots=good["slots"] + [dict(good["slots"][1], slot="section-2")]),
+            "네 번째 자리": dict(good, count=3, slots=good["slots"] + [dict(good["slots"][1], slot="section-2"), dict(good["slots"][1], slot="section-3")]), "모르는 칸": dict(good, extra=1), "요청자": dict(good, requester="other"),
         }
         for name, data in tampered.items():
             with self.subTest(case=name):

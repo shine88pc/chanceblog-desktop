@@ -237,6 +237,9 @@ class VerifyTest(Base):
                 self.assertEqual(error.slots["항목"], "이미지 요청 — 받은 이미지 파일을 확인할 수 없어 넣지 않았어요")
                 self.assertNotIn(str(self.tmp), str(error) + repr(error.slots) + error.detail)
                 self.assertNotIn(rid, str(error) + repr(error.slots))
+        repaired = completed_files(request, folder)
+        self.write_result(request, result_of(request, "completed", files=repaired))
+        self.assertEqual(len(svc.verified_files(self.ctx, rid, request)), 1, "바로잡으면 다시 통과한다")
 
     def test_a_link_or_non_completed_result_is_refused(self):
         request = self.create()

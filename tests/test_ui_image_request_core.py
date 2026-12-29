@@ -190,6 +190,14 @@ class FlowTest(unittest.TestCase):
         shown = str(controller.photos_card()) + str(controller.image_request_dialog_vm() or "")
         self.assertNotIn(request_id, shown)
         self.assertNotIn("C:/example", shown)
+        title = controller.title
+        headings = controller.image_request.ask["headings"] if controller.image_request.ask else controller._image_headings()
+        card_strings = " ".join(value for value in controller.photos_card()["request"].values() if isinstance(value, str))
+        for secret in (title, *headings):
+            if secret:
+                self.assertNotIn(secret, card_strings, "카드·상태 한 줄에 글 제목·소제목이 나오지 않는다")
+        if controller.notice:
+            self.assertNotIn(title or "\0", controller.notice[1])
         for bad in ("None", "True", "False"):
             for value in controller.photos_card()["request"].values():
                 if isinstance(value, str):
