@@ -293,10 +293,10 @@ class AccessibilityTest(QtBase):
         names = [w.accessibleName() for w in seen]
         self.assertTrue(all(name.strip() for name in names), names)
         self.assertTrue(all(isinstance(w, (QAbstractButton, QLineEdit, UI.Pressable)) for w in seen), [type(w).__name__ for w in seen])      # 눌리거나 쓰는 곳만 정거장(스크롤 영역 같은 틀은 아니다)
-        self.assertEqual(len(seen), 17)  # 의도적 갱신(Track A P2, D-1186): 메뉴가 여덟에서 넷으로, 오늘 할 일의 단계 탭 하나(홈 — Tab 정거장은 고른 탭 하나뿐)가 더해져 17 — 메뉴 넷·탭 하나·예시 데이터·다시 불러오기·추천 줄 아홉·연결 상태 '설정으로 가기' 하나
+        self.assertEqual(len(seen), 21)  # 의도적 갱신(2026-12-29, KPI 카드 클릭 이동): KPI 카드 넷이 Tab 정거장이 되어 17 → 21 — 메뉴 넷·탭 하나·예시 데이터·다시 불러오기·KPI 카드 넷·추천 줄 아홉·연결 상태 '설정으로 가기' 하나(메뉴 넷으로 압축된 D-1186 뒤 값이 17 이었다)
         self.assertEqual(len(seen), len(set(map(id, seen))))                              # 같은 곳을 두 번 지나지 않는다(갇히지 않는다)
-        kinds = ["nav" if w.property("nav") else "tab" if w.property("tab") else "row" if isinstance(w, board_module.BoardRow) else "button" for w in seen]
-        self.assertEqual(kinds, ["nav"] * 4 + ["tab"] + ["button", "button"] + ["row"] * 9 + ["button"])  # 의도적 갱신(Track A P2, D-1186): 일상 메뉴 넷 + 오늘 할 일 단계 탭 하나(고른 탭) + 예시 데이터·다시 불러오기 + 추천 줄 아홉 + 연결 상태 확인 단추
+        kinds = ["nav" if w.property("nav") else "tab" if w.property("tab") else "row" if isinstance(w, board_module.BoardRow) else "kpi" if isinstance(w, board_module.KpiCard) else "button" for w in seen]
+        self.assertEqual(kinds, ["nav"] * 4 + ["tab"] + ["button", "button"] + ["kpi"] * 4 + ["row"] * 9 + ["button"])  # 의도적 갱신(2026-12-29, KPI 카드 클릭 이동): 일상 메뉴 넷 + 오늘 할 일 단계 탭 하나 + 예시 데이터·다시 불러오기 + KPI 카드 넷 + 추천 줄 아홉 + 연결 상태 확인 단추
         self.assertEqual([w.row["channel"] for w in seen if isinstance(w, board_module.BoardRow)], ["A"] * 5 + ["B"] * 4)                    # 옆 칸을 건너뛰지 않고 Naver A 추천 → Naver B 추천
 
     def test_enter_and_space_press_buttons_rows_and_cards(self):
@@ -328,10 +328,11 @@ class AccessibilityTest(QtBase):
         window.close_drawer()
         self.settle()
         card = window.screen_widget.findChildren(board_module.KpiCard)[0]
-        self.assertEqual(card.focusPolicy(), Qt.NoFocus)
+        self.assertEqual(card.focusPolicy(), Qt.StrongFocus)                                                 # 의도적 갱신(2026-12-29, KPI 카드 클릭 이동): KPI 카드도 이제 Tab 이 서고 Enter·Space 로 누른다
+        self.focus(card)
         QTest.keyClick(card, Qt.Key_Return)
         self.settle()
-        self.assertEqual((window.state.page, window.state.drawer_id), ("home", None))                      # KPI 카드는 눌러도 아무 일이 없다
+        self.assertEqual((window.state.page, window.state.drawer_id), ("topics", None))                    # 추천 주제 카드 → 주제 후보 탭
 
     def test_a_redraw_keeps_the_keyboard_focus_on_the_same_row(self):
         """의도적 교체(UI-C1d, D-201): 옛 `test_clicking_a_chip_with_the_keyboard_keeps_the_focus_on_it` 는 칩을 키보드로 눌러 홈이 다시 그려져도 포커스가 그 칩에 남는 것을 봤다(칩이 없어졌다).

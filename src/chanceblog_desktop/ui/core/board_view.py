@@ -8,6 +8,7 @@ UI-C1c 는 이 값을 만들기만 했고(화면은 그대로) **UI-C1d 가 그�
   · 구역마다 따로 상태를 가진다 — 한 구역의 읽기 실패는 그 구역만 오류 상태로 두고 다른 구역과 홈 전체를 막지 않는다. 내부 번호(후보·글 번호)와 영문 상태 이름은 뷰모델의 글에 없다(`key`·`state` 같은 값은 글이 아니라 그림·상태를 고르는 값이다).
   · 최근 발행의 날짜는 **발행한 때**뿐이다 — 마지막으로 고친 때(`updated_at`)로 대신하지 않고, 모르면 `발행일 확인 불가`. 시각은 한국 시각(UTC+9)으로 보인다(주제 엔진의 날짜 기준과 같다).
   · KPI 값이 연결·집계되지 않았으면 0 이 아니라 `연결 전`·`집계 전` 글이다(숫자 칸이 글 상태를 가질 수 있다). 실제 0 은 `0개` 다.
+  · KPI 카드를 누르면 가는 곳은 `KPI_TARGETS`(`kpi_target`)가 정한다 — 카드 열쇠 → 화면 열쇠와 주제 후보 거르기다(추천 주제 → 주제 후보, 작성 완료 → 글 검토, 발행 완료 → 발행 기록, 저장된 아이디어 → 주제 후보의 보류 거르기). 가는 곳은 **뷰모델 딕셔너리에 싣지 않는다**(뷰모델은 글이고 화면 이동은 화면 틀의 몫이다 — UI-C1d, D-201).
   · 화면에 나가는 글(제목·이름·오류 문장)은 비밀 모양을 가린 뒤에 줄인다(`security.mask`) — 가리기가 먼저, 자르기가 나중이다.
 """
 from __future__ import annotations
@@ -19,6 +20,7 @@ from itertools import islice
 from . import channel_names as cn
 from . import gauges
 from . import settings_view as sv
+from ...content import candidates as legacy
 from .services import HOME_CHANNELS, HOME_LIMIT, INTERESTS, SAVED_STAGE, STAGES, Topic
 from .text import T, display_text
 
@@ -30,6 +32,16 @@ KPIS = (("topics", "sum_topics", "draft", "blue"), ("done", "sum_done", "check_c
 INTEREST_LOOK = {"rising": ("up", "trend_up"), "flat": ("flat", "trend_flat"), "falling": ("down", "trend_down")}      # 관심도 → (글자·아이콘 색을 고르는 추세 이름, 아이콘) — 영문 값은 글이 아니라 그림을 고르는 값이다
 CONNECTION_ICONS = {"ok": "check_circle", "warning": "alert", "danger": "alert", "muted": "info_circle"}
 KPI_STATES = ("value", "before_connect", "before_count")
+# KPI 카드 → 눌렀을 때 가는 곳(화면 열쇠와 주제 후보 거르기) — 2026-12-29 운영자 요청(총괄 경유): 홈 KPI 카드 클릭 이동.
+#   추천 주제 → 주제 후보(모든 거르기를 풀어 추천 목록) · 작성 완료 → 글 검토(글 목록) · 발행 완료 → 발행 기록 · 저장된 아이디어 → 주제 후보의 `보류` 거르기
+#   주제 후보로 가는 카드는 `reset_filters` 로 먼저 거르기를 비운다 — 카드의 수는 거르기와 상관없는 전체 수라서(남은 거르기가 있으면 카드가 센 것과 다른 목록이 보인다).
+#   거르기 칸(영문 상태 이름)은 화면이 고르는 값이지 글이 아니다.
+KPI_TARGETS = {
+    "topics": {"screen": "topics", "reset_filters": True, "status": None},
+    "done": {"screen": "posts", "reset_filters": False, "status": None},
+    "pub": {"screen": "history", "reset_filters": False, "status": None},
+    "ideas": {"screen": "topics", "reset_filters": True, "status": legacy.HOLD},
+}
 
 
 def _shown(value, limit=300):
@@ -189,8 +201,15 @@ RECENT_TEXTS = ("board_recent_title", "board_recent_empty_title", "board_recent_
 
 
 # ---- KPI ----------------------------------------------------------------------------------------------------------------------------
+def kpi_target(key):
+    """KPI 카드 열쇠 → 눌렀을 때 가는 곳 `{"screen", "reset_filters", "status"}`(사본) — 모르는 열쇠면 None. 홈 뷰모델에는 싣지 않고 화면 틀이 `KPI_TARGETS` 에서 이 함수로 읽는다."""
+    target = KPI_TARGETS.get(key)
+    return None if target is None else dict(target)
+
+
 def kpi_vm(key, label_key, value, state, icon="", tone=""):
-    """KPI 하나. 숫자 칸(`value`)이 있으면 `N개`, 없으면 0 이 아니라 `연결 전`(그 값을 읽는 곳이 아직 연결되지 않음)·`집계 전`(연결은 됐으나 아직 못 셌음) 글이다. `icon`·`tone` 은 카드의 아이콘 바탕을 고르는 값이다."""
+    """KPI 하나. 숫자 칸(`value`)이 있으면 `N개`, 없으면 0 이 아니라 `연결 전`(그 값을 읽는 곳이 아직 연결되지 않음)·`집계 전`(연결은 됐으나 아직 못 셌음) 글이다. `icon`·`tone` 은 카드의 아이콘 바탕을 고르는 값이다.
+    `hint` 는 눌렀을 때 어디로 가는지 알려 주는 읽기용 설명(카드의 접근 설명이 된다) — 가는 곳 자체(`go`)는 뷰모델에 넣지 않는다(`kpi_target`)."""
     if state == "value" and _count(value):
         text, sub = f"{value}개", ""
     elif state == "before_connect":
@@ -198,7 +217,8 @@ def kpi_vm(key, label_key, value, state, icon="", tone=""):
     else:
         state, value, text, sub = "before_count", None, T["board_before_count"], T["sum_unavailable"]
     label = T[label_key]
-    return {"key": key, "label": label, "value": value, "text": text, "state": state, "sub": sub, "icon": icon, "tone": tone, "a11y": f"{label} {text}"}
+    hint = T["kpi_hint_" + key] if key in KPI_TARGETS else ""
+    return {"key": key, "label": label, "value": value, "text": text, "state": state, "sub": sub, "icon": icon, "tone": tone, "a11y": f"{label} {text}", "hint": hint}
 
 
 def _topics_kpi(board):
