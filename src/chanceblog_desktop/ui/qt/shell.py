@@ -63,6 +63,7 @@ from .workers import JobBridge
 
 
 RELAYOUT_AFTER_RESIZE_MS = 30                                                     # 창 크기가 바뀐 뒤 배치를 다시 계산하기까지 기다리는 시간 — 끌어 바꾸는 동안 계속 미루어진다
+IMAGE_POLL_MS = 5000                                                              # 크루 이미지 요청이 대기·진행 중일 때만 5초마다 상태를 확인한다(끝나거나 화면을 떠나면 멈춘다)
 CHOICE_DIALOG_WIDTH = 560                                                            # 세 갈래 확인창의 폭(논리 픽셀) — 단추 셋(`저장`·`저장 안 하고 나가기`·`계속 고치기`)이 한 줄에 들어간다
 WRITE_CLOSE_WAIT = 10.0                                                           # 창을 닫을 때 저장·복제·삭제가 돌고 있으면 끝나기를 기다리는 최대 시간(초) — 쓰기는 중간에 끊을 수 없다
 IMAGE_FILTER = "(*.png *.jpg *.jpeg *.webp)"                                       # 이미지 고르기 대화상자의 파일 종류(JPG·JPEG·PNG·WebP)
@@ -287,6 +288,14 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         self.garbage_bridge.loaded.connect(self._drf_garbage_arrived)
         self.garbage_bridge.failed.connect(self._drf_garbage_failed)
         self.garbage_bridge.cancelled.connect(self._drf_garbage_cancelled)
+        self.image_bridge = JobBridge(self)                                             # 크루 이미지 요청(2단계 초안 작성)의 다리 — 요청 쓰기·상태 확인·가져오기·복원을 작업 스레드에서 하고 화면 스레드로 넘긴다
+        self.image_bridge.loaded.connect(self._on_image_request_done)
+        self.image_bridge.failed.connect(self._on_image_request_failed)
+        self.image_bridge.cancelled.connect(self._on_image_request_cancelled)
+        self.image_request_form = None                                                  # 열려 있는 크루 이미지 요청 확인 창의 안쪽 부품(없으면 None)
+        self._image_timer = QTimer(self)                                                # 대기·진행 중일 때만 5초마다 상태를 확인한다(화면을 떠나거나 끝나면 멈춘다)
+        self._image_timer.setInterval(IMAGE_POLL_MS)
+        self._image_timer.timeout.connect(self.drf_image_request_tick)
         self.style = StyleStudy(style or ServiceStyleProvider())                         # 내 글 문체 참고값 보기(N-3a)의 상태 — 앱이 사는 동안 하나이고 열 때 비우고 닫을 때 버린다(세대 번호가 이어 올라 옛 계산이 새 창에 섞이지 않는다)
         self.style_form = None                                                           # 열려 있는 대화상자의 안쪽 부품(없으면 None)
         self.style_bridge = JobBridge(self)                                              # 문체 숫자 계산(읽기뿐 — 아무것도 저장하지 않는다)의 다리 — `계산하기` 를 눌렀을 때만 시작한다
@@ -719,6 +728,9 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
                 return
             if self.photo_form is not None:                                       # 사진 정리는 Esc 도 닫기 단추와 같다(확인 줄이 있으면 먼저 그것을 그만둔다)
                 self.photos_escape()
+                return
+            if self.image_request_form is not None:                              # 크루 이미지 요청 확인 창은 Esc 도 그만두기와 같다
+                self.close_dialog()
                 return
             self.close_dialog()
         elif self.drawer.is_open or not self._escape_page():                          # 서랍이 열려 있으면 서랍이 먼저고, 아니면 그 화면의 한 단계 위(글 상세 → 목록·블로그 종류 고르기 → 닫기)다(NAV, D-1050)
@@ -2407,6 +2419,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
                         self.state.posts.close_post(force=True)
                     self.state.write_step = 2
                 self._render_drafts()
+                self._start_image_request_restore()                               # 저장한 초안이면 같은 초안 번호의 가장 새 크루 이미지 요청을 찾아 상태를 되살린다
         elif op == "delete":
             if controller.apply_deleted(result):
                 self._start_saved_list()
@@ -3263,6 +3276,138 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             from . import draft_screen as ds
             ds.refresh_photos(page, self.state.drafts.photos_card())
             self._live_drafts(save=True)                                              # 사진 정보를 고치면 저장 상태 줄도 '고친 내용이 있어요' 로 바뀐다
+
+    # ---- 크루에 이미지 요청(2단계 초안 작성) — 사진 카드의 `크루에 이미지 요청` 확인 창과, 대기·진행 중일 때만 5초마다 도는 상태 확인. 요청 파일은 이 컴퓨터 안의 폴더에만 쓴다(네트워크 호출 없음) ----
+    def drf_image_request_open(self, _checked=False):
+        """`크루에 이미지 요청`·`다시 요청` — 확인 창을 연다(다른 대화상자가 열려 있으면 열지 않는다). 어느 길로든 닫히면 고르기를 버린다."""
+        if self.dialog.is_open or self._drafts_screen() is None:
+            return None
+        vm = self.state.drafts.image_request_dialog()
+        if vm is None:
+            return None
+        from . import draft_screen as ds
+        previous_focus = QApplication.focusWidget()
+        form = ds.ImageRequestForm(self, vm)
+        self.dialog.clear()
+        self.dialog.cleanups.append(self._image_request_discard)
+        self.dialog.setAccessibleName(vm["title"])
+        self.dialog.layout_.addWidget(form)
+        form.show()
+        if previous_focus is not None:
+            self._dialog_return = previous_focus
+        self.dialog.present(ds.IMAGE_REQUEST_DIALOG_WIDTH)
+        self._trap_focus(True, self.dialog)
+        form.refresh()
+        form.focus_start()
+        self.image_request_form = form
+        return form
+
+    def _image_request_discard(self):
+        """확인 창이 닫히거나 바뀔 때 — 고르기를 버린다(보낸 요청 상태는 그대로다)."""
+        form, self.image_request_form = self.image_request_form, None
+        if form is not None:
+            form.discard()
+        self.state.drafts.image_request_cancel()
+
+    def _image_request_live(self):
+        form = self.image_request_form
+        return form if form is not None and self.dialog.is_open else None
+
+    def drf_image_request_preset(self, preset):
+        """그림 스타일 칩 — 고른 스타일 하나만 켜진다(글 한 편에 한 스타일)."""
+        form = self._image_request_live()
+        if form is None:
+            return None
+        status = self.state.drafts.image_request_set_preset(preset)
+        form.refresh()
+        return status
+
+    def drf_image_request_heading(self, index):
+        """소제목용 그림 고르기(최대 2장) — 고르면 요청할 장수가 2~3장으로 바뀐다."""
+        form = self._image_request_live()
+        if form is None:
+            return None
+        status = self.state.drafts.image_request_toggle_heading(index)
+        form.refresh()
+        return status
+
+    def drf_image_request_cancel_dialog(self):
+        if self._image_request_live() is None:
+            return None
+        self.close_dialog()
+        return "closed"
+
+    def drf_image_request_send(self):
+        """`요청 보내기` — 요청 파일을 작업 스레드에서 쓴다. 시작하면 창을 닫고 사진 카드를 맞춘 뒤 5초 확인을 시작한다."""
+        if self._image_request_live() is None:
+            return None
+        controller = self.state.drafts
+        status, _job = controller.start_image_request(**self.image_bridge.callbacks())
+        if status != "started":
+            self.notify(T["pho_crew_waiting_why"] if status == "busy" else T["pho_crew_send_failed"])
+            return status
+        self.close_dialog(confirmed=True)
+        self.photos_card_refresh()
+        self._image_timer.start(IMAGE_POLL_MS)
+        return status
+
+    def _start_image_request_restore(self):
+        """저장한 초안을 열었다 — 같은 초안 번호의 가장 새 요청을 찾는다(없으면 아무 일도 없다)."""
+        status, _job = self.state.drafts.start_image_request_restore(**self.image_bridge.callbacks())
+        return status
+
+    def _image_request_after(self, status):
+        """크루 이미지 요청 작업의 답이 왔다 — 사진 카드를 맞추고 이어서 할 일(가져오기·계속 확인·멈춤)을 한다."""
+        controller = self.state.drafts
+        self.photos_card_refresh()
+        if status == "import":
+            started, _job = controller.start_image_request_import(**self.image_bridge.callbacks())
+            if started == "started":
+                return started
+            status = "done"
+        if status == "poll":
+            if controller.can_poll_image_request() and not self._image_timer.isActive():
+                self._image_timer.start(IMAGE_POLL_MS)
+        elif status in ("done", "failed", "left"):
+            self._image_timer.stop()
+        if controller.notice:
+            self.notify(controller.notice[1], controller.notice[0])
+            controller.notice = None
+        return status
+
+    def _on_image_request_done(self, result):
+        self._guarded(self._show_image_request_done, result, recover=self._recover_image_request)
+
+    def _show_image_request_done(self, result):
+        status = self.state.drafts.apply_image_request_result(result)
+        self._image_request_after(status)
+
+    def _on_image_request_failed(self, failure):
+        self._guarded(self._show_image_request_failed, failure, recover=self._recover_image_request)
+
+    def _show_image_request_failed(self, failure):
+        status = self.state.drafts.apply_image_request_error(failure)
+        if status != "left":
+            self._image_request_after(status)
+
+    def _on_image_request_cancelled(self):
+        self.state.drafts.apply_image_request_cancelled()
+        self._image_request_after("left")
+
+    def _recover_image_request(self, error):
+        """크루 이미지 요청 작업의 답을 받다 예외가 났다 — 쉬운 안내만 하고 카드를 맞춘다."""
+        report_unexpected(type(error), "")
+        self.state.drafts.image_pending = None
+        self.notify(T["pho_crew_send_failed"])
+
+    def drf_image_request_tick(self):
+        """5초마다 — 대기·진행 중이고 초안 화면이면 상태를 확인하고, 아니면 타이머를 멈춘다."""
+        controller = self.state.drafts
+        if self.state.page != "drafts" or not controller.can_poll_image_request():
+            self._image_timer.stop()
+            return None
+        status, _job = controller.start_image_request_check(**self.image_bridge.callbacks())
+        return status
 
     # ---- 되돌릴 사본(사진 연동 3단계, 운영자 확인 024) — 저장한 초안을 지울 때 남긴 사진 정보 사본을 되돌리거나 비운다. 둘 다 사용자가 단추를 눌렀을 때만 시작하는 작업이다(사진 파일은 건드리지 않는다) ----
     def photos_restore(self, _checked=False):

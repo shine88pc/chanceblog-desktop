@@ -24,7 +24,8 @@ from . import draft_rules as rules
 from . import reference_links as link_rules
 from . import write_flow
 from .board_view import time_text
-from .drafts import DraftFailure, DraftRequest, DraftTarget, SaveRequest, review_health
+from .drafts import DraftFailure, DraftRequest, DraftTarget, ImageRequestSpec, SaveRequest, review_health
+from .image_request_view import ImageRequestBoard
 from .jobs import Job, JobFailure
 from .photo_rules import short_name
 from .photo_view import PhotoBoard
@@ -47,6 +48,7 @@ def _reason_before_question(body, reason):
 
 DRAFT_KEY = "drafts-make"                                    # 초안을 만드는 작업의 이름(후보·홈·설정 읽기와 따로 돈다)
 STORE_KEY = "drafts-store"                                   # 저장한 초안의 저장·목록·열기·지우기 작업의 이름 — 넷은 한 번에 하나만 돈다(서로 겹쳐 보관함을 두 번 쓰지 않는다)
+IMAGE_REQUEST_KEY = "drafts-image-request"                   # 크루 이미지 요청·상태 확인·가져오기·복원 작업의 이름 — 한 번에 하나만 돈다
 SAVE_STATES = ("none", "unsaved", "saved", "changed", "saving")
 STATES = ("empty", "loading", "normal", "refused", "notfound", "error")
 FAILURE_TEXT = {"io": "drf_fail_io", "newer": "drf_fail_newer", "corrupt": "drf_fail_corrupt", "invalid": "drf_fail_invalid", "notfound": "drf_fail_notfound", "stopped": "drf_refused_desc", "channel": "drf_channel_desc", "other": "drf_fail_other"}
@@ -73,6 +75,8 @@ class DraftsController:
         self.store_pending = None                            # 도는 저장 작업 하나 `{"op": save|list|open|delete, …}`
         self.save_problem = None                             # 마지막 저장 실패(`DraftFailure`) — 화면이 한 번 알리고 거둔다
         self.photos = PhotoBoard()                           # 사진 정리(사진 연동 2단계, D-499) — 사진 목록은 이 화면의 메모리에 있고 초안을 저장할 때 사진 정보 파일로 함께 저장되며(3단계 `start_save`·`apply_opened`) 새 초안·떠남·저장한 초안 열기에서 비워진다
+        self.image_request = ImageRequestBoard()             # 크루에 이미지 요청(2단계 초안 작성) — 로컬 요청 폴더로 맡기고 받은 그림을 사진 정리에 넣는다(네트워크 호출 없음)
+        self.image_pending = None                            # 도는 크루 이미지 요청 작업 하나 `{"op": create|check|import|restore, …}`
         self.ref_links = ()                                  # 저장한 고정 레퍼런스(`SavedLink` — 앱이 사는 동안 셸이 읽어 넣는다, D-1191). 초안마다 비우지 않는다
         self.ref_links_notice = ""                           # 고르기 칩을 눌러 참고 URL 칸이 가득 찼을 때의 안내
         self._clear_draft()
@@ -112,6 +116,8 @@ class DraftsController:
         self.delete_asked = None                             # 지우기 확인창을 보인 저장한 초안의 번호
         self._cancel_garbage()                               # 새 초안·떠남 — 도는 글 모양 점검의 답은 받지 않고 결과·무시 기억을 지운다(저장하지 않는다)
         self.photos.clear()                                  # 새 초안·떠남·저장한 초안 열기 — 사진 목록도 비운다
+        self.image_request.clear()                           # 크루 이미지 요청 상태·확인 창 고르기도 비운다(받은 그림은 사진 목록에 남는다)
+        self.image_pending = None
         self.photos_baseline = None                          # 저장한(또는 연) 사진 정보 — 지금 사진 목록이 이것과 다르면 '사진 정보를 고쳤어요'(None = 비어 있는 것)
         self.photos_state = "none"                           # 연 초안의 사진 정보 파일 상태: none · ok · broken(깨졌다 — 건드리지 않는다) · unreadable(지금 못 연다)
         self.photos_trash = False                            # 이 초안에 되돌릴 사본이 남아 있다(확인 024 — 지운 뒤 되살린 초안)
@@ -518,6 +524,7 @@ class DraftsController:
     def leave(self):
         """화면을 떠난다 — 초안은 메모리에서 지운다(저장하지 않는다. 고친 내용이 있으면 부른 쪽이 먼저 물었어야 한다). 돌고 있던 만들기는 취소하고 늦게 오는 답은 버린다."""
         self.runner.cancel(DRAFT_KEY)
+        self.runner.cancel(IMAGE_REQUEST_KEY)
         self._clear_draft()
         self.target, self.pending, self.state = None, None, "empty"
         if self.store_pending is not None and self.store_pending.get("op") == "open":
@@ -790,6 +797,7 @@ class DraftsController:
             card["unsaved"] = T["pho_card_lost_broken" if self.photos_state == "broken" else "pho_card_lost_unreadable"]
         current = self._photos_to_place() if self.result is not None else None
         card["remake"] = T["pho_card_remake"] if current is not None and current != self.made_photos else ""          # 만든 뒤 확정한 사진·자리·글이 바뀌었다 — 본문은 몰래 고치지 않는다
+        card["request"] = self.image_request.card(allow=self._image_allow())      # 크루에 이미지 요청 — 상태 한 줄·단추·꺼진 까닭
         if card["trash"] is not None:
             savable = self.photos_savable()
             card["trash"] = dict(card["trash"], restore_enabled=self.photos.count == 0 and not self.store_busy and savable, clear_enabled=not self.store_busy)
@@ -873,6 +881,209 @@ class DraftsController:
             self.photos_trash = False
         self.notice = ("error", T["pho_trash_clear_fail"])
         return kind
+
+    # ---- 크루에 이미지 요청(2단계 초안 작성) — 로컬 요청 폴더로 크루에 맡기고(네트워크 0) 받은 그림을 사진 정리에 넣는다(확인은 사용자가) ----
+    def _image_allow(self):
+        """지금 크루 이미지 요청 확인 창을 열 수 있는가 — 초안이 있고, 만드는 중이 아니며, 저장 작업에 잠기지 않았다."""
+        return self.result is not None and self.state == "normal" and not self.busy and not self.locked
+
+    def _image_headings(self):
+        """지금 초안 본문의 소제목들(비어 있지 않은 것, 처음 12개, 60자 이하) — 저장해 연 초안은 블록 구조가 없어 빈 목록이다(대표 그림만 요청)."""
+        body = self.draft_body()
+        blocks = getattr(body, "blocks", None) if body is not None else None
+        if not blocks:
+            return ()
+        found = []
+        for block in blocks:
+            heading = getattr(block, "heading", "")
+            if isinstance(heading, str) and heading.strip() and heading not in found and len(heading) <= 60:
+                found.append(heading)
+            if len(found) >= 12:
+                break
+        return tuple(found)
+
+    def image_request_dialog(self):
+        """`크루에 이미지 요청` 단추 — 확인 창을 열고 뷰모델을 돌려준다(초안이 없으면 None). 스타일 칩·소제목 고르기(최대 2장)·장수·단추 글."""
+        if self.result is None or self.state != "normal":
+            return None
+        if not self.image_request.asking:
+            self.image_request.reset_ask(self._image_headings())
+        return self.image_request.dialog()
+
+    def image_request_dialog_vm(self):
+        """열려 있는 확인 창의 뷰모델(열려 있지 않으면 None) — 칩·체크를 누른 뒤 그 자리에서 맞춘다."""
+        return self.image_request.dialog()
+
+    def image_request_set_preset(self, preset):
+        return self.image_request.set_preset(preset)
+
+    def image_request_toggle_heading(self, index):
+        return self.image_request.toggle_heading(index)
+
+    def image_request_cancel(self):
+        self.image_request.close_ask()
+        return "closed"
+
+    def _image_spec(self):
+        """확인 창에서 고른 값과 지금 편집 중인 글 → `ImageRequestSpec`(확인 창이 닫혀 있으면 None)."""
+        body = self.result.body if self.result is not None else None
+        preset, chosen = self.image_request.selection()
+        if body is None or preset is None:
+            return None
+        title = self.title or getattr(body, "selected_title", "") or getattr(body, "topic", "")
+        keywords = []
+        for value in (*getattr(body, "core_keywords", ()), *getattr(body, "sub_keywords", ())):
+            if isinstance(value, str) and value.strip() and value not in keywords:
+                keywords.append(value)
+            if len(keywords) >= 8:
+                break
+        tone = getattr(body, "style", "") or "haeyo"
+        return ImageRequestSpec(self.saved_id or "", title, getattr(body, "summary", "") or "", self._image_headings(), chosen, preset, tone if tone in ("haeyo", "hapsyo") else "haeyo",
+                                self.blog or getattr(self.result, "blog", "") or "", getattr(self.result, "post_type", "") or getattr(body, "post_type", "") or "", tuple(keywords))
+
+    def start_image_request(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """확인 창에서 `요청 보내기` — 요청 파일을 작업 스레드에서 쓴다 → `(상태, 작업)`: `unavailable`·`unconfirmed`·`busy`·`started`. 대기·진행 중이면 새 요청을 막는다."""
+        if self.result is None or self.state != "normal":
+            return "unavailable", None
+        if not self.image_request.asking:
+            return "unconfirmed", None
+        if self.image_request.active or self.runner.running(IMAGE_REQUEST_KEY):
+            return "busy", None
+        spec = self._image_spec()
+        if spec is None:
+            return "unavailable", None
+        provider = self.provider
+        self.image_pending = {"op": "create", "draft_id": spec.draft_id}
+        job = self.runner.start(IMAGE_REQUEST_KEY, lambda progress, cancelled: provider.create_image_request(spec, progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.image_pending = None
+            return "busy", None
+        self.image_request.close_ask()
+        return "started", job
+
+    def can_poll_image_request(self):
+        """지금 상태를 확인할 수 있는가 — 대기·진행 중이고 초안 화면이 살아 있으며 그 작업이 돌고 있지 않다."""
+        return self.image_request.active and self.result is not None and self.state == "normal" and not self.runner.running(IMAGE_REQUEST_KEY)
+
+    def start_image_request_check(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """보낸 요청의 상태를 작업 스레드에서 확인한다(읽기뿐) → `(상태, 작업)`: `unavailable`·`busy`·`started`."""
+        if not self.can_poll_image_request():
+            return "unavailable", None
+        request_id, request = self.image_request.request_id, self.image_request.request
+        if not request_id or not isinstance(request, dict):
+            return "unavailable", None
+        provider = self.provider
+        self.image_pending = {"op": "check", "request_id": request_id}
+        job = self.runner.start(IMAGE_REQUEST_KEY, lambda progress, cancelled: provider.check_image_request(request_id, request, progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.image_pending = None
+            return "busy", None
+        return "started", job
+
+    def start_image_request_import(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """완료된 결과의 그림 파일을 작업 스레드에서 다시 검증해 가져온다 → `(상태, 작업)`: `unavailable`·`busy`·`started`."""
+        if self.image_request.state != "completed" or self.runner.running(IMAGE_REQUEST_KEY):
+            return "unavailable", None
+        request_id, request = self.image_request.request_id, self.image_request.request
+        if not request_id or not isinstance(request, dict):
+            return "unavailable", None
+        provider = self.provider
+        self.image_pending = {"op": "import", "request_id": request_id}
+        job = self.runner.start(IMAGE_REQUEST_KEY, lambda progress, cancelled: provider.import_image_request(request_id, request, progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.image_pending = None
+            return "busy", None
+        return "started", job
+
+    def start_image_request_restore(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """저장한 초안을 열었을 때 — 같은 초안 번호의 가장 새 요청을 작업 스레드에서 찾는다(읽기뿐) → `(상태, 작업)`."""
+        if not self.can_save or not self.saved_id or self.result is None or self.state != "normal" or self.runner.running(IMAGE_REQUEST_KEY):
+            return "unavailable", None
+        draft_id, provider = self.saved_id, self.provider
+        self.image_pending = {"op": "restore", "draft_id": draft_id}
+        job = self.runner.start(IMAGE_REQUEST_KEY, lambda progress, cancelled: provider.restore_image_request(draft_id, progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.image_pending = None
+            return "busy", None
+        return "started", job
+
+    def apply_image_request_result(self, result):
+        """크루 이미지 요청 작업의 답 → `poll`(계속 확인)·`import`(가져오기 시작)·`done`·`failed`·`left`(그 사이 떠났다)."""
+        pending, self.image_pending = self.image_pending, None
+        if pending is None:
+            return "left"
+        op = pending.get("op")
+        if op == "create":
+            request = getattr(result, "request", None)
+            if not isinstance(request, dict):
+                self.image_request.send_failed()
+                self.notice = ("error", T["pho_crew_send_failed"])
+                return "failed"
+            if request.get("draft_id") != pending.get("draft_id"):
+                return "left"
+            self.image_request.remember(request)
+            self.notice = ("info", T["pho_crew_queued"])
+            return "poll"
+        if op == "check":
+            if getattr(result, "request_id", "") != self.image_request.request_id:
+                return "left"
+            state = str(getattr(result, "state", "invalid"))
+            if self.image_request.apply_state(state) != "ok":
+                return "left"
+            if state == "completed":
+                return "import"
+            if state in ("queued", "in_progress"):
+                return "poll"
+            self.notice = ("error", T["pho_crew_unverified"]) if state == "invalid" else None
+            return "done"
+        if op == "import":
+            if self.image_request.request_id != pending.get("request_id"):
+                return "left"
+            files = tuple(getattr(result, "files", ()) or ())
+            entries = [(item.path, "도입" if item.slot == "thumb" else item.heading, item.alt) for item in files]
+            added, refused = self.photos.add_requested(entries)
+            self.image_request.apply_import(added, refused)
+            self.notice = ("ok" if added else "error", self.image_request.status_text())
+            return "done"
+        if op == "restore":
+            if result is None or self.saved_id != pending.get("draft_id"):
+                return "done"
+            request = getattr(result, "request", None)
+            if not isinstance(request, dict) or request.get("draft_id") != self.saved_id:
+                return "done"
+            self.image_request.remember(request)
+            state = str(getattr(result, "state", "queued"))
+            if self.image_request.apply_state(state) != "ok":
+                return "done"
+            if state == "completed":
+                return "import"
+            return "poll" if state in ("queued", "in_progress") else "done"
+        return "left"
+
+    def apply_image_request_error(self, failure):
+        """크루 이미지 요청 작업이 실패했다 — 고정 문장만 알리고 다시 시도할 수 있게 둔다 → `failed`·`left`."""
+        pending, self.image_pending = self.image_pending, None
+        if pending is None:
+            return "left"
+        op = pending.get("op")
+        message = getattr(failure, "user_message", "") or T["pho_crew_send_failed"]
+        if op == "create":
+            self.image_request.send_failed()
+        elif op == "import":
+            self.image_request.apply_state("invalid")
+        self.notice = ("error", message)
+        return "failed"
+
+    def apply_image_request_cancelled(self):
+        op = (self.image_pending or {}).get("op")
+        self.image_pending = None
+        if op == "create":
+            self.image_request.send_failed()
+        return "cancelled"
 
     # ---- 점검 ----
     def inspect(self):

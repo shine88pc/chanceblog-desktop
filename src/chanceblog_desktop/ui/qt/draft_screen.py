@@ -38,6 +38,7 @@ class DraftsUi:
         self.photos_count = self.photos_button = self.photos_unsaved = self.photos_row_button = None        # 사진 정리(2단계) — 오른쪽 '사진' 카드와 '만드는 방법' 칸의 줄
         self.photos_trash_box = self.photos_trash_text = self.photos_restore = self.photos_restore_note = self.photos_clear = None   # 되돌릴 사본(확인 024) — 지운 초안의 사진 정보를 되살리는 안내와 두 단추
         self.photos_remake = None                                                  # 만든 뒤 사진 정보를 바꿨다 — '다시 만들기' 안내(본문은 몰래 고치지 않는다)
+        self.photos_request_note = self.photos_request_status = self.photos_request_button = None      # 크루에 이미지 요청(2단계) — 사진 카드 안의 안내·상태 한 줄·단추
         self.accordions = {}
         self.checks_status = None
         self.back = self.apply = self.actions = self.action_bar = None
@@ -413,7 +414,33 @@ def _photos_card(shell, vm, ui):
     ui.photos_button.clicked.connect(shell.photos_open)
     inner.addWidget(ui.photos_button, 0, Qt.AlignLeft)
     inner.addWidget(_photos_trash(shell, vm["trash"], ui))
+    request = vm["request"]
+    inner.addWidget(UI.label(request["note"], "caption", wrap=True))
+    ui.photos_request_status = UI.label(request["text"], "small", wrap=True)
+    ui.photos_request_status.setAccessibleName(request["a11y"])
+    ui.photos_request_status.setVisible(bool(request["text"]))
+    inner.addWidget(ui.photos_request_status)
+    ui.photos_request_button = UI.Button("secondary", request["button"], size="sm", accessible=request["button_a11y"], focus_key="drf-photos-request")
+    ui.photos_request_button.clicked.connect(shell.drf_image_request_open)
+    inner.addWidget(ui.photos_request_button, 0, Qt.AlignLeft)
+    _apply_request(ui, request)
     return card
+
+
+def _apply_request(ui, request):
+    """사진 카드 안의 크루 이미지 요청 상태 한 줄·단추를 뷰모델에 맞춘다(글자로 상태를 늘 알리고 색만으로 알리지 않는다)."""
+    status, button = ui.photos_request_status, ui.photos_request_button
+    if status is None or button is None:
+        return
+    status.set_text(request["text"])
+    status.setAccessibleName(request["a11y"])
+    status.set_tone(request["tone"] if request["text"] else "muted")
+    status.setVisible(bool(request["text"]))
+    button.setText(request["button"])
+    button.setAccessibleName(request["button_a11y"])
+    button.setEnabled(request["enabled"])
+    if hasattr(ui, "photos_request_note") and ui.photos_request_note is not None:
+        ui.photos_request_note.set_text(request["note"])
 
 
 def _photos_trash(shell, trash, ui):
@@ -589,7 +616,7 @@ def _stops(ui):
     chain += [ui.back, ui.saved_list, ui.options_toggle]
     chain += [ui.ref_chips.get(key) for key in ui.ref_chips] + [ui.ref_manage, *ui.ref_fields.values()]
     chain += [ui.blog_chips.get(key) for key in ("naver_a", "naver_b")] + list(ui.type_chips.values()) + list(ui.fields.values()) + [ui.photos_row_button, ui.apply]
-    chain += [ui.title, *ui.picks, ui.editor, *(ui.assist.stops() if ui.assist is not None else []), ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_restore, ui.photos_clear]
+    chain += [ui.title, *ui.picks, ui.editor, *(ui.assist.stops() if ui.assist is not None else []), ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_request_button, ui.photos_restore, ui.photos_clear]
     chain += [ui.accordions[key].toggle for key in ("specific", "common")]
     chain += [ui.actions[key] for key in ("bridge", "save", "all", "title", "body", "open") if key in ui.actions]
     return [widget for widget in chain if widget is not None]
@@ -799,6 +826,7 @@ def refresh_photos(page, card):
             button.setText(card["button"])
             button.setAccessibleName(card["button_a11y"])
     _apply_trash(ui, card["trash"])
+    _apply_request(ui, card["request"])
 
 
 def show_copy(page, key, copied_text, copied):
@@ -808,3 +836,113 @@ def show_copy(page, key, copied_text, copied):
     if button is not None:
         base = button.property("base_text") or button.text()
         set_copy_look(button, copied_text if copied else base, copied, base)
+
+
+# ---- 크루에 이미지 요청 확인 창 -----------------------------------------------------------------------------------------------------------------
+IMAGE_REQUEST_DIALOG_WIDTH = 560                                                   # 확인 창 너비(창 논리 폭의 94% 를 넘지 않는다 — `Dialog.place`)
+
+
+class ImageRequestForm(QWidget):
+    """크루 이미지 요청 확인 창의 안쪽 — 그림 스타일 칩 셋(기본 깔끔한 미니멀 일러스트)·소제목용 그림 고르기(최대 2장 → 모두 1~3장)·요청할 장수·`요청 보내기`/`그만두기`.
+    모든 규칙은 `ui/core/image_request_view.py` 가 정하고 여기서는 뷰모델만 그린다 — 누르면 셸(`shell.drf_image_request_*`)이 컨트롤러를 거친다. 파일·네트워크 호출이 없다."""
+
+    def __init__(self, shell, vm):
+        super().__init__()
+        from .key_parts import DialogScroll
+        self.shell = shell
+        self.style_chips, self.heading_checks = {}, []
+        self.setAccessibleName(vm["title"])
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(K.SPACE["3"])
+        body = QWidget()
+        column = QVBoxLayout(body)
+        column.setContentsMargins(0, 0, K.SPACE["2"], 0)
+        column.setSpacing(K.SPACE["3"])
+        self.title = UI.label(vm["title"], "h2", wrap=True)
+        self.intro = UI.label(vm["intro"], "body", wrap=True)
+        column.addWidget(self.title)
+        column.addWidget(self.intro)
+        column.addWidget(UI.label(vm["style_title"], "h3"))
+        chips = []
+        for item in vm["styles"]:
+            chip = UI.FilterChip(item["label"], None, item["active"], focus_key="drf-imgreq:style:" + item["id"])
+            chip.clicked.connect(lambda _=False, chosen=item["id"]: self.shell.drf_image_request_preset(chosen))
+            self.style_chips[item["id"]] = chip
+            chips.append(chip)
+        column.addWidget(UI.chip_row(chips))
+        self.style_desc = UI.label(vm["style_desc"], "caption", wrap=True)
+        column.addWidget(self.style_desc)
+        column.addWidget(UI.label(vm["format_note"], "caption", wrap=True))
+        column.addWidget(UI.label(vm["negative_note"], "caption", wrap=True))
+        column.addWidget(UI.label(vm["headings"]["title"], "h3"))
+        column.addWidget(UI.label(vm["headings"]["note"], "caption", wrap=True))
+        self.heading_host = QWidget()
+        self.heading_layout = QVBoxLayout(self.heading_host)
+        self.heading_layout.setContentsMargins(0, 0, 0, 0)
+        self.heading_layout.setSpacing(K.SPACE["1"])
+        for item in vm["headings"]["items"]:
+            row = QWidget()
+            line = QHBoxLayout(row)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(K.SPACE["2"])
+            check = UI.CheckBox(item["a11y"])
+            check.setProperty("focus_key", f"drf-imgreq:heading:{item['index']}")
+            check.clicked.connect(lambda _=False, index=item["index"]: self.shell.drf_image_request_heading(index))
+            text = UI.label(item["text"], "body", wrap=True)
+            line.addWidget(check)
+            line.addWidget(text, 1)
+            self.heading_checks.append((check, item["index"]))
+            self.heading_layout.addWidget(row)
+        self.heading_host.setVisible(bool(vm["headings"]["items"]))
+        column.addWidget(self.heading_host)
+        self.heading_full = UI.label(vm["headings"]["full"], "caption", wrap=True)
+        self.heading_full.set_tone("orange")
+        self.heading_full.setVisible(bool(vm["headings"]["full"]))
+        column.addWidget(self.heading_full)
+        column.addStretch(1)
+        self.scroll = DialogScroll(body)
+        outer.addWidget(self.scroll, 1)
+        self.count_label = UI.label(vm["count_text"], "h3", wrap=True)          # 요청할 장수는 스크롤 밖에 둔다 — 소제목이 많아도 늘 보이게
+        outer.addWidget(self.count_label)
+        row = QHBoxLayout()
+        row.setSpacing(K.SPACE["2"])
+        row.addStretch(1)
+        self.cancel_button = UI.Button("secondary", vm["cancel"], focus_key="drf-imgreq:cancel")
+        self.cancel_button.clicked.connect(lambda _=False: self.shell.drf_image_request_cancel_dialog())
+        self.send_button = UI.Button("primary", vm["ok"], focus_key="drf-imgreq:send")
+        self.send_button.clicked.connect(lambda _=False: self.shell.drf_image_request_send())
+        row.addWidget(self.cancel_button)
+        row.addWidget(self.send_button)
+        outer.addLayout(row)
+        self.refresh()
+
+    def refresh(self):
+        """뷰모델을 다시 읽어 칩 눌림·고른 소제목·요청할 장수·안내를 그 자리에서 맞춘다."""
+        vm = self.shell.state.drafts.image_request_dialog_vm()
+        if vm is None:
+            return
+        for item in vm["styles"]:
+            chip = self.style_chips.get(item["id"])
+            if chip is not None:
+                chip.setChecked(item["active"])
+                chip.setAccessibleName(item["a11y"])
+        items = {item["index"]: item for item in vm["headings"]["items"]}
+        for check, index in self.heading_checks:
+            item = items.get(index)
+            if item is not None:
+                check.setChecked(item["selected"])
+                check.setEnabled(item["enabled"])
+        self.style_desc.set_text(vm["style_desc"])
+        self.heading_full.set_text(vm["headings"]["full"])
+        self.heading_full.setVisible(bool(vm["headings"]["full"]))
+        self.count_label.set_text(vm["count_text"])
+        self.send_button.setText(vm["ok"])
+        self.send_button.setAccessibleName(vm["ok"])
+
+    def focus_start(self):
+        first = next(iter(self.style_chips.values()), None)
+        (first or self.send_button).setFocus(Qt.OtherFocusReason)
+
+    def discard(self):
+        self.style_chips, self.heading_checks = {}, []

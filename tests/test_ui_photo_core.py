@@ -1001,7 +1001,7 @@ class DraftsControllerTest(unittest.TestCase):
         self.assertEqual(set(normal["side"]), {"inspect", "garbage", "keywords", "tags", "category", "summary", "photos", "image", "checks"})
         self.assertEqual(normal["side"]["photos"], controller.photos_card())
         self.assertEqual(normal["options"]["photos"], controller.photos_card())
-        self.assertEqual({key: value for key, value in normal["side"]["photos"].items() if key != "remake"}, controller.photos.card(), "컨트롤러의 카드는 사진 카드에 '다시 만들기 안내' 한 칸만 더한다")
+        self.assertEqual({key: value for key, value in normal["side"]["photos"].items() if key not in ("remake", "request")}, controller.photos.card(), "컨트롤러의 카드는 사진 카드에 '다시 만들기 안내'·'크루 요청' 두 칸만 더한다")
         self.assertEqual(normal["side"]["photos"]["remake"], "", "사진을 안 만졌으면 안내가 없다")
         self.assertEqual(set(normal["options"]) - {"photos"}, {"open", "toggle", "title", "note", "blog_title", "blogs", "type_title", "types", "fields", "apply", "pending", "pending_text"})      # 의도적 갱신(단일 스텝 글쓰기): 고정 레퍼런스 고르기 줄·참고 URL 칸은 늘 보이는 `reference` 카드로 옮겼다
         self.assertEqual(normal["reference"]["field"]["name"], "urls")
@@ -1225,6 +1225,8 @@ class SourceRulesTest(unittest.TestCase):
         "ui/qt/ocr_runner.py": "글자 읽기 진행자(결정 D-513) — 요청을 작업 스레드에 한 장씩 맡기고 시간 초과·취소·유휴 종료를 감시한다. 사진 위치는 읽는 동안 값으로만 쥐고 컨트롤러는 화면 스레드에서만 만진다",
         "ui/qt/photo_ocr_parts.py": "사진 한 줄 안의 글자 읽기 칸과 읽은 글 목록 위젯(결정 D-513) — 뷰모델을 그리기만 한다(사진 경로·파일을 모른다)",
         "render/blogger.py": "BLOGGER 갈래(결정 D-770) — Blogger 초안에 넣는 대표 사진 블록(사진작가 출처 한 줄 — `ui/core/attribution.py` 의 출처 값만 받는다)이라 사진 정리(사진 목록·확정)와 무관하다. 사진 정리 부품은 말하지도 않는다(아래 시험이 지킨다)",
+        "content/image_request.py": "크루 이미지 요청 규격(결정 D-1199) — 그림 스타일 이름 `editorial_photo` 가 사진 정리와 무관한 규격 상수일 뿐이다(사진 목록·파일을 모른다)",
+        "ui/core/image_request_view.py": "크루 이미지 요청 화면 규칙(결정 D-1199) — 문구 열쇠 이름에 `editorial_photo` 가 들어갈 뿐 사진 정리 부품을 가져오지 않는다(받은 그림은 `PhotoBoard.add_requested` 를 거쳐 사진 정리에 들어간다)",
     }
 
     def test_only_the_listed_source_files_mention_photos_so_saving_making_exporting_and_backup_are_untouched(self):

@@ -12,7 +12,7 @@ from ..errors import AppError
 from ..service.context import make_context
 from .adapters import is_folder
 from .core.draft_rules import build_options, shown
-from .core.drafts import DeletedOutcome, DraftFailure, DraftResult, DraftsProvider, OpenedResult, PhotosRestored, SavedListing, SavedOutcome, SavedRow, option_failure, photo_failure, restored_result, save_failure
+from .core.drafts import DeletedOutcome, DraftFailure, DraftResult, DraftsProvider, ImageImport, ImageRequestCheck, ImageRequestStarted, ImportedImage, OpenedResult, PhotosRestored, RestoredImageRequest, SavedListing, SavedOutcome, SavedRow, option_failure, photo_failure, restored_result, save_failure
 from .core.jobs import JobCancelled
 from .core.text import T
 
@@ -38,6 +38,17 @@ def failure_of(error):
     else:
         kind = KIND_OF_CODE.get(code, "other")
     return DraftFailure(T[SENTENCE_OF_KIND[kind]], code=code, kind=kind)
+
+
+def image_request_failure(error, fallback_key="pho_crew_send_failed"):
+    """크루 이미지 요청·확인·가져오기에서 난 서비스 오류 → 화면용 실패. 서비스가 정한 고정 이유 문장(경로·파일 이름 없음)이 있으면 그것, 없으면 `fallback_key` 의 쉬운 말이다. 오류의 세부는 화면에 나가지 않는다."""
+    slots = getattr(error, "slots", None) or {}
+    code = str(getattr(error, "code", "") or "")
+    item = str(slots.get("항목", ""))
+    head, separator, reason = item.partition(" — ")
+    if code == "CONTENT_INVALID" and separator and head.startswith("이미지 요청") and reason:
+        return DraftFailure(reason, code=code, kind="invalid")
+    return DraftFailure(T[fallback_key], code=code, kind=KIND_OF_CODE.get(code, "other"))
 
 
 class ServiceDraftsProvider(DraftsProvider):
@@ -182,5 +193,59 @@ class ServiceDraftsProvider(DraftsProvider):
             raise photo_failure(error, "pho_trash_clear_fail") from None
         return draft_id
 
+    # ---- 크루에 이미지 요청 — 로컬 요청 폴더에 요청 파일을 쓰고, 크루가 채운 결과와 그림 파일을 다시 검증한다(네트워크 호출 없음) ----
+    def create_image_request(self, request, progress, cancelled):
+        """요청 파일 하나를 원자적으로 쓴다 — 키·토큰 모양이 있으면 서비스가 쓰지 않고 거절한다."""
+        from ..service import image_request as image_service
+        ctx = self._context()
+        spec = {"draft_id": request.draft_id, "title": request.title, "summary": request.summary, "headings": list(request.headings), "selected_headings": list(request.selected_headings),
+                "style_preset": request.preset or "natural_snapshot", "tone": request.tone, "blog": request.blog, "post_type": request.post_type, "keywords": list(request.keywords)}
+        try:
+            made = image_service.create_request(ctx, spec)
+        except AppError as error:
+            raise image_request_failure(error) from None
+        if cancelled():
+            raise JobCancelled()
+        return ImageRequestStarted(made["request_id"], made, made.get("requested_at", ""))
 
-__all__ = ["KIND_OF_CODE", "ServiceDraftsProvider", "failure_of"]
+    def check_image_request(self, request_id, request, progress, cancelled):
+        """보낸 요청의 지금 상태를 본다(읽기뿐)."""
+        from ..service import image_request as image_service
+        ctx = self._context()
+        try:
+            reply = image_service.check(ctx, request_id, request)
+        except AppError as error:
+            raise image_request_failure(error, "pho_crew_unverified") from None
+        if cancelled():
+            raise JobCancelled()
+        return ImageRequestCheck(request_id, reply.state)
+
+    def import_image_request(self, request_id, request, progress, cancelled):
+        """완료된 결과의 그림 파일을 다시 검증해 돌려준다 — 하나라도 걸리면 고정 문장으로 거절한다."""
+        from ..service import image_request as image_service
+        ctx = self._context()
+        try:
+            files = image_service.verified_files(ctx, request_id, request)
+        except AppError as error:
+            raise image_request_failure(error, "pho_crew_unverified") from None
+        if cancelled():
+            raise JobCancelled()
+        return ImageImport(tuple(ImportedImage(item["path"], item["slot"], item["heading"], item["alt"], item["aspect_ratio"], item["target_size"]) for item in files))
+
+    def restore_image_request(self, draft_id, progress, cancelled):
+        """저장한 초안 번호와 같은 가장 새 요청을 찾는다(읽기뿐) → 없으면 None."""
+        from ..service import image_request as image_service
+        ctx = self._context()
+        try:
+            made = image_service.find_latest_for_draft(ctx, draft_id)
+            if made is None:
+                return None
+            reply = image_service.check(ctx, made["request_id"], made)
+        except AppError as error:
+            raise image_request_failure(error, "pho_crew_unverified") from None
+        if cancelled():
+            raise JobCancelled()
+        return RestoredImageRequest(made, reply.state)
+
+
+__all__ = ["KIND_OF_CODE", "ServiceDraftsProvider", "failure_of", "image_request_failure"]

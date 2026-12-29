@@ -10,7 +10,7 @@ PySide6 도 파일도 모른다. 무거운 모듈(`content/draft_body`·`topics`
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 
 from .candidates import PROFILES
@@ -126,6 +126,61 @@ class DeletedOutcome:
 class PhotosRestored:
     """되돌릴 사본에서 사진 정보를 되돌렸다 — 되돌린 사진 정보(`PhotoManifest`)."""
     manifest: object
+
+
+@dataclass(frozen=True)
+class ImageRequestSpec:
+    """`크루에 이미지 요청` 을 보낼 때 화면이 서비스에 넘기는 값 — 편집 중인 글의 제목·요약·소제목·키워드와 고른 스타일·소제목 그림. 파일 경로는 없다."""
+    draft_id: str = ""
+    title: str = ""
+    summary: str = ""
+    headings: tuple = ()
+    selected_headings: tuple = ()
+    preset: str = ""
+    tone: str = ""
+    blog: str = ""
+    post_type: str = ""
+    keywords: tuple = ()
+
+
+@dataclass(frozen=True)
+class ImageRequestStarted:
+    """요청 파일을 보냈다 — 요청 번호와 쓴 요청 내용(검증된 것), 요청 시각."""
+    request_id: str
+    request: object
+    requested_at: str = ""
+
+
+@dataclass(frozen=True)
+class ImageRequestCheck:
+    """요청 하나를 지금 보니 어떤 상태인가 — `queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`."""
+    request_id: str
+    state: str = "queued"
+
+
+@dataclass(frozen=True)
+class ImportedImage:
+    """검증을 통과한 크루 그림 파일 하나 — 파일 위치(`repr` 과 화면에 나오지 않는다)·자리 이름·소제목·대체 글."""
+    path: str = field(repr=False)
+    slot: str = ""
+    heading: str = field(default="", repr=False)
+    alt: str = field(default="", repr=False)
+    aspect_ratio: str = ""
+    target_size: str = ""
+
+
+@dataclass(frozen=True)
+class ImageImport:
+    """완료된 결과에서 검증한 그림 파일들 — 사진 정리(`PhotoBoard.add_requested`)로만 간다."""
+    files: tuple = ()
+
+
+@dataclass(frozen=True)
+class RestoredImageRequest:
+    """저장한 초안을 다시 열어 찾은 가장 새 크루 이미지 요청 — 요청 내용(검증된 것)과 지금 상태."""
+    request: object
+    state: str = "queued"
+
 
 
 @dataclass(frozen=True)
@@ -281,6 +336,22 @@ class DraftsProvider:
         """`사진 정보 사본 비우기` — 되돌릴 사본을 지운다."""
         raise NotImplementedError
 
+    def create_image_request(self, request, progress, cancelled):
+        """크루에 이미지 요청 — 로컬 요청 폴더에 요청 파일 하나를 원자적으로 쓴다 → `ImageRequestStarted`."""
+        raise NotImplementedError
+
+    def check_image_request(self, request_id, request, progress, cancelled):
+        """보낸 요청의 지금 상태를 본다(읽기뿐) → `ImageRequestCheck`."""
+        raise NotImplementedError
+
+    def import_image_request(self, request_id, request, progress, cancelled):
+        """완료된 결과의 그림 파일을 다시 검증해 돌려준다 → `ImageImport`(검증에 걸리면 실패)."""
+        raise NotImplementedError
+
+    def restore_image_request(self, draft_id, progress, cancelled):
+        """저장한 초안 번호로 가장 새 요청을 찾는다 → `RestoredImageRequest` 또는 None."""
+        raise NotImplementedError
+
 
 @lru_cache(maxsize=4096)
 def _stage_of(unit):
@@ -325,6 +396,7 @@ class FakeDraftsProvider(DraftsProvider):
         self.saving = bool(saving)                                                   # 참이면 `저장`·`저장한 초안` 이 켜진다(메모리에서만 — 앱을 닫으면 사라진다). 기본은 꺼짐
         self.save_fail, self.save_calls, self.saved, self.ticks = save_fail, [], dict(saved or {}), 0
         self.photo_files, self.photo_trash, self.photo_fail = {}, {}, None                  # 사진 정보(메모리에서만) — 초안 번호 → `PhotoManifest`. `photo_fail` 이 있으면 사진 정보 저장만 그 이유로 실패한다
+        self.image_requests, self.image_states, self.image_files = [], {}, {}                  # 크루 이미지 요청(메모리에서만) — 보낸 요청들·요청 번호별 상태·요청 번호별 도착 파일
 
     def make_draft(self, request, progress, cancelled):
         from ...content import candidates as legacy
@@ -470,6 +542,40 @@ class FakeDraftsProvider(DraftsProvider):
         del self.photo_trash[draft_id]
         return draft_id
 
+    # ---- 크루 이미지 요청(메모리에서만) — 서비스와 같은 규격(`content/image_request.py`)을 쓴다 ----
+    def create_image_request(self, request, progress, cancelled):
+        from ...content import image_request as ir
+        _pause(self.delay, cancelled)
+        seq = len(self.image_requests) + 1
+        moment = f"{SAMPLE_DAY}T{9 + self.ticks // 60:02d}:{self.ticks % 60:02d}:00+09:00"
+        self.ticks += 1
+        made = ir.build_request(request_id=f"rq-20261105-09{seq % 100:02d}00-{seq:04x}", draft_id=request.draft_id, title=request.title, summary=request.summary, headings=request.headings,
+                                selected_headings=request.selected_headings, style_preset=request.preset or ir.DEFAULT_PRESET, tone=request.tone or ir.DEFAULT_TONE, blog=request.blog,
+                                post_type=request.post_type, keywords=request.keywords, requested_at=moment)
+        self.image_requests.append(made)
+        self.image_states[made["request_id"]] = "queued"
+        return ImageRequestStarted(made["request_id"], made, moment)
 
-__all__ = ["DeletedOutcome", "DraftFailure", "DraftRequest", "DraftResult", "DraftTarget", "DraftsProvider", "FakeDraftsProvider", "KINDS_OF_FAILURE", "OpenedResult", "PHOTO_EXISTS_REASON", "PhotosRestored", "RestoredBody", "SaveRequest", "SavedListing",
-           "SavedOutcome", "SavedRow", "option_failure", "photo_failure", "restored_result", "review_health", "save_failure", "secret_failure"]
+    def check_image_request(self, request_id, request, progress, cancelled):
+        _pause(self.delay, cancelled)
+        return ImageRequestCheck(request_id, self.image_states.get(request_id, "queued"))
+
+    def import_image_request(self, request_id, request, progress, cancelled):
+        _pause(self.delay, cancelled)
+        if request_id in self.image_files:
+            return ImageImport(tuple(self.image_files[request_id]))
+        slots = request.get("slots", ()) if isinstance(request, dict) else ()
+        files = tuple(ImportedImage(f"C:/example/{request_id}-{item['slot']}.png", item["slot"], item.get("heading", ""), f"시험 그림 {item['slot']}", item.get("aspect_ratio", ""), item.get("target_size", "")) for item in slots)
+        return ImageImport(files)
+
+    def restore_image_request(self, draft_id, progress, cancelled):
+        _pause(self.delay, cancelled)
+        for made in reversed(self.image_requests):
+            if made.get("draft_id") == draft_id:
+                return RestoredImageRequest(made, self.image_states.get(made["request_id"], "queued"))
+        return None
+
+
+__all__ = ["DeletedOutcome", "DraftFailure", "DraftRequest", "DraftResult", "DraftTarget", "DraftsProvider", "FakeDraftsProvider", "ImageImport", "ImageRequestCheck", "ImageRequestSpec", "ImageRequestStarted", "ImportedImage",
+           "KINDS_OF_FAILURE", "OpenedResult", "PHOTO_EXISTS_REASON", "PhotosRestored", "RestoredBody", "RestoredImageRequest", "SaveRequest", "SavedListing", "SavedOutcome", "SavedRow", "option_failure", "photo_failure",
+           "restored_result", "review_health", "save_failure", "secret_failure"]
