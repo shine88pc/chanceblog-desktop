@@ -106,6 +106,30 @@ class CreateTest(Base):
         self.assertTrue(3 <= len(saved["script"]) <= 14)
         self.assertEqual(saved["script"][0]["visual"], {"kind": "own", "asset": str(self.photo), "query": ""})
 
+    def test_selected_sentences_are_written_and_too_few_are_refused_without_a_folder(self):
+        texts = sr.script_from_body(BODY, title="겨울철 자동차 배터리 관리 3가지")
+        self.assertGreaterEqual(len(texts), 4)
+        made = self.create(selected=(0, 2, 3))
+        saved = json.loads((self.folder(made) / "request.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(saved), set(sr.REQUEST_KEYS))
+        self.assertEqual([item["text"] for item in saved["script"]], [texts[0], texts[2], texts[3]])
+        self.assertEqual(saved["script"][0]["visual"], {"kind": "own", "asset": str(self.photo), "query": ""})
+        self.assertEqual(saved["script"][1]["visual"]["asset"], str(self.clip))
+        self.assertEqual(saved["script"][2]["visual"]["kind"], "auto")
+        before = sorted(item.name for item in self.root.iterdir())
+        for selected in ((), (0, 1), (0, 1, 99)):
+            with self.subTest(selected=selected):
+                error = self.assert_error(self.create, selected=selected)
+                self.assertEqual(error.code, "CONTENT_INVALID")
+                self.assertEqual(sorted(item.name for item in self.root.iterdir()), before, "거절하면 새 요청 폴더를 만들지 않는다")
+        self.assertIn("세 문장 이상 선택", self.assert_error(self.create, selected=(0, 1)).slots["항목"])
+
+    def test_too_few_selected_sentences_refuse_before_creating_the_root(self):
+        error = self.assert_error(self.create, selected=())
+        self.assertEqual(error.code, "CONTENT_INVALID")
+        self.assertIn("세 문장 이상 선택", error.slots["항목"])
+        self.assertFalse(self.root.exists(), "고른 문장이 모자라면 요청 폴더 자체를 만들지 않는다")
+
     def test_a_new_request_gets_a_new_folder_and_keeps_the_old_one(self):
         first = self.create()
         second = self.create()

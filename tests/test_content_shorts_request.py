@@ -154,6 +154,39 @@ class RequestTest(unittest.TestCase):
                 self.assertEqual(caught.exception.code, "CONTENT_INVALID")
                 self.assertNotIn("C:\\Users", str(caught.exception) + repr(caught.exception.slots))
 
+    def test_selected_sentences_keep_original_order_and_match_materials_in_order(self):
+        texts = sr.script_from_body(BODY, title="겨울철 자동차 배터리 관리 3가지")
+        self.assertGreaterEqual(len(texts), 4)
+        made = build(selected=(4, 0, 2))
+        self.assertEqual([item["text"] for item in made["script"]], [texts[0], texts[2], texts[4]])
+        self.assertEqual(made["script"][0]["visual"], {"kind": "own", "asset": PHOTO, "query": ""})
+        self.assertEqual(made["script"][1]["visual"], {"kind": "own", "asset": CLIP, "query": ""})
+        self.assertEqual(made["script"][2]["visual"], {"kind": "auto", "asset": "", "query": ""})
+        self.assertEqual(set(made), set(sr.REQUEST_KEYS))
+        self.assertEqual(sr.request_from_text(json.dumps(made, ensure_ascii=False)), made, "선택해도 요청 규격은 그대로다")
+        self.assertEqual([item["text"] for item in build()["script"]], list(texts[:sr.SCRIPT_MAX]), "기본은 모든 문장 선택 — 기존과 같다")
+        self.assertEqual([item["text"] for item in build(selected=None)["script"]], list(texts[:sr.SCRIPT_MAX]))
+        self.assertEqual([item["text"] for item in build(selected=tuple(range(len(texts))))["script"]], list(texts[:sr.SCRIPT_MAX]))
+
+    def test_selection_refuses_fewer_than_three_sentences_and_bad_indices_with_fixed_sentences(self):
+        texts = sr.script_from_body(BODY)
+        with self.assertRaises(AppError) as caught:
+            sr.select_sentences(texts, ())
+        self.assertEqual(caught.exception.code, "CONTENT_INVALID")
+        self.assertIn("세 문장 이상 선택", caught.exception.slots["항목"])
+        for selected in ((), (0,), (0, 1), (0, 1, 1)):
+            with self.subTest(selected=selected):
+                with self.assertRaises(AppError) as caught:
+                    build(selected=selected)
+                self.assertEqual(caught.exception.code, "CONTENT_INVALID")
+                self.assertIn("세 문장 이상 선택", caught.exception.slots["항목"])
+        for bad in ((0, 1, len(texts)), (0, 1, -1), (True, 1, 2), ("0", 1, 2), "012", 3):
+            with self.subTest(bad=bad):
+                with self.assertRaises(AppError) as caught:
+                    sr.select_sentences(texts, bad)
+                self.assertEqual(caught.exception.code, "CONTENT_INVALID")
+                self.assertEqual(caught.exception.slots["항목"], "쇼츠 요청 — " + sr._R_SHAPE)
+
     def test_request_text_loading_refuses_duplicates_constants_oversize_and_depth(self):
         text = json.dumps(build(), ensure_ascii=False)
         self.assertEqual(sr.request_from_text(text)["request_id"], REQUEST_ID)

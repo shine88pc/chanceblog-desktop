@@ -25,6 +25,13 @@ SHORTS_T = {
     "shorts_dialog_title": "쇼츠로 보낼까요?",
     "shorts_dialog_body_with": "지금 제목·본문을 문장 {n}개로 나눠 보내요. 확인한 사진 {m}장도 함께 보내요. 이 컴퓨터 안의 쇼츠 폴더로만 보내고 밖으로 내보내지 않아요.",
     "shorts_dialog_body_plain": "지금 제목·본문을 문장 {n}개로 나눠 보내요. 사진 없이 글만 보내요. 이 컴퓨터 안의 쇼츠 폴더로만 보내고 밖으로 내보내지 않아요.",
+    "shorts_list_title": "보낼 대본 문장 — 보내지 않을 문장은 체크를 풀어 주세요",
+    "shorts_sentence_a11y": "대본 {n}번 문장: {text}",
+    "shorts_preview_title": "사진 배치 미리보기",
+    "shorts_preview_note": "고른 문장 순서대로 확인한 사진을 앞에서부터 하나씩 붙여요. 사진보다 문장이 많으면 남는 문장은 이미지 없이 자동 장면으로 채워요.",
+    "shorts_photo_slot": "사진 {n}",
+    "shorts_no_photo": "이미지 없음 · 자동 장면",
+    "shorts_select_min": "최소 세 문장을 선택해 주세요 — 쇼츠 대본은 세 문장부터 보낼 수 있어요",
     "shorts_ok": "보내기", "shorts_cancel": "그만두기",
 }
 
