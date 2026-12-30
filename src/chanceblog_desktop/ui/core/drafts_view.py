@@ -1301,7 +1301,7 @@ class DraftsController:
                 self.notice = ("error", T["shorts_output_missing"])
                 return "failed"
             self.shorts.apply_output_ready(True)
-            self.notice = ("ok", T["shorts_completed"])
+            self.notice = ("ok", T["shorts_completed_ready"])
             if op == "open":
                 self.shorts_open_path = str(result.path)
                 return "open"

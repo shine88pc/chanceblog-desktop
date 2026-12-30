@@ -136,7 +136,7 @@ class FlowTest(unittest.TestCase):
         self.assertTrue(controller.shorts_card()["open"]["enabled"], "다시 검증을 통과하면 완성 영상 열기가 켜진다")
         self.assertEqual(controller.shorts_card()["open"]["text"], T["shorts_open_btn"])
         self.assertEqual(controller.shorts_card()["text"], T["shorts_completed_ready"])
-        self.assertEqual(controller.notice, ("ok", T["shorts_completed"]))
+        self.assertEqual(controller.notice, ("ok", T["shorts_completed_ready"]))
         self.assertEqual(controller.shorts_card()["button"], T["shorts_btn_again"])
         self.assertNotIn(rid, str(controller.view()["normal"]["side"]["shorts"]))
         self.assertNotIn("C:/Users", str(controller.view()["normal"]["side"]["shorts"]))
