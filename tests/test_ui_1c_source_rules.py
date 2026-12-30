@@ -193,7 +193,7 @@ class UiSourceRulesTest(unittest.TestCase):
     def test_the_existing_readers_of_the_switches_are_the_known_ones_and_the_new_files_add_none(self):
         """새 파일이 아닌 옛 읽는 곳은 늘리지 않았다 — `settings_view` 의 '외부 게시' 판정은 `open_state` 로 옮겼고(설계 검토 W-3) 남은 옛 읽는 곳은 Blogger 입력 칸(`services`)과 글자 읽기(`ocr_*`)뿐이다. 목록이 달라지면 이유와 함께 고친다."""
         readers = sorted(path.relative_to(UI).as_posix() for path in UI.rglob("*.py") if imports_capabilities(ast.parse(path.read_text(encoding="utf-8"))))
-        self.assertEqual(readers, ["core/open_state.py", "core/services.py", "ocr_adapter.py", "ocr_provider.py"])
+        self.assertEqual(readers, ["adapters.py", "core/open_state.py", "core/services.py", "ocr_adapter.py", "ocr_provider.py"])  # D-1202: adapters.assist_provider 가 직접 호출 스위치 읽는 함수(ai_ask_direct_enabled)를 읽는다
 
     def test_the_patterns_are_the_ones_the_design_names(self):
         self.assertEqual(PATTERNS, ("core/open_state.py", "core/pages*.py", "core/blogger*.py", "pages_adapter.py", "blogger_adapter.py", "qt/pages_*.py", "qt/blogger_*.py"))

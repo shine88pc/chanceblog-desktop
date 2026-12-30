@@ -185,7 +185,7 @@ class WorkflowDocsTest(unittest.TestCase):
         # D-1179: 셋만 켜진 채 나간다 — README 문장은 그 사실과 같아야 한다.
         self.assertEqual(capabilities.open_switch_names(), ("NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB"))
         readme = read("README.md")
-        for claim in ("이 버전에서는 외부 게시가 꺼져 있습니다", "스위치 열둘 가운데 텔레그램·AI 보조·네이버 API HUB 셋만 켜진 채 나갑니다", "Blogger 로그인 정보(OAuth)는 기본으로 받지 않습니다"):
+        for claim in ("이 버전에서는 외부 게시가 꺼져 있습니다", "스위치 열셋 가운데 텔레그램·AI 보조·네이버 API HUB 셋만 켜진 채 나갑니다", "Blogger 로그인 정보(OAuth)는 기본으로 받지 않습니다"):
             with self.subTest(claim=claim):
                 self.assertIn(claim, readme, "스위치 상태가 바뀌었다 — README 의 이 문장을 사실에 맞게 고친다")
         for stale in ("스위치 열하나가 모두 꺼진 채 나갑니다", "이 버전에서는 어느 서비스도 실제로 부르지 않습니다"):
@@ -193,7 +193,7 @@ class WorkflowDocsTest(unittest.TestCase):
                 self.assertNotIn(stale, readme)
         banner = "\n".join(self.release.splitlines()[1:5])
         self.assertIn("이 버전(1.0.0)은 인터넷 접속·업데이트 스위치가 모두 꺼진 채 나가서", banner, "RELEASE.md 배너는 1.0.0 시점의 기록이다")
-        self.assertEqual(len(capabilities.SWITCH_NAMES), 12, "README 의 '스위치 열둘' — 스위치 수가 바뀌면 문장도 고친다")
+        self.assertEqual(len(capabilities.SWITCH_NAMES), 13, "README 의 '스위치 열셋' — 스위치 수가 바뀌면 문장도 고친다")
 
     def test_package_section_10_states_the_merged_workflow_facts_that_the_workflow_file_really_has(self):
         facts = self.facts()

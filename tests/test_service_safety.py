@@ -78,7 +78,7 @@ OS_CALLS["os.rename"] = {("backup_flow.py", "_finish_folder")}
 READ_OPENS = {("own_posts.py", "_read_prefix"), ("ocr_addon.py", "_open_read")}
 WRITE_CALLS = {"write_text", "write_bytes", "write", "unlink", "mkdir", "rmdir", "replace", "rename", "remove", "rmtree", "copy", "copy2", "copyfile", "copytree", "move", "touch", "open", "makedirs", "chmod"}
 ENV_NAMES = {"CHANCEBLOG_DESKTOP_DATA", "CHANCEBLOG_LOCAL_REPO", "CHANCEBLOG_IMAGES_DIR", "CHANCEBLOG_PHOTO_DRAFTS_DIR", "CREW_SHORTS_DIR", "LOCALAPPDATA", "XDG_DATA_HOME", "APPDATA", "USERPROFILE"}      # 뒤의 둘은 PCSEC1 M1 — 데이터 폴더가 사용자 프로필 안인지 문자열로 견주려고 위치만 읽는다(값을 쓰지 않는다); 앞의 것들은 로컬 요청 폴더 자리값(네트워크·외부 쓰기 아님)
-OTHER_NAMES = {"VERSION", "O_BINARY", "GEMINI_TEST_MODEL", "INVALID_ARGUMENT", "FAILED_PRECONDITION", "PERMISSION_DENIED", "UNAUTHENTICATED", "NOT_FOUND", "RESOURCE_EXHAUSTED", "UNAVAILABLE", "INTERNAL", "DEADLINE_EXCEEDED", "ABORTED", "ALREADY_EXISTS", "OUT_OF_RANGE", "UNIMPLEMENTED", "DATA_LOSS", "UNKNOWN", "CANCELLED"}  # 파일 이름 · 잠금 파일 열기 표시(os.O_BINARY) · 연결 시험 모델 상수 이름과 제공처 오류 이름 허용 목록(D-1179, 환경 변수가 아니다)
+OTHER_NAMES = {"VERSION", "O_BINARY", "GEMINI_TEST_MODEL", "INVALID_ARGUMENT", "FAILED_PRECONDITION", "PERMISSION_DENIED", "UNAUTHENTICATED", "NOT_FOUND", "RESOURCE_EXHAUSTED", "UNAVAILABLE", "INTERNAL", "DEADLINE_EXCEEDED", "ABORTED", "ALREADY_EXISTS", "OUT_OF_RANGE", "UNIMPLEMENTED", "DATA_LOSS", "UNKNOWN", "CANCELLED", "SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "IMAGE_SAFETY", "RECITATION", "API_KEY_INVALID"}  # 파일 이름 · 잠금 파일 열기 표시(os.O_BINARY) · 연결 시험 모델 상수 이름과 제공처 오류 이름 허용 목록(D-1179, 환경 변수가 아니다) · Gemini 응답의 안전 종료 사유 이름(D-1202)
 
 
 def parse(path):

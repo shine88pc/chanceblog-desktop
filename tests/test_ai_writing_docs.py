@@ -186,8 +186,8 @@ PHRASE_PINS = (
 # 접속 틀(AI-2a)이 앱에 들어온 뒤의 한 문장(12f) — '켜기 전에는 앱에 그 길이 없다·없다' 를 대신한다: 켜기 전에는 앱이 AI 에게 부탁하는 일이 없다(접속 틀은 꺼진 채 이미 있되 그것을 부르는 코드·화면이 없다).
 # AI_REQUEST 1절 끝 줄·9절 끝 줄과 ARCHITECTURE §7 이 이 문장을 그대로 싣고, 확정 행 D-1100 ⑨·D-1109 ④ 는 글자를 고치지 않은 채 D-1110 ⑧ 이 덮는다(맨 아래 ConnectionFrameDocsTest)
 NO_ASKING = "켜기 전에는 앱이 AI 에게 부탁하는 일이 없다"
-FRAME_FACT = "접속 틀(`ai_assist`)은 연결 시험까지 열려 있고(D-1179) 부르는 코드는 설정 화면의 연결 시험(고정 문장 하나)뿐이다"
-FRAME_SENTENCE = "글 보완을 AI 에게 직접 부탁하는 일은 아직 없다 — " + FRAME_FACT
+FRAME_FACT = "접속 틀(`ai_assist`)은 연결 시험까지 열려 있고(D-1179) 글 보완을 AI 에게 바로 부탁하는 공급자 경로(`service/gemini_assist.py`)를 앱에 연결했지만 그 스위치 `AI_ASK_DIRECT` 는 기본 꺼짐(False)이라 켜기 전에는 부르지 않는다"
+FRAME_SENTENCE = "앱이 글 보완을 AI 에게 바로 부탁하는 일은 기본 빌드에서 하지 않는다 — " + FRAME_FACT
 
 # 사용자에게 약속하는 흐름 — AI_REQUEST.md 1절의 비어 있지 않은 줄 전부(닫힌 목록: 줄이 끼어들거나 바뀌면 빨강)
 REQUEST_SECTION_ONE = (
@@ -208,7 +208,7 @@ REQUEST_TERMS_LINE = "- 복사한 순간부터 내용은 앱 밖에 있다. 무�
 REQUEST_UNDO_START = "- **되돌리기**: `AI 반영 전으로` 는 화면이 열려 있고 저장하기 전까지만 확실하다(메모리 사본"
 REQUEST_SAVE_CONFIRM = '저장 확인창: "저장하면 AI 반영 전으로 되돌릴 수 없어요."'
 ARCH_072_LIMIT = "이 승인(확인 071)에는 앱이 AI 에게 직접 인터넷으로 부탁하는 길이 들어 있지 않다 — 그 길은 별도 확인 072 가 다루며 " + FRAME_SENTENCE + "."
-REQUEST_FAILURE_LINE = "앱이 AI 에 직접 접속하는 길(별도 확인 072)의 실패 문장(키 없음·한도 소진·일시 오류·인터넷 없음)은 그 길을 만드는 구현 갈래 AI-2 가 따로 정한다 — " + FRAME_SENTENCE + "."
+REQUEST_FAILURE_LINE = "앱이 AI 에 직접 접속하는 길(별도 확인 072)의 실패 문장(키 없음·한도 초과·바쁨·전송 차단·인터넷 없음)은 그 길을 만드는 구현 갈래 AI-2 가 정했다 — " + FRAME_SENTENCE + "."
 ARCH_SANITISE = "요청서에는 정해 둔 재료만 넣고(보내기 전 점검이 걸리면 요청서를 만들지 않는다 — D-1102·D-1105) **게시 전 글 문장은 어떤 경우에도 넣지 않는다.**"
 ARCH_CORRECTION = (
     "출력은 '보조 의견(미검증)'(다섯째 용도는 '제안(미검증)')으로 표시하고 **결정·승인·게시에는 쓰지 않는다** — "
@@ -1075,7 +1075,7 @@ class ApprovalLimitsTest(unittest.TestCase):
         for needle in ("별도 확인 072(이슈 #323)", "만들고 시험하는 데까지(스위치는 꺼진 채)", "켜기는 새 번호로 따로 묻는다", "구현 갈래 AI-2"):
             self.assertIn(needle, text, needle)
         request = read("docs/AI_REQUEST.md")
-        for needle in ("별도 확인 072(이슈 #323)", "연결 시험까지만 열렸고(D-1179)", "글 보완을 AI 에게 직접 부탁하는 일은 아직 없다"):
+        for needle in ("별도 확인 072(이슈 #323)", "연결 시험까지만 열렸고(D-1179)", "앱이 글 보완을 AI 에게 바로 부탁하는 일은 기본 빌드에서 하지 않는다"):
             self.assertIn(needle, request, needle)
 
 
@@ -2117,7 +2117,7 @@ FRAME_FILES = {
 # '그것을 부르는 코드·화면은 없다' 고 때를 가리지 않고(현재형으로) 말하는 문장 — 부르는 흔적이 소스에 생기면 거짓이 된다(글자 그대로). D-1110 ⑧ 과 D-1112 ③ 은 '이 행의 시점·이 갈래에는' 으로 한정돼 있어 여기에 없다
 NO_CALLER_CLAIMS = (
     ("docs/AI_REQUEST.md", "연결 시험까지만 열렸고(D-1179) " + FRAME_SENTENCE),
-    ("docs/AI_REQUEST.md", "구현 갈래 AI-2 가 따로 정한다 — " + FRAME_SENTENCE),
+    ("docs/AI_REQUEST.md", "구현 갈래 AI-2 가 정했다 — " + FRAME_SENTENCE),
     ("docs/ARCHITECTURE.md", "그 길은 별도 확인 072 가 다루며 " + FRAME_SENTENCE),
 )
 # 찾는 함수가 소리 없이 죽지 않게 — 걸려야 하는 소스와 지나가야 하는 소스(시험이 먼저 본다)
@@ -2480,8 +2480,9 @@ class ConnectionFrameDocsTest(unittest.TestCase):
         callers = frame_callers()
         # D-1179: 부르는 코드는 연결 시험 셋 파일(`FRAME_FILES` 에 이유와 함께 등록)뿐이고 스위치는 True 다 — 흔적은 아래 아는 목록과 정확히 같아야 한다.
         # 목록 밖 새 파일이 이름을 쓰거나 새 접속 부품 가져오기가 생기면 여기서 빨개져 문장·목록을 함께 고치게 한다.
-        known = ("src/chanceblog_desktop/capabilities.py:45 이(가) `NET_AI_ASSIST` 에 False 가 아닌 값을 정한다",
+        known = ("src/chanceblog_desktop/capabilities.py:47 이(가) `NET_AI_ASSIST` 에 False 가 아닌 값을 정한다",
                  "src/chanceblog_desktop/service/connection_tests.py 이(가) 접속을 여는 부품 `..telegram.client.BotApi` 을 가져온다",
+                 "src/chanceblog_desktop/service/gemini_assist.py:143 이(가) 접속 틀의 이름을 코드로 쓴다(허용 목록 밖)",
                  "src/chanceblog_desktop/service/wiring.py 이(가) 접속을 여는 부품 `..net.client.NetClient` 을 가져온다")
         self.assertEqual(sorted(set(callers)), sorted(known), f"아는 흔적 밖의 부르는 흔적이 있다: {callers} — 글 보완을 부르는 코드가 생겼으면 문장을 사실대로 고치고 `FRAME_FILES`·`NO_CALLER_CLAIMS`·`FRAME_SENTENCE` 도 함께 고친다")
         for rel, needle in NO_CALLER_CLAIMS:

@@ -665,6 +665,7 @@ L8b 의 독립 검증(S·Q 모두 pass, 필수 0)이 남긴 권고 넷을 같은
 | `NET_BLOGGER_DRAFT` | False | `net_blogger_draft_enabled()` | `blogger_draft` | `EXTERNAL_WRITE`·`NET_BLOGGER_OAUTH` |
 | `UPDATE_APPLY` | False | `update_apply_enabled()` | (설치 도구 넘기기·시작 때 점검 표식 — 용도 없음, `require_update_apply`) | — |
 | `NET_AI_ASSIST` | True | `net_ai_assist_enabled()` | `ai_assist` | 없음(바깥 상태를 바꾸지 않는 접속이라 `EXTERNAL_WRITE` 는 요구하지 않는다) |
+| `AI_ASK_DIRECT` | False | `ai_ask_direct_enabled()` | (AI 글 보완 직접 호출 — 용도 없음, D-1202) | `NET_AI_ASSIST`·등록된 Gemini 키(둘 다 있어야 실제 요청을 보낸다) |
 | `NET_TELEGRAM` | True | `net_telegram_enabled()` | `telegram` | 없음(운영자 본인 봇·허용 목록 chat id 에만 보내고 발행은 하지 않아 `EXTERNAL_WRITE` 는 요구하지 않는다, D-1174) |
 | `NET_NAVER_APIHUB` | True | `net_naver_apihub_enabled()` | `naver_apihub` | 없음(검색어 트렌드 조회·연결 시험만, 응답 원자료 저장·AI 입력 없음, D-1179) |
 
