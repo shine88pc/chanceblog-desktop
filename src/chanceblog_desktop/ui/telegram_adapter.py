@@ -28,11 +28,13 @@ class ServiceTelegramProvider(TelegramProvider):
         try:
             ctx = self._factory(data_dir=self._data_dir)
             from ..service import telegram as telegram_service
-            state = telegram_service.load_state(ctx.reading_only())
+            reading = ctx.reading_only()
+            state = telegram_service.load_state(reading)
+            exists = telegram_service.state_file_exists(reading)
         except AppError as error:
             kind = "corrupt" if error.code == "TELEGRAM_STATE_INVALID" else "internal"
             raise TelegramFailure(T["tg_load_failed"], code=error.code, kind=kind) from None
-        return TelegramData(allowed_count=len(state.allowed_chat_ids), pending_count=len(state.pending))
+        return TelegramData(allowed_count=len(state.allowed_chat_ids), pending_count=len(state.pending), state_file=exists)
 
 
 __all__ = ["ServiceTelegramProvider"]

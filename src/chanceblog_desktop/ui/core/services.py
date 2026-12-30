@@ -303,6 +303,7 @@ class EntryInfo:
     check: str = ""                   # 마지막 확인 결과: '' · ok · auth_failed · error (오류 '코드'가 아니라 문구표로만 말한다)
     order: int = 0                    # 사용 우선순위(용도 안에서 1부터) — 0 이면 모른다
     created: str = ""                 # 등록 시각(UTC `YYYY-MM-DDTHH:MM:SSZ`, 서비스 항목의 `created_at` 그대로) — 모르면 ''(API 카드가 '등록 시각' 으로 보인다. 키 값에서 만든 값이 아니다)
+    checked: str = ""                 # 마지막 연결 시험 시각(UTC `YYYY-MM-DDTHH:MM:SSZ`, 서비스 항목의 `checked_at` 그대로) — 시험하지 않았으면 ''
 
 
 @dataclass(frozen=True)

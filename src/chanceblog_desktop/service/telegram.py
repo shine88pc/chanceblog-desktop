@@ -98,6 +98,11 @@ def load_state(ctx):
                       candidate_chat_id=candidate)
 
 
+def state_file_exists(ctx):
+    """상태 파일 `telegram.json` 이 있는지만 본다 — 없으면 만들지 않고 거짓(읽기 전용)."""
+    return _path(ctx).is_file()
+
+
 def save_state(ctx, state):
     """상태 파일 쓰기 — 토큰·메시지 원문은 넣지 않는다."""
     write_json(_path(ctx), {
