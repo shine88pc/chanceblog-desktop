@@ -1514,6 +1514,7 @@ class SourceRulesTest(unittest.TestCase):
         "content/quality.py": "글 품질 점검표(결정 D-1117) — 1단계 규칙의 주민·카드 번호 모양 검사 `personal_number_problem` 하나만 읽기 전용으로 가져온다(점검표의 '비밀·개인 정보' 지표가 같은 검사를 쓰려고 — 새 검사·새 칸을 만들지 않고 사진 목록·파일은 모른다)",
         "content/photo_draft.py": "사진 → 글감 요청·결과 규격(결정 D-1200) — 1단계 규칙의 경로 모양 검사(`path_problem`)·글칸 검사(`check_text`)·앞머리 정리(`clean_line`)만 읽기 전용으로 가져온다(사진 정리와 같은 검사를 쓰려고 — 사진 목록·파일은 모른다)",
         "service/photo_draft.py": "사진 → 글감 요청 보관·확인(결정 D-1200) — 요청 사진의 크기·SHA-256 재검증과 글칸 검사에 1단계 규칙(`path_problem`·`check_text`)을 쓰고, 사진 목록(사진 정보 파일)은 읽지 않는다",
+        "ui/core/draft_status.py": "초안 완성도 한 줄 점검(결정 D-1205) — 본문 `{{사진 N}}` 자리표시자와 사진 목록을 견주는 `placeholder_report` 하나만 읽기 전용으로 부른다(사진 목록을 고치거나 저장하지 않는다)",
     }
 
     def test_only_the_listed_source_files_use_the_photo_manifest_modules(self):

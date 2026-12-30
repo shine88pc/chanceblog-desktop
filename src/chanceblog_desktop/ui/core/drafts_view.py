@@ -21,6 +21,7 @@ from ...errors import AppError
 from . import draft_garbage as garbage
 from . import channel_names as cn
 from . import draft_rules as rules
+from . import draft_status as dstatus
 from . import reference_links as link_rules
 from . import write_flow
 from .board_view import time_text
@@ -1998,11 +1999,23 @@ class DraftsController:
         `applied` 안내는 초안 본문이 있을 때만(`result is not None`) — ① 단계처럼 아직 본문이 없으면 적은 주소는 초안을 만들 때 반영된다."""
         field = next((row for row in self._fields() if row["name"] == "urls"), None)
         return {"title": T["drf_reference_title"], "note": T["drf_reference_note"], "applied": T["drf_reference_applied"] if self.result is not None and str(self.fields.get("urls", "")).strip() else "",
-                "field": field, "ref_links": self._ref_links()}
+                "status": self.reference_status_vm(), "field": field, "ref_links": self._ref_links()}
 
     def reference_vm(self):
         """레퍼런스 카드 뷰모델만 — 참고 URL을 적거나 고르기 칩을 눌렀을 때 그 자리에서 바꾼다."""
         return self._reference()
+
+    def reference_status_vm(self):
+        """레퍼런스 반영 상태 한 줄 — `참고 URL` 칸과 본문 끝 ‘참고한 자료’ 절만 본다(주소는 담지 않고 개수만). ① 단계처럼 초안이 아직 없으면 ‘만들면 들어가요’ 문장이다."""
+        has_draft = self.result is not None and self.state == "normal"
+        return dstatus.reference_status(self.fields.get("urls", ""), self.body if has_draft else "", has_draft)
+
+    def completeness_vm(self):
+        """초안 완성도 한 줄 점검 — 제목·사진 배치(자리표시자·첨부 수)·해시태그. 초안이 없으면 None."""
+        if self.result is None or self.state != "normal":
+            return None
+        body = self.draft_body()
+        return dstatus.completeness(self.title, self.body, tuple(body.tags) if body is not None else (), self.photos.manifest)
 
     def title_picks(self):
         """제목 후보 셋의 줄 — 지금 제목 칸의 글과 같은 후보가 선택으로 보인다(글을 칠 때마다 이것만 다시 만들어 보인다)."""
@@ -2119,7 +2132,8 @@ class DraftsController:
         count = rules.count_text(self.body)
         edited = self.title_edited() or self.body_edited()
         changed = rules.changed_chars(body.selected_title, body.titles, self.title, body.body_text, self.body, self.ai_marks) if body is not None and edited else 0
-        status = {"count_text": T["drf_count"].format(n=count[0], m=count[1]), "edit_text": T["drf_edit_some"].format(n=changed) if edited else T["drf_edit_none"], "edited": edited}
+        status = {"count_text": T["drf_count"].format(n=count[0], m=count[1]), "edit_text": T["drf_edit_some"].format(n=changed) if edited else T["drf_edit_none"], "edited": edited,
+                  "completeness": self.completeness_vm()}
         if self.can_save:
             saved = self._save_vm()
             status["save_text"], status["save_a11y"], status["save_tone"] = saved["text"], saved["a11y"], saved["tone"]
@@ -2132,6 +2146,7 @@ class DraftsController:
         return {
             "context": {"candidate": T["drf_ctx_candidate"].format(title=rules.shown(self.target.title, 80)) if self.target is not None and self.target.title else "",
                         "made": T["drf_ctx_made"].format(blog=_blog_label(result.blog, names), post_type=result.post_type), "a11y": T["drf_ctx_a11y"]},
+            "completeness": self.completeness_vm(),
             "options": self._options(),
             "reference": self._reference(),
             "title_box": {"label": T["drf_title_label"], "value": self.title, "a11y": T["drf_title_input_a11y"], "picks_title": T["drf_title_picks"], "picks": title_pick, "edited": self.title_edited(),
