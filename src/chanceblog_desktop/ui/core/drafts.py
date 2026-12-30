@@ -130,11 +130,12 @@ class PhotosRestored:
 
 @dataclass(frozen=True)
 class ShortsSpec:
-    """`쇼츠로 보내기` 확인 창에서 보내는 값 — 제목·본문과 확인한 사진의 절대 경로 목록. 본문·경로는 `repr` 에도 없다."""
+    """`쇼츠로 보내기` 확인 창에서 보내는 값 — 제목·본문과 확인한 사진의 절대 경로 목록, 고른 대본 문장 번호(`selected`, None 이면 전부). 본문·경로는 `repr` 에도 없다."""
     draft_id: str = ""
     title: str = field(default="", repr=False)
     body: str = field(default="", repr=False)
     materials: tuple = field(default=(), repr=False)
+    selected: object = None
 
 
 @dataclass(frozen=True)
@@ -764,7 +765,8 @@ class FakeDraftsProvider(DraftsProvider):
         seq = len(self.shorts_requests) + 1
         moment = f"{SAMPLE_DAY}T{9 + self.ticks // 60:02d}:{self.ticks % 60:02d}:00+09:00"
         self.ticks += 1
-        made = sr.build_request(request_id=f"vd-20261105-09{seq % 100:02d}00-{seq:04x}", title=request.title, body=request.body, materials=list(request.materials), requested_at=moment)
+        made = sr.build_request(request_id=f"vd-20261105-09{seq % 100:02d}00-{seq:04x}", title=request.title, body=request.body, materials=list(request.materials), requested_at=moment,
+                                selected=getattr(request, "selected", None))
         self.shorts_requests.append(made)
         self.shorts_states[made["request_id"]] = "queued"
         self.shorts_pending = True

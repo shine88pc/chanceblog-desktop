@@ -3768,15 +3768,107 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
                 self.notify(controller.notice[1], controller.notice[0])
                 controller.notice = None
             return None
-        self.show_dialog(vm["title"], vm["body"], ok=vm["ok"], cancel=vm["cancel"], on_ok=self._shorts_confirmed, safe_focus=True, on_cancel=controller.shorts_cancel)
+        self._show_shorts_dialog(vm)
         return vm
+
+    def _show_shorts_dialog(self, vm):
+        """`쇼츠로 보낼까요?` 확인 창 — 대본 문장마다 체크 상자로 포함/제외를 고르고 고른 문장과 사진 배치를 미리 본다(처음 포커스 취소·Esc 는 취소)."""
+        controller = self.state.drafts
+        on_cancel = controller.shorts_cancel
+        previous, self._dialog_on_cancel = self._dialog_on_cancel, None
+        if previous is not None and previous != on_cancel:
+            previous()
+        self.dialog.clear()
+        self.dialog.setAccessibleName(vm["title"])
+        holder = QWidget()
+        column = QVBoxLayout(holder)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(8)
+        column.addWidget(UI.label(vm["title"], "h2", wrap=True))
+        body = UI.label(vm["body"], "body", wrap=True)
+        column.addWidget(body)
+        column.addWidget(UI.label(vm["list_title"], "small", wrap=True))
+        boxes = []
+        for item in vm["sentences"]:
+            line = QHBoxLayout()
+            line.setSpacing(8)
+            box = UI.CheckBox(item["a11y"])
+            box.setChecked(bool(item["checked"]))
+            box.toggled.connect(lambda checked, index=item["i"]: self._shorts_toggled(index, checked))
+            line.addWidget(box)
+            line.addWidget(UI.label(item["text"], "body", wrap=True), 1)
+            column.addLayout(line)
+            boxes.append(box)
+        column.addWidget(UI.label(vm["preview_title"], "small", wrap=True))
+        preview_holder = QWidget()
+        preview_layout = QVBoxLayout(preview_holder)
+        preview_layout.setContentsMargins(0, 0, 0, 0)
+        preview_layout.setSpacing(4)
+        column.addWidget(preview_holder)
+        column.addWidget(UI.label(vm["preview_note"], "caption", wrap=True))
+        why = UI.label(vm["why"], "caption", wrap=True)
+        why.setVisible(bool(vm["why"]))
+        column.addWidget(why)
+        column.addStretch(1)
+        self.dialog.layout_.addWidget(UI.DialogPanel(holder, accessible=vm["title"]))
+        row = QHBoxLayout()
+        row.addStretch(1)
+        no = UI.Button("secondary", vm["cancel"], focus_key="dialog-cancel")
+        no.clicked.connect(lambda _=False: self.close_dialog())
+        row.addWidget(no)
+        self._dialog_on_cancel = on_cancel
+        yes = UI.Button("primary", vm["ok"], focus_key="dialog-ok")
+        yes.setEnabled(bool(vm["can_send"]))
+        yes.clicked.connect(lambda: (self.close_dialog(confirmed=True), self._shorts_confirmed()))
+        row.addWidget(yes)
+        self.dialog.layout_.addLayout(row)
+        self._dialog_return = QApplication.focusWidget()
+        self._shorts_dialog = {"body": body, "why": why, "yes": yes, "preview_layout": preview_layout}
+        self._fill_shorts_preview(vm)
+        self.dialog.present()
+        self._trap_focus(True, self.dialog)
+        no.setFocus(Qt.OtherFocusReason)
+        self.dialog_default = no
+
+    def _fill_shorts_preview(self, vm):
+        """확인 창의 `사진 배치 미리보기` 줄을 지금 고른 문장에 맞춰 다시 채운다."""
+        layout = self._shorts_dialog["preview_layout"]
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+        for item in vm["preview"]:
+            layout.addWidget(UI.label(item["line"], "small", wrap=True))
+
+    def _shorts_toggled(self, index, checked):
+        """확인 창의 대본 문장 체크 상자가 바뀌었다 — 요약·배치 미리보기·`보내기` 가능 여부를 바로 맞춘다."""
+        controller = self.state.drafts
+        parts = getattr(self, "_shorts_dialog", None)
+        if not self.dialog.is_open or parts is None:
+            return
+        vm = controller.shorts_toggle(index, checked)
+        if vm is None:
+            return
+        parts["body"].set_text(vm["body"])
+        parts["why"].set_text(vm["why"])
+        parts["why"].setVisible(bool(vm["why"]))
+        parts["yes"].setEnabled(bool(vm["can_send"]))
+        self._fill_shorts_preview(vm)
+        self.dialog.place()
 
     def _shorts_confirmed(self):
         """확인 창에서 `보내기` — 요청 파일을 작업 스레드에서 쓴다. 시작하면 카드를 맞추고 5초 확인을 시작한다."""
         controller = self.state.drafts
         status, _job = controller.start_shorts_request(**self.shorts_bridge.callbacks())
         if status != "started":
-            self.notify(T["shorts_waiting_why"] if status == "busy" else T["shorts_send_failed"])
+            if status == "unconfirmed" and controller.notice:
+                self.notify(controller.notice[1], controller.notice[0])
+                controller.notice = None
+            else:
+                self.notify(T["shorts_waiting_why"] if status == "busy" else T["shorts_send_failed"])
             return status
         self.shorts_card_refresh()
         self._shorts_timer.start(SHORTS_POLL_MS)

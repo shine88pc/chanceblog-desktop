@@ -130,6 +130,7 @@ _R_STAGE = "받은 쇼츠 진행 단계가 올바르지 않아요"
 _R_OUTPUT = "받은 쇼츠 영상 정보가 올바르지 않아요"
 _R_CREDITS = "받은 쇼츠 출처 정보가 올바르지 않아요"
 _R_BODY_SHORT = "본문이 짧아 쇼츠로 보내지 못했어요. 본문을 세 문장 이상으로 적어 주세요"
+_R_SELECT = "쇼츠 대본은 세 문장 이상 선택해 주세요"
 
 
 def _invalid(reason):
@@ -322,14 +323,40 @@ def _clean_title(value):
     return title
 
 
+def select_sentences(texts, selected=None):
+    """추출한 대본 문장(`texts`)에서 보낼 문장만 원문 순서대로 고른다 → tuple. `selected=None` 이면 추출한 문장 전부다.
+
+    `selected` 는 0부터 세는 문장 번호의 나열(예: `(0, 2, 3)`)이다. 번호가 범위 밖이거나 정수가 아니면 `CONTENT_INVALID`,
+    고른 문장이 `SCRIPT_MIN`(3)개보다 적으면 `CONTENT_INVALID`(고정 문장)다 — 크루 규격(`crew.video-request/1`)이 대본을 3~14문장으로 받기 때문이다."""
+    texts = tuple(texts)
+    if selected is None:
+        if len(texts) < SCRIPT_MIN:
+            raise _invalid(_R_SELECT)
+        return texts[:SCRIPT_MAX]
+    if isinstance(selected, (str, bytes)) or not isinstance(selected, (list, tuple, set, frozenset)):
+        raise _invalid(_R_SHAPE)
+    picked, seen = [], set()
+    for value in selected:
+        if type(value) is not int or not 0 <= value < len(texts):
+            raise _invalid(_R_SHAPE)
+        if value not in seen:
+            seen.add(value)
+            picked.append(value)
+    if len(picked) < SCRIPT_MIN:
+        raise _invalid(_R_SELECT)
+    picked.sort()
+    return tuple(texts[index] for index in picked[:SCRIPT_MAX])
+
+
 def build_request(*, request_id, title="", body="", materials=(), requested_at, source=DEFAULT_SOURCE, stock_provider=DEFAULT_STOCK, stock_fallback=STOCK_FALLBACK,
-                  voice_provider=DEFAULT_VOICE, voice_name="", voice_rate=0):
-    """요청 하나를 만들고 `validate_request` 로 검사해 돌려준다. 본문에서 대본 3~14문장을 만들고 재료를 문장 순서대로 `own` 으로 배치한다(남는 문장은 `auto`)."""
+                  voice_provider=DEFAULT_VOICE, voice_name="", voice_rate=0, selected=None):
+    """요청 하나를 만들고 `validate_request` 로 검사해 돌려준다. 본문에서 대본 3~14문장을 만들고 `selected`(0부터 세는 문장 번호)가 있으면 그 문장만 원문 순서로 남긴다.
+    재료는 남은 문장 순서대로 `own` 으로 배치한다(재료보다 문장이 많으면 남는 문장은 `auto`)."""
     if not is_request_id(request_id):
         raise _invalid(_R_ID)
     if source not in SOURCES:
         raise _invalid(_R_SHAPE)
-    texts = script_from_body(body, title=title)
+    texts = select_sentences(script_from_body(body, title=title), selected)
     built = build_materials(materials)
     script = []
     for index, text in enumerate(texts):
@@ -633,4 +660,4 @@ def state_of(request, result, now):
 __all__ = ["CAPTION_FONT", "CREDIT_KEYS", "DEFAULT_SOURCE", "DEFAULT_STOCK", "DEFAULT_VOICE", "FORMAT", "MATERIALS_MAX", "MATERIAL_EXTS", "MATERIAL_KEYS", "OUTPUT_KEYS", "REQUESTERS", "REQUESTER", "REQUEST_ID",
            "REQUEST_KEYS", "RESULT_AUDIO_KEYS", "RESULT_CAPTION_KEYS", "RESULT_KEYS", "RESULT_SCHEMA", "SCHEMA", "SCRIPT_MAX", "SCRIPT_MIN", "SENTENCE_MAX", "SOURCES", "STAGES", "STATUSES", "STOCK_FALLBACK",
            "STOCK_KEYS", "STOCK_PROVIDERS", "SYNC_STATUSES", "TIMEOUT_SECONDS", "VISUAL_KEYS", "VISUAL_KINDS", "VOICE_KEYS", "VOICE_PROVIDERS", "build_materials", "build_request", "credit_problem", "directory_problem",
-           "is_request_id", "material_ext", "material_kind", "material_path_problem", "parse_time", "request_from_text", "result_from_text", "script_from_body", "state_of", "time_problem", "validate_request", "validate_result"]
+           "is_request_id", "material_ext", "material_kind", "material_path_problem", "parse_time", "request_from_text", "result_from_text", "script_from_body", "select_sentences", "state_of", "time_problem", "validate_request", "validate_result"]

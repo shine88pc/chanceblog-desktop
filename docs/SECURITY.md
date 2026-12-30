@@ -1249,7 +1249,7 @@ Pages 올리기를 켜면 '폴더 연결' 단추가 **사용자가 고른 폴더
 - **사진 정리로 가는 길**: 검증을 통과한 경로만 `PhotoBoard.add_photo_draft`(수동 `사진 추가`와 같은 `inspect`·`judge`·30장 한도·중복 거절)로 넣고 `preferred_section`·`caption`·`display_order` 를 채운다. **`확인했어요` 는 켜지 않는다.** `확인 필요` 배지·사유·대체 글(`alt`)은 사진 정보 14칸에 칸이 없어 **메모리에만** 두고 저장하지 않으며, 캡션이나 사진을 고치거나 `확인했어요` 를 누르면 사라진다.
 - **2단계 덮어쓰기**: ② 초안 작성에 이미 쓰던 글이 있으면 불러오기 전에 앱 안 중앙 팝업 `지금 초안을 이 내용으로 바꿀까요?` 로 먼저 묻는다(처음 포커스 취소·Esc 는 취소). 확인 없이 기존 초안을 바꾸지 않는다. 자동 발행 없음.
 - **알려 둔 한계**: 요청 파일은 사용자 데이터 폴더 밖의 로컬 폴더(윈도 기본 `E:\work\chanceblog-photo-drafts`)에 평문 JSON 으로 남고 앱이 자동으로 지우지 않는다(사람이 지운다) · 사진 경로에 든 윈도 사용자 이름이 그 파일에 보인다 · 사진을 실제로 읽어 들이는 주체는 이 앱 밖(크루)이다.
-## 쇼츠로 보내기(`content/shorts_request.py`·`service/shorts_request.py`·`ui/core/shorts_view.py`) — 로컬 요청 폴더만 쓴다 (D-1201·D-1206, ② 초안 작성)
+## 쇼츠로 보내기(`content/shorts_request.py`·`service/shorts_request.py`·`ui/core/shorts_view.py`) — 로컬 요청 폴더만 쓴다 (D-1201·D-1206·D-1207, ② 초안 작성)
 
 제목·본문과 사진은 여전히 PC 밖으로 나가지 않는다. 크루에 쇼츠 영상을 맡기는 길은 **이 PC 안의 로컬 폴더 하나**(기본 `D:\\CrewShorts`)뿐이고 네트워크 호출은 0이다.
 
@@ -1258,6 +1258,7 @@ Pages 올리기를 켜면 '폴더 연결' 단추가 **사용자가 고른 폴더
 - **쓰기 전 검사**: 제목·본문 원문과 대본 문장 전체에 `security/scan.py` 로 키·토큰 모양을 먼저 검사하고(24자로 갈라지기 전에 원문에서 본다) 있으면 폴더도 만들지 않고 거절한다. 재료는 모양(`content/shorts_request.material_path_problem`)·보통 파일(링크·정션·클라우드 내려받기 아님)·파일당 300MB·전체 1GB 를 보고, 쓰기는 `context.write_json(unique_temp=True)` 원자적 쓰기뿐이다.
 - **받은 결과를 믿지 않는다**: `result.json`(128KB 이하)을 칸·상태·단계·진행률·비용 0원·출력 경로·코덱·자막 문장 수·출처까지 엄격히 보고(모르는 칸·중복 키·NaN·깊은 겹침 거절), 완료된 산출물은 `out/short.mp4` 가 요청 폴더 바로 아래 `out` 폴더(링크 아님) 안의 보통 파일이고 결과에 적힌 바이트 수와 같은지 다시 본다.
 - **화면**: 뷰모델·화면 글에 요청 번호·폴더 경로·사진 경로가 없다. 확인 팝업은 처음 포커스가 취소(`그만두기`)이고 Esc 로 닫으면 아무 파일도 쓰지 않는다. 자동 발행 없음.
+- **문장 고르기·사진 배치 미리보기(D-1207)**: 확인 팝업은 초안에서 추출한 대본 문장을 체크 상자로 보여 주고 고른 문장만 요청에 싣는다(고른 문장이 세 개보다 적거나 번호가 범위 밖이면 `CONTENT_INVALID` — 요청 칸 12개·`crew.video-request/1` 계약은 그대로다). 미리보기는 `사진 1` 같은 사진 번호와 `이미지 없음 · 자동 장면` 만 보이고 파일 이름·경로는 없다. 고른 문장이 세 개보다 적으면 `보내기` 단추를 끄고 고정 안내(`shorts_select_min`)를 보인다. 선택은 화면 메모리에만 있고 취소·닫기·다시 열기에서 초기화된다(파일에 저장하지 않는다).
 - **보낸 요청 기억·재시작 복원(D-1206)**: `create_request` 가 `<사용자 데이터 폴더>/crew-shorts/pending.json`(`chanceblog.shorts-pending/1`, 4KB 이하, 칸 셋 `schema`·`request_id`·`requested_at` 뿐)에 요청 번호를 원자적으로 적는다. 앱을 다시 켜면(`pending_request`) 링크 아닌 보통 파일인지·요청 번호 모양·요청 파일의 엄격한 검증을 지난 것만 `RestoredShorts` 로 되살리고, `닫기`(`clear_pending`)는 `pending.json` 하나만 지운다(요청 폴더는 남긴다 — 시험 `test_service_safety` 의 `FILE_WRITERS` 가 `shorts_request.py::clear_pending` 의 `unlink` 하나만 허용).
 - **완성 영상 열기(D-1206)**: 완료되면 서비스 `completed_output` 이 `out/short.mp4` 가 `out` 폴더(링크 아님) 안 보통 파일(링크·클라우드 아님)이고 결과의 바이트 수와 같은지 다시 보고 돌려준 경로만 쓴다. 여는 직전에 한 번 더 검증하고, 열기 함수(`ui/qt/shell.py::qt_open_local_file`)는 첫 문장에서 `guarded_open_video`(`ui/core/open_url.py::local_video_path_problem` — 이 PC 안 절대 경로·드라이브 문자·UNC/네트워크 아님·`..` 없음·제어 문자 없음·260자 이하·`.mp4` 만)를 지난 뒤에만 `QDesktopServices.openUrl(QUrl.fromLocalFile(경로))` 로 연다. 브라우저 주소 열기(`guarded_open`)와 같은 규칙을 소스 시험(`test_ui_open_url_guard`)이 지키고, 경로·요청 번호는 화면에 나오지 않는다.
 - **알려 둔 한계**: 요청 파일은 사용자 데이터 폴더 밖의 로컬 폴더(윈도 기본 `D:\\CrewShorts`)에 평문 JSON 으로 남고 앱이 자동으로 지우지 않는다 · 사진 경로에 든 윈도 사용자 이름이 그 파일에 보인다 · 영상을 실제로 읽어 렌더링하는 주체는 이 앱 밖(크루)이다.

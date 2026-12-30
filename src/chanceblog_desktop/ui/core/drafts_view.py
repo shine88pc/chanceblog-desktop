@@ -1139,7 +1139,7 @@ class DraftsController:
         return tuple(paths)
 
     def _shorts_preview(self):
-        """지금 본문으로 보낼 수 있는지 — `{"sentences", "photos"}` 또는 None(본문이 세 문장보다 짧다). 파일은 쓰지 않는다."""
+        """지금 본문으로 보낼 수 있는지 — `{"sentences", "texts", "assets"}` 또는 None(본문이 세 문장보다 짧다). 파일은 쓰지 않는다."""
         from ...content import shorts_request as sr
         if self.result is None:
             return None
@@ -1147,7 +1147,7 @@ class DraftsController:
             texts = sr.script_from_body(self.body, title=self._shorts_title())
         except AppError:
             return None
-        return {"sentences": len(texts), "assets": len(self._shorts_materials())}
+        return {"sentences": len(texts), "texts": tuple(texts), "assets": len(self._shorts_materials())}
 
     def shorts_card(self):
         """오른쪽 `쇼츠로 보내기` 카드 뷰모델."""
@@ -1169,18 +1169,27 @@ class DraftsController:
         self.shorts.close_ask()
         return "closed"
 
+    def shorts_toggle(self, index, checked):
+        """확인 창의 대본 문장 하나를 포함/제외로 바꾼다 → 지금 확인 창 뷰모델(창이 닫혀 있으면 None)."""
+        if not self.shorts.asking:
+            return None
+        return self.shorts.toggle_ask(index, checked)
+
     def _shorts_spec(self):
-        """확인 창에서 보낼 값 — 지금 편집기의 제목·본문과 확인한 사진 경로들(확인 창이 닫혀 있으면 None)."""
+        """확인 창에서 보낼 값 — 지금 편집기의 제목·본문, 확인한 사진 경로들, 고른 문장 번호(확인 창이 닫혀 있으면 None)."""
         body = self.result.body if self.result is not None else None
         if body is None or not self.shorts.asking:
             return None
-        return ShortsSpec(self.saved_id or "", self._shorts_title(), self.body, self._shorts_materials())
+        return ShortsSpec(self.saved_id or "", self._shorts_title(), self.body, self._shorts_materials(), self.shorts.ask_selected())
 
     def start_shorts_request(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
         """확인 창에서 `보내기` — 요청 파일을 작업 스레드에서 쓴다 → `(상태, 작업)`: `unavailable`·`unconfirmed`·`busy`·`started`. 대기·진행 중이면 새 요청을 막는다."""
         if not self._shorts_allow():
             return "unavailable", None
         if not self.shorts.asking:
+            return "unconfirmed", None
+        if not self.shorts.can_send():
+            self.notice = ("error", T["shorts_select_min"])
             return "unconfirmed", None
         if self.shorts.active or self.runner.running(SHORTS_KEY):
             return "busy", None

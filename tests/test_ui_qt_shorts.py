@@ -28,6 +28,7 @@ from chanceblog_desktop.ui.core import text  # noqa: E402
 T = text.T
 HAVE = importlib.util.find_spec("PySide6") is not None
 if HAVE:
+    from PySide6.QtWidgets import QCheckBox
     from chanceblog_desktop.ui import candidates_adapter, photo_adapter
 
 KST = timezone(timedelta(hours=9))
@@ -163,6 +164,76 @@ class ShortsQtTest(qd.Base):
         self.assertEqual(opened, [str(out_dir / "short.mp4")], "서비스가 다시 검증해 돌려준 파일 경로만 연다")
         self.assertNotIn(str(out_dir / "short.mp4"), str(self.everything(window)), "연 경로는 화면에 나오지 않는다")
         self.assertEqual(controller.shorts_card()["state"], "completed")
+
+    def test_sentence_checkboxes_and_photo_placement_preview_update_and_only_selected_sentences_are_written(self):
+        window = self.window_with_draft()
+        controller = window.state.drafts
+        second = self.pictures / "battery2.png"
+        write_png(second, rgb=(220, 200, 190))
+        added, rejected = controller.photos.add_paths([str(self.photo), str(second)])
+        self.assertEqual((added, rejected), (2, 0))
+        self.assertEqual(controller.photos.confirm("p001", True), "ok")
+        self.assertEqual(controller.photos.confirm("p002", True), "ok")
+        window.photos_card_refresh()
+        self.settle(3)
+
+        self.button(window, "drf-shorts").click()
+        self.settle(4)
+        self.assertTrue(window.dialog.is_open)
+        vm = controller.shorts.dialog()
+        texts = [row["text"].split(". ", 1)[1] for row in vm["sentences"]]
+        self.assertGreaterEqual(len(texts), 4)
+        dialog_texts = self.texts(window.dialog)
+        self.assertIn(T["shorts_list_title"], dialog_texts)
+        self.assertIn(T["shorts_preview_title"], dialog_texts)
+        self.assertTrue(any("↔ 사진 1" in item for item in dialog_texts), dialog_texts)
+        self.assertTrue(any("이미지 없음 · 자동 장면" in item for item in dialog_texts), dialog_texts)
+        boxes = window.dialog.findChildren(QCheckBox)
+        self.assertEqual(len(boxes), len(texts), "초안에서 추출한 문장마다 체크 상자 하나")
+        self.assertTrue(all(box.isChecked() for box in boxes), "기본은 모든 문장 선택")
+        self.assertTrue(any(texts[0] in item for item in dialog_texts), dialog_texts)
+
+        for index, box in enumerate(boxes):
+            box.setChecked(index in (0, 2, 4))
+            self.settle(1)
+        self.settle(3)
+        self.assertEqual(controller.shorts.ask_selected(), (0, 2, 4))
+        self.assertTrue(self.dialog_buttons(window)[T["shorts_ok"]].isEnabled())
+        dialog_texts = self.texts(window.dialog)
+        self.assertTrue(any(f"1. {texts[0]} ↔ 사진 1" in item for item in dialog_texts), dialog_texts)
+        self.assertTrue(any(f"2. {texts[2]} ↔ 사진 2" in item for item in dialog_texts), dialog_texts)
+        self.assertTrue(any(f"3. {texts[4]} ↔ 이미지 없음 · 자동 장면" in item for item in dialog_texts), dialog_texts)
+        self.assertFalse(any(f"1. {texts[1]} ↔" in item for item in dialog_texts), "제외한 문장은 미리보기에서 빠진다")
+        self.assertTrue(any("문장 3개" in item for item in dialog_texts), dialog_texts)
+
+        boxes[0].setChecked(False)
+        boxes[4].setChecked(False)
+        self.settle(3)
+        self.assertEqual(controller.shorts.ask_selected(), (2,))
+        self.assertFalse(self.dialog_buttons(window)[T["shorts_ok"]].isEnabled(), "세 문장보다 적으면 보내기가 꺼진다")
+        self.assertIn(T["shorts_select_min"], self.texts(window.dialog))
+        self.assertEqual(list(self.shots.iterdir()) if self.shots.exists() else [], [], "보내지 않았으니 아무 파일도 쓰지 않는다")
+
+        boxes[0].setChecked(True)
+        boxes[4].setChecked(True)
+        self.settle(3)
+        self.dialog_buttons(window)[T["shorts_ok"]].click()
+        self.settle(4)
+        self.assertFalse(window.dialog.is_open)
+        self.assertTrue(qd.ui_offscreen.wait_until(self.app, lambda: controller.shorts.state == "queued" and not controller.runner.running("drafts-shorts"), 15))
+        self.settle(3)
+        folders = [item for item in self.shots.iterdir() if item.is_dir()]
+        self.assertEqual(len(folders), 1)
+        request = json.loads((folders[0] / "request.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(request), set(sr.REQUEST_KEYS))
+        self.assertEqual([item["text"] for item in request["script"]], [texts[0], texts[2], texts[4]])
+        self.assertEqual(request["script"][0]["visual"], {"kind": "own", "asset": str(self.photo), "query": ""})
+        self.assertEqual(request["script"][1]["visual"], {"kind": "own", "asset": str(second), "query": ""})
+        self.assertEqual(request["script"][2]["visual"], {"kind": "auto", "asset": "", "query": ""})
+        self.assertEqual([(item["kind"], item["path"]) for item in request["materials"]], [("image", str(self.photo)), ("image", str(second))])
+        self.assertNotIn(request["request_id"], str(self.everything(window)))
+        self.assertNotIn(str(self.photo), str(self.everything(window)))
+        self.assertNotIn(str(second), str(self.everything(window)))
 
     def test_escape_or_cancel_closes_without_writing_and_the_badge_follows_the_body_length(self):
         window = self.window_with_draft()

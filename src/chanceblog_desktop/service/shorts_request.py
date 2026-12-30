@@ -234,8 +234,8 @@ def _secret_reason(request):
 def create_request(ctx, spec):
     """요청 하나를 만들어 `<루트>/<request_id>/request.json` 에 원자적으로 쓴다 → 정규화한 요청 dict.
 
-    `spec` 은 화면이 정한 값(`draft_id`·`title`·`body`·`materials`(사진·영상 절대 경로 목록)·`source`(선택))이다.
-    본문에서 대본을 만들지 못하거나 키·토큰 모양이 있거나 루트가 링크·파일이면 폴더를 만들지 않고 거절한다. 새 요청은 늘 새 `request_id`(새 폴더)라 앞의 요청·결과를 덮지 않는다."""
+    `spec` 은 화면이 정한 값(`draft_id`·`title`·`body`·`materials`(사진·영상 절대 경로 목록)·`source`(선택)·`selected`(선택: 0부터 세는 대본 문장 번호 나열))이다.
+    본문에서 대본을 만들지 못하거나 고른 문장이 세 개보다 적거나 키·토큰 모양이 있거나 루트가 링크·파일이면 폴더를 만들지 않고 거절한다. 새 요청은 늘 새 `request_id`(새 폴더)라 앞의 요청·결과를 덮지 않는다."""
     if not isinstance(spec, dict):
         raise _refuse(_R_FORM)
     raw_fields = {"글 제목": spec.get("title", ""), "본문": spec.get("body", "")}          # 대본으로 자르기 전에 원문 전체에서 키·토큰 모양을 먼저 본다(24자로 갈라져도 빠져나가지 않게)
@@ -245,7 +245,7 @@ def create_request(ctx, spec):
     materials = _check_materials(spec.get("materials", ()))
     try:
         request = sr.build_request(request_id=new_request_id(ctx), title=spec.get("title", ""), body=spec.get("body", ""), materials=[item["path"] for item in materials],
-                                   requested_at=_kst_iso(ctx), source=spec.get("source", sr.DEFAULT_SOURCE))
+                                   requested_at=_kst_iso(ctx), source=spec.get("source", sr.DEFAULT_SOURCE), selected=spec.get("selected"))
     except AppError:
         raise
     reason = _secret_reason(request)

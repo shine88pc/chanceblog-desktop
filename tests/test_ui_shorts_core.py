@@ -88,6 +88,42 @@ class BoardTest(unittest.TestCase):
         self.assertNotIn("C:", vm["body"])
         self.assertNotIn("vd-", str(vm))
 
+    def test_the_dialog_lists_sentences_with_checkboxes_and_previews_photo_placement(self):
+        board = shorts_view.ShortsBoard()
+        texts = ("첫 문장이에요", "둘째 문장이에요", "셋째 문장이에요", "넷째 문장이에요")
+        board.reset_ask({"sentences": 4, "texts": texts, "assets": 2})
+        vm = board.dialog()
+        self.assertEqual([row["text"] for row in vm["sentences"]], [f"{n}. {text}" for n, text in enumerate(texts, 1)])
+        self.assertTrue(all(row["checked"] for row in vm["sentences"]))
+        self.assertEqual([row["line"] for row in vm["preview"]],
+                         ["1. 첫 문장이에요 ↔ 사진 1", "2. 둘째 문장이에요 ↔ 사진 2", "3. 셋째 문장이에요 ↔ 이미지 없음 · 자동 장면", "4. 넷째 문장이에요 ↔ 이미지 없음 · 자동 장면"])
+        self.assertTrue(vm["can_send"])
+        self.assertEqual(vm["why"], "")
+        self.assertEqual(board.ask_selected(), (0, 1, 2, 3))
+        vm = board.toggle_ask(1, False)
+        self.assertEqual([row["text"] for row in vm["sentences"]], [f"{n}. {text}" for n, text in enumerate(texts, 1)], "문장 목록은 그대로고 체크만 바뀐다")
+        self.assertFalse(vm["sentences"][1]["checked"])
+        self.assertEqual(board.ask_selected(), (0, 2, 3))
+        self.assertEqual([row["line"] for row in vm["preview"]],
+                         ["1. 첫 문장이에요 ↔ 사진 1", "2. 셋째 문장이에요 ↔ 사진 2", "3. 넷째 문장이에요 ↔ 이미지 없음 · 자동 장면"], "제외한 문장 뒤로 사진이 당겨진다")
+        self.assertIn("문장 3개", vm["body"])
+        self.assertTrue(vm["can_send"])
+        vm = board.toggle_ask(2, False)
+        self.assertFalse(vm["can_send"], "세 문장보다 적으면 보낼 수 없다")
+        self.assertIn("세 문장", vm["why"])
+        vm = board.toggle_ask(0, False)
+        vm = board.toggle_ask(3, False)
+        self.assertEqual(vm["selected"], 0)
+        self.assertFalse(vm["can_send"])
+        self.assertEqual(vm["preview"], [])
+        self.assertIn("문장 0개", vm["body"])
+        self.assertIsNone(board.toggle_ask(9, True))
+        self.assertIsNone(board.toggle_ask(-1, True))
+        self.assertIsNotNone(board.toggle_ask(0, True))
+        board.close_ask()
+        self.assertIsNone(board.dialog())
+        self.assertEqual(board.ask_selected(), ())
+
 
 class FlowTest(unittest.TestCase):
     def test_dialog_uses_the_current_draft_body_and_confirmed_photos_only(self):
@@ -141,6 +177,68 @@ class FlowTest(unittest.TestCase):
         self.assertNotIn(rid, str(controller.view()["normal"]["side"]["shorts"]))
         self.assertNotIn("C:/Users", str(controller.view()["normal"]["side"]["shorts"]))
         self.assertNotIn(rid, str(controller.view()["normal"]["side"]["shorts"]))
+
+    def test_only_selected_sentences_are_sent_with_photos_in_selected_order(self):
+        controller, provider = made_saving()
+        controller.photos.add_paths([PHOTO_2, PHOTO])
+        controller.photos.confirm("p001", True)
+        controller.photos.confirm("p002", True)
+        vm = controller.shorts_dialog()
+        total = len(vm["sentences"])
+        self.assertGreaterEqual(total, 4)
+        texts = [row["text"].split(". ", 1)[1] for row in vm["sentences"]]
+        self.assertEqual(vm["preview"][0]["line"], f"1. {texts[0]} ↔ 사진 1")
+        self.assertEqual(vm["preview"][total - 1]["photo"], "이미지 없음 · 자동 장면")
+        keep = (0, 2, 4)
+        for index in range(total):
+            if index not in keep:
+                self.assertIsNotNone(controller.shorts_toggle(index, False))
+        self.assertEqual(controller.shorts.ask_selected(), keep)
+        self.assertEqual(controller._shorts_spec().selected, keep)
+        status, applied = shorts_op(controller, "create")
+        self.assertEqual((status, applied), ("started", "poll"))
+        request = provider.shorts_requests[-1]
+        self.assertEqual([item["text"] for item in request["script"]], [texts[index] for index in keep])
+        self.assertEqual(request["script"][0]["visual"], {"kind": "own", "asset": PHOTO_2, "query": ""}, "고른 첫 문장에 첫 사진")
+        self.assertEqual(request["script"][1]["visual"], {"kind": "own", "asset": PHOTO, "query": ""}, "고른 둘째 문장에 둘째 사진")
+        self.assertEqual(request["script"][2]["visual"], {"kind": "auto", "asset": "", "query": ""})
+        self.assertEqual(len(request["materials"]), 2, "확인한 사진 목록은 그대로다")
+        self.assertEqual(len(request), 12, "크루 요청 규격의 칸 열둘 그대로다")
+
+    def test_fewer_than_three_selected_sentences_refuse_to_send_and_cancel_resets_selection(self):
+        controller, provider = made_saving()
+        controller.shorts_dialog()
+        vm = controller.shorts_dialog()
+        total = len(vm["sentences"])
+        for index in range(2, total):
+            vm = controller.shorts_toggle(index, False)
+        self.assertEqual(vm["selected"], 2)
+        self.assertFalse(vm["can_send"])
+        status, job = controller.start_shorts_request()
+        self.assertEqual((status, job), ("unconfirmed", None))
+        self.assertEqual(controller.notice, ("error", T["shorts_select_min"]))
+        self.assertEqual(provider.shorts_requests, [], "고른 문장이 모자라면 요청 파일을 만들지 않는다")
+        for index in (0, 1):
+            vm = controller.shorts_toggle(index, False)
+        self.assertEqual((vm["selected"], vm["can_send"]), (0, False))
+        self.assertEqual(controller.start_shorts_request()[0], "unconfirmed")
+        self.assertEqual(provider.shorts_requests, [])
+        controller.shorts_cancel()
+        self.assertFalse(controller.shorts.asking)
+        again = controller.shorts_dialog()
+        self.assertEqual(again["selected"], total, "다시 열면 모든 문장이 선택된 기본 상태다")
+        self.assertTrue(again["can_send"])
+
+    def test_a_subset_sent_request_not_every_sentence(self):
+        controller, provider = made_saving()
+        controller.shorts_dialog()
+        vm = controller.shorts_dialog()
+        total = len(vm["sentences"])
+        self.assertGreaterEqual(total, 4)
+        for index in range(3, total):
+            controller.shorts_toggle(index, False)
+        self.assertEqual(shorts_op(controller, "create")[0], "started")
+        self.assertEqual(len(provider.shorts_requests[-1]["script"]), 3)
 
     def test_open_rechecks_the_video_and_reports_the_path_only_to_the_shell(self):
         controller, provider = made_saving()

@@ -336,7 +336,8 @@ class ServiceDraftsProvider(DraftsProvider):
         """요청 파일 하나를 원자적으로 쓴다 — 본문이 짧거나 키·토큰 모양·못 읽는 재료가 있으면 서비스가 쓰지 않고 거절한다."""
         from ..service import shorts_request as shorts_service
         ctx = self._context()
-        spec = {"draft_id": request.draft_id, "title": request.title, "body": request.body, "materials": list(request.materials)}
+        spec = {"draft_id": request.draft_id, "title": request.title, "body": request.body, "materials": list(request.materials),
+                "selected": getattr(request, "selected", None)}
         try:
             made = shorts_service.create_request(ctx, spec)
         except AppError as error:

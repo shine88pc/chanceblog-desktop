@@ -984,6 +984,53 @@ class DialogBody(QScrollArea):
         self.setAccessibleName(self.label.plain_text() if scrolling else "")
 
 
+class DialogPanel(QScrollArea):
+    """확인창의 스크롤 칸 — 글 말고 다른 부품(대본 문장 고르기 같은 것)이 드는 본문. `DialogBody` 와 같은 규칙을 따른다:
+    높이는 폭에 맞춰 알리고, 창에 다 들어가면 높이가 내용만큼이며 스크롤 막대·Tab 정거장·접근 이름이 생기지 않는다.
+    낮은 창에서만 세로로 스크롤되고(Tab 정거장, 방향키·PageUp·PageDown·Home·End), 가로 막대는 없다."""
+
+    def __init__(self, holder, accessible=""):
+        super().__init__()
+        self.setObjectName("dialog_panel")
+        self.setFrameShape(QFrame.NoFrame)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.setFocusPolicy(Qt.NoFocus)
+        self._accessible = str(accessible)
+        self.setWidget(holder)
+        policy = QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+        self.verticalScrollBar().rangeChanged.connect(self._range_changed)
+
+    def plain_text(self):
+        return self._accessible
+
+    def heightForWidth(self, width):
+        return self.widget().layout().totalHeightForWidth(max(0, width))
+
+    def sizeHint(self):
+        hint = self.widget().sizeHint()
+        return QSize(hint.width(), self.heightForWidth(hint.width()))
+
+    def minimumSizeHint(self):
+        return QSize(0, 0)
+
+    def keyPressEvent(self, event):
+        bar = self.verticalScrollBar()
+        if event.key() in (Qt.Key_Home, Qt.Key_End) and not event.modifiers():
+            bar.setValue(bar.minimum() if event.key() == Qt.Key_Home else bar.maximum())
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def _range_changed(self, low, high):
+        scrolling = high > low
+        self.setFocusPolicy(Qt.TabFocus if scrolling else Qt.NoFocus)
+        self.setAccessibleName(self._accessible if scrolling else "")
+
+
 class Dialog(QFrame):
     """가운데 뜨는 대화상자 — 뒤를 어둡게(scrim) 덮고 안의 위젯만 Tab 으로 돈다. 창 위에 겹쳐 놓는다(별도 창을 만들지 않는다)."""
 
