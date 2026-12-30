@@ -112,7 +112,7 @@ class SourceRulesTest(unittest.TestCase):
     def test_the_address_is_opened_in_one_place_and_only_for_a_naver_blog_address(self):
         methods = methods_of(QT_DIR / "shell.py", "AppShell")
         openers = [name for name, function in methods.items() for node in ast.walk(function) if isinstance(node, ast.Attribute) and node.attr == "_url_opener" and name != "__init__"]
-        self.assertEqual(openers, ["drf_open"])
+        self.assertEqual(openers, ["drf_open", "open_release_page"])                             # 의도적 갱신(D-1203): 설정 화면 '버전·업데이트' 한눈 카드의 `릴리스 페이지 열기`(공개 릴리스 페이지만 — guarded_open 의 KIND_RELEASE 모양 하나)가 두 번째 열기 곳이다
         self.assertIn("https://blog.naver.com/", ast.unparse(methods["drf_open"]), "열기 전에 주소 머리를 한 번 더 본다")
         self.assertIn("open_info", called_names(methods["drf_open"]))
 

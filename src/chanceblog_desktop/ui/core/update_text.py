@@ -48,7 +48,7 @@ UPDATE_T = {
     "upd_overview_release_a11y": "릴리스 페이지 열기 — 공개 릴리스 페이지를 기본 브라우저로 열기",
     "upd_overview_release_failed": "브라우저를 열지 못했어요. 인터넷 브라우저에서 공개 릴리스 페이지를 직접 열어 주세요.",
     # 이 버전에 들어 있는 기능 — 늘 들어 있는 기능은 '포함', 스위치가 있는 기능은 '켜짐'/'꺼짐(기본)'/'꺼짐'
-    "upd_feat_single_step": "단일 스텝 글쓰기", "upd_feat_photo_draft": "사진 → 글감", "upd_feat_image_request": "크루에 이미지 요청", "upd_feat_shorts_send": "쇼츠로 보내기",
+    "upd_feat_single_step": "단일 스텝 글쓰기", "upd_feat_picture_draft": "사진 → 글감", "upd_feat_image_request": "크루에 이미지 요청", "upd_feat_shorts_send": "쇼츠로 보내기",
     "upd_feat_ai_direct": "AI 글 보완 직접 호출", "upd_feat_update_check": "업데이트 확인", "upd_feat_update_apply": "업데이트 설치",
     "upd_feat_ai_assist": "AI 보조 연결", "upd_feat_telegram": "텔레그램 봇", "upd_feat_naver_apihub": "네이버 검색어 트렌드",
     "upd_feat_included": "포함", "upd_feat_on": "켜짐", "upd_feat_off": "꺼짐", "upd_feat_off_default": "꺼짐(기본)",

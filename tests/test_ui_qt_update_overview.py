@@ -91,7 +91,7 @@ class UpdateOverviewQtTest(unittest.TestCase):
         self.assertIn(T["upd_overview_latest"], labels)
         self.assertIn(T["upd_overview_latest_never_off"], labels)
         self.assertIn(T["upd_overview_features"], labels)
-        for name in (T["upd_feat_single_step"], T["upd_feat_photo_draft"], T["upd_feat_image_request"], T["upd_feat_shorts_send"]):
+        for name in (T["upd_feat_single_step"], T["upd_feat_picture_draft"], T["upd_feat_image_request"], T["upd_feat_shorts_send"]):
             self.assertIn(f"{name} · {T['upd_feat_included']}", labels)
         for name in (T["upd_feat_ai_direct"], T["upd_feat_update_check"], T["upd_feat_update_apply"]):
             self.assertIn(f"{name} · {T['upd_feat_off_default']}", labels)

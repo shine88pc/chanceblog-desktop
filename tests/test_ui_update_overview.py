@@ -60,7 +60,7 @@ class OverviewDataTest(unittest.TestCase):
         self.assertEqual(card["latest"]["text"], T["upd_overview_latest_never_off"])
         self.assertEqual(card["latest"]["details"], ())
         states = {item["name"]: (item["state"], item["tone"]) for item in card["features"]}
-        for name in (T["upd_feat_single_step"], T["upd_feat_photo_draft"], T["upd_feat_image_request"], T["upd_feat_shorts_send"]):
+        for name in (T["upd_feat_single_step"], T["upd_feat_picture_draft"], T["upd_feat_image_request"], T["upd_feat_shorts_send"]):
             self.assertEqual(states[name], (T["upd_feat_included"], "info"), name)
         for name in (T["upd_feat_ai_direct"], T["upd_feat_update_check"], T["upd_feat_update_apply"]):
             self.assertEqual(states[name], (T["upd_feat_off_default"], "muted"), name)

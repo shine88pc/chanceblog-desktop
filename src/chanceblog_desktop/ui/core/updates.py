@@ -134,7 +134,7 @@ def card_view(*, check_enabled, apply_enabled, install_kind, state, version, las
 # 기능 이름은 `ui/core/open_state.py` 의 `KINDS` 와 같다(시험이 견준다) — 이 파일은 그 모듈을 가져오지 않고 넘겨받은 열린 기능 이름만 본다.
 FEATURES = (
     ("upd_feat_single_step", ""),
-    ("upd_feat_photo_draft", ""),
+    ("upd_feat_picture_draft", ""),
     ("upd_feat_image_request", ""),
     ("upd_feat_shorts_send", ""),
     ("upd_feat_ai_direct", "ai_ask_direct"),
