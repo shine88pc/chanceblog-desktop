@@ -18,8 +18,8 @@ def broken_state_failure():
 class FakeTelegramProvider(TelegramProvider):
     sample = True
 
-    def __init__(self, *, allowed_count=0, pending_count=0):
-        self.allowed_count, self.pending_count = allowed_count, pending_count
+    def __init__(self, *, allowed_count=0, pending_count=0, state_file=False):
+        self.allowed_count, self.pending_count, self.state_file = allowed_count, pending_count, state_file
         self.calls = []
         self.threads = {}
         self.fail_next = None                                # 다음 호출이 낼 실패(시험이 넣는다)
@@ -32,4 +32,4 @@ class FakeTelegramProvider(TelegramProvider):
         if self.fail_next is not None:
             failure, self.fail_next = self.fail_next, None
             raise failure
-        return TelegramData(allowed_count=self.allowed_count, pending_count=self.pending_count, sample=True)
+        return TelegramData(allowed_count=self.allowed_count, pending_count=self.pending_count, state_file=self.state_file, sample=True)

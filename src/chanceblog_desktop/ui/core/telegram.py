@@ -14,6 +14,10 @@ from dataclasses import dataclass
 from .jobs import JobFailure
 
 KINDS_OF_FAILURE = ("corrupt", "io", "internal")
+# 지금 앱에서 도는 동작 스위치 — 폴링(`service.telegram.poll_once`)을 화면에서 부르는 곳이 없고,
+# 자연어 해석기를 꽂는 곳도, 자동 발행을 켜는 곳도 없어 모두 꺼짐이다(기본 꺼짐).
+# 하나라도 붙이는 변경을 하면 이 표와 카드 문구를 함께 고친다(시험이 기본값을 지킨다).
+RUNTIME_SWITCHES = (("polling", False), ("nlp", False), ("auto_publish", False))
 
 
 class TelegramFailure(JobFailure):
@@ -28,6 +32,7 @@ class TelegramFailure(JobFailure):
 class TelegramData:
     allowed_count: int = 0                                   # 허용 목록에 등록된 채팅 수(번호 자체는 없다)
     pending_count: int = 0                                   # 확인 대기 건수(요약·번호는 없다)
+    state_file: bool = False                                 # 데이터 폴더에 telegram.json 상태 파일이 있나(내용·경로는 없다)
     sample: bool = False
     epoch: object = None                                     # 컨트롤러가 읽기를 시작할 때 붙이는 세대 번호(공급자는 비워 둔다)
 
