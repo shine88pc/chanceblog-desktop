@@ -2042,6 +2042,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             ds.refresh_options(page, controller.options_vm())
         if save:
             ds.refresh_save(page, controller.save_vm())
+            ds.refresh_completeness(page, controller.completeness_vm())       # 사진 정보·저장 상태가 바뀔 때 — 초안 완성도 한 줄도 그 자리에서(결정 D-1205)
         if shorts:
             ds.refresh_shorts(page, controller.shorts_card())
 

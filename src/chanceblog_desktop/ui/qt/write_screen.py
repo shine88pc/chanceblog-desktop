@@ -61,6 +61,7 @@ class WriteUi:
         self.ref_host = self.ref_flow = self.ref_empty = self.ref_manage = self.ref_notice = None
         self.ref_chips, self.ref_signature = {}, None
         self.reference_applied = None
+        self.reference_status = None                                    # 레퍼런스 반영 상태 한 줄(반영 중·미연결·없음 — 결정 D-1205)
         self.grid = None
         self.columns = 1
         self.result = None
@@ -73,6 +74,18 @@ class WriteUi:
 
 
 # ---- 레퍼런스 카드(①·② 공용 — 늘 보이는 자리) ---------------------------------------------------------------------------------------------------
+def apply_reference_status(ui, status):
+    """레퍼런스 반영 상태 한 줄(반영 중·일부만·미연결·없음)을 뷰모델에 맞춘다(글자로 상태를 알리고 색만으로 알리지 않는다 — 결정 D-1205).
+    주소는 어느 값에도 담기지 않는다(개수만)."""
+    label = getattr(ui, "reference_status", None)
+    if label is None or not status:
+        return
+    label.set_text(status["text"])
+    label.set_tone(status["tone"])
+    label.setAccessibleName(status["a11y"])
+    label.setVisible(bool(status["text"]))
+
+
 def reference_card(shell, refs, ui):
     """`레퍼런스 (선택)` 카드 — 고정 레퍼런스 칩 + `참고 URL` 칸 + `고정 레퍼런스 관리`. 접힘 없이 늘 보인다."""
     from . import draft_screen as ds
@@ -81,6 +94,9 @@ def reference_card(shell, refs, ui):
     frame.setAccessibleName(refs["title"])
     inner.setSpacing(K.SPACE["2"])
     inner.addWidget(UI.label(refs["title"], "h3"))
+    ui.reference_status = UI.label("", "small", wrap=True)                 # 레퍼런스 반영 상태 한 줄 — 참고 URL 칸·본문 끝 ‘참고한 자료’ 반영 여부(주소 미표시)
+    inner.addWidget(ui.reference_status)
+    apply_reference_status(ui, refs.get("status"))                        # 부모에 붙인 뒤에 보임을 정한다 — 부모 없는 라벨에 setVisible(True) 를 부르면 최상위 창이 된다
     inner.addWidget(UI.label(refs["note"], "caption", wrap=True))
     links = refs["ref_links"]
     inner.addWidget(UI.label(links["title"], "small"))
@@ -134,6 +150,7 @@ def refresh_reference(page, options):
     if ui.reference_applied is not None:
         ui.reference_applied.set_text(refs.get("applied", ""))
         ui.reference_applied.setVisible(bool(refs.get("applied")))
+    apply_reference_status(ui, refs.get("status"))
     return rebuilt
 
 

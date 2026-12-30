@@ -212,4 +212,20 @@ DRAFT_T = {
     "drf_refs_empty": "저장한 고정 레퍼런스가 없어요. ‘고정 레퍼런스 관리’ 에서 더할 수 있어요.",
     "drf_refs_chip_a11y": "{alias} 참고 링크 — 누르면 이번 글의 참고 URL 칸에 넣거나 빼요",
     "drf_refs_limit": "참고 URL 은 10줄까지만 넣을 수 있어요 — 넣을 칸을 비우거나 다른 레퍼런스를 빼 주세요.",
+    # 초안 완성도 한 줄 점검(제목·사진 배치·해시태그 — 복사 전에 한눈에, 결정 D-1205)
+    "drf_check_title_label": "제목", "drf_check_title_ok": "제목 있어요", "drf_check_title_missing": "제목이 비어 있어요",
+    "drf_check_photos_label": "사진 배치", "drf_check_photos_ok": "사진 {n}장 · 자리 {m}개", "drf_check_photos_none": "사진이 없어요",
+    "drf_check_photos_dangling": "사진 목록에 없는 사진 자리가 있어요: {numbers}번", "drf_check_photos_missing": "본문에 사진 자리가 없어요: {numbers}번",
+    "drf_check_photos_unconfirmed": "확인하지 않은 사진 자리가 본문에 있어요: {numbers}번", "drf_check_photos_unconfirmed_all": "사진 {n}장을 아직 확인하지 않았어요",
+    "drf_check_photos_repeated": "같은 사진 자리가 두 번 이상 있어요: {numbers}번", "drf_check_photos_mismatch": "사진 자리가 본문과 맞지 않아요",
+    "drf_check_tags_label": "해시태그", "drf_check_tags_ok": "해시태그 {n}개", "drf_check_tags_missing": "해시태그가 없어요",
+    "drf_check_ok": "초안 완성도: 좋아요 — 제목, 사진 {photos}장(자리 {places}개), 해시태그 {tags}개가 모두 있어요",
+    "drf_check_todo": "초안 완성도: 보완할 곳 {n}가지 — {parts}",
+    # 레퍼런스 반영 상태 한 줄(참고 URL 칸·본문 끝 ‘참고한 자료’ 절 — 주소는 표시하지 않고 개수만, 결정 D-1205)
+    "drf_refstat_applied": "레퍼런스 반영 중 — 참고 주소 {n}개가 본문 끝 ‘참고한 자료’에 들어 있어요",
+    "drf_refstat_partial": "레퍼런스 일부만 반영 — 참고 주소 {field}개 가운데 {body}개가 본문 끝 ‘참고한 자료’에 들어 있어요",
+    "drf_refstat_pending": "레퍼런스 미연결 — 참고 주소 {n}개를 적었지만 본문 끝 ‘참고한 자료’에는 아직 없어요",
+    "drf_refstat_waiting": "레퍼런스 미연결 — 참고 주소 {n}개를 적었어요. 초안을 만들면 본문 끝 ‘참고한 자료’에 들어가요",
+    "drf_refstat_none": "레퍼런스 없음 — 참고 URL 칸이 비어 있어요. 고정 레퍼런스를 고르거나 주소를 적으면 본문 끝 ‘참고한 자료’에 바로 들어가요",
+    "drf_refstat_no_valid": "레퍼런스 없음 — 참고 URL 칸에 넣을 수 있는 공개 https 주소가 아직 없어요",
 }

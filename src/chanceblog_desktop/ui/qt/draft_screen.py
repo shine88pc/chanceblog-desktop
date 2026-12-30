@@ -27,12 +27,15 @@ class DraftsUi:
 
     def __init__(self):
         self.title = self.editor = self.count = self.edit = self.inspect = self.inspect_button = self.notice = self.body_card = None
+        self.completeness = None                                                                   # 초안 완성도 한 줄 점검(제목·사진 배치·해시태그 — 결정 D-1205)
         self.picks, self.copy, self.blog_chips, self.type_chips, self.fields = [], {}, {}, {}, {}
         self.ref_fields = {}                                                                       # 레퍼런스 카드의 참고 URL 칸 — `fields` 는 ‘만드는 방법’ 칸들이고 거르기 카드가 `fields` 를 위젯으로 덮어쓰므로 따로 둔다
         self.options_panel = self.options_toggle = self.pending_note = None
         self.step_bar = self.reference = None                                                         # 단일 스텝 막대와 늘 보이는 레퍼런스 카드
         self.shell = None                                                                          # 만드는 방법 칸에서 칩을 새로 만들 때 쓸 셸(`_options_panel` 에서 받는다)
         self.ref_host = self.ref_flow = self.ref_empty = self.ref_manage = self.ref_notice = None      # 고정 레퍼런스 고르기 줄(D-1191)
+        self.reference_applied = None
+        self.reference_status = None                                                               # 레퍼런스 반영 상태 한 줄(결정 D-1205)
         self.ref_chips, self.ref_signature = {}, None
         self.image_state = self.image_button = None
         self.photos_count = self.photos_button = self.photos_unsaved = self.photos_row_button = None        # 사진 정리(2단계) — 오른쪽 '사진' 카드와 '만드는 방법' 칸의 줄
@@ -229,6 +232,27 @@ def _context_card(shell, normal, ui):
     row.addWidget(ui.options_toggle, 0, Qt.AlignVCenter)
     inner.addLayout(row)
     return frame
+
+
+def _completeness_card(vm, ui):
+    """초안 완성도 한 줄 점검(결정 D-1205) — 복사 전에 제목·사진 배치(자리표시자·첨부 수)·해시태그가 다 있는지 한 줄로 보여 준다.
+    문제가 없으면 완료 한 줄(초록), 빠진 것이 있으면 무엇이 빠졌는지 적은 한 줄(주황). 글자로 알리고 색만으로 알리지 않는다."""
+    frame, inner = UI.Card((K.SPACE["4"], K.SPACE["2"], K.SPACE["4"], K.SPACE["2"]), kind="plain")
+    frame.setProperty("write_part", "completeness")
+    frame.setAccessibleName(vm["a11y"])
+    ui.completeness = UI.label(vm["text"], "body", wrap=True)
+    ui.completeness.setAccessibleName(vm["a11y"])
+    inner.addWidget(ui.completeness)
+    _apply_completeness(ui, vm)                                                    # 부모에 붙인 뒤에 보임을 정한다 — 부모 없는 라벨에 setVisible(True) 를 부르면 최상위 창이 된다
+    return frame
+
+
+def _apply_completeness(ui, vm):
+    if ui is None or ui.completeness is None or not vm:
+        return
+    ui.completeness.set_text(vm["text"])
+    ui.completeness.set_tone(vm["tone"])
+    ui.completeness.setAccessibleName(vm["a11y"])
 
 
 def _choice_row(title, items, ui_map, handler, focus_prefix):
@@ -621,6 +645,7 @@ def _normal_page(shell, vm):
     outer.addWidget(_context_card(shell, normal, ui))
     ui.reference = reference_card(shell, normal["reference"], ui)                     # 늘 보이는 `레퍼런스 (선택)` 카드 — 접힌 ‘만드는 방법’ 밖
     outer.addWidget(ui.reference)
+    outer.addWidget(_completeness_card(normal["completeness"], ui))               # 초안 완성도 한 줄 점검(제목·사진 배치·해시태그 — 결정 D-1205)
     outer.addWidget(_options_panel(shell, normal["options"], ui))
     left = QVBoxLayout()
     left.setSpacing(K.LAYOUT["gap"])
@@ -686,7 +711,7 @@ def _ui(page):
 
 
 def refresh_editor_status(page, status):
-    """글을 칠 때 — 글자 수와 고친 정도 줄만 바꾼다."""
+    """글을 칠 때 — 글자 수와 고친 정도 줄만 바꾼다(초안 완성도 한 줄이 바뀌면 그 줄도 그 자리에서)."""
     ui = _ui(page)
     if ui is not None and ui.count is not None:
         ui.count.set_text(status["count_text"])
@@ -695,6 +720,12 @@ def refresh_editor_status(page, status):
             ui.save_status.set_text(status["save_text"])
             ui.save_status.set_tone(status["save_tone"])
             ui.save_status.setAccessibleName(status["save_a11y"])
+    _apply_completeness(ui, status.get("completeness"))
+
+
+def refresh_completeness(page, vm):
+    """초안 완성도 한 줄만 그 자리에서 맞춘다(사진 정보를 넣고 지울 때 — 화면 전체를 다시 그리지 않는다)."""
+    _apply_completeness(_ui(page), vm)
 
 
 def refresh_save(page, vm):
@@ -830,6 +861,8 @@ def refresh_options(page, options):
         if getattr(ui, "reference_applied", None) is not None:
             ui.reference_applied.set_text(refs.get("applied", ""))
             ui.reference_applied.setVisible(bool(refs.get("applied")))
+        from . import write_screen
+        write_screen.apply_reference_status(ui, refs.get("status"))
         if rebuilt and ui.options_panel is not None:
             ui.stops = _stops(ui)
             for first, second in zip(ui.stops, ui.stops[1:]):

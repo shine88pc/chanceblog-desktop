@@ -1039,6 +1039,8 @@ class DraftsControllerTest(unittest.TestCase):
             normal = dict(controller.view()["normal"])
             normal["side"] = {key: value for key, value in normal["side"].items() if key != "photos"}
             normal["options"] = {key: value for key, value in normal["options"].items() if key != "photos"}
+            normal.pop("completeness", None)                                                # 초안 완성도 한 줄(결정 D-1205)은 사진 배치를 일부러 말한다 — 아래에서 따로 본다
+            normal["editor"] = {key: value for key, value in normal["editor"].items() if key != "completeness"}
             return normal
 
         self.assertEqual((plain.title, plain.body, plain.text_unsaved(), plain.save_state()), (busy.title, busy.body, busy.text_unsaved(), busy.save_state()))
@@ -1047,6 +1049,8 @@ class DraftsControllerTest(unittest.TestCase):
         self.assertEqual((plain.has_unsaved(), busy.has_unsaved()), (False, True), "사진 정보를 고쳤으면 떠나기·닫기 앞에서 묻는다(3단계 — 사진 정보도 저장한다)")
         self.assertEqual(plain.photos.card()["count"], "넣은 사진이 없어요")
         self.assertEqual(busy.photos.card()["count"], "사진 1장 · 확인 0/1")
+        self.assertEqual(plain.completeness_vm()["items"][1]["text"], T["drf_check_photos_none"])
+        self.assertEqual(busy.completeness_vm()["items"][1]["text"], T["drf_check_photos_unconfirmed_all"].format(n=1), "내용을 고쳐 확인이 풀린 사진은 완성도 한 줄이 확인되지 않았다고 짚는다(D-1205)")
 
     def test_photos_count_as_unsaved_for_leaving_and_closing_but_not_for_remaking(self):
         """검증 Q N-2 — 사진 정보를 고쳤는데 저장하지 않았으면 떠나기·앱 닫기가 먼저 묻는다(3단계: 저장한 판과 다를 때). 사진이 없으면 지금과 같다."""
@@ -1210,6 +1214,8 @@ class SourceRulesTest(unittest.TestCase):
         "content/photo_manifest.py": "1단계 — 사진 정보 규칙", "service/photo_manifest.py": "1단계 — 사진 정보 보관·사진 파일 읽기 확인", "ui/core/photo_rules.py": "2단계 — 화면의 규칙표", "ui/core/photo_text.py": "2단계 — 화면 문구",
         "ui/core/photo_view.py": "2단계 — 사진 정리 컨트롤러", "ui/core/photo_preview_cache.py": "Track A P3(D-1188) — 사진 미리보기 그림의 공유 LRU 캐시(최대 64장)", "ui/photo_adapter.py": "2단계 — 실제 사진 공급자(읽기만)", "ui/qt/photo_parts.py": "2단계 — 줄 부품", "ui/qt/photo_screen.py": "2단계 — 사진 정리 창",
         "ui/adapters.py": "홈 공급자의 짝 사진 공급자(읽기만)", "ui/core/app_state.py": "짝 공급자를 초안 컨트롤러의 사진 목록에 연결", "ui/core/drafts_view.py": "초안 컨트롤러가 사진 목록(메모리)을 들고 카드 뷰모델을 낸다",
+        "ui/core/draft_text.py": "초안 완성도 한 줄 점검 문구(결정 D-1205) — 문구 열쇠 이름과 문장에 사진 자리(`drf_check_photos_*`) 이야기가 들어갈 뿐 사진 정리 부품을 쓰지 않는다",
+        "ui/core/draft_status.py": "초안 완성도 한 줄 점검(결정 D-1205) — 본문 `{{사진 N}}` 자리표시자와 사진 정리의 사진 수·확인을 `photo_manifest.placeholder_report` 로 견주어 한 줄로 말한다(사진 경로·파일 왕래 없음)",
         "check/garbage.py": "글 모양 점검이 본문의 정확한 `{{사진 N}}` 자리를 걸지 않는다(3단계 본문 연결) — 다른 모양의 `{{ }}` 와 제목은 그대로 건다", "ui/core/draft_rules.py": "복사 전 확인창(관문)이 사진 자리 어긋남·올릴 사진 줄을 받는다(3단계) — 줄 글은 컨트롤러가 만들고 이 파일은 묶음 이름만 안다",
         "content/draft_body.py": "본문 생성기가 확정한 사진(`DraftPhoto`)을 받아 사진 줄을 끼운다(3단계 본문 연결) — 사진을 안 주면 지금과 같다", "content/photo_flow.py": "사진 줄을 본문 블록에 끼우는 순수 함수(3단계 본문 연결)", "service/draft_engine.py": "엔진 후보로 초안을 만들 때 확정한 사진을 본문 생성기에 넘긴다(3단계 본문 연결)",
         "ui/core/drafts.py": "저장한 초안 공급자의 값(사진 정보 저장·열기·지우기 결과)과 가짜 공급자(3단계)", "ui/drafts_adapter.py": "저장한 초안 공급자가 사진 정보를 함께 저장·열기·사본으로 옮기기·되돌리기·사본 비우기(3단계, 확인 024)",

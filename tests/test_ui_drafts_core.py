@@ -2418,7 +2418,7 @@ class GarbageTextTest(unittest.TestCase):
 
 # ---- 4) 소스 규칙 -----------------------------------------------------------------------------------------------------------------------------
 class SourceRulesTest(unittest.TestCase):
-    CORE = [UI_DIR / "core" / name for name in ("draft_rules.py", "drafts.py", "drafts_view.py", "draft_text.py", "draft_garbage.py")]       # 글 모양 점검 화면 계층(N-2)을 더했다 — 더하는 방향으로만 고친다
+    CORE = [UI_DIR / "core" / name for name in ("draft_rules.py", "drafts.py", "drafts_view.py", "draft_text.py", "draft_garbage.py", "draft_status.py")]       # 글 모양 점검 화면 계층(N-2)·초안 완성도 한 줄 점검(D-1205)을 더했다 — 더하는 방향으로만 고친다
     ALL_NEW = CORE + [UI_DIR / "drafts_adapter.py"]
     REAL_BLOGS = ("ssae" + "ssace", "shine" + "5652", "스마트" + "프라이싱", "스마트" + "초이스", "실전" + "노트", "디지털" + "찬스")
 
