@@ -37,6 +37,8 @@ _DENIED_KINDS = {                                        # `service.quota.Denied
     "saving_mode": FAIL_QUOTA, "exhausted": FAIL_QUOTA,
     "blocked": FAIL_BUSY, "busy": FAIL_BUSY, "closed": FAIL_BUSY, "no_more_keys": FAIL_BUSY, "unavailable": FAIL_BUSY,
     "legacy": FAIL_UNAVAILABLE, "unverifiable": FAIL_UNAVAILABLE, "clock": FAIL_UNAVAILABLE, "auth_unclear": FAIL_UNAVAILABLE,
+    # 직접 호출 공급자(D-1202)가 돌려주는 거절 코드 — 429 는 '한도 초과', 연결 꺼짐은 '쓰는 AI 없음', 인터넷 없음은 '오프라인' 안내로 간다
+    "rate_limited": FAIL_QUOTA, "disabled": FAIL_UNAVAILABLE, "offline": FAIL_OFFLINE,
 }
 _CODE = re.compile(r"[a-z][a-z0-9_]{0,39}")
 _ERROR_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,39}")

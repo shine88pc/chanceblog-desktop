@@ -38,12 +38,13 @@ if HAVE_QT:
     from chanceblog_desktop.ui.qt import screens as S
 
 VersionInfo = app_version.VersionInfo
-TEN = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY", "NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB")  # D-1179        # 의도적 갱신: 열한째 스위치 `NET_TELEGRAM`(D-1174)을 더했다(변수 이름 TEN 은 그대로)
+TEN = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY", "NET_AI_ASSIST", "AI_ASK_DIRECT", "NET_TELEGRAM", "NET_NAVER_APIHUB")  # D-1202        # 의도적 갱신: 열한째 스위치 `NET_TELEGRAM`(D-1174)을 더했다(변수 이름 TEN 은 그대로)
 # 카드에 보이는 순서(= `open_state.KINDS`)와 쉬운 말 — 이 시험이 코드와 따로 적었다
-CARD_ORDER = ("PAGES_BRANCH_PUSH", "NET_PAGES_SITE", "BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "NET_UPDATE_CHECK", "UPDATE_APPLY", "LOCAL_OCR", "EXTERNAL_WRITE", "NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB")  # D-1179
+CARD_ORDER = ("PAGES_BRANCH_PUSH", "NET_PAGES_SITE", "BLOGGER_OAUTH_INPUT", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "NET_UPDATE_CHECK", "UPDATE_APPLY", "LOCAL_OCR", "EXTERNAL_WRITE", "NET_AI_ASSIST", "AI_ASK_DIRECT", "NET_TELEGRAM", "NET_NAVER_APIHUB")  # D-1202
 WORDS = {"PAGES_BRANCH_PUSH": "GitHub 에 글 올리기", "NET_PAGES_SITE": "공개 주소 확인", "BLOGGER_OAUTH_INPUT": "Blogger 로그인 정보 입력", "NET_BLOGGER_OAUTH": "Blogger 로그인",
          "NET_BLOGGER_DRAFT": "Blogger 초안 저장", "NET_UPDATE_CHECK": "업데이트 확인", "UPDATE_APPLY": "업데이트 설치", "LOCAL_OCR": "글자 읽기(이 PC 안에서만)",
          "EXTERNAL_WRITE": "글을 밖으로 보내는 일 허용(다른 기능과 함께일 때만 써요)", "NET_AI_ASSIST": "AI 에 요청 내용(주제나 키워드, 적어 둔 사실 등)을 보내 보완 받기(글 문장은 보내지 않아요)",
+         "AI_ASK_DIRECT": "AI 글 보완을 앱에서 바로 부탁하기(기본 꺼짐, 글 문장은 보내지 않아요)",
          "NET_TELEGRAM": "텔레그램 봇으로 알림과 승인 단추 주고받기(허용 목록 채팅에만 보내요)", "NET_NAVER_APIHUB": "네이버 검색어 트렌드 조회(응답은 저장하지 않아요)"}  # D-1179      # 의도적 갱신(AI-2a 고침 라운드 1, D-1111): 이름표가 '글의 일부를 보낸다' 고 말하던 것을 승인 범위(요청 내용·글 문장은 안 보냄)대로 고쳤다
 NONE_LINE = "이 버전에서 열려 있는 인터넷 기능: 없음"
 SOME_PREFIX = "이 버전에서 열려 있는 기능: "
@@ -113,7 +114,7 @@ class OpenCardTruthTest(unittest.TestCase):
                 self.assertEqual(names_line, "open_switches: " + (", ".join(capabilities.open_switch_names()) if on else "none"))
                 self.assertEqual(shown["open_switches"]["alert"], "")
                 ran += 1
-        self.assertEqual(ran, 4096)  # D-1179: 스위치 열둘
+        self.assertEqual(ran, 8192)  # D-1202: 스위치 열셋
 
     def test_the_card_reads_through_open_state_each_time_and_a_changed_switch_changes_the_next_card(self):
         with opened(set()):  # D-1179

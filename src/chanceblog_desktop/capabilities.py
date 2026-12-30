@@ -23,6 +23,8 @@ AI 보조 접속 스위치 하나(`NET_AI_ASSIST`, AI-2a, 운영자 확인 072 �
 바깥 상태를 바꾸지 않는 읽기 비슷한 접속이라 `EXTERNAL_WRITE` 는 요구하지 않고 이 스위치 하나만 요구한다. 운영자 지시(2026-12-19, 결정 D-1179)로 연결 시험 배선과 함께 켰다.
 텔레그램 봇 접속 스위치 하나(`NET_TELEGRAM`, 결정 D-1174)도 같은 방식의 상수다 — 운영자 본인 봇으로 알림·승인 단추·규칙 명령을 주고받는 새 접속 용도 `telegram` 의 스위치이고 `NET_USES` 에 있어 `require_net` 이 관문이다. 발행·삭제 같은 바깥 쓰기는 하지 않고 허용 목록 chat id 에만 보내므로 `EXTERNAL_WRITE` 는 요구하지 않는다. 운영자 지시(2026-12-19, 결정 D-1179)로 봇 토큰·허용 목록 등록 뒤 켰다.
 네이버 API HUB 접속 스위치 하나(`NET_NAVER_APIHUB`, 결정 D-1179)도 같은 방식이다 — 검색어 트렌드 조회·연결 시험만 열고, 응답 원자료는 저장·AI 입력하지 않는다.
+AI 글 보완 직접 호출 스위치 하나(`AI_ASK_DIRECT`, AI-2b, 결정 D-1202)도 같은 방식의 상수다 — 앱이 글 보완을 AI 에게 직접 부탁하는 공급자(`service/gemini_assist.py`)를 만들지 정한다. **기본 꺼짐(False)** 이고 켜는 길은 소스를 고치는 것 하나뿐이다(설정·환경·명령줄에 없다).
+켜져 있어도 네트워크 요청은 접속 관문 `require_net("ai_assist", …)` 를 다시 지나므로 연결 시험용 스위치 `NET_AI_ASSIST` 와 키가 함께 있어야 실제로 나간다.
 
 **Blogger 앱 토글(결정 D-1176, 운영자 승인 2026-12-18·2026-12-19)** — Blogger 관련 상수는 False 그대로다(D-1179로 켠 셋과 무관하다). 다만 Blogger 세 가지(입력 칸·로그인·읽기·초안 저장)만은 앱 설정에서 운영자가 확인창을 거쳐 명시로 켠 값(`_blogger_app_enabled`, 기본 꺼짐)이 함께 열 수 있다.
 그 값을 읽고 쓰는 곳은 `service/blogger_switch.py` 한 곳뿐이고(데이터 폴더의 별도 파일, 손상·모양 틀림은 꺼짐으로 읽는 fail-closed), 이 모듈은 파일·환경 변수를 읽지 않는다. 앱 토글은 `EXTERNAL_WRITE` 를 열지 않는다 —
@@ -42,12 +44,13 @@ PAGES_BRANCH_PUSH = False         # git 으로 새 가지에 올리기·병합 �
 NET_BLOGGER_OAUTH = False         # Blogger 로그인·토큰 갱신·연결 해제와 읽기 요청 — 함께 켜져 있어야 하는 것 없음
 NET_BLOGGER_DRAFT = False         # Blogger 초안 저장(쓰기 한 가지) — EXTERNAL_WRITE·NET_BLOGGER_OAUTH 와 함께
 UPDATE_APPLY = False              # 내려받은 업데이트를 설치 도구에 넘겨 적용하는 일과 시작 때의 점검 표식 — 켜는 확인은 구현·독립 검증 뒤 새 번호로(UPDATE 갈래)
-NET_AI_ASSIST = True              # AI 보조 접속 — 운영자 지시로 켰다(D-1179). 요청 내용을 Gemini 에 보내 보완 글 받기 — 글 문장은 보내지 않는다. 지금 부르는 코드는 연결 시험(고정 문장 하나)뿐이다
+NET_AI_ASSIST = True              # AI 보조 접속 — 운영자 지시로 켰다(D-1179). 요청 내용을 Gemini 에 보내 보완 글 받기 — 글 문장은 보내지 않는다. 연결 시험(고정 문장 하나)과 직접 호출 공급자(`AI_ASK_DIRECT` 가 켜졌을 때만)가 지난다
+AI_ASK_DIRECT = False             # AI 글 보완 직접 호출 — 기본 꺼짐(운영자·Gemini 품질 비교 확인 전까지 켜지 않는다, D-1202). 켜면 `ui/adapters.py` 가 직접 호출 공급자를 만들어 붙인다(켜는 것은 소스 한 줄 + 별도 번호)
 NET_TELEGRAM = True               # 텔레그램 봇 접속 — 운영자 지시로 켰다(D-1179). 본인 봇·허용 목록 chat id 에만 보내고 발행은 하지 않는다
 NET_NAVER_APIHUB = True           # 네이버 API HUB 검색어 트렌드 조회·연결 시험(결정 D-1179) — 응답 원자료 저장·AI 입력 없음, 함께 켜져 있어야 하는 것 없음
 
 # 모든 스위치 상수 이름의 표(시험이 소스의 대문자 상수 대입·출하 표·문서 표와 같음을 확인한다 — 새 상수를 빼먹으면 빨개진다)
-SWITCH_NAMES = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY", "NET_AI_ASSIST", "NET_TELEGRAM", "NET_NAVER_APIHUB")
+SWITCH_NAMES = ("EXTERNAL_WRITE", "BLOGGER_OAUTH_INPUT", "LOCAL_OCR", "NET_UPDATE_CHECK", "NET_PAGES_SITE", "PAGES_BRANCH_PUSH", "NET_BLOGGER_OAUTH", "NET_BLOGGER_DRAFT", "UPDATE_APPLY", "NET_AI_ASSIST", "AI_ASK_DIRECT", "NET_TELEGRAM", "NET_NAVER_APIHUB")
 # `require_net` 이 아는 용도 이름(이 밖의 이름은 거절한다)
 NET_USES = ("update_check", "pages_site", "pages_branch", "blogger_oauth", "blogger_read", "blogger_draft", "ai_assist", "telegram", "naver_apihub")
 _blogger_app_enabled = False      # Blogger 앱 토글(D-1176) — 기본 꺼짐. `service/blogger_switch.py` 만이 저장된 운영자 확인 값을 여기로 옮긴다(그 밖의 스위치는 이 값으로 열리지 않는다)
@@ -127,6 +130,11 @@ def net_ai_assist_enabled():
     return NET_AI_ASSIST is True
 
 
+def ai_ask_direct_enabled():
+    """AI 글 보완 직접 호출이 열려 있는가(소스 상수가 글자 그대로 True 일 때만 — 기본 꺼짐, D-1202)."""
+    return AI_ASK_DIRECT is True
+
+
 def net_telegram_enabled():
     """텔레그램 봇 접속이 열려 있는가(소스 상수가 글자 그대로 True 일 때만)."""
     return NET_TELEGRAM is True
@@ -183,6 +191,6 @@ def require_net(use, operation):
         raise AppError("NETWORK_DISABLED", {"작업": operation})
 
 
-__all__ = ["BLOGGER_OAUTH_INPUT", "EXTERNAL_WRITE", "LOCAL_OCR", "NET_AI_ASSIST", "NET_BLOGGER_DRAFT", "NET_BLOGGER_OAUTH", "NET_NAVER_APIHUB", "NET_PAGES_SITE", "NET_TELEGRAM", "NET_UPDATE_CHECK", "NET_USES", "PAGES_BRANCH_PUSH", "SWITCH_NAMES", "UPDATE_APPLY",
+__all__ = ["AI_ASK_DIRECT", "BLOGGER_OAUTH_INPUT", "EXTERNAL_WRITE", "LOCAL_OCR", "NET_AI_ASSIST", "NET_BLOGGER_DRAFT", "NET_BLOGGER_OAUTH", "NET_NAVER_APIHUB", "NET_PAGES_SITE", "NET_TELEGRAM", "NET_UPDATE_CHECK", "NET_USES", "PAGES_BRANCH_PUSH", "SWITCH_NAMES", "UPDATE_APPLY",
            "blogger_app_enabled", "blogger_app_switch_names", "blogger_oauth_input_enabled", "external_write_enabled", "local_ocr_enabled", "net_ai_assist_enabled", "net_blogger_draft_enabled", "net_blogger_oauth_enabled", "net_naver_apihub_enabled", "net_pages_site_enabled", "net_telegram_enabled", "net_update_check_enabled",
-           "open_switch_names", "pages_branch_push_enabled", "require_external_write", "require_local_ocr", "require_net", "require_update_apply", "set_blogger_app_enabled", "update_apply_enabled"]
+           "ai_ask_direct_enabled", "open_switch_names", "pages_branch_push_enabled", "require_external_write", "require_local_ocr", "require_net", "require_update_apply", "set_blogger_app_enabled", "update_apply_enabled"]
