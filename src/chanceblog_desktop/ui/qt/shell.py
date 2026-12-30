@@ -2395,6 +2395,16 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         if not opened:
             self.notify(T["drf_open_failed"])
 
+    def open_release_page(self, url="", *_):
+        """`릴리스 페이지 열기`(버전·업데이트 한눈 카드, D-1203) — 공개 릴리스 페이지 주소만 기본 브라우저로 연다(설치·접속·로그인 없음).
+        주소는 기존 브라우저 열기 이음(`_url_opener` — `guarded_open` 을 먼저 지난다)으로 열고, 모양이 아니거나 못 열면 한 줄로 알린다."""
+        try:
+            opened = self._url_opener(url) if url else False
+        except Exception:                                                            # 브라우저를 못 여는 환경 — 주소는 오류에 담지 않는다
+            opened = False
+        if not opened:
+            self.notify(T["upd_overview_release_failed"])
+
     # ---- 저장한 초안(D-361) — 저장·목록·열기·지우기는 사용자가 눌렀을 때만 시작하는 작업이다(한 번에 하나, 작업 스레드). 서비스·보관함·파일은 컨트롤러와 공급자가 맡는다(이 함수들은 직접 부르지 않는다) ----
     def drf_save_shortcut(self):
         """Ctrl+S — 초안 작성 화면에 초안이 열려 있고 확인창이 없을 때만 저장한다(그 밖의 화면·상태에서는 아무 일도 하지 않는다). 글 검토에서 글을 고치는 중이면 그 글을 저장한다(POSTEDIT, D-1060 — `post_edit_shortcut`)."""

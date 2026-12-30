@@ -129,4 +129,83 @@ def card_view(*, check_enabled, apply_enabled, install_kind, state, version, las
     return _make("idle", _known_lines(version, last_check, notice), primary=T["upd_check"], primary_enabled=True, folder_action=folder, a11y_state=name or STATE_NAME["IDLE"])
 
 
-__all__ = ["CANCELLABLE", "CardView", "FOLDER_STATES", "ICON_KEYS", "STATE_NAME", "WORKING_TEXT", "card_view"]
+# ---- 버전·업데이트 한눈 카드(D-1203) ------------------------------------------------------------------------------------------------------------------------------
+# 이 버전에 들어 있는 기능 — (문구 열쇠, 켜짐을 정하는 열린 기능 이름 또는 ""). "" 는 늘 들어 있는 기능이다.
+# 기능 이름은 `ui/core/open_state.py` 의 `KINDS` 와 같다(시험이 견준다) — 이 파일은 그 모듈을 가져오지 않고 넘겨받은 열린 기능 이름만 본다.
+FEATURES = (
+    ("upd_feat_single_step", ""),
+    ("upd_feat_picture_draft", ""),
+    ("upd_feat_image_request", ""),
+    ("upd_feat_shorts_send", ""),
+    ("upd_feat_ai_direct", "ai_ask_direct"),
+    ("upd_feat_update_check", "update_check"),
+    ("upd_feat_update_apply", "update_apply"),
+    ("upd_feat_ai_assist", "ai_assist"),
+    ("upd_feat_telegram", "telegram"),
+    ("upd_feat_naver_apihub", "naver_apihub"),
+)
+DEFAULT_OFF_KINDS = ("ai_ask_direct", "update_check", "update_apply")      # 꺼진 채 내보내는 스위치 — 꺼져 있으면 '꺼짐(기본)' 으로 보인다
+
+
+def _text_of(value):
+    return value if isinstance(value, str) else ""
+
+
+def overview_view(*, version, open_state=None, last_check=None, notice="", release_url=""):
+    """설정 화면 맨 위 '버전·업데이트' 한눈 카드 데이터 한 장 — 지금 버전·마지막으로 확인한 최신 릴리스(아직 확인 전이면 그 안내)·이 버전에 들어 있는 기능·해시·서명 확인 상태.
+    접속하지 않는다 — 마지막 확인 기록(`last_check`)은 부르는 쪽이 읽어 넘긴다(이 모듈은 파일·시계를 모른다). 모든 글은 문구표(`T`)·오류 표에서 오고 동적 글은 `display_text` 를 거친다."""
+    kinds = tuple(getattr(open_state, "kinds", ()) or ())
+    check_on = "update_check" in kinds
+    current = display_text(_text_of(getattr(version, "text", "")), 60) or T["dev_version"]
+    commit = _text_of(getattr(version, "commit", ""))
+    signed_notice = display_text(_text_of(getattr(version, "notice", "")), 200)
+    version_text = T["upd_overview_version_commit"].format(version=current, commit=display_text(commit, 20)) if commit else current
+    details = []
+    when = _when(last_check) if last_check is not None else ""
+    if when:
+        details.append(T["upd_overview_last_checked"].format(when=when))
+    result = _text_of(getattr(last_check, "result", "")) if last_check is not None else ""
+    latest_version = _version_text(_text_of(getattr(last_check, "version", ""))) if last_check is not None else ""
+    if result == "AVAILABLE" and latest_version:
+        latest = T["upd_overview_latest_available"].format(version=latest_version)
+    elif result == "UP_TO_DATE":
+        latest = T["upd_overview_latest_up_to_date"].format(version=latest_version or current)
+    elif result == "CHECK_FAILED":
+        latest = T["upd_overview_latest_failed"]
+        code = _text_of(getattr(last_check, "code", ""))
+        if code:
+            problem, shown_code = _error_lines(code)
+            details.extend(problem)
+            if shown_code:
+                details.append(T["upd_code"].format(code=shown_code))
+    else:
+        latest = T["upd_overview_latest_never_off"] if not check_on else T["upd_overview_latest_never"]
+    if notice == "not_applied":
+        details.append(T["upd_notice_not_applied"])
+    features = []
+    for text_key, kind in FEATURES:
+        if not kind:
+            state, tone = T["upd_feat_included"], "info"
+        elif kind in kinds:
+            state, tone = T["upd_feat_on"], "ok"
+        elif kind in DEFAULT_OFF_KINDS:
+            state, tone = T["upd_feat_off_default"], "muted"
+        else:
+            state, tone = T["upd_feat_off"], "muted"
+        name = T[text_key]
+        features.append({"name": name, "state": state, "tone": tone, "text": f"{name} · {state}"})
+    verify = (
+        {"label": T["upd_verify_label_package"], "text": T["upd_verify_package_ok"].format(commit=display_text(commit, 20)) if commit else T["upd_verify_package_none"]},
+        {"label": T["upd_verify_label_sign"], "text": signed_notice or T["upd_verify_sign_unknown"]},
+        {"label": T["upd_verify_label_update"], "text": T["upd_verify_update_rule"]},
+    )
+    a11y = ", ".join((T["upd_overview_a11y"], f"{T['upd_overview_version']} {version_text}", f"{T['upd_overview_latest']} {latest}"))
+    return {"key": "about", "title": T["upd_overview_title"], "a11y": a11y,
+            "version": {"label": T["upd_overview_version"], "text": version_text},
+            "latest": {"label": T["upd_overview_latest"], "text": latest, "details": tuple(details)},
+            "features_title": T["upd_overview_features"], "features": tuple(features),
+            "verify_title": T["upd_overview_verify"], "verify": verify,
+            "release": {"text": T["upd_open_release"], "a11y": T["upd_overview_release_a11y"], "url": _text_of(release_url)}}
+
+
+__all__ = ["CANCELLABLE", "CardView", "DEFAULT_OFF_KINDS", "FEATURES", "FOLDER_STATES", "ICON_KEYS", "STATE_NAME", "WORKING_TEXT", "card_view", "overview_view"]

@@ -13,7 +13,10 @@ import sys
 from . import board_view as bv
 from . import channel_names
 from . import diagnostics as dg
+from . import open_state
+from . import open_url
 from . import settings_view as sv
+from . import updates
 from . import write_flow
 from .assist_fake import FakeAssistProvider
 from .assist_view import AssistBoard, DraftHost, PostHost
@@ -679,11 +682,24 @@ class AppState:
         """설정 화면 뷰모델 — 만드는 일은 `settings_view.py`(순수)가 한다. 오류 상태의 진단 정보는 홈과 같은 규칙(오류 코드·시각뿐)이다."""
         diag = diagnostic_text(self.conn_failure, self.conn_failed_at) if self.conn_failure else ""
         view = sv.build_settings_view(self.conn_data, self.conn_state, failure=self.conn_failure, error_diag=diag, loaded_at=self.conn_loaded_at, open_groups=self.conn_open, version=self.version, keys=self.keys)
+        view["about"] = self.about_view()                                             # 설정 화면 맨 위 '버전·업데이트' 한눈 카드(D-1203) — 연결 정보를 못 읽어도 늘 보인다
         view["backup"] = self.backups_view()                                          # 백업·복원 카드 — 연결 정보와 따로 읽고 따로 상태를 가진다(연결 정보를 못 읽어도 백업은 할 수 있다)
         view["blogger"] = self.blogger.connection_view()                              # Blogger 연결 구역(UI1C-BLOGGER) — 로그인 스위치가 닫혀 있으면 단추 없이 꺼짐 한 줄(입력 스위치도 닫혀 있으면 구역이 없다)
         view["telegram"] = self.telegram.connection_view(self.conn_data)               # 텔레그램 운영 구역(단계 1, 표시 전용) — 토큰 등록 여부는 연결 데이터 재사용, 숫자 둘만 읽는다
         view["tab"] = self.settings_tab                                                # 설정 화면의 탭(기본·고급) — 고급 탭은 관심 주제·블로그 관리 화면으로 가는 길이다(D-1186)
         return view
+
+    def about_view(self):
+        """설정 화면 맨 위 '버전·업데이트' 한눈 카드(D-1203) — 지금 버전·마지막으로 확인한 최신 릴리스·이 버전에 들어 있는 기능·해시·서명 확인 상태·릴리스 페이지 주소.
+        읽기만 한다(접속·파일 쓰기 0). 마지막 확인 기록은 공급자가 있으면 그쪽에서 읽어 넘긴다(없으면 '확인 기록 없음')."""
+        reader = getattr(self.provider, "update_status", None)
+        try:
+            status = reader() if callable(reader) else None
+        except Exception:                                                                # noqa: BLE001 — 확인 기록을 못 읽어도 카드는 그대로 보인다(확인 기록 없음)
+            status = None
+        last_check = getattr(status, "last_check", None) if status is not None else None
+        notice = getattr(status, "notice", "") if status is not None else ""
+        return updates.overview_view(version=self.version, open_state=open_state.read_open_state(), last_check=last_check, notice=notice, release_url=open_url.release_page_url())
 
     def backups_view(self):
         """백업·복원 카드 뷰모델 — 만드는 일은 `BackupController.view`(순수)가 한다. 읽기 오류의 진단 정보는 홈과 같은 규칙(오류 코드·시각뿐)이다."""

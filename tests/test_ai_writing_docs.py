@@ -2111,6 +2111,8 @@ FRAME_FILES = {
     "src/chanceblog_desktop/ui/core/text.py": "화면 글(용도 설명·열린 스위치 이름)",
     "src/chanceblog_desktop/ui/core/api_cards.py": "API 카드 제공처 표의 용도 이름 한 줄(키 보관·표시만, AI 직접 호출은 켜지 않는다 — 결정 D-1158)",
     "src/chanceblog_desktop/ui/core/api_card_text.py": "API 카드 화면 글의 제공처 이름표 키(표시만)",
+    "src/chanceblog_desktop/ui/core/updates.py": "버전·업데이트 한눈 카드가 열린 기능 이름(`ai_assist`)을 표시용으로 본다(결정 D-1203 — 부르지 않는다)",
+    "src/chanceblog_desktop/ui/core/update_text.py": "같은 카드의 기능 이름표 열쇠(`upd_feat_ai_assist`) — 표시용 글(결정 D-1203)",
     "packaging/pkgcommon.py": "릴리스 검사가 스위치 이름 열 개를 아는 목록(`GATE_CONSTANTS`)",
     "scripts/ui_capture.py": "화면 사진 찍기 스크립트의 가짜 키·가짜 사용량(화면에 보이는 모양)",
 }
