@@ -13,7 +13,7 @@
   · 결과(`RESULT_SCHEMA`) — 칸은 `RESULT_KEYS` 뿐. `status` 는 `queued`·`in_progress`·`completed`·`failed`.
     완료(`completed`)일 때만 `files` 가 있고(요청한 자리마다 하나씩, 겹침 없음) 각 항목은 `images/…` 상대 경로(파일 이름 모양 제한)·가로·세로(자리의 `target_size` 와 같아야 한다: 1024x1024·1280x720)·바이트 수·해시(64자 16진 소문자)·대체 글(필수, 쉬운 한국어 한 줄)이다.
     그 밖의 상태는 `files` 가 빈 목록이다.
-  · 상태(`state_of`) — 결과가 아직 없거나 `queued` 이면 요청 시각(`requested_at`)부터, `in_progress` 이면 결과 갱신 시각(`updated_at`)부터 `TIMEOUT_SECONDS`(30분)이 지나면 시간 초과(`timeout`)다.
+  · 상태(`state_of`) — 결과가 아직 없거나 `queued` 이면 요청 시각(`requested_at`)부터, `in_progress` 이면 결과 갱신 시각(`updated_at`)부터 `TIMEOUT_SECONDS`(10분, D-1206)이 지나면 시간 초과(`timeout`)다.
     상태를 바꾸지는 않는다 — 화면이 '다시 요청할 수 있어요' 를 보일 뿐이다.
   · 경로 — 요청 루트는 절대 경로만(인터넷 주소·네트워크 위치·`..`·260자 초과·제어 문자 거절) `directory_problem` 이 본다.
     그림 파일 경로는 결과에 상대 경로로만 적히고(`FILE_PATH`), 실제 파일 검증(링크 아님·크기·해시)은 `service/image_request.py` 가 한다.
@@ -60,7 +60,7 @@ LABEL_SECTION = "소제목 그림"
 
 STATUSES = ("queued", "in_progress", "completed", "failed")
 SYNC_STATUSES = ("queued", "in_progress")                      # 아직 끝나지 않아 더 기다리는 상태
-TIMEOUT_SECONDS = 30 * 60
+TIMEOUT_SECONDS = 10 * 60                                     # 크루가 켜져 있으면 보통 1~2분 안에 끝난다 — 크루가 꺼져 있을 때 30분을 기다리는 대신 10분에 멈추고 '크루가 켜져 있는지 확인해 주세요'를 안내한다(D-1206)
 
 MAX_REQUEST_ID = 40
 MAX_TITLE = 80

@@ -96,6 +96,37 @@ def check_open_url(url):
     return None
 
 
+# ---- 완성 쇼츠 영상 파일 열기(D-1206) — 브라우저 주소가 아니라 이 PC 안의 영상 파일 하나만 연다 ----
+MAX_LOCAL_PATH = 260
+
+def local_video_path_problem(path):
+    """이 PC 안 완성 쇼츠 영상 파일 경로 하나의 모양 검사 — 절대 경로(드라이브 문자 또는 `/`로 시작, UNC·네트워크 아님)이고 `.mp4` 로 끝나며 `..` 구간·제어 문자·260자 초과가 아니다. 문제 없으면 None."""
+    if type(path) is not str or not path:
+        return "경로가 글이 아니에요"
+    if len(path) > MAX_LOCAL_PATH:
+        return "경로가 너무 길어요"
+    if any(ord(ch) < 32 or ch == "\x7f" for ch in path):
+        return "경로에 쓸 수 없는 글자가 있어요"
+    if path.startswith(("\\\\", "//")):
+        return "네트워크 위치는 열지 않아요"
+    parts = path.replace("\\", "/").split("/")
+    if ".." in parts or "." in parts:
+        return "경로에 돌아가는 구간이 있어요"
+    if not ((len(path) >= 3 and path[0].isalpha() and path[1] == ":" and path[2] in "\\/") or path.startswith("/")):
+        return "이 PC 안의 절대 경로가 아니에요"
+    if not path.lower().endswith(".mp4"):
+        return "영상 파일(.mp4)만 열 수 있어요"
+    return None
+
+
+def guarded_open_video(path, opener):
+    """완성 쇼츠 영상 열기 함수의 **안쪽 첫 문장** — `local_video_path_problem` 을 통과한 경로일 때만 같은 경로를 `opener(path)` 로 연다(D-1206).
+    실제 파일이 결과의 바이트 수와 같은지·링크가 아닌지는 부르기 전에 서비스 `shorts_request.completed_output` 이 다시 검증한다. 모양이 아니면 열기 함수를 부르지 않고 거짓이다."""
+    if type(path) is not str or local_video_path_problem(path) is not None:
+        return False
+    return bool(opener(path))
+
+
 def guarded_open(url, opener):
     """브라우저 열기 함수의 **안쪽 첫 문장**(결정 D-947) — 주소가 글(`str`)이고 `check_open_url` 의 네 모양(구글 로그인·네이버 글쓰기·Unsplash 출처·공개 릴리스 페이지) 가운데 하나일 때만 **같은 글을** `opener(url)` 로 연다.
     열었는지(`opener` 의 결과)를 참·거짓으로 돌려준다. 모양이 아니면 **열기 함수를 부르지 않고** 거짓이다(비교 링크·`file:`·다른 호스트 …). `opener` 가 내는 예외는 삼키지 않는다(부르는 쪽이 이미 처리한다).
@@ -105,4 +136,4 @@ def guarded_open(url, opener):
     return bool(opener(url))
 
 
-__all__ = ["KINDS", "KIND_LOGIN", "KIND_NAVER_WRITE", "KIND_RELEASE", "KIND_UNSPLASH", "LOGIN_KEYS", "RELEASE_HOST", "RELEASE_OWNER", "RELEASE_PATH", "RELEASE_REPO", "check_open_url", "guarded_open", "release_page_url"]
+__all__ = ["KINDS", "KIND_LOGIN", "KIND_NAVER_WRITE", "KIND_RELEASE", "KIND_UNSPLASH", "LOGIN_KEYS", "MAX_LOCAL_PATH", "RELEASE_HOST", "RELEASE_OWNER", "RELEASE_PATH", "RELEASE_REPO", "check_open_url", "guarded_open", "guarded_open_video", "local_video_path_problem", "release_page_url"]

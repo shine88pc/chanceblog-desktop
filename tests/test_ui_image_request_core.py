@@ -173,9 +173,10 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(request["draft_id"], draft_id)
         provider.image_states[request["request_id"]] = "completed"
         controller.leave()
+        self.assertEqual(controller.image_request.state, "queued", "D-1206: 화면을 떠나도 진행 중인 요청은 그대로 지켜본다")
         status, applied = store(controller, "open", draft_id)
         self.assertTrue(applied)
-        self.assertEqual(controller.image_request.state, "idle")
+        self.assertEqual(controller.image_request.state, "queued", "D-1206: 열린 초안에도 진행 중인 요청은 남고 복원이 상태를 다시 맞춘다")
         self.assertEqual(image_op(controller, "restore"), ("started", "import"))
         self.assertEqual(image_op(controller, "import"), ("started", "done"))
         self.assertEqual(len(controller.photos.manifest.photos), request["count"])
@@ -203,6 +204,23 @@ class FlowTest(unittest.TestCase):
                 if isinstance(value, str):
                     self.assertNotIn(bad, value)
         self.assertNotIn(request_id, before)
+
+    def test_timeout_mentions_checking_crew_and_close_dismisses_the_state(self):
+        """D-1206 — 10분이 지나면 쉬운 안내와 재시도·닫기 동선을 준다."""
+        controller, provider = prepared()
+        controller.image_request_dialog()
+        image_op(controller, "create")
+        rid = controller.image_request.request_id
+        provider.image_states[rid] = "timeout"
+        self.assertEqual(image_op(controller, "check"), ("started", "done"))
+        card = controller.photos_card()["request"]
+        self.assertIn("크루가 켜져 있는지 확인", card["text"])
+        self.assertTrue(card["dismiss"]["visible"])
+        self.assertEqual(card["button"], T["pho_crew_btn_again"])
+        self.assertEqual(controller.image_request_dismiss(), "ok")
+        self.assertEqual(controller.photos_card()["request"]["state"], "idle")
+        self.assertFalse(controller.photos_card()["request"]["dismiss"]["visible"])
+        self.assertEqual(controller.image_request_dismiss(), "refused", "시간 초과 상태가 아니면 닫지 않는다")
 
     def test_without_a_draft_the_card_explains_it_and_there_is_no_dialog(self):
         controller, _provider = made_saving()

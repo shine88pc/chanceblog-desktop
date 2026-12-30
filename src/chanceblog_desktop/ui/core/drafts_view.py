@@ -92,7 +92,8 @@ class DraftsController:
         self._clear_draft()
         self.state = "empty"
 
-    def _clear_draft(self):
+    def _clear_draft(self, keep_active=False):
+        """초안 화면의 내용을 지운다 — `keep_active` 가 참이면 아직 끝나지 않은 크루 요청(대기·진행)은 그대로 둔다(D-1206: 화면을 떠나거나 새 초안을 열어도 폴링과 상태를 잃지 않는다)."""
         self.result = None
         self.failure = None
         self.failed_at = None
@@ -126,12 +127,16 @@ class DraftsController:
         self.delete_asked = None                             # 지우기 확인창을 보인 저장한 초안의 번호
         self._cancel_garbage()                               # 새 초안·떠남 — 도는 글 모양 점검의 답은 받지 않고 결과·무시 기억을 지운다(저장하지 않는다)
         self.photos.clear()                                  # 새 초안·떠남·저장한 초안 열기 — 사진 목록도 비운다
-        self.image_request.clear()                           # 크루 이미지 요청 상태·확인 창 고르기도 비운다(받은 그림은 사진 목록에 남는다)
-        self.image_pending = None
-        self.photo_draft.clear()                             # 사진으로 글감 만들기 상태·확인 창 고르기도 비운다
-        self.photo_draft_pending = None
-        self.shorts.clear()                                  # 쇼츠로 보내기 상태·확인 창 요약도 비운다
-        self.shorts_pending = None
+        if not (keep_active and self.image_request.active):
+            self.image_request.clear()                       # 크루 이미지 요청 상태·확인 창 고르기도 비운다(받은 그림은 사진 목록에 남는다) — 진행 중인 요청은 지우지 않는다
+            self.image_pending = None
+        if not (keep_active and self.photo_draft.active):
+            self.photo_draft.clear()                         # 사진으로 글감 만들기 상태·확인 창 고르기도 비운다 — 진행 중인 요청은 지우지 않는다
+            self.photo_draft_pending = None
+        if not (keep_active and self.shorts.active):
+            self.shorts.clear()                              # 쇼츠로 보내기 상태·확인 창 요약도 비운다 — 진행 중인 요청은 지우지 않는다
+            self.shorts_pending = None
+        self.shorts_open_path = ""
         self.photos_baseline = None                          # 저장한(또는 연) 사진 정보 — 지금 사진 목록이 이것과 다르면 '사진 정보를 고쳤어요'(None = 비어 있는 것)
         self.photos_state = "none"                           # 연 초안의 사진 정보 파일 상태: none · ok · broken(깨졌다 — 건드리지 않는다) · unreadable(지금 못 연다)
         self.photos_trash = False                            # 이 초안에 되돌릴 사본이 남아 있다(확인 024 — 지운 뒤 되살린 초안)
@@ -155,7 +160,7 @@ class DraftsController:
         """후보를 골라 이 화면으로 왔다 — 이전 초안·고친 내용·선택은 모두 지운다(고친 내용이 있었다면 부른 쪽이 먼저 물었어야 한다: `leave_dialog`). 후보가 없으면 빈 화면.
         `keep_urls` 가 참이면 단일 스텝 ①에서 적은 `참고 URL` 칸(`fields['urls']`)만은 그대로 이어 간다 — ①→② 로 넘어갈 때 ②의 참고 URL 칸과 초안 본문 끝 `참고한 자료` 절에 그대로 반영되게."""
         urls = self.fields.get("urls", "") if keep_urls else ""
-        self._clear_draft()
+        self._clear_draft(keep_active=True)                                    # 진행 중인 크루 요청은 새 초안을 골라도 계속 지켜본다(D-1206)
         if isinstance(urls, str) and urls.strip():
             self.fields["urls"] = urls
         self.target = target
@@ -536,11 +541,16 @@ class DraftsController:
         return self.title, self.body
 
     def leave(self):
-        """화면을 떠난다 — 초안은 메모리에서 지운다(저장하지 않는다. 고친 내용이 있으면 부른 쪽이 먼저 물었어야 한다). 돌고 있던 만들기는 취소하고 늦게 오는 답은 버린다."""
+        """화면을 떠난다 — 초안은 메모리에서 지운다(저장하지 않는다. 고친 내용이 있으면 부른 쪽이 먼저 물었어야 한다). 돌고 있던 만들기는 취소하고 늦게 오는 답은 버린다.
+        아직 끝나지 않은 크루 요청(대기·진행)의 상태 확인은 멈추지 않고 그대로 둔다 — 화면을 떠나도 폴링을 이어가고 돌아오면 이어서 보인다(D-1206)."""
         self.runner.cancel(DRAFT_KEY)
-        self.runner.cancel(IMAGE_REQUEST_KEY)
-        self.runner.cancel(PHOTO_DRAFT_KEY)
-        self._clear_draft()
+        if not self.image_request.active:
+            self.runner.cancel(IMAGE_REQUEST_KEY)
+        if not self.photo_draft.active:
+            self.runner.cancel(PHOTO_DRAFT_KEY)
+        if not self.shorts.active:
+            self.runner.cancel(SHORTS_KEY)
+        self._clear_draft(keep_active=True)
         self.target, self.pending, self.state = None, None, "empty"
         if self.store_pending is not None and self.store_pending.get("op") == "open":
             self.store_pending = None                         # 여는 중이던 저장한 초안의 답은 받지 않는다(그 사이 떠났다) — 저장·목록 같은 다른 작업의 답은 그대로 받는다
@@ -714,7 +724,7 @@ class DraftsController:
             return False
         result = opened.result
         names = dict(result.blog_names)
-        self._clear_draft()
+        self._clear_draft(keep_active=True)                                 # 진행 중인 크루 요청은 이어서 지켜본다(D-1206)
         self.target = (DraftTarget(result.candidate_id, rules.shown(opened.topic, 80), result.blog, _blog_label(result.blog, names, empty=""), False, bool(result.sample))
                        if opened.candidate == "found" else None)
         self.result = result
@@ -978,8 +988,8 @@ class DraftsController:
         return "started", job
 
     def can_poll_image_request(self):
-        """지금 상태를 확인할 수 있는가 — 대기·진행 중이고 초안 화면이 살아 있으며 그 작업이 돌고 있지 않다."""
-        return self.image_request.active and self.result is not None and self.state == "normal" and not self.runner.running(IMAGE_REQUEST_KEY)
+        """지금 상태를 확인할 수 있는가 — 대기·진행 중이고 그 작업이 돌고 있지 않다(화면을 떠나 초안이 비어도 계속 확인한다, D-1206)."""
+        return self.image_request.active and not self.runner.running(IMAGE_REQUEST_KEY)
 
     def start_image_request_check(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
         """보낸 요청의 상태를 작업 스레드에서 확인한다(읽기뿐) → `(상태, 작업)`: `unavailable`·`busy`·`started`."""
@@ -1100,6 +1110,13 @@ class DraftsController:
             self.image_request.send_failed()
         return "cancelled"
 
+    def image_request_dismiss(self):
+        """시간이 지난 이미지 요청 상태를 치운다(닫기, D-1206) → `ok`·`refused`."""
+        if self.image_request.state != "timeout":
+            return "refused"
+        self.image_request.send_failed()
+        return "ok"
+
     # ---- 쇼츠로 보내기(② 초안 작성) — 로컬 요청 폴더로 제목·본문·확인한 사진을 보내고(네트워크 0) 결과 상태만 읽는다 ----
     def _shorts_allow(self):
         """지금 쇼츠로 보낼 수 있는 상태인가 — 초안이 있고, 만드는 중이 아니며, 저장 작업에 잠기지 않았다."""
@@ -1181,8 +1198,8 @@ class DraftsController:
         return "started", job
 
     def can_poll_shorts(self):
-        """지금 상태를 확인할 수 있는가 — 대기·진행 중이고 초안 화면이 살아 있으며 그 작업이 돌고 있지 않다."""
-        return self.shorts.active and self.result is not None and self.state == "normal" and not self.runner.running(SHORTS_KEY)
+        """지금 상태를 확인할 수 있는가 — 대기·진행 중이고 그 작업이 돌고 있지 않다(화면을 떠나 초안이 비어도 계속 확인한다, D-1206)."""
+        return self.shorts.active and not self.runner.running(SHORTS_KEY)
 
     def start_shorts_check(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
         """보낸 쇼츠 요청의 상태를 작업 스레드에서 확인한다(읽기뿐) → `(상태, 작업)`: `unavailable`·`busy`·`started`."""
@@ -1200,8 +1217,58 @@ class DraftsController:
             return "busy", None
         return "started", job
 
+    def _shorts_request_present(self):
+        return bool(self.shorts.request_id) and isinstance(self.shorts.request, dict)
+
+    def start_shorts_verify(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """완료된 쇼츠 영상 파일을 다시 검증한다(읽기뿐, D-1206) → `(상태, 작업)`."""
+        return self._start_shorts_output("verify", on_progress, on_done, on_error, on_cancel)
+
+    def start_shorts_open(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """`완성 영상 열기` — 여는 직전에 파일을 다시 검증한다(바꿔치기·없어짐을 막는다, D-1206) → `(상태, 작업)`."""
+        return self._start_shorts_output("open", on_progress, on_done, on_error, on_cancel)
+
+    def _start_shorts_output(self, op, on_progress, on_done, on_error, on_cancel):
+        if self.shorts.state != "completed" or not self._shorts_request_present() or self.runner.running(SHORTS_KEY):
+            return "unavailable", None
+        request_id, request = self.shorts.request_id, self.shorts.request
+        provider = self.provider
+        self.shorts_pending = {"op": op, "request_id": request_id}
+        job = self.runner.start(SHORTS_KEY, lambda progress, cancelled: provider.verify_shorts_output(request_id, request, progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.shorts_pending = None
+            return "busy", None
+        return "started", job
+
+    def start_shorts_restore(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """앱을 다시 켰을 때 — `pending.json` 이 가리키는 보낸 쇼츠 요청을 찾는다(읽기뿐, D-1206) → `(상태, 작업)`."""
+        if self.runner.running(SHORTS_KEY):
+            return "unavailable", None
+        provider = self.provider
+        self.shorts_pending = {"op": "restore"}
+        job = self.runner.start(SHORTS_KEY, lambda progress, cancelled: provider.restore_shorts_request(progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.shorts_pending = None
+            return "busy", None
+        return "started", job
+
+    def start_shorts_dismiss(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """`닫기` — 끝난 쇼츠 요청 상태와 `pending.json` 을 지운다(요청 폴더는 남긴다, D-1206) → `(상태, 작업)`."""
+        if self.shorts.state == "idle" or not self._shorts_request_present() or self.runner.running(SHORTS_KEY):
+            return "unavailable", None
+        provider = self.provider
+        self.shorts_pending = {"op": "dismiss"}
+        job = self.runner.start(SHORTS_KEY, lambda progress, cancelled: provider.clear_shorts_pending(progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.shorts_pending = None
+            return "busy", None
+        return "started", job
+
     def apply_shorts_result(self, result):
-        """쇼츠 요청 작업의 답 → `poll`(계속 확인)·`done`·`failed`·`left`(그 사이 떠났다)."""
+        """쇼츠 요청 작업의 답 → `poll`(계속 확인)·`verify`(영상 파일 검증)·`open`(완성 영상 열기)·`done`·`failed`·`left`(그 사이 떠났다)."""
         pending, self.shorts_pending = self.shorts_pending, None
         if pending is None:
             return "left"
@@ -1224,9 +1291,36 @@ class DraftsController:
             if state in ("queued", "in_progress"):
                 return "poll"
             if state == "completed":
-                self.notice = ("ok", T["shorts_completed"])
-            elif state == "invalid":
+                return "verify"                                 # 완성 영상 파일을 다시 검증한 뒤에야 `완성 영상 열기` 를 연다(D-1206)
+            if state == "invalid":
                 self.notice = ("error", T["shorts_unverified"])
+            return "done"
+        if op in ("verify", "open"):
+            if not hasattr(result, "path") or not getattr(result, "path", ""):
+                self.shorts.apply_state("invalid")
+                self.notice = ("error", T["shorts_output_missing"])
+                return "failed"
+            self.shorts.apply_output_ready(True)
+            self.notice = ("ok", T["shorts_completed_ready"])
+            if op == "open":
+                self.shorts_open_path = str(result.path)
+                return "open"
+            return "done"
+        if op == "restore":
+            if result is None:
+                return "done"
+            request = getattr(result, "request", None)
+            if not isinstance(request, dict):
+                return "done"
+            self.shorts.remember(request)
+            state = str(getattr(result, "state", "queued"))
+            if self.shorts.apply_state(state) != "ok":
+                return "done"
+            if state == "completed":
+                return "verify"
+            return "poll" if state in ("queued", "in_progress") else "done"
+        if op == "dismiss":
+            self.shorts.dismiss()
             return "done"
         return "left"
 
@@ -1235,9 +1329,14 @@ class DraftsController:
         pending, self.shorts_pending = self.shorts_pending, None
         if pending is None:
             return "left"
+        op = pending.get("op") or ""
         message = getattr(failure, "user_message", "") or T["shorts_send_failed"]
-        if (pending.get("op") or "") == "create":
+        if op == "create":
             self.shorts.send_failed()
+        elif op in ("verify", "open"):
+            self.shorts.apply_state("invalid")                # 완성됐다던 영상 파일이 없거나 달라졌다 — 다시 보내기만 연다
+        elif op == "restore":
+            return "left"
         self.notice = ("error", message)
         return "failed"
 
@@ -1396,11 +1495,11 @@ class DraftsController:
         return "started", job
 
     def start_photo_draft_cancel(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
-        """대기·진행 중인 요청 그만두기 — `pending.json` 을 지운다(요청 폴더는 남긴다). `(상태, 작업)`: `unavailable`·`busy`·`started`."""
-        if not self.photo_draft.active or self.runner.running(PHOTO_DRAFT_KEY):
+        """대기·진행 중인 요청 그만두기·시간 초과 상태 닫기 — `pending.json` 을 지운다(요청 폴더는 남긴다). `(상태, 작업)`: `unavailable`·`busy`·`started`."""
+        if not (self.photo_draft.active or self.photo_draft.state == "timeout") or self.runner.running(PHOTO_DRAFT_KEY):
             return "unavailable", None
         provider = self.provider
-        self.photo_draft_pending = {"op": "cancel"}
+        self.photo_draft_pending = {"op": "cancel", "active": self.photo_draft.active}
         job = self.runner.start(PHOTO_DRAFT_KEY, lambda progress, cancelled: provider.cancel_photo_draft(progress, cancelled),
                                 on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
         if job is None:
@@ -1560,8 +1659,10 @@ class DraftsController:
                 return "import"
             return "poll" if state in ("queued", "in_progress") else "done"
         if op == "cancel":
+            was_active = bool(pending.get("active"))
             self.photo_draft.send_failed()
-            self.notice = ("info", T["pdr_cancelled_notice"])
+            if was_active:
+                self.notice = ("info", T["pdr_cancelled_notice"])
             return "cancelled"
         return "left"
 
@@ -1582,11 +1683,11 @@ class DraftsController:
         return "failed"
 
     def apply_photo_draft_cancelled(self):
-        op = (self.photo_draft_pending or {}).get("op")
-        self.photo_draft_pending = None
+        pending, self.photo_draft_pending = self.photo_draft_pending or {}, None
+        op = pending.get("op")
         if op in ("create", "cancel"):
             self.photo_draft.send_failed()
-        if op == "cancel":
+        if op == "cancel" and pending.get("active"):
             self.notice = ("info", T["pdr_cancelled_notice"])
         return "cancelled"
 

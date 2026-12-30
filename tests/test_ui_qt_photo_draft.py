@@ -308,6 +308,37 @@ class PhotoDraftQtTest(qd.Base):
         self.assertFalse((Path(self.setup.ctx.workspace.root) / "photo-drafts" / "pending.json").exists(), "그만두면 pending.json 을 지운다")
         self.assertEqual(len([item for item in self.shots.iterdir() if item.is_dir()]), 1, "요청 폴더는 남긴다")
 
+    def test_polling_keeps_going_after_leaving_the_drafts_screen_and_restarts_on_reentry(self):
+        """D-1206 — 글쓰기 화면을 떠나도 사진 글감 폴링을 유지하고, 다시 들어오면 다시 켠다."""
+        window = self.window()
+        controller = window.state.drafts
+        form = self.open_and_fill(window, [str(self.photo_one)], "도서관 다녀온 날")
+        form.send_button.click()
+        self.settle(4)
+        self.assertTrue(window._photo_draft_timer.isActive())
+        folder = next(item for item in self.shots.iterdir() if item.is_dir())
+
+        window._photo_draft_timer.stop()
+        window.go("home", force=True)
+        self.settle(4)
+        self.assertEqual(window.state.page, "home")
+        self.assertFalse(window._photo_draft_timer.isActive())
+        window.go("drafts")
+        self.settle(4)
+        self.assertEqual(window.state.page, "drafts")
+        self.assertTrue(window._photo_draft_timer.isActive(), "글쓰기 화면에 다시 들어오면 폴링을 다시 켠다")
+        self.assertEqual(controller.photo_draft.state, "queued", "화면을 떠났다 돌아와도 진행 상태가 남는다")
+
+        window.go("home", force=True)
+        self.settle(4)
+        self.assertTrue(window._photo_draft_timer.isActive(), "다른 화면에서도 폴링을 유지한다")
+        self.complete(folder, uncertain=False)
+        window.drf_photo_draft_tick()
+        self.assertTrue(qd.ui_offscreen.wait_until(self.app, lambda: controller.photo_draft.state == "completed" and controller.result is not None and len(controller.photos.manifest.photos) == 1, 15))
+        self.settle(4)
+        self.assertFalse(window._photo_draft_timer.isActive(), "끝났으면 5초 확인을 멈춘다")
+        self.assertEqual(window.state.page, "home")
+
 
 if __name__ == "__main__":
     unittest.main()

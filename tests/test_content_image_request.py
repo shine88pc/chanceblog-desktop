@@ -4,7 +4,7 @@
   1) 요청 규격 — `guidelines_version: v1.1`, `no_text: true`, `style_preset` 기본 `natural_snapshot`(선택 editorial_photo·simple_diagram·minimal_illustration), `negative_rules` 기본 부정 조건.
      자리(slots)는 대표(썸네일) 1:1 1024x1024 + 소제목 최대 2장 16:9 1280x720 로 모두 1~3장이다.
   2) 결과 규격 — 완료일 때만 자리마다 하나씩 파일(상대 경로 images/… · 자리 target_size 와 같은 가로·세로 · 바이트 수 · sha256 · 한국어 한 줄 alt 필수).
-  3) 상태 — 대기·진행은 30분이 지나면 시간 초과, 완료·실패는 그대로다.
+  3) 상태 — 대기·진행은 10분(D-1206)이 지나면 시간 초과, 완료·실패는 그대로다.
   4) 경로 — 요청 루트는 절대 경로만, `..`·네트워크 위치·인터넷 주소·260자 초과 거절.
 """
 import json
@@ -163,13 +163,15 @@ class StateTest(unittest.TestCase):
         from datetime import datetime, timedelta
         when = ir.parse_time(WHEN)
         request = build()
-        self.assertEqual(ir.state_of(request, None, when + timedelta(minutes=29)), "queued")
-        self.assertEqual(ir.state_of(request, None, when + timedelta(minutes=31)), "timeout")
+        # D-1206: 30분 → 10분(600초)으로 단축 — 시각 경계도 10분 기준으로 바꾼다
+        self.assertEqual(ir.TIMEOUT_SECONDS, 10 * 60)
+        self.assertEqual(ir.state_of(request, None, when + timedelta(minutes=9)), "queued")
+        self.assertEqual(ir.state_of(request, None, when + timedelta(minutes=11)), "timeout")
         queued = completed(request, status="queued")
-        self.assertEqual(ir.state_of(request, queued, when + timedelta(minutes=31)), "timeout")
-        running = dict(completed(request, status="in_progress"), updated_at=(when + timedelta(minutes=30)).isoformat())
-        self.assertEqual(ir.state_of(request, running, when + timedelta(minutes=55)), "in_progress")
-        self.assertEqual(ir.state_of(request, running, when + timedelta(minutes=61)), "timeout")
+        self.assertEqual(ir.state_of(request, queued, when + timedelta(minutes=11)), "timeout")
+        running = dict(completed(request, status="in_progress"), updated_at=(when + timedelta(minutes=10)).isoformat())
+        self.assertEqual(ir.state_of(request, running, when + timedelta(minutes=19)), "in_progress")
+        self.assertEqual(ir.state_of(request, running, when + timedelta(minutes=21)), "timeout")
         done = completed(request)
         self.assertEqual(ir.state_of(request, done, when + timedelta(days=1)), "completed")
         failed = completed(request, status="failed")

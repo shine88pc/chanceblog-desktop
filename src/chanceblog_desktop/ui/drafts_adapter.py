@@ -12,7 +12,7 @@ from ..errors import AppError
 from ..service.context import make_context
 from .adapters import is_folder
 from .core.draft_rules import build_options, shown
-from .core.drafts import DeletedOutcome, DraftFailure, DraftResult, DraftsProvider, ImageImport, ImageRequestCheck, ImageRequestStarted, ImportedImage, ImportedPhotoDraftPhoto, OpenedResult, PhotoDraftCheck, PhotoDraftImport, PhotoDraftStarted, PhotosRestored, RestoredImageRequest, RestoredPhotoDraft, SavedListing, SavedOutcome, SavedRow, ShortsCheck, ShortsStarted, option_failure, photo_failure, restored_result, save_failure
+from .core.drafts import DeletedOutcome, DraftFailure, DraftResult, DraftsProvider, ImageImport, ImageRequestCheck, ImageRequestStarted, ImportedImage, ImportedPhotoDraftPhoto, OpenedResult, PhotoDraftCheck, PhotoDraftImport, PhotoDraftStarted, PhotosRestored, RestoredImageRequest, RestoredPhotoDraft, RestoredShorts, SavedListing, SavedOutcome, SavedRow, ShortsCheck, ShortsOutput, ShortsStarted, option_failure, photo_failure, restored_result, save_failure
 from .core.jobs import JobCancelled
 from .core.text import T
 
@@ -356,6 +356,45 @@ class ServiceDraftsProvider(DraftsProvider):
         if cancelled():
             raise JobCancelled()
         return ShortsCheck(request_id, reply.state)
+
+    def verify_shorts_output(self, request_id, request, progress, cancelled):
+        """완료된 쇼츠 결과의 영상 파일을 다시 검증한다(`service/shorts_request.completed_output`, D-1206) — 없거나 다르면 고정 문장으로 거절한다."""
+        from ..service import shorts_request as shorts_service
+        ctx = self._context()
+        try:
+            found = shorts_service.completed_output(ctx, request_id, request)
+        except AppError as error:
+            raise shorts_failure(error, "shorts_output_missing") from None
+        if cancelled():
+            raise JobCancelled()
+        return ShortsOutput(found["path"], int(found["bytes"]), float(found["durationSec"]), str(found["sha256"]))
+
+    def restore_shorts_request(self, progress, cancelled):
+        """`pending.json` 이 가리키는 보낸 쇼츠 요청을 찾는다(읽기뿐) → 없으면 None(D-1206)."""
+        from ..service import shorts_request as shorts_service
+        ctx = self._context()
+        try:
+            found = shorts_service.pending_request(ctx)
+        except AppError as error:
+            raise shorts_failure(error, "shorts_unverified") from None
+        if cancelled():
+            raise JobCancelled()
+        if found is None:
+            return None
+        request, state = found
+        return RestoredShorts(request, state)
+
+    def clear_shorts_pending(self, progress, cancelled):
+        """보낸 쇼츠 요청 기억을 그만둔다 — `pending.json` 을 지운다(요청 폴더는 남긴다, D-1206)."""
+        from ..service import shorts_request as shorts_service
+        ctx = self._context()
+        try:
+            shorts_service.clear_pending(ctx)
+        except AppError as error:
+            raise shorts_failure(error, "shorts_send_failed") from None
+        if cancelled():
+            raise JobCancelled()
+        return "cleared"
 
 
 __all__ = ["KIND_OF_CODE", "ServiceDraftsProvider", "failure_of", "image_request_failure", "photo_draft_failure", "shorts_failure"]

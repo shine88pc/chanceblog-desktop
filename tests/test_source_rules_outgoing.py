@@ -56,7 +56,7 @@ ALLOWED_LOCAL_WORKER = {                    # 정확히 1곳 — 이 PC 안 계�
     ("ui/ocr_adapter.py", "subprocess"): "이 PC 의 글자 읽기 작업자를 띄우는 유일한 곳(`_launch`) — `LOCAL_OCR` 관문이 첫 줄이고 인자는 고정, 셸 없음, 소켓·인터넷 코드 없음, 바깥에 쓰지 않는다(이 PC 안의 계산, 결정 D-512)",
 }
 ALLOWED_BROWSER = {                         # 정확히 2곳 — 앱은 접속하지 않고 OS 가 기본 브라우저로 연다
-    ("ui/qt/shell.py", "QDesktopServices"): "`qt_open_url` — 네이버 글쓰기 주소를 기본 브라우저로 연다(주소만 연다 — 로그인·입력·발행은 사용자가 브라우저에서 직접, 앱은 연결하지 않는다)",
+    ("ui/qt/shell.py", "QDesktopServices"): "`qt_open_url` — 네이버 글쓰기 주소를 기본 브라우저로 연다(주소만 연다 — 로그인·입력·발행은 사용자가 브라우저에서 직접, 앱은 연결하지 않는다) · `qt_open_local_file`(D-1206) — 서비스가 다시 검증한 완성 쇼츠 영상 `.mp4` 하나를 경로 모양 검사(`guarded_open_video`) 뒤 기본 영상 프로그램으로 연다(앱은 연결하지 않는다)",
     ("ui/qt/components.py", "QDesktopServices"): "이미지 출처 링크 열기(`check_url` 로 주소 모양을 거른 뒤 기본 브라우저가 연다) — 앱은 연결하지 않는다",
 }
 ALLOWED_NET_CLIENT = {                      # 정확히 2곳 — 새 인터넷 접속이 나가는 유일한 문(NET 갈래가 더했다, D-735)

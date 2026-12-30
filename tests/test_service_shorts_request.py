@@ -6,7 +6,7 @@
   2) 루트 — settings.json `shorts_request_dir` > 환경 변수 `CREW_SHORTS_DIR` > 기본값(윈도 `D:\\CrewShorts`, 그 밖은 데이터 폴더 아래 `crew-shorts`), 절대 경로만. 링크·파일이면 거절.
   3) 재료 — 파일이 없거나 폴더·링크·클라우드·300MB 초과·전체 1GB 초과는 폴더도 만들지 않고 거절, 오류 문장에 경로·파일 이름 없음.
   4) 키·토큰 모양이 있으면 폴더도 만들지 않고 거절하고, 오류 문장에 경로·요청 번호·글이 없다.
-  5) 결과 상태 — 대기·진행·완료·실패, 30분 시간 초과, 모양이 틀린 결과는 `invalid`.
+  5) 결과 상태 — 대기·진행·완료·실패, 10분(D-1206) 시간 초과, 모양이 틀린 결과는 `invalid`.
   6) 완료 산출물 — `out/short.mp4` 가 `out` 폴더 안의 보통 파일(링크·클라우드 아님)이고 결과의 바이트 수와 같아야 한다.
 """
 import dataclasses
@@ -203,12 +203,15 @@ class MaterialTest(Base):
 
 
 class CheckTest(Base):
-    def test_missing_or_waiting_results_are_queued_and_30_minutes_makes_timeout(self):
+    def test_missing_or_waiting_results_are_queued_and_10_minutes_makes_timeout(self):    # D-1206: 30분 → 10분
         made = self.create()
         self.assertEqual(svc.check(self.ctx, made["request_id"], made).state, "queued")
-        later = ss.make_ctx(self.tmp.name, clock=lambda: self.clock() + timedelta(minutes=31))
+        later = ss.make_ctx(self.tmp.name, clock=lambda: self.clock() + timedelta(minutes=11))
         later.settings.save_shorts_request_dir(str(self.root))
         self.assertEqual(svc.check(later, made["request_id"], made).state, "timeout")
+        early = ss.make_ctx(self.tmp.name, clock=lambda: self.clock() + timedelta(minutes=9))
+        early.settings.save_shorts_request_dir(str(self.root))
+        self.assertEqual(svc.check(early, made["request_id"], made).state, "queued", "9분은 아직 대기다(D-1206: 10분 기준)")
         self.write_result(made, result_of(made, status="in_progress", updated_at="2026-11-02T10:40:00+09:00"))
         self.assertEqual(svc.check(self.ctx, made["request_id"], made).state, "in_progress")
         self.write_result(made, result_of(made, status="completed"))
@@ -242,6 +245,49 @@ class CheckTest(Base):
         self.assertEqual(self.assert_error(svc.completed_output, self.ctx, made["request_id"], made).slots["항목"], "쇼츠 요청 — " + svc._R_OUTPUT)
         video.write_bytes(b"x" * 99)
         self.assertEqual(self.assert_error(svc.completed_output, self.ctx, made["request_id"], made).code, "CONTENT_INVALID")
+
+
+class PendingTest(Base):
+    """D-1206 — 앱을 껐다 켜도 보낸 쇼츠 요청의 대기·완료 상태를 되살리는 pending.json."""
+
+    def test_pending_pointer_round_trips_and_is_cleared(self):
+        request = self.create()
+        self.assertEqual(svc.read_pending(self.ctx)["request_id"], request["request_id"])
+        found = svc.pending_request(self.ctx)
+        self.assertEqual((found[0], found[1]), (request, "queued"))
+        self.write_result(request, result_of(request, "completed"))
+        self.assertEqual(svc.pending_request(self.ctx)[1], "completed")
+        self.assertTrue(svc.clear_pending(self.ctx))
+        self.assertIsNone(svc.read_pending(self.ctx))
+        self.assertIsNone(svc.pending_request(self.ctx))
+        self.assertFalse(svc.clear_pending(self.ctx), "이미 없으면 False")
+
+    def test_a_new_request_replaces_the_pointer_and_stays_outside_the_request_root(self):
+        first = self.create()
+        second = self.create()
+        self.assertEqual(svc.read_pending(self.ctx)["request_id"], second["request_id"])
+        self.assertNotEqual(first["request_id"], second["request_id"])
+        self.assertEqual(svc.pending_path(self.ctx).name, "pending.json")
+        self.assertNotIn(self.root, svc.pending_path(self.ctx).parents, "요청 폴더가 아니라 사용자 데이터 폴더에 둔다")
+        self.assertEqual(sorted(item.name for item in svc.pending_path(self.ctx).parent.iterdir()), ["pending.json"])
+
+    def test_a_broken_or_link_shaped_pending_file_is_ignored(self):
+        path = svc.pending_path(self.ctx)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{broken", encoding="utf-8")
+        self.assertIsNone(svc.read_pending(self.ctx))
+        path.write_text(json.dumps({"schema": svc.PENDING_SCHEMA, "request_id": "../bad", "requested_at": "2026-12-30T14:00:12+09:00"}), encoding="utf-8")
+        self.assertIsNone(svc.read_pending(self.ctx))
+        path.unlink()
+        target = self.tmp / "elsewhere.json"
+        target.write_text(json.dumps({"schema": svc.PENDING_SCHEMA, "request_id": "vd-20261230-140012-3f9a", "requested_at": "2026-12-30T14:00:12+09:00"}), encoding="utf-8")
+        try:
+            os.symlink(target, path)
+        except (OSError, NotImplementedError):
+            self.skipTest("링크를 만들 수 없는 환경")
+        self.assertIsNone(svc.read_pending(self.ctx))
+        self.assertFalse(svc.clear_pending(self.ctx), "링크는 지우지 않는다")
+        self.assertTrue(target.exists())
 
 
 if __name__ == "__main__":

@@ -43,7 +43,9 @@ class DraftsUi:
         self.photos_remake = None                                                  # 만든 뒤 사진 정보를 바꿨다 — '다시 만들기' 안내(본문은 몰래 고치지 않는다)
         self.photos_uncertain = None                                               # 사진 글감 결과가 오독 우려로 표시한 `확인 필요 K장` 배지 줄(결정 D-1200)
         self.photos_request_note = self.photos_request_status = self.photos_request_button = None      # 크루에 이미지 요청(2단계) — 사진 카드 안의 안내·상태 한 줄·단추
+        self.photos_request_dismiss = None                                                                # 시간이 지난 이미지 요청 상태를 치우는 `닫기`(D-1206)
         self.shorts_status = self.shorts_why = self.shorts_button = None                       # 쇼츠로 보내기 — 오른쪽 카드의 상태 한 줄·꺼진 까닭·단추
+        self.video_open_button = self.video_dismiss_button = None                                          # 쇼츠로 보내기 — `완성 영상 열기`·`닫기`(D-1206)
         self.accordions = {}
         self.checks_status = None
         self.back = self.apply = self.actions = self.action_bar = None
@@ -454,6 +456,10 @@ def _photos_card(shell, vm, ui):
     ui.photos_request_button = UI.Button("secondary", request["button"], size="sm", accessible=request["button_a11y"], focus_key="drf-photos-request")
     ui.photos_request_button.clicked.connect(shell.drf_image_request_open)
     inner.addWidget(ui.photos_request_button, 0, Qt.AlignLeft)
+    dismiss = request.get("dismiss") or {}
+    ui.photos_request_dismiss = UI.Button("ghost", dismiss.get("text", ""), size="sm", accessible=dismiss.get("a11y", ""), focus_key="drf-photos-request-dismiss")
+    ui.photos_request_dismiss.clicked.connect(shell.drf_image_request_dismiss)
+    inner.addWidget(ui.photos_request_dismiss, 0, Qt.AlignLeft)
     _apply_request(ui, request)
     return card
 
@@ -470,6 +476,11 @@ def _apply_request(ui, request):
     button.setText(request["button"])
     button.setAccessibleName(request["button_a11y"])
     button.setEnabled(request["enabled"])
+    dismiss = request.get("dismiss") or {}
+    if getattr(ui, "photos_request_dismiss", None) is not None:
+        ui.photos_request_dismiss.setText(dismiss.get("text", ""))
+        ui.photos_request_dismiss.setAccessibleName(dismiss.get("a11y", ""))
+        ui.photos_request_dismiss.setVisible(bool(dismiss.get("visible")))
     if hasattr(ui, "photos_request_note") and ui.photos_request_note is not None:
         ui.photos_request_note.set_text(request["note"])
 
@@ -534,6 +545,16 @@ def _apply_shorts(ui, vm):
     button.setText(vm["button"])
     button.setAccessibleName(vm["button_a11y"])
     button.setEnabled(vm["enabled"])
+    opened, dismiss = vm.get("open") or {}, vm.get("dismiss") or {}
+    if getattr(ui, "video_open_button", None) is not None:
+        ui.video_open_button.setText(opened.get("text", ""))
+        ui.video_open_button.setAccessibleName(opened.get("a11y", ""))
+        ui.video_open_button.setVisible(bool(opened.get("visible")))
+        ui.video_open_button.setEnabled(bool(opened.get("enabled")))
+    if getattr(ui, "video_dismiss_button", None) is not None:
+        ui.video_dismiss_button.setText(dismiss.get("text", ""))
+        ui.video_dismiss_button.setAccessibleName(dismiss.get("a11y", ""))
+        ui.video_dismiss_button.setVisible(bool(dismiss.get("visible")))
 
 
 def _shorts_card(shell, vm, ui):
@@ -547,9 +568,21 @@ def _shorts_card(shell, vm, ui):
     ui.shorts_why = UI.label(vm["why"], "caption", wrap=True)
     ui.shorts_why.setVisible(bool(vm["why"]))
     inner.addWidget(ui.shorts_why)
+    row = QHBoxLayout()
+    row.setSpacing(K.SPACE["2"])
     ui.shorts_button = UI.Button("secondary", vm["button"], size="sm", accessible=vm["button_a11y"], focus_key="drf-shorts")
     ui.shorts_button.clicked.connect(shell.drf_shorts_open)
-    inner.addWidget(ui.shorts_button, 0, Qt.AlignLeft)
+    row.addWidget(ui.shorts_button)
+    opened = vm.get("open") or {}
+    ui.video_open_button = UI.Button("secondary", opened.get("text", ""), size="sm", accessible=opened.get("a11y", ""), focus_key="drf-shorts-open")
+    ui.video_open_button.clicked.connect(shell.drf_shorts_open_file)
+    row.addWidget(ui.video_open_button)
+    dismiss = vm.get("dismiss") or {}
+    ui.video_dismiss_button = UI.Button("ghost", dismiss.get("text", ""), size="sm", accessible=dismiss.get("a11y", ""), focus_key="drf-shorts-dismiss")
+    ui.video_dismiss_button.clicked.connect(shell.drf_shorts_dismiss)
+    row.addWidget(ui.video_dismiss_button)
+    row.addStretch(1)
+    inner.addLayout(row)
     _apply_shorts(ui, vm)
     return card
 
@@ -684,7 +717,7 @@ def _stops(ui):
     chain += [ui.back, ui.saved_list, ui.options_toggle]
     chain += [ui.ref_chips.get(key) for key in ui.ref_chips] + [ui.ref_manage, *ui.ref_fields.values()]
     chain += [ui.blog_chips.get(key) for key in ("naver_a", "naver_b")] + list(ui.type_chips.values()) + list(ui.fields.values()) + [ui.photos_row_button, ui.apply]
-    chain += [ui.title, *ui.picks, ui.editor, *(ui.assist.stops() if ui.assist is not None else []), ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_request_button, ui.shorts_button, ui.photos_restore, ui.photos_clear]
+    chain += [ui.title, *ui.picks, ui.editor, *(ui.assist.stops() if ui.assist is not None else []), ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_request_button, ui.photos_request_dismiss, ui.shorts_button, ui.video_open_button, ui.video_dismiss_button, ui.photos_restore, ui.photos_clear]
     chain += [ui.accordions[key].toggle for key in ("specific", "common")]
     chain += [ui.actions[key] for key in ("bridge", "save", "all", "title", "body", "open") if key in ui.actions]
     return [widget for widget in chain if widget is not None]

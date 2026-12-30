@@ -153,6 +153,22 @@ class ShortsCheck:
 
 
 @dataclass(frozen=True)
+class RestoredShorts:
+    """앱을 다시 켜서 `pending.json` 으로 찾은 쇼츠 요청 — 요청 내용(검증된 것)과 지금 상태(D-1206)."""
+    request: object
+    state: str = "queued"
+
+
+@dataclass(frozen=True)
+class ShortsOutput:
+    """다시 검증을 통과한 완성 쇼츠 영상 파일 — 경로는 화면에 보이지 않고(`repr`에도 없다), 여는 데만 쓴다(D-1206)."""
+    path: str = field(repr=False)
+    bytes: int = 0
+    duration_sec: float = 0.0
+    sha256: str = field(default="", repr=False)
+
+
+@dataclass(frozen=True)
 class ImageRequestSpec:
     """`크루에 이미지 요청` 을 보낼 때 화면이 서비스에 넘기는 값 — 편집 중인 글의 제목·요약·소제목·키워드와 고른 스타일·소제목 그림. 파일 경로는 없다."""
     draft_id: str = ""
@@ -458,6 +474,18 @@ class DraftsProvider:
         """보낸 쇼츠 요청의 지금 상태를 본다(읽기뿐) → `ShortsCheck`."""
         raise NotImplementedError
 
+    def verify_shorts_output(self, request_id, request, progress, cancelled):
+        """완료된 쇼츠 결과의 영상 파일을 다시 검증한다 → `ShortsOutput`(없거나 다르면 실패, D-1206)."""
+        raise NotImplementedError
+
+    def restore_shorts_request(self, progress, cancelled):
+        """`pending.json` 이 가리키는 보낸 쇼츠 요청을 찾는다(읽기뿐) → `RestoredShorts` 또는 None(D-1206)."""
+        raise NotImplementedError
+
+    def clear_shorts_pending(self, progress, cancelled):
+        """보낸 쇼츠 요청 기억을 그만둔다 — `pending.json` 을 지운다(D-1206)."""
+        raise NotImplementedError
+
 
 @lru_cache(maxsize=4096)
 def _stage_of(unit):
@@ -505,6 +533,9 @@ class FakeDraftsProvider(DraftsProvider):
         self.image_requests, self.image_states, self.image_files = [], {}, {}                  # 크루 이미지 요청(메모리에서만) — 보낸 요청들·요청 번호별 상태·요청 번호별 도착 파일
         self.photo_drafts, self.photo_states, self.photo_imports = [], {}, {}                  # 사진 → 글감(메모리에서만) — 보낸 요청들·요청 번호별 상태·요청 번호별 도착 결과
         self.shorts_requests, self.shorts_states = [], {}                                  # 쇼츠로 보내기(메모리에서만) — 보낸 요청들·요청 번호별 상태
+        self.shorts_pending = False                                                        # 보낸 쇼츠 요청을 기억하는가(pending.json 대역, D-1206)
+        self.shorts_output_missing = set()                                                 # 완성 영상 파일을 찾지 못하게 할 요청 번호(시험)
+        self.shorts_outputs = {}                                                           # 요청 번호별 완성 영상 파일(시험 — 없으면 지어낸 경로)
 
     def make_draft(self, request, progress, cancelled):
         from ...content import candidates as legacy
@@ -736,13 +767,37 @@ class FakeDraftsProvider(DraftsProvider):
         made = sr.build_request(request_id=f"vd-20261105-09{seq % 100:02d}00-{seq:04x}", title=request.title, body=request.body, materials=list(request.materials), requested_at=moment)
         self.shorts_requests.append(made)
         self.shorts_states[made["request_id"]] = "queued"
+        self.shorts_pending = True
         return ShortsStarted(made["request_id"], made, moment)
 
     def check_shorts_request(self, request_id, request, progress, cancelled):
         _pause(self.delay, cancelled)
         return ShortsCheck(request_id, self.shorts_states.get(request_id, "queued"))
 
+    def verify_shorts_output(self, request_id, request, progress, cancelled):
+        _pause(self.delay, cancelled)
+        if request_id in self.shorts_output_missing or self.shorts_states.get(request_id) != "completed":
+            raise DraftFailure(T["shorts_output_missing"], code="CONTENT_INVALID", kind="invalid")
+        if request_id in self.shorts_outputs:
+            return self.shorts_outputs[request_id]
+        return ShortsOutput(f"C:/example/{request_id}/out/short.mp4", 100, 38.4, "a" * 64)
+
+    def restore_shorts_request(self, progress, cancelled):
+        _pause(self.delay, cancelled)
+        if not self.shorts_pending:
+            return None
+        for made in reversed(self.shorts_requests):
+            state = self.shorts_states.get(made["request_id"], "queued")
+            if state in ("queued", "in_progress", "completed", "failed", "timeout", "invalid"):
+                return RestoredShorts(made, state)
+        return None
+
+    def clear_shorts_pending(self, progress, cancelled):
+        _pause(self.delay, cancelled)
+        self.shorts_pending = False
+        return "cleared"
+
 
 __all__ = ["DeletedOutcome", "DraftFailure", "DraftRequest", "DraftResult", "DraftTarget", "DraftsProvider", "FakeDraftsProvider", "ImageImport", "ImageRequestCheck", "ImageRequestSpec", "ImageRequestStarted", "ImportedImage", "ImportedPhotoDraftPhoto",
            "KINDS_OF_FAILURE", "OpenedResult", "PHOTO_EXISTS_REASON", "PhotoDraftCheck", "PhotoDraftImport", "PhotoDraftSpec", "PhotoDraftStarted", "PhotosRestored", "RestoredBody", "RestoredImageRequest", "RestoredPhotoDraft", "SaveRequest", "SavedListing", "SavedOutcome", "SavedRow",
-           "ShortsCheck", "ShortsSpec", "ShortsStarted", "option_failure", "photo_failure", "restored_result", "review_health", "save_failure", "secret_failure"]
+           "RestoredShorts", "ShortsCheck", "ShortsOutput", "ShortsSpec", "ShortsStarted", "option_failure", "photo_failure", "restored_result", "review_health", "save_failure", "secret_failure"]

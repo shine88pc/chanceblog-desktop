@@ -133,21 +133,36 @@ class ShortsQtTest(qd.Base):
         self.assertTrue(window._shorts_timer.isActive())
         self.assertEqual(controller.shorts_card()["text"], T["shorts_in_progress"])
 
+        out_dir = folder / "out"
+        out_dir.mkdir(exist_ok=True)
+        (out_dir / "short.mp4").write_bytes(b"v" * 100)                                           # 완성 영상 파일 — 결과의 바이트 수와 같아야 검증을 통과한다(D-1206)
         result.update(status="completed", stage="verify", progress=100, error="",
-                      output={"path": "out/short.mp4", "width": 1080, "height": 1920, "fps": 30, "durationSec": 38.4, "bytes": 8421337, "sha256": "b" * 64,
+                      output={"path": "out/short.mp4", "width": 1080, "height": 1920, "fps": 30, "durationSec": 38.4, "bytes": 100, "sha256": "b" * 64,
                               "video_codec": "h264", "pix_fmt": "yuv420p", "audio_codec": "aac", "audio_hz": 48000, "channels": 2},
                       captions={"ass": "out/subtitles.ass", "srt": "out/subtitles.srt", "cues": len(request["script"]), "burned": True},
                       audio={"path": "out/voice.wav", "provider": "edge", "voice": "ko-KR-SunHiNeural"},
                       updated_at=datetime.now(KST).isoformat(timespec="seconds"))
         (folder / "result.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
         window.drf_shorts_tick()
-        self.assertTrue(qd.ui_offscreen.wait_until(self.app, lambda: controller.shorts.state == "completed" and not controller.runner.running("drafts-shorts"), 15))
+        self.assertTrue(qd.ui_offscreen.wait_until(self.app, lambda: controller.shorts.state == "completed" and controller.shorts_card()["open"]["enabled"] and not controller.runner.running("drafts-shorts"), 15))
         self.settle(4)
         self.assertFalse(window._shorts_timer.isActive(), "끝났으면 5초 확인을 멈춘다")
         done_button = self.button(window, "drf-shorts")
         self.assertTrue(done_button.isEnabled())
         self.assertEqual(done_button.text(), T["shorts_btn_again"])
-        self.assertEqual(controller.shorts_card()["text"], T["shorts_completed"])
+        self.assertEqual(controller.shorts_card()["text"], T["shorts_completed_ready"])
+        open_button = self.button(window, "drf-shorts-open")
+        self.assertTrue(open_button.isVisibleTo(window.screen_widget), "완료되면 완성 영상 열기 단추가 보인다")
+        self.assertTrue(open_button.isEnabled())
+        self.assertEqual(open_button.text(), T["shorts_open_btn"])
+        opened = []
+        window._file_opener = lambda path: opened.append(path) or True
+        open_button.click()
+        self.assertTrue(qd.ui_offscreen.wait_until(self.app, lambda: opened and not controller.runner.running("drafts-shorts"), 15))
+        self.settle(4)
+        self.assertEqual(opened, [str(out_dir / "short.mp4")], "서비스가 다시 검증해 돌려준 파일 경로만 연다")
+        self.assertNotIn(str(out_dir / "short.mp4"), str(self.everything(window)), "연 경로는 화면에 나오지 않는다")
+        self.assertEqual(controller.shorts_card()["state"], "completed")
 
     def test_escape_or_cancel_closes_without_writing_and_the_badge_follows_the_body_length(self):
         window = self.window_with_draft()
@@ -174,6 +189,91 @@ class ShortsQtTest(qd.Base):
         short_button = self.button(window, "drf-shorts")
         self.assertFalse(short_button.isEnabled())
         self.assertIn(T["shorts_need_more"], self.texts(window.screen_widget))
+
+    def test_polling_keeps_going_after_leaving_the_drafts_screen_and_restarts_on_reentry(self):
+        """D-1206 — 화면을 떠나도 5초 확인을 멈추지 않고, 글쓰기 화면에 다시 들어오면 다시 켠다."""
+        window = self.window_with_draft()
+        controller = self.add_and_confirm_photo(window)
+        self.button(window, "drf-shorts").click()
+        self.settle(4)
+        self.dialog_buttons(window)[T["shorts_ok"]].click()
+        self.assertTrue(qd.ui_offscreen.wait_until(self.app, lambda: controller.shorts.state == "queued" and not controller.runner.running("drafts-shorts"), 15))
+        self.settle(3)
+        folder = next(item for item in self.shots.iterdir() if item.is_dir())
+        request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
+        window.go("home", force=True)
+        self.settle(4)
+        self.assertEqual(window.state.page, "home")
+        self.assertTrue(window._shorts_timer.isActive(), "화면을 떠나도 폴링을 유지한다")
+        self.assertEqual(controller.shorts.state, "queued")
+
+        result = {"schema": sr.RESULT_SCHEMA, "request_id": request["request_id"], "status": "in_progress", "stage": "render", "progress": 50, "output": None, "captions": None,
+                  "audio": None, "credits": [], "cost_krw": 0, "warnings": [], "error": "", "updated_at": datetime.now(KST).isoformat(timespec="seconds")}
+        (folder / "result.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+        window.drf_shorts_tick()
+        self.assertTrue(qd.ui_offscreen.wait_until(self.app, lambda: controller.shorts.state == "in_progress" and not controller.runner.running("drafts-shorts"), 15))
+        self.settle(3)
+        self.assertTrue(window._shorts_timer.isActive(), "다른 화면에서도 다음 확인이 이어진다")
+        self.assertEqual(window.state.page, "home")
+
+        window._shorts_timer.stop()
+        window.go("drafts")
+        self.settle(4)
+        self.assertEqual(window.state.page, "drafts")
+        self.assertTrue(window._shorts_timer.isActive(), "글쓰기 화면에 다시 들어오면 폴링을 다시 켠다")
+        self.assertEqual(controller.shorts.state, "in_progress", "화면을 떠났다 돌아와도 진행 상태가 남는다")
+
+        window.go("home", force=True)
+        self.settle(3)
+        out_dir = folder / "out"
+        out_dir.mkdir(exist_ok=True)
+        (out_dir / "short.mp4").write_bytes(b"v" * 100)
+        result.update(status="completed", stage="verify", progress=100, error="",
+                      output={"path": "out/short.mp4", "width": 1080, "height": 1920, "fps": 30, "durationSec": 38.4, "bytes": 100, "sha256": "b" * 64,
+                              "video_codec": "h264", "pix_fmt": "yuv420p", "audio_codec": "aac", "audio_hz": 48000, "channels": 2},
+                      captions={"ass": "out/subtitles.ass", "srt": "out/subtitles.srt", "cues": len(request["script"]), "burned": True},
+                      audio={"path": "out/voice.wav", "provider": "edge", "voice": "ko-KR-SunHiNeural"},
+                      updated_at=datetime.now(KST).isoformat(timespec="seconds"))
+        (folder / "result.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+        window.drf_shorts_tick()
+        self.assertTrue(qd.ui_offscreen.wait_until(self.app, lambda: controller.shorts.state == "completed" and controller.shorts_card()["open"]["enabled"] and not controller.runner.running("drafts-shorts"), 15))
+        self.settle(3)
+        self.assertFalse(window._shorts_timer.isActive(), "끝났으면 5초 확인을 멈춘다")
+
+    def test_a_pending_request_is_restored_after_restart_and_dismiss_clears_pending(self):
+        """D-1206 — 앱을 껐다 켜도 pending.json 으로 대기·완료 상태를 되살리고, 닫으면 pending.json 을 지운다."""
+        from chanceblog_desktop.service import shorts_request as svc
+        body = "겨울 아침에는 자동차 시동이 늦게 걸릴 때가 많아요. 그럴 때는 배터리를 먼저 의심해 보세요. 추운 날에는 배터리 성능이 떨어져요. 단자를 깨끗이 닦아 주면 좋아요."
+        made = svc.create_request(self.setup.ctx, {"title": "겨울철 자동차 배터리 관리", "body": body, "materials": [str(self.photo)]})
+        folder = self.shots / made["request_id"]
+        pending = Path(self.setup.ctx.workspace.root) / "crew-shorts" / "pending.json"
+        self.assertTrue(pending.is_file(), "보내면 pending.json 에 요청 번호를 적는다")
+
+        window = self.make(drafts_provider=self.setup.provider, home=None)
+        controller = window.state.drafts
+        window._start_shorts_restore()
+        self.assertTrue(qd.ui_offscreen.wait_until(self.app, lambda: controller.shorts.state == "queued" and window._shorts_timer.isActive() and not controller.runner.running("drafts-shorts"), 15))
+        self.assertEqual(controller.shorts.request_id, made["request_id"])
+
+        out_dir = folder / "out"
+        out_dir.mkdir(exist_ok=True)
+        (out_dir / "short.mp4").write_bytes(b"v" * 100)
+        result = {"schema": sr.RESULT_SCHEMA, "request_id": made["request_id"], "status": "completed", "stage": "verify", "progress": 100, "error": "",
+                  "output": {"path": "out/short.mp4", "width": 1080, "height": 1920, "fps": 30, "durationSec": 38.4, "bytes": 100, "sha256": "b" * 64,
+                             "video_codec": "h264", "pix_fmt": "yuv420p", "audio_codec": "aac", "audio_hz": 48000, "channels": 2},
+                  "captions": {"ass": "out/subtitles.ass", "srt": "out/subtitles.srt", "cues": len(made["script"]), "burned": True},
+                  "audio": {"path": "out/voice.wav", "provider": "edge", "voice": "ko-KR-SunHiNeural"}, "credits": [], "cost_krw": 0, "warnings": [],
+                  "updated_at": datetime.now(KST).isoformat(timespec="seconds")}
+        (folder / "result.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+        window.drf_shorts_tick()
+        self.assertTrue(qd.ui_offscreen.wait_until(self.app, lambda: controller.shorts.state == "completed" and controller.shorts_card()["open"]["enabled"] and not controller.runner.running("drafts-shorts"), 15))
+        self.assertFalse(window._shorts_timer.isActive())
+
+        window.drf_shorts_dismiss()
+        self.assertTrue(qd.ui_offscreen.wait_until(self.app, lambda: controller.shorts.state == "idle" and not controller.runner.running("drafts-shorts"), 15))
+        self.settle(3)
+        self.assertFalse(pending.exists(), "닫으면 pending.json 을 지운다")
+        self.assertTrue(folder.is_dir(), "요청 폴더는 남긴다")
 
 
 if __name__ == "__main__":

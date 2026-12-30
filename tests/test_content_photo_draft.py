@@ -3,7 +3,7 @@
 지키는 것:
   1) 요청 규격 — 최상위 칸 정확히 11개, 사진 1~8장(9장 거부), 파일당 20MB·전체 100MB, 제목 ≤80자, 메모 ≤300자·두 줄, 말투 참고 0~2편(3편 거부·편당 앞 4,000자).
   2) 결과 규격 — 완료일 때만 초안(`[이미지 N]` 이 1..count 각각 정확히 한 번·`{{ }}` 금지)과 사진마다 배치(`section` 은 `도입` 또는 본문의 소제목 줄 그대로·`caption`·`alt`·`uncertain_label`·`uncertain_reason`).
-  3) 상태 — 대기·진행은 30분이 지나면 시간 초과, 완료·실패·거절은 그대로다.
+  3) 상태 — 대기·진행은 10분(D-1206)이 지나면 시간 초과, 완료·실패·거절은 그대로다.
   4) 경로 — 요청 루트는 절대 경로만, `..`·네트워크 위치·인터넷 주소·260자 초과 거절.
   5) 자리 바꾸기 — `[이미지 N]` 을 `{{사진 K}}` 로 바꾼다.
 """
@@ -253,13 +253,15 @@ class StateTest(unittest.TestCase):
         from datetime import timedelta
         when = pd.parse_time(WHEN)
         request = build()
-        self.assertEqual(pd.state_of(request, None, when + timedelta(minutes=29)), "queued")
-        self.assertEqual(pd.state_of(request, None, when + timedelta(minutes=31)), "timeout")
+        # D-1206: 30분 → 10분(600초)으로 단축 — 시각 경계도 10분 기준으로 바꾼다
+        self.assertEqual(pd.TIMEOUT_SECONDS, 10 * 60)
+        self.assertEqual(pd.state_of(request, None, when + timedelta(minutes=9)), "queued")
+        self.assertEqual(pd.state_of(request, None, when + timedelta(minutes=11)), "timeout")
         queued = completed(request, status="queued")
-        self.assertEqual(pd.state_of(request, queued, when + timedelta(minutes=31)), "timeout")
-        running = dict(completed(request, status="in_progress"), updated_at=(when + timedelta(minutes=30)).isoformat())
-        self.assertEqual(pd.state_of(request, running, when + timedelta(minutes=55)), "in_progress")
-        self.assertEqual(pd.state_of(request, running, when + timedelta(minutes=61)), "timeout")
+        self.assertEqual(pd.state_of(request, queued, when + timedelta(minutes=11)), "timeout")
+        running = dict(completed(request, status="in_progress"), updated_at=(when + timedelta(minutes=10)).isoformat())
+        self.assertEqual(pd.state_of(request, running, when + timedelta(minutes=19)), "in_progress")
+        self.assertEqual(pd.state_of(request, running, when + timedelta(minutes=21)), "timeout")
         done = completed(request)
         self.assertEqual(pd.state_of(request, done, when + timedelta(days=1)), "completed")
         self.assertEqual(pd.state_of(request, completed(request, status="failed"), when + timedelta(days=1)), "failed")

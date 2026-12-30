@@ -1,7 +1,7 @@
 """'사진으로 글감 만들기'(① 주제·레퍼런스)의 화면 쪽 규칙 — 순수 파이썬(파일·서비스·시계·네트워크·무작위 없음).
 
 `PhotoDraftBoard` 가 이 창의 사진 글감 요청 상태와 확인 창의 고르기(사진 1~8장·순서·제목·메모·말투 참고 ≤2편)를 들고, 화면이 그대로 그릴 뷰모델을 만든다.
-  · 상태 — `idle` · `queued`(요청 보냄) · `in_progress`(크루가 쓰는 중) · `completed`(도착해 ② 초안 작성과 사진 정리에 넣음) · `failed`(만들지 못함·거절) · `timeout`(30분 지남) · `invalid`(받은 결과를 확인할 수 없음).
+  · 상태 — `idle` · `queued`(요청 보냄) · `in_progress`(크루가 쓰는 중) · `completed`(도착해 ② 초안 작성과 사진 정리에 넣음) · `failed`(만들지 못함·거절) · `timeout`(10분 지남) · `invalid`(받은 결과를 확인할 수 없음).
     대기·진행 중에는 새 요청을 막고(단추 꺼짐·`요청 그만두기` 로 취소), 완료·실패·시간 초과·확인 불가일 때만 `다시 요청`(늘 새 요청 번호 = 새 폴더, 앞 폴더는 보존)을 연다.
   · 확인 창 고르기 — 사진 1~8장(순서 ↑↓·빼기), 제목(필수, 80자 이하), 메모(선택, 300자·두 줄), 말투 참고 글 최대 2편(참고 글 보관함의 본문이 있는 글만).
     고른 사진의 경로는 뷰모델에 없다 — 목록 줄에는 파일 이름만 보인다.
@@ -241,7 +241,8 @@ class PhotoDraftBoard:
                 "state_a11y": T["pdr_state_a11y"].format(text=text) if text else "",
                 "button": T["pdr_btn_again"] if retry else T["pdr_btn"], "button_a11y": T["pdr_again_a11y"] if retry else T["pdr_btn_a11y"],
                 "enabled": enabled, "why": T["pdr_waiting_why"] if active and allow else ("" if allow else T["pdr_waiting_why"]), "note": T["pdr_card_note"], "active": active,
-                "cancel": {"text": T["pdr_cancel_request"], "a11y": T["pdr_cancel_request_a11y"], "visible": active}}
+                "cancel": ({"text": T["pdr_close_btn"], "a11y": T["pdr_close_a11y"], "visible": True} if self.state == "timeout" else
+                           {"text": T["pdr_cancel_request"], "a11y": T["pdr_cancel_request_a11y"], "visible": active})}          # 시간 초과 때는 퇴근길 `닫기` 로 상태를 치운다(D-1206)
 
     def dialog(self):
         """확인 창의 뷰모델 — 열려 있지 않으면 None. 사진 목록(1~8장)·제목·메모·말투 참고(≤2편)·안내 문구·단추 글."""

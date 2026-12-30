@@ -185,6 +185,44 @@ class ImageRequestQtTest(qd.Base):
         self.assertFalse(window.state.drafts.image_request.asking)
         self.assertEqual(list(self.shots.iterdir()) if self.shots.exists() else [], [], "닫기만 해서는 아무것도 쓰지 않는다")
 
+    def test_polling_and_import_keep_going_after_leaving_the_drafts_screen(self):
+        """D-1206 — 초안 화면을 떠나도 이미지 요청 폴링이 계속되고, 돌아와 다시 켜진다."""
+        window = self.window_with_draft()
+        controller = window.state.drafts
+        self.button(window, "drf-photos-request").click()
+        self.settle(4)
+        window.image_request_form.send_button.click()
+        self.settle(4)
+        self.assertTrue(window._image_timer.isActive())
+        folder = next(item for item in self.shots.iterdir() if item.is_dir())
+        request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
+        window.go("home", force=True)
+        self.settle(4)
+        self.assertEqual(window.state.page, "home")
+        self.assertTrue(window._image_timer.isActive(), "화면을 떠나도 이미지 요청 폴링을 유지한다")
+        self.assertEqual(controller.image_request.state, "queued")
+
+        images = folder / "images"
+        images.mkdir()
+        thumb = write_png(images / "01-thumb.png", 1024, 1024)
+        alt = "자연광 아래 놓인 병원 안내 종이 그림이에요"
+        result = {"schema": "chanceblog.image-result/1", "request_id": request["request_id"], "status": "completed", "error": "", "updated_at": datetime.now(KST).isoformat(timespec="seconds"),
+                  "files": [{"slot": "thumb", "path": "images/01-thumb.png", "width": 1024, "height": 1024, "bytes": len(thumb), "sha256": hashlib.sha256(thumb).hexdigest(), "alt": alt}]}
+        (folder / "result.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+        window.drf_image_request_tick()
+        self.assertTrue(qd.ui_offscreen.wait_until(self.app, lambda: controller.image_request.state == "completed" and len(controller.photos.manifest.photos) == 1 and not controller.runner.running("drafts-image-request"), 15))
+        self.settle(4)
+        self.assertEqual(controller.photos.manifest.photos[0].caption, alt)
+        self.assertFalse(window._image_timer.isActive(), "끝났으면 5초 확인을 멈춘다")
+        self.assertEqual(window.state.page, "home")
+
+        controller.image_request.send_failed()
+        controller.image_request.remember(request)
+        window._image_timer.stop()
+        window.go("drafts")
+        self.settle(4)
+        self.assertTrue(window._image_timer.isActive(), "글쓰기 화면에 다시 들어오면 폴링을 다시 켠다")
+
 
 if __name__ == "__main__":
     unittest.main()

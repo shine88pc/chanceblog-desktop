@@ -1,7 +1,7 @@
 """'크루에 이미지 요청'(2단계 초안 작성)의 화면 쪽 규칙 — 순수 파이썬(파일·서비스·시계·네트워크·무작위 없음).
 
 `ImageRequestBoard` 가 이 초안의 크루 이미지 요청 상태와 확인 창의 고르기(스타일·소제목)를 들고, 화면이 그대로 그릴 뷰모델을 만든다.
-  · 상태 — `idle` · `queued`(요청 보냄) · `in_progress`(크루가 만드는 중) · `completed`(도착해 사진 정리에 넣음) · `failed`(만들지 못함) · `timeout`(30분 지남) · `invalid`(받은 결과·파일을 확인할 수 없음).
+  · 상태 — `idle` · `queued`(요청 보냄) · `in_progress`(크루가 만드는 중) · `completed`(도착해 사진 정리에 넣음) · `failed`(만들지 못함) · `timeout`(10분 지남) · `invalid`(받은 결과·파일을 확인할 수 없음).
     대기·진행 중에는 새 요청을 막고, 완료·실패·시간 초과·확인 불가일 때만 `다시 요청`(늘 새 요청 번호 = 새 폴더, 앞 폴더는 보존)을 연다.
   · 확인 창 고르기 — 스타일 넷 중 하나(기본 `clean-info`), 소제목 그림은 최대 2장(`MAX_SECTIONS`)까지 고르고 나머지는 대표(썸네일) 1장이다. 모두 1~3장.
   · 뷰모델에는 경로·요청 번호·파일 이름이 없다 — 상태 한 줄·단추 글·꺼진 까닭·확인 창의 고르기뿐이다. 크루가 보낸 대체 글(alt)은 화면이 아니라 사진 정리로만 간다.
@@ -169,7 +169,7 @@ class ImageRequestBoard:
         return {"state": self.state, "text": text, "tone": STATE_TONES.get(self.state, "slate"), "a11y": T["pho_crew_state_a11y"].format(text=text) if text else "",
                 "button": T["pho_crew_btn_again"] if retry else T["pho_crew_btn"], "button_a11y": T["pho_crew_again_a11y"] if retry else T["pho_crew_btn_a11y"],
                 "enabled": enabled, "why": T["pho_crew_waiting_why"] if self.state in ACTIVE_STATES else ("" if allow else T["pho_crew_need_draft"]), "note": T["pho_crew_note"],
-                "active": self.active}
+                "active": self.active, "dismiss": {"text": T["pho_crew_close_btn"], "a11y": T["pho_crew_close_a11y"], "visible": self.state == "timeout"}}      # 시간 초과 때만 `닫기`(D-1206)
 
     def dialog(self):
         """확인 창의 뷰모델 — 열려 있지 않으면 None. 스타일 칩 넷·소제목 고르기(최대 2장)·요청할 장수·단추 글."""

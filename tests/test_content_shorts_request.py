@@ -5,7 +5,7 @@
      기본 `voice` 는 객체 `{"provider": "edge", "name": "", "rate": 0}`, `stock` 은 `pixabay`+`kenburns`, 자막 `Malgun Gothic`·굵게 굽기, 1080×1920·30fps.
   2) 본문 → 대본 — 사진 자리표시자·마크다운 표지를 지우고 24자 이하로 나눠 3문장보다 짧으면 고정 문장으로 거절, 원문 순서 유지.
   3) 결과 규격 — 완료일 때만 `output`(out/short.mp4·1080×1920·30fps·h264/yuv420p/aac)·`captions`(문장 수만큼 cues)·`audio`(edge|sapi, 폴백 칸 허용)·`credits`, 비용 0원.
-  4) 상태 — 대기·진행은 30분이 지나면 시간 초과, 완료·실패는 그대로다.
+  4) 상태 — 대기·진행은 10분(D-1206)이 지나면 시간 초과, 완료·실패는 그대로다.
   5) 엄격 JSON — 중복 키·NaN·64KB/128KB 초과·깊은 겹침 거절.
 """
 import json
@@ -214,12 +214,13 @@ class ResultTest(unittest.TestCase):
     def test_state_moves_to_timeout_only_for_waiting_states(self):
         request = build()
         started = datetime(2026, 12, 30, 14, 55, 12, tzinfo=KST)
-        self.assertEqual(sr.state_of(request, None, started + timedelta(minutes=5)), "queued")
-        self.assertEqual(sr.state_of(request, None, started + timedelta(minutes=31)), "timeout")
+        self.assertEqual(sr.TIMEOUT_SECONDS, 10 * 60)                              # D-1206: 30분 → 10분
+        self.assertEqual(sr.state_of(request, None, started + timedelta(minutes=9)), "queued")
+        self.assertEqual(sr.state_of(request, None, started + timedelta(minutes=11)), "timeout")
         progress = {"schema": sr.RESULT_SCHEMA, "request_id": REQUEST_ID, "status": "in_progress", "stage": "render", "progress": 50, "output": None, "captions": None, "audio": None,
                     "credits": [], "cost_krw": 0, "warnings": [], "error": "", "updated_at": WHEN}
-        self.assertEqual(sr.state_of(request, progress, started + timedelta(minutes=10)), "in_progress")
-        self.assertEqual(sr.state_of(request, progress, started + timedelta(minutes=31)), "timeout")
+        self.assertEqual(sr.state_of(request, progress, started + timedelta(minutes=9)), "in_progress")
+        self.assertEqual(sr.state_of(request, progress, started + timedelta(minutes=11)), "timeout")
         done = completed_result(request)
         self.assertEqual(sr.state_of(request, done, started + timedelta(days=1)), "completed")
 

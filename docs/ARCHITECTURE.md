@@ -343,7 +343,7 @@ python -X utf8 scripts/release_check.py --json                             같�
 
 | 층 | 파일 | 하는 일 |
 |---|---|---|
-| 순수 규격 | `content/image_request.py` | `chanceblog.image-request/1` · `chanceblog.image-result/1` 스키마 검증(칸·한도·자리 규격 1:1 1024x1024 / 16:9 1280x720·`guidelines_version v1.1`·`style_preset` 기본 `natural_snapshot`·`style`(옛 칸)·`no_text`·`alt` 한국어 한 줄 필수), 상태·30분 시간 초과 판정, 요청 루트 모양 검사. 파일·시계·무작위 없음 |
+| 순수 규격 | `content/image_request.py` | `chanceblog.image-request/1` · `chanceblog.image-result/1` 스키마 검증(칸·한도·자리 규격 1:1 1024x1024 / 16:9 1280x720·`guidelines_version v1.1`·`style_preset` 기본 `natural_snapshot`·`style`(옛 칸)·`no_text`·`alt` 한국어 한 줄 필수), 상태·10분 시간 초과 판정(D-1206), 요청 루트 모양 검사. 파일·시계·무작위 없음 |
 | 서비스 | `service/image_request.py` | `create_request`(검사→`security.scan`→폴더 만들기→`write_json(unique_temp=True)`) · `check`(결과 읽기·상태) · `verified_files`(상대 경로·링크·크기·바이트 수·SHA-256·규격 재검증) · `find_latest_for_draft`(저장한 초안 번호로 가장 새 요청 복원) |
 | 화면 규칙 | `ui/core/image_request_view.py` | `ImageRequestBoard` — 상태 기계(`idle`·`queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`), 스타일 고르기(기본 `natural_snapshot`), 소제목 고르기 최대 2장(모두 1~3장), 재요청 중복 차단, 카드·확인 창 뷰모델 |
 | 초안 컨트롤러 | `ui/core/drafts_view.py` · `ui/core/drafts.py` · `ui/drafts_adapter.py` | 공급자 메서드 넷(`create_image_request`·`check_image_request`·`import_image_request`·`restore_image_request`), `IMAGE_REQUEST_KEY` 작업, 완료되면 `PhotoBoard.add_requested` 로 넣기(확인은 켜지 않음), 저장한 초안을 열면 가장 새 요청 복원 |
@@ -359,7 +359,7 @@ python -X utf8 scripts/release_check.py --json                             같�
 
 | 층 | 파일 | 하는 일 |
 |---|---|---|
-| 순수 규격 | `content/photo_draft.py` | `chanceblog.photo-draft-request/1`(칸 11개·사진 1~8장·20MB/100MB·제목 80·메모 300 두 줄·말투 참고 0~2편 `style_only`·규칙 7칸) · `chanceblog.photo-draft-result/1`(완료일 때만 `draft`·`placements`, `[이미지 N]` 1..count 각각 한 번·`{{ }}` 금지·`확인 필요` 와 사유) · 30분 시간 초과 · 자리 바꾸기(`placeholder_map`·`converted_body`) |
+| 순수 규격 | `content/photo_draft.py` | `chanceblog.photo-draft-request/1`(칸 11개·사진 1~8장·20MB/100MB·제목 80·메모 300 두 줄·말투 참고 0~2편 `style_only`·규칙 7칸) · `chanceblog.photo-draft-result/1`(완료일 때만 `draft`·`placements`, `[이미지 N]` 1..count 각각 한 번·`{{ }}` 금지·`확인 필요` 와 사유) · 10분 시간 초과(D-1206) · 자리 바꾸기(`placeholder_map`·`converted_body`) |
 | 서비스 | `service/photo_draft.py` | `create_request`(검사→`security.scan`→폴더 만들기→`write_json(unique_temp=True)`→`pending.json`) · `check`(결과 읽기·상태) · `verified_photos`(파일 크기·SHA-256 재확인, 달라진 사진은 넣지 않고 사진 번호만) · `pending_request`(재시작 복원) · `clear_pending` |
 | 화면 규칙 | `ui/core/photo_draft_view.py` | `PhotoDraftBoard` — 상태 기계(`idle`·`queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`), 확인 창 고르기(사진·순서·제목·메모·말투 참고 ≤2편), 대기·진행 중 새 요청 차단, 카드·확인 창 뷰모델 |
 | 초안 컨트롤러 | `ui/core/drafts_view.py` · `ui/core/drafts.py` · `ui/drafts_adapter.py` | 공급자 메서드 다섯(`create_photo_draft`·`check_photo_draft`·`import_photo_draft`·`restore_photo_draft`·`cancel_photo_draft`), `PHOTO_DRAFT_KEY` 작업, 완료되면 `PhotoBoard.add_photo_draft`(확인은 꺼진 채, `확인 필요` 배지·대체 글은 메모리에만), ②에 글이 있으면 덮어쓰기 확인 뒤에만 넣기, `pending.json` 복원 |
@@ -373,11 +373,11 @@ python -X utf8 scripts/release_check.py --json                             같�
 
 | 층 | 파일 | 하는 일 |
 |---|---|---|
-| 순수 규격 | `content/shorts_request.py` | `crew.video-request/1`(칸 12개·대본 3~14문장 24자 이하·재료 0~20개·객체 `voice`(`provider: edge`)·`stock` pixabay+kenburns·1080×1920 30fps) · `crew.video-result/1`(완료일 때만 output·captions·audio·credits, 비용 0원) · 30분 시간 초과 · 본문 → 대본(`script_from_body`) |
-| 서비스 | `service/shorts_request.py` | `create_request`(원문 비밀 모양 검사→재료 경로·크기 검사→폴더 만들기→`write_json(unique_temp=True)`) · `check`(결과 읽기·상태) · `completed_output`(`out/short.mp4` 재확인) |
-| 화면 규칙 | `ui/core/shorts_view.py` · `ui/core/shorts_text.py` | `ShortsBoard` — 상태 기계(`idle`·`queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`), 카드·확인 창 뷰모델, 문구 표 |
-| 초안 컨트롤러 | `ui/core/drafts_view.py` · `ui/core/drafts.py` · `ui/drafts_adapter.py` | 공급자 메서드 둘(`create_shorts_request`·`check_shorts_request`), `SHORTS_KEY` 작업, 확인한 사진만 재료로, 대기·진행 중 새 요청 차단 |
-| 화면 | `ui/qt/draft_screen.py` · `ui/qt/shell.py` | 오른쪽 `쇼츠로 보내기` 카드(상태 한 줄·꺼진 까닭·`다시 보내기`), 중앙 확인 팝업, 5초 `QTimer` 상태 확인 |
+| 순수 규격 | `content/shorts_request.py` | `crew.video-request/1`(칸 12개·대본 3~14문장 24자 이하·재료 0~20개·객체 `voice`(`provider: edge`)·`stock` pixabay+kenburns·1080×1920 30fps) · `crew.video-result/1`(완료일 때만 output·captions·audio·credits, 비용 0원) · 10분 시간 초과(D-1206) · 본문 → 대본(`script_from_body`) |
+| 서비스 | `service/shorts_request.py` | `create_request`(원문 비밀 모양 검사→재료 경로·크기 검사→폴더 만들기→`write_json(unique_temp=True)`→`pending.json`) · `check`(결과 읽기·상태) · `completed_output`(`out/short.mp4` 재확인) · `pending_request`(재시작 복원) · `clear_pending`(D-1206) |
+| 화면 규칙 | `ui/core/shorts_view.py` · `ui/core/shorts_text.py` | `ShortsBoard` — 상태 기계(`idle`·`queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`), `완성 영상 열기`(파일 다시 검증 뒤에만 켜짐)·`닫기` 단추, 카드·확인 창 뷰모델, 문구 표(D-1206) |
+| 초안 컨트롤러 | `ui/core/drafts_view.py` · `ui/core/drafts.py` · `ui/drafts_adapter.py` | 공급자 메서드 다섯(`create_shorts_request`·`check_shorts_request`·`verify_shorts_output`·`restore_shorts_request`·`clear_shorts_pending`), `SHORTS_KEY` 작업, 확인한 사진만 재료로, 대기·진행 중 새 요청 차단, `pending.json` 복원(D-1206) |
+| 화면 | `ui/qt/draft_screen.py` · `ui/qt/shell.py` | 오른쪽 `쇼츠로 보내기` 카드(상태 한 줄·꺼진 까닭·`다시 보내기`·`완성 영상 열기`·`닫기`), 중앙 확인 팝업, 5초 `QTimer` 상태 확인(화면을 떠나도 계속·재진입 시 다시 켬, D-1206) |
 | 설정 | `service/context.py` | `settings.json` 의 `shorts_request_dir` 칸(빈 값이면 쓰지 않아 옛 파일과 호환) · 환경 변수 `CREW_SHORTS_DIR` · 기본값(윈도 `D:\\CrewShorts`, 그 밖은 데이터 폴더 아래 `crew-shorts`) |
 
 크루 쪽 짝은 같은 폴더 규격을 읽는 별도 저장소(`Crew` `agent-hub/video-queue.js`)이고, 이 앱은 그 규격만 지킨다. 시험: `tests/test_content_shorts_request.py` · `tests/test_service_shorts_request.py` · `tests/test_ui_shorts_core.py` · `tests/test_ui_qt_shorts.py`.
