@@ -155,6 +155,27 @@ class ServiceHomeProvider(HomeProvider):
         except Exception:                    # noqa: BLE001 - 상태 파일이 없거나 깨졌거나 못 읽어도 카드는 그대로 보인다(확인 기록 없음)
             return None
 
+    def onboarding_done(self):
+        """첫 실행 연결 마법사를 이미 마쳤는가(결정 D-1204) — 데이터 폴더의 `onboarding.json` 만 읽는다(읽기뿐, 파일을 만들지 않는다).
+        이 공급자(진짜 앱)에만 있는 메서드다 — 가짜 공급자에는 없어서 예시 화면·시험은 마법사를 저절로 열지 않는다. 파일이 없거나 틀리면 '아직 마치지 않음'(거짓)으로 읽고, 경로를 풀지 못하는 낯선 오류에서만 마친 것으로 본다(마법사가 앱 시작을 막지 않게)."""
+        try:
+            from ..service import onboarding as onboarding_state
+            from ..service.context import Workspace
+            chosen = os.path.expanduser(str(self._data_dir)) if self._data_dir is not None else None
+            return onboarding_state.read_done(onboarding_state.state_path(Workspace.resolve(chosen)))
+        except Exception:                    # noqa: BLE001 - 경로·파일을 읽지 못해도 앱은 그대로 열린다(마법사는 설정에서 다시 열 수 있다)
+            return True
+
+    def mark_onboarding_done(self):
+        """첫 실행 연결 마법사를 마쳤다고 데이터 폴더의 `onboarding.json` 에 적는다(확인은 셸의 `마치기` 단추가 준다) → 적었으면 참. 쓰지 못하면 거짓(앱은 그대로)."""
+        try:
+            from ..service import onboarding as onboarding_state
+            from ..service.context import Workspace
+            chosen = os.path.expanduser(str(self._data_dir)) if self._data_dir is not None else None
+            return onboarding_state.mark_done(onboarding_state.state_path(Workspace.resolve(chosen)), confirmed=True)
+        except Exception:                    # noqa: BLE001 - 저장하지 못해도 앱을 막지 않는다 — 셸이 한 줄로 알린다
+            return False
+
     def seeds_provider(self):
         """Seed 관리 화면의 짝 공급자 — 같은 데이터 폴더를 쓴다. 이 공급자의 쓰기(승인·바꾸기·저장·등록·불러오기)는 사용자가 눌렀을 때만 불린다(홈·설정 읽기는 그대로 읽기뿐)."""
         from .seeds_adapter import ServiceSeedsProvider

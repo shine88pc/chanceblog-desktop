@@ -504,18 +504,23 @@ class CandidatesController:
                 "result": T["cand_filter_result"].format(shown=shown, found=len(found), total=len(rows)), "active": self.filters_active(), "reset": T["cand_filter_reset"]}
 
     def _empty(self, data, found):
-        """빈 화면 — 서로 다른 안내(보관함 없음·옛 구조·후보 없음·점수를 못 믿어 모두 뺌·거른 결과 없음). 쓰기 단추는 없고, 점수 불일치로 모두 뺀 경우에만 블로그 관리로 가는 이동 단추가 있다(D1-3)."""
+        """빈 화면 — 다섯 갈래(보관함 없음·옛 구조·후보 없음·점수를 못 믿어 모두 뺌·거른 결과 없음)마다 **왜 0개인지 한 줄**(`desc`)과 **바로 할 일**(`action` 또는 `reset`)을 이어 준다(결정 D-1204).
+        쓰기 단추는 없다(주요 행동은 머리의 `후보 만들기` 하나) — 바로 할 일은 기존 화면(블로그 관리·관심 주제 관리)이나 미리 보기로 가는 보조 단추다."""
+        make_action = {"key": "make", "text": T["cand_make"], "a11y": T["cand_empty_make_a11y"]}
         if data.store in ("missing", "empty"):
-            return {"kind": "nostore", "title": T["cand_empty_nostore_title"], "desc": T["cand_empty_nostore_desc"], "reset": False, "action": None}
+            return {"kind": "nostore", "title": T["cand_empty_nostore_title"], "desc": T["cand_empty_nostore_desc"], "reset": False, "action": make_action}
         if data.store == "old_structure":
-            return {"kind": "old", "title": T["cand_empty_old_title"], "desc": T["cand_empty_old_desc"], "reset": False, "action": None}
+            return {"kind": "old", "title": T["cand_empty_old_title"], "desc": T["cand_empty_old_desc"], "reset": False, "action": make_action}
         if not data.rows:
             if data.skipped:
                 return {"kind": "skipped", "title": T["cand_empty_skipped_title"], "desc": T["cand_empty_skipped_desc"], "reset": False,
                         "action": {"key": "blogs", "text": T["cand_prep_blogs"], "a11y": T["cand_empty_skipped_link_a11y"]}}
-            return {"kind": "none", "title": T["cand_empty_none_title"], "desc": T["cand_empty_none_desc"], "reset": False, "action": None}
+            if not any(item.enabled is True for item in data.channels):                 # 후보 만들기가 켜진 블로그가 없다 — 연결이 덜 된 까닭을 그대로 알린다
+                return {"kind": "none", "title": T["cand_empty_none_title"], "desc": T["cand_empty_none_nochannel_desc"], "reset": False,
+                        "action": {"key": "blogs", "text": T["cand_prep_blogs"], "a11y": T["cand_empty_blogs_a11y"]}}
+            return {"kind": "none", "title": T["cand_empty_none_title"], "desc": T["cand_empty_none_desc"], "reset": False, "action": make_action}
         if not found:
-            return {"kind": "filtered", "title": T["cand_none_found"], "desc": "", "reset": True, "action": None}
+            return {"kind": "filtered", "title": T["cand_none_found"], "desc": T["cand_empty_filtered_desc"], "reset": True, "action": None}
         return None
 
     def _prep(self):
@@ -536,21 +541,23 @@ class CandidatesController:
         shown_rows = found[:self.limit]
         rest = len(found) - len(shown_rows)
         sample = bool(data and data.sample)
-        banners = []
-        if normal and data.store in ("missing", "empty") and not sample:
-            banners.append(("info", T["cand_store_missing_note"]))
-        if normal and data.skipped:
-            banners.append(("warning", T["cand_skipped_note"].format(n=data.skipped)))
         ok, reason = self.make_info()
+        prep = self._prep() if normal else None
+        empty = self._empty(data, found) if normal else None
+        if prep is not None and empty is not None and empty["kind"] != "filtered":               # 준비 안내 카드가 이미 까닭을 말하면 빈 안내 카드를 겹쳐 두지 않는다(같은 말이 두 장으로 보이지 않게 — D-1204)
+            empty = None
+        banners = []
+        if normal and data.skipped and not (empty and empty["kind"] == "skipped"):                    # 모두 빠진 경우는 빈 안내 카드가 한 번만 말한다(보관함 없음 알림도 빈 카드가 대신 말한다 — D-1204)
+            banners.append(("warning", T["cand_skipped_note"].format(n=data.skipped)))
         return {
             "title": T["cand_title"], "sub": "", "refresh": T["cand_refresh"], "make": {"text": T["cand_make"], "tip": T["cand_make_tip"], "enabled": ok, "reason": reason},
             "sample": sample, "sample_tag": T["sample_tag"], "sample_tip": T["cand_sample_tip"], "state": state, "busy": self.busy, "loading": {"text": T["cand_loading"], "a11y": T["cand_loading_a11y"]},
             "error": {"title": T["cand_error_title"], "desc": T["cand_error_pending_desc"] if self.failure_kind == "pending" else T["cand_error_desc"],
                       "button": T["cand_recover_btn"] if self.failure_kind == "pending" else T["cand_error_btn"], "recover": self.failure_kind == "pending",
                       "diag": diag_text, "user": "" if self.failure_kind == "pending" else (getattr(self.failure, "user_message", "") if self.failure else "")},
-            "banners": banners, "notice": {"level": self.notice[0], "text": self.notice[1]} if self.notice else None, "prep": self._prep() if normal else None,
+            "banners": banners, "notice": {"level": self.notice[0], "text": self.notice[1]} if self.notice else None, "prep": prep,
             "filters": self._filters(data, found) if normal and data.rows else None,                       # 후보가 하나도 없으면 거를 것이 없다 — 거르기 카드 없이 빈 안내만
-            "grid": {"a11y": T["cand_grid_a11y"], "cards": [self._card(row, sample) for row in shown_rows], "empty": self._empty(data, found) if normal else None, "found": len(found), "total": len(data.rows) if data is not None else 0,
+            "grid": {"a11y": T["cand_grid_a11y"], "cards": [self._card(row, sample) for row in shown_rows], "empty": empty, "found": len(found), "total": len(data.rows) if data is not None else 0,
                      "more": {"text": T["cand_more"].format(n=min(rest, rules.PAGE)), "a11y": T["cand_more_a11y"].format(n=min(rest, rules.PAGE))} if rest > 0 else None},
         }
 

@@ -582,7 +582,8 @@ class HomeOutputUnchangedTest(unittest.TestCase):
     (서랍 내용·동작은 그대로라는 운영자 결정 5 도 이 시험이 지킨다). 지문 값은 새 뷰모델의 값으로 다시 못박았다(같은 강도).
     의도적 갱신(FLOW U-10, D-1088 — 점검 U-10): **서랍 지문 셋만** 바뀌었다(홈 일곱 지문은 한 글자도 안 바뀌었다) — 서랍의 가짜 단추 셋(`… 초안`·`보류`·`더보기` — 눌러도 '다음 단계에서 열려요' 뿐)이 실제 길 하나(`이 주제로 초안 만들기` — 주제 후보 화면의 `이 주제로 만들기` 와 같은 길)로 바뀌었기 때문이다.
     새 값에서 `make` 를 빼고 옛 `drafts`·`hold`·`more` 를 되돌리면 옛 지문 셋(`BEFORE_FLOW_DRAWERS`)이 글자까지 그대로 나온다 — 아래 `test_the_drawer_is_what_it_was_but_for_…` 가 못박고, 이름 되돌림 시험(`…come_back…`)도 먼저 이 바뀜을 되돌린 뒤 이름을 되돌린다(같은 강도)."""
-    BASELINE = {"home_normal": "dc30834d0c7678c1", "home_empty": "521f3a84bbac2074", "home_partial": "660b6118c729b793", "home_offline": "69f52f968245456f", "home_error": "93a999f9cb99a23b", "home_loading": "3aaa9a743424c957", "home_before_connect": "0f269e6954463a52"}  # 의도적 갱신(2026-12-29, KPI 카드 클릭 이동): KPI 카드 넷에 접근 설명 `hint` 칸이 더해져 홈 일곱 지문만 바뀌었다 — `hint` 를 빼면 D-1182·D1-3 의 옛 지문이 나오는 것을 아래 시험이 못박는다
+    BASELINE = {"home_normal": "e4b8f37063855666", "home_empty": "fc3b236236d86609", "home_partial": "cc3aa8e820fb33d7", "home_offline": "1948da280781dd25", "home_error": "93a999f9cb99a23b", "home_loading": "3aaa9a743424c957", "home_before_connect": "0f269e6954463a52"}  # 의도적 갱신(2026-12-29, KPI 카드 클릭 이동): KPI 카드 넷에 접근 설명 `hint` 칸이 더해져 홈 일곱 지문만 바뀌었다 — `hint` 를 빼면 D-1182·D1-3 의 옛 지문이 나오는 것을 아래 시험이 못박는다
+    # 의도적 갱신(D-1204, 빈 화면 정리): 추천 구역 빈 상태 설명문이 누구나 같은 말(‘후보가 만들어지면 …’)에서 **왜 0개인지 한 줄**(보관함 없음·옛 구조·아직 안 만듦·꺼짐)로 바뀌어 홈 지문 넷이 바뀌었다 — 바뀐 문구 넷을 옛 문구로 되돌리면 옛 지문이 그대로 나오는 것을 아래 `with_the_old_empty_texts`·`test_the_old_fingerprints_come_back_…` 가 못박는다
     # 의도적 갱신(D1-3, D-1165): 연결 요약에 설정 이동 단추 `link` 한 칸이 더해져 홈 일곱 지문이 바뀌었다(그 칸을 빼면 옛 지문이 그대로 나오는 것을 아래 시험이 못박는다)
     # 의도적 갱신(D-1182): 홈 부제 제거(Zero-Noise)로 홈 일곱 지문만 바뀌었다 — 옛 부제를 되돌리면 옛 지문이 나오는 것을 아래 시험이 못박는다
     DRAWERS = {"drawer_s1": "1e8b36209b5dc0f8", "drawer_rA1": "2d4b92d1024d45ee", "drawer_rA5": "4040c9aa5cac55d1"}                    # 의도적 갱신(FLOW U-10, D-1088): 서랍의 가짜 단추 셋(`drafts`·`hold`·`more`)이 실제 길 하나(`make`)로 바뀌어 지문 셋이 바뀌었다 — 이 셋 밖은 한 글자도 안 바뀐 것을 아래 `BEFORE_FLOW_DRAWERS`·`with_the_old_buttons` 가 못박는다(옛 값은 BLOGSEL-2 ① 가 못박은 `34ddf8e2b56c7025`·`028716e292023766`·`8c121ce69b9d14ae`)
@@ -643,6 +644,29 @@ class HomeOutputUnchangedTest(unittest.TestCase):
 
         return undo(json.loads(json.dumps(view, ensure_ascii=False, sort_keys=True, default=str)))
 
+    OLD_EMPTY_TEXTS = {
+        "아직 후보를 만들지 않아 보여 드릴 후보가 없어요.": "후보가 만들어지면 점수가 높은 순서로 여기에 보여요.",
+        "후보 보관함 파일이 아직 없어서 보여 드릴 후보가 없어요.": "후보를 보관하는 파일이 아직 없어요. 이 화면은 읽기만 해서 새로 만들지 않았어요.",
+        "후보 보관함이 옛 구조라 아직 읽지 않았어요.": "후보 보관함이 옛 구조라 읽지 않았어요. 이 화면은 읽기만 해서 바꾸지 않았어요.",
+        "블로그 관리에서 이 채널의 후보 만들기를 켜면 추천을 받을 수 있어요.": "후보가 만들어지면 점수가 높은 순서로 여기에 보여요.",
+    }                       # 의도적 갱신(D-1204): 추천 구역 빈 상태 설명문 넷(새 문구 → 옛 문구) — 이 되돌림 밖에서 홈이 바뀌지 않았음을 옛 지문으로 본다
+
+    @classmethod
+    def with_the_old_empty_texts(cls, view):
+        """D-1204 가 바꾼 추천 구역 빈 상태 설명문 넷만 옛 문구로 되돌린 사본(JSON 으로 한 번 돌려 모양을 맞춘다)."""
+        import json
+
+        def undo(value):
+            if isinstance(value, str):
+                return cls.OLD_EMPTY_TEXTS.get(value, value)
+            if isinstance(value, list):
+                return [undo(item) for item in value]
+            if isinstance(value, dict):
+                return {key: undo(item) for key, item in value.items()}
+            return value
+
+        return undo(json.loads(json.dumps(view, ensure_ascii=False, sort_keys=True, default=str)))
+
     @classmethod
     def with_the_old_buttons(cls, view):
         """의도적 갱신(FLOW U-10, D-1088): 새 서랍 뷰모델에서 새 칸 `make`(실제 길 하나)를 빼고 옛 가짜 단추 셋의 칸(`drafts`·`hold`·`more`)을 옛 값 그대로 되돌린 것 — 이 바꿈 밖의 한 글자도 안 바뀌었음을 옛 지문으로 견주려는 것이다."""
@@ -660,6 +684,7 @@ class HomeOutputUnchangedTest(unittest.TestCase):
             for item in view["board"]["kpi"]:                                                                                    # 의도적 갱신(2026-12-29, KPI 카드 클릭 이동): KPI 카드의 접근 설명 `hint` 한 칸만 빼면 옛 모습이다
                 item.pop("hint", None)
             view["sub"] = "블로그에 어울리는 주제를 고르면 바로 초안까지 만들어 드려요."                                                  # 의도적 갱신(D-1182): 없앤 홈 부제를 되돌리면 옛 모습이다
+        homes = {name: self.with_the_old_empty_texts(view) for name, view in homes.items()}           # 의도적 갱신(D-1204): 빈 상태 설명문도 옛 문구로 되돌린 뒤 견준다
         drawers = {name: self.with_the_old_buttons(view) for name, view in drawers.items()}
         got = {name: self.digest(self.as_before_blogsel2(view)) for name, view in {**homes, **drawers}.items()}
         self.assertEqual({key: (self.BEFORE_BLOGSEL2[key], got[key]) for key in self.BEFORE_BLOGSEL2 if got[key] != self.BEFORE_BLOGSEL2[key]}, {}, "이름 밖에서 홈·서랍이 바뀌었다")

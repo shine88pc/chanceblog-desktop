@@ -23,6 +23,7 @@ from ..core.candidates import MakePreview
 from ..core.candidates_view import WRITE_KEY as CANDIDATES_WRITE_KEY
 from ..core.drafts_view import STORE_KEY
 from ..core.open_url import guarded_open
+from ..core.onboarding import Onboarding
 from ..core.seeds_view import WRITE_KEY as SEEDS_WRITE_KEY
 from ..core.keys_view import WRITE_KEY as KEYS_WRITE_KEY
 from ..core.clock import SystemClock
@@ -168,6 +169,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         self._url_opener = url_opener or qt_open_url                                     # 네이버 글쓰기 주소를 여는 함수(시험·사진은 가짜 열기 함수를 주입한다 — 주소만 연다)
         self._copy_timers = {}                                                           # 복사 단추의 `✓ … 복사됨` 모양을 되돌리는 시간 재개(복사한 항목마다 하나)
         self._close_confirmed = False                                                    # 앱을 닫을 때 고친 내용이 사라진다는 확인창에서 `그래도 닫기` 를 눌렀다
+        self._onboarding = None                                                           # 열려 있는 첫 실행 연결 마법사(결정 D-1204) — 마치지 않았을 때만 앱 시작에 저절로 열린다
         self._drafts_side = None                                                         # 초안 화면을 그릴 때의 두 칸 배치 여부(창 논리 폭이 문턱을 넘으면 다시 그린다)
         self._file_picker = file_picker or qt_file_picker                                 # 이미지 위치를 고르는 대화상자(시험·사진은 가짜 선택기를 주입한다)
         self._folder_picker = folder_picker or qt_folder_picker                            # 저장소 폴더 위치를 고르는 대화상자('GitHub 저장소' 카드의 `폴더 연결` — 시험은 가짜 선택기를 주입한다)
@@ -343,6 +345,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         self._startup_timer.timeout.connect(self._startup_next_read)
         if autoload:
             self._startup_timer.start(STARTUP_FIRST_PAINT_MS)
+            if self.onboarding_needed():                                                  # 첫 실행 연결 마법사 — 아직 마치지 않았을 때만(진짜 공급자에만 있는 메서드다 — 예시·시험은 열리지 않는다)
+                QTimer.singleShot(0, self.show_onboarding)
 
     def _startup_next_read(self):
         """시작 배경 읽기(P3) — 첫 화면을 그린 뒤 홈 불러오기 → 블로그 별명 → 연결 상태 순서로 간격을 두고 하나씩 시작한다.
@@ -724,6 +728,70 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
     def show_sample_info(self, screen="home"):
         """'예시 데이터' 설명 — 화면마다 보이는 것이 달라 설명도 그 화면 것이다(홈은 주제·숫자, 설정은 키 이름·사용량 숫자)."""
         self.show_dialog(T["sample_dialog_title"], {"settings": T["conn_sample_dialog_body"], "blogs": T["blogs_sample_dialog_body"], "seed": T["seeds_sample_dialog_body"], "topics": T["cand_sample_dialog_body"], "posts": T["post_sample_dialog_body"], "history": T["hist_sample_dialog_body"], "drafts": T["drf_sample_dialog_body"]}.get(screen, T["sample_dialog_body"]))
+
+    # ---- 첫 실행 연결 마법사 (결정 D-1204) ----
+    def _onboarding_provider(self):
+        """첫 실행 마법사를 기억하는 공급자 — 진짜 앱(`ServiceHomeProvider`)에만 `onboarding_done` 이 있다. 가짜 공급자·예시 화면은 None 이라 저절로 열리지 않는다."""
+        provider = self.state.provider
+        return provider if callable(getattr(provider, "onboarding_done", None)) else None
+
+    def onboarding_needed(self):
+        """앱을 열 때 마법사를 저절로 보여야 하나 — 아직 마치지 않았을 때만 참. 공급자를 읽지 못하면 거짓(앱 시작을 막지 않는다)."""
+        provider = self._onboarding_provider()
+        if provider is None:
+            return False
+        try:
+            return not provider.onboarding_done()
+        except Exception:                                                              # noqa: BLE001 - 마법사를 못 정해도 앱은 그대로 연다(설정에서 다시 열 수 있다)
+            return False
+
+    def show_onboarding(self, step=0):
+        """첫 실행 연결 마법사를 연다 — 앱을 처음 켰을 때와 설정의 `연결 마법사 다시 열기` 가 같은 길로 들어온다(마친 뒤에도 다시 보인다)."""
+        self._onboarding = Onboarding(step)
+        self._onboarding_step()
+
+    def _onboarding_step(self):
+        """지금 단계를 기존 확인창 틀(`show_choice_dialog`)에 그린다 — 단추는 `이전`·`건너뛰기`·바로 갈 화면·`다음`(마지막은 `마치기`)."""
+        onboarding = getattr(self, "_onboarding", None)
+        if onboarding is None:
+            return
+        vm = onboarding.view()
+        choices = [(button["key"], button["text"], button["kind"], functools.partial(self._onboarding_pressed, button["key"])) for button in vm["buttons"]]
+        self.show_choice_dialog(vm["title"], vm["body"], choices, first="finish" if vm["last"] else "next", on_cancel=self._onboarding_closed)
+        self.dialog.setAccessibleName(vm["a11y"])
+
+    def _onboarding_closed(self):
+        """Esc·취소로 닫혔다 — 저장하지 않고 마법사 자리만 거둔다(건너뛰기와 같다)."""
+        self._onboarding = None
+
+    def _onboarding_pressed(self, key):
+        """마법사 단추 — `이전`·`다음`은 같은 확인창 틀을 다시 그리고, `건너뛰기`는 저장 없이 닫고(이미 닫혔다), `마치기`는 공급자에 적고, 바로 갈 화면은 그 화면으로 옮긴다."""
+        onboarding = getattr(self, "_onboarding", None)
+        if onboarding is None:
+            return
+        if key == "prev":
+            if onboarding.back():
+                self._onboarding_step()
+        elif key == "next":
+            if onboarding.advance():
+                self._onboarding_step()
+        elif key == "action":
+            action = onboarding.action()
+            self._onboarding = None
+            if action["screen"] in ("blogs", "settings"):
+                self.go(action["screen"])
+        elif key == "finish":
+            self._onboarding = None
+            if onboarding.finish():
+                provider = self._onboarding_provider()
+                try:
+                    saved = bool(provider is not None and provider.mark_onboarding_done())
+                except Exception:                                                      # noqa: BLE001 - 저장 실패는 한 줄로만 알린다
+                    saved = False
+                if not saved:
+                    self.notify(T["onb_save_failed"])
+        else:                                                                           # 건너뛰기 — 저장하지 않는다(다음에 앱을 열면 다시 보인다)
+            self._onboarding = None
 
     def escape(self):
         if self.post_edit_escape():                                               # 글 검토에서 글을 고치는 중이면 Esc 는 `취소` 와 같다(고친 곳이 있으면 세 갈래 확인창 — POSTEDIT, D-1060). 확인창·대화가 떠 있으면 아래의 창 닫기가 먼저다
@@ -2575,6 +2643,11 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
     def home_go_settings(self):
         """홈 연결 상태의 `설정으로 가기` — 설정 화면으로 간다(이동 전용, D1-3)."""
         self.go("settings")
+
+    def home_recommend(self, screen):
+        """홈의 빈 추천 구역에 붙은 바로 할 일 단추 — 주제 후보·블로그 관리 화면으로만 간다(이동 전용, 결정 D-1204)."""
+        if screen in ("topics", "blogs"):
+            self.go(screen)
 
     def home_saved_drafts(self):
         """홈의 `저장한 초안 보기` — 초안 작성 화면의 저장한 초안 목록으로 간다(이미 있는 완성된 화면으로 가는 길 하나 — D-364). 초안이 열려 있지 않으면 `go` 가 목록을 읽는다."""

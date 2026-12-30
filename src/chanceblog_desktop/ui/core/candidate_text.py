@@ -19,14 +19,16 @@ CAND_T = {
     "cand_recover_btn": "정리하고 다시 읽기", "cand_recover_working": "끝내지 못한 저장을 정리하고 있어요…", "cand_recovered": "끝내지 못한 저장을 정리했어요.",
     "cand_sample_tip": "화면에 보이는 후보는 모두 예시예요. 후보를 만들어도 이 PC 의 파일에는 아무것도 쓰지 않아요.",
     "cand_sample_dialog_body": "지금 보이는 후보·점수·채널 이름은 화면을 확인하려고 넣어 둔 예시예요. 여기서 후보를 만들어도 이 PC 의 파일에는 아무것도 쓰지 않아요. 내 후보 보관함을 읽으면 이 표시가 사라져요.",
-    # 빈 화면 — 서로 다른 안내(보관함 없음·옛 구조·후보 없음·거른 결과 없음·점수를 못 믿어 뺌)
-    "cand_empty_nostore_title": "후보를 보관하는 파일이 아직 없어요.", "cand_empty_nostore_desc": "이 화면은 읽기만 해서 새로 만들지 않았어요. 위의 ‘후보 만들기’ 를 눌러 처음 만들 수 있어요.",
-    "cand_empty_old_title": "후보 보관함이 옛 구조라 읽지 않았어요.", "cand_empty_old_desc": "이 화면은 읽기만 해서 바꾸지 않았어요. ‘후보 만들기’ 를 하면 새 구조로 올리고 옛 모양 사본을 남겨요.",
-    "cand_empty_none_title": "아직 후보가 없어요.", "cand_empty_none_desc": "승인한 관심 주제가 있으면 위의 ‘후보 만들기’ 로 만들 수 있어요.",
+    # 빈 화면 — 다섯 갈래마다 왜 0개인지 한 줄(`desc`)과 바로 할 일(`action` 또는 `reset`)을 이어 준다(결정 D-1204 — 중복 안내 뺌)
+    "cand_empty_nostore_title": "후보를 보관하는 파일이 아직 없어요.", "cand_empty_nostore_desc": "아직 후보를 한 번도 만들지 않아 보여 드릴 후보가 없어요.",
+    "cand_empty_old_title": "후보 보관함이 옛 구조라 읽지 않았어요.", "cand_empty_old_desc": "보관함이 옛 구조라 아직 보여 드리지 않았어요. ‘후보 만들기’ 를 하면 새 구조로 올리고 옛 모양 사본을 남겨요.",
+    "cand_empty_none_title": "아직 후보가 없어요.", "cand_empty_none_desc": "아직 승인한 관심 주제로 후보를 만들지 않아 보여 드릴 후보가 없어요.",
+    "cand_empty_none_nochannel_desc": "후보 만들기가 켜진 블로그가 없어 보여 드릴 후보가 없어요.",
     "cand_empty_skipped_link_a11y": "블로그 관리 화면으로 가서 채널 가중치 확인하기",
     "cand_empty_skipped_title": "보여 줄 수 있는 후보가 없어요.", "cand_empty_skipped_desc": "저장된 후보의 점수를 확인할 수 없어 모두 뺐어요. 블로그 관리의 채널 가중치를 확인해 주세요.",
-    "cand_none_found": "조건에 맞는 후보가 없어요. 거르기를 풀어 보세요.", "cand_skipped_note": "점수를 확인할 수 없어 뺀 후보가 {n}개 있어요.",
-    "cand_store_missing_note": "아직 후보 보관함이 없어요. 후보를 만들면 이 PC 의 데이터 폴더에 파일이 한 번 만들어져요.",
+    "cand_empty_filtered_desc": "거르기나 검색어 조건이 너무 좁아 맞는 후보가 없어요.",
+    "cand_empty_make_a11y": "후보 만들기 — 만들 후보를 미리 보고 확인한 뒤 저장해요", "cand_empty_blogs_a11y": "블로그 관리 화면으로 가서 후보 만들기 켜기",
+    "cand_none_found": "조건에 맞는 후보가 없어요.", "cand_skipped_note": "점수를 확인할 수 없어 뺀 후보가 {n}개 있어요.",
     # 거르기
     "cand_filter_a11y": "후보 거르기", "cand_filter_channel": "채널", "cand_filter_status": "작업 상태", "cand_filter_band": "점수 구간", "cand_filter_cluster": "주제 묶음",
     "cand_all": "전체", "cand_band_none": "점수 계산 전",

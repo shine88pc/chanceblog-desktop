@@ -397,7 +397,7 @@ class AccessibilityTest(Base):
         self.settle()
         self.assertEqual(len(self.interactive(window)), before + 2)                                       # 의도적 갱신(L3, D-539): 정보를 펴면 '진단 정보 보기' 하나였는데 '진단 정보 복사' 단추가 정보 카드에 더해져 둘이다
         card_buttons = [w for w in window.screen_widget.findChildren(QAbstractButton) if not w.property("acc") and w.isVisible()]
-        self.assertTrue(all(w.accessibleName() in (text.T["conn_refresh"], text.T["diag_show"], text.T["diag_copy"], "예시 데이터", text.T["style_entry_open_a11y"]) for w in card_buttons), [w.accessibleName() for w in card_buttons])        # 의도적 갱신(N-3a, D-330): 맨 아래의 '내 글 문체 참고값 보기' 카드의 `열기` 단추 하나가 더해졌다(읽기 전용 대화상자만 연다) / 의도적 갱신(L3, D-539): `진단 정보 복사` 가 허용 이름에 더해졌다
+        self.assertTrue(all(w.accessibleName() in (text.T["conn_refresh"], text.T["diag_show"], text.T["diag_copy"], "예시 데이터", text.T["style_entry_open_a11y"], text.T["onb_entry_open_a11y"]) for w in card_buttons), [w.accessibleName() for w in card_buttons])        # 의도적 갱신(N-3a, D-330): 맨 아래의 '내 글 문체 참고값 보기' 카드의 `열기` 단추 하나가 더해졌다(읽기 전용 대화상자만 연다) / 의도적 갱신(L3, D-539): `진단 정보 복사` 가 허용 이름에 더해졌다 / 의도적 갱신(D-1204): 그 아래 첫 실행 연결 마법사 다시 열기 카드의 단추 하나가 더해졌다
         names = [w.accessibleName() for w in card_buttons]
         self.assertEqual((names.count(text.T["diag_show"]), names.count(text.T["diag_copy"])), (1, 1))     # 새로 더한 단추는 하나이고 진단 정보 보기도 하나 그대로다
 

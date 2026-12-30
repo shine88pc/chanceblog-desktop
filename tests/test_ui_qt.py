@@ -560,10 +560,12 @@ class ToastAndActionTest(QtBase):
         """의도적 교체(UI-C1d, D-201 — 운영자 2026-11-06 확인 요청 004 의 답 5): 옛 `test_closing_the_tip_removes_only_the_tip`(활용 팁 닫기)과 `test_the_quick_action_that_is_left_only_says_not_yet_and_never_navigates`(빠른 작업)의 자리.
         전체 보기·빠른 작업·활용 팁·동작하지 않는 초안 만들기·빈 상태의 주제 분석 시작·월 검색량·문서 수는 어느 상태의 홈에도 없고, 홈의 단추는 `예시 데이터`·`다시 불러오기`(와 그 상태 자신의 다시 시도·진단 정보·취소)뿐이다."""
         banned = ("전체 보기", "빠른 작업", "활용 팁", "초안 만들기", "주제 분석 시작", "새 초안 만들기", "월 검색량", "문서 수", "검색량")
-        allowed = {"예시 데이터", text.T["refresh"], text.T["retry"], text.T["diag_show"], text.T["load_cancel"]}
-        cases = (("정상", services.FakeHomeProvider(), {"예시 데이터", text.T["refresh"]}), ("빈", services.FakeHomeProvider("empty"), {"예시 데이터", text.T["refresh"]}),
-                 ("일부만", services.FakeHomeProvider("partial"), {"예시 데이터", text.T["refresh"]}), ("오프라인", services.FakeHomeProvider("offline"), {"예시 데이터", text.T["refresh"]}),
-                 ("연결 전", services.FakeHomeProvider(board=None), {"예시 데이터", text.T["refresh"]}), ("오류", Flaky(failures=9), {text.T["refresh"], text.T["retry"], text.T["diag_show"]}),
+        link = text.T["board_conn_link_a11y"]                                              # 의도적 갱신(D-1204): 연결 요약의 `설정으로 가기` 단추(D-1165)가 기본 홈에도 있고, 빈 추천 구역에는 바로 할 일 `주제 후보 보기` 단추가 붙는다
+        topics = text.T["board_rec_action_topics_a11y"]
+        allowed = {"예시 데이터", text.T["refresh"], text.T["retry"], text.T["diag_show"], text.T["load_cancel"], link, topics}
+        cases = (("정상", services.FakeHomeProvider(), {"예시 데이터", text.T["refresh"], link}), ("빈", services.FakeHomeProvider("empty"), {"예시 데이터", text.T["refresh"], link, topics}),
+                 ("일부만", services.FakeHomeProvider("partial"), {"예시 데이터", text.T["refresh"], link}), ("오프라인", services.FakeHomeProvider("offline"), {"예시 데이터", text.T["refresh"], link}),
+                 ("연결 전", services.FakeHomeProvider(board=None), {"예시 데이터", text.T["refresh"], link}), ("오류", Flaky(failures=9), {text.T["refresh"], text.T["retry"], text.T["diag_show"]}),
                  ("읽는 중", services.FakeHomeProvider(delay=2), {text.T["refresh"], text.T["load_cancel"]}))
         for name, provider, expected_buttons in cases:
             window = self.make(provider, wait=None if name == "읽는 중" else True)
@@ -700,7 +702,7 @@ class StatesTest(QtBase):
         window = self.make(services.FakeHomeProvider("empty"))
         self.assertEqual(window.state.list_state, "empty")
         names = {b.accessibleName() for b in window.screen_widget.findChildren(QAbstractButton)}
-        self.assertEqual(names, {"예시 데이터", text.T["refresh"]})
+        self.assertEqual(names, {"예시 데이터", text.T["refresh"], text.T["board_conn_link_a11y"], text.T["board_rec_action_topics_a11y"]})          # 의도적 갱신(D-1204): 빈 추천 구역마다 바로 할 일 `주제 후보 보기` 이동 단추(쓰기 아님)가 붙는다 — 연결 요약 단추(D-1165)도 기본 홈에 있다
         shown = " | ".join(label.plain_text() for label in window.screen_widget.findChildren(UI.Label))
         self.assertEqual(shown.count("아직 추천할 후보가 없어요."), 2)                      # Naver A·B 추천이 각자
         self.assertIn("작성 중인 초안이 없어요.", shown)
