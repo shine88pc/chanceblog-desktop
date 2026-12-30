@@ -145,6 +145,16 @@ class ServiceHomeProvider(HomeProvider):
         from .keys_adapter import ServiceKeysProvider
         return ServiceKeysProvider(self._data_dir, context_factory=self._factory)
 
+    def update_status(self):
+        """업데이트 상태 파일(`update/state.json`)의 마지막 확인 기록 — 읽기만 한다(파일을 만들거나 고치지 않는다). 파일이 없으면 빈 상태(`last_check` 없음), 못 읽거나 깨졌으면 None(설정 화면의 '버전·업데이트' 한눈 카드는 '확인 기록 없음'으로 보여 준다).
+        스위치(`NET_UPDATE_CHECK`·`UPDATE_APPLY`)와 상관없이 읽는다 — 이 파일에는 버전·시각·결과 코드뿐이고 키·글·경로가 없다."""
+        try:
+            from ..update import state as update_state
+            chosen = os.path.expanduser(str(self._data_dir)) if self._data_dir is not None else None
+            return update_state.read_state(update_state.update_folder(chosen))
+        except Exception:                    # noqa: BLE001 - 상태 파일이 없거나 깨졌거나 못 읽어도 카드는 그대로 보인다(확인 기록 없음)
+            return None
+
     def seeds_provider(self):
         """Seed 관리 화면의 짝 공급자 — 같은 데이터 폴더를 쓴다. 이 공급자의 쓰기(승인·바꾸기·저장·등록·불러오기)는 사용자가 눌렀을 때만 불린다(홈·설정 읽기는 그대로 읽기뿐)."""
         from .seeds_adapter import ServiceSeedsProvider

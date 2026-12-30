@@ -404,6 +404,37 @@ def settings_advanced(shell, vm):
     return page
 
 
+def about_card(about, shell=None):
+    """설정 화면 맨 위의 '버전·업데이트' 한눈 카드(D-1203) — 지금 버전·최신 릴리스(마지막 확인 기록)·이 버전에 들어 있는 기능·해시·서명 확인 상태를 한눈에 보여 주고, `릴리스 페이지 열기` 로 공개 릴리스 페이지를 기본 브라우저에서 연다.
+    읽기만 표시하고, 누르는 것은 `릴리스 페이지 열기` 하나뿐이다(앱은 설치·접속하지 않는다 — 주소 모양 검사는 `guarded_open` 이 한다)."""
+    frame, inner = UI.Card((K.SPACE["4"], K.SPACE["4"], K.SPACE["4"], K.SPACE["4"]))
+    inner.setSpacing(K.SPACE["2"])
+    inner.addWidget(UI.label(about["title"], "h3", wrap=True))
+    for row_vm in (about["version"], about["latest"]):
+        row = QHBoxLayout()
+        row.setSpacing(K.SPACE["2"])
+        row.addWidget(UI.label(row_vm["label"], "caption"), 0, Qt.AlignTop)
+        row.addWidget(UI.label(row_vm["text"], "body", wrap=True), 1)
+        inner.addLayout(row)
+    for line in about["latest"].get("details", ()):
+        inner.addWidget(UI.label(line, "caption", wrap=True))
+    inner.addWidget(UI.label(about["features_title"], "small"))
+    inner.addWidget(UI.chip_row([UI.Badge(feature["tone"], feature["text"]) for feature in about["features"]]))
+    inner.addWidget(UI.label(about["verify_title"], "small"))
+    for item in about["verify"]:
+        row = QHBoxLayout()
+        row.setSpacing(K.SPACE["2"])
+        row.addWidget(UI.label(item["label"], "caption"), 0, Qt.AlignTop)
+        row.addWidget(UI.label(item["text"], "small", wrap=True), 1)
+        inner.addLayout(row)
+    if shell is not None:
+        button = UI.Button("secondary", about["release"]["text"], size="sm", accessible=about["release"]["a11y"], focus_key="about-release")
+        button.clicked.connect(lambda _=False, url=about["release"]["url"]: shell.open_release_page(url))
+        inner.addWidget(button, 0, Qt.AlignLeft)
+    frame.setAccessibleName(about["a11y"])
+    return frame
+
+
 def settings_screen(shell, vm):
     """설정 — 탭은 `기본`(← 이 함수)과 `고급`(`settings_advanced` — 관심 주제 관리·블로그 관리 화면으로 가는 길).
     기본 탭: ① 연결 관리(접이식 묶음: 데이터 Provider·이미지·AI 보조·발행·연결 네 묶음 + 키를 쓰는 공급자일 때만 '아직 앱이 쓰지 않는 연결(준비 중)' 한 구역 + 정보) ② 안내 한 줄. 읽기만 하는 공급자에서는 키 입력이 없다. 홈과 같은 여섯 상태 틀을 쓴다.
@@ -418,6 +449,8 @@ def settings_screen(shell, vm):
     outer.setSpacing(K.LAYOUT["gap"])
     rights = [UI.SampleBadge(lambda: shell.show_sample_info("settings"), T["conn_sample_tip"])] if vm["sample"] else []
     outer.addLayout(page_head(vm["title"], vm["sub"], rights))
+    if vm.get("about"):                                                                # 맨 위 '버전·업데이트' 한눈 카드(D-1203) — 연결 정보를 못 읽어도 늘 보인다(스위치가 꺼져 있어도 지금 버전·기능·확인 상태·릴리스 열기는 바로 보인다)
+        outer.addWidget(about_card(vm["about"], shell))
     section, inner = UI.Card((K.SPACE["6"], K.SPACE["5"], K.SPACE["6"], K.SPACE["5"]))
     refresh = UI.IconButton("refresh", vm["refresh"], focus_key="refresh-conn")
     refresh.setEnabled(vm["state"] != "loading" and not vm.get("busy"))              # 키를 쓰는 중에는 다시 읽지 않는다(쓰는 도중의 파일을 읽어 낡은 값이 남지 않게)
