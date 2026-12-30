@@ -4,7 +4,7 @@
   1) 요청 쓰기 — `<루트>/<request_id>/request.json` 하나, 한국 시각(+09:00), `guidelines_version v1.1`·기본 `natural_snapshot`·자리별 1:1 1024x1024 / 16:9 1280x720, 원자적 쓰기(임시 파일 0), 새 요청은 새 폴더.
   2) 루트 — settings.json > 환경 변수 `CHANCEBLOG_IMAGES_DIR` > 기본값, 절대 경로만. 링크·파일이면 거절.
   3) 키·토큰 모양이 있으면 폴더도 만들지 않고 거절하고, 오류 문장에 경로·요청 번호·글이 없다.
-  4) 결과 상태 — 대기·진행·완료·실패, 30분 시간 초과, 모양이 틀린 결과는 `invalid`.
+  4) 결과 상태 — 대기·진행·완료·실패, 10분(D-1206) 시간 초과, 모양이 틀린 결과는 `invalid`.
   5) 그림 파일 검증 — 자리마다 하나, `images/…` 상대 경로, 링크·클라우드 아님, 20MB 이하, 바이트 수·SHA-256 일치, 가로·세로가 자리 규격과 같음, `alt` 필수. 하나라도 걸리면 아무것도 넘기지 않고 고정 문장.
   6) 복원 — 저장한 초안 번호와 같은 가장 새 요청을 고르고, 정체 모를 폴더·깨진 파일은 건너뛴다.
 """
@@ -157,17 +157,19 @@ class CreateTest(Base):
 
 
 class StateTest(Base):
-    def test_states_follow_the_result_file_and_time_out_after_thirty_minutes(self):
+    def test_states_follow_the_result_file_and_time_out_after_ten_minutes(self):         # D-1206: 30분 → 10분
         request = self.create()
         rid = request["request_id"]
         self.assertEqual(svc.check(self.ctx, rid, request).state, "queued")
         self.write_result(request, result_of(request, "queued"))
         self.assertEqual(svc.check(self.ctx, rid, request).state, "queued")
-        self.clock.advance(minutes=31)
+        self.clock.advance(minutes=9)
+        self.assertEqual(svc.check(self.ctx, rid, request).state, "queued", "9분은 아직 대기다(D-1206: 10분 기준)")
+        self.clock.advance(minutes=2)
         self.assertEqual(svc.check(self.ctx, rid, request).state, "timeout")
         self.write_result(request, result_of(request, "in_progress", updated_at=self.clock.now.isoformat()))
         self.assertEqual(svc.check(self.ctx, rid, request).state, "in_progress")
-        self.clock.advance(minutes=31)
+        self.clock.advance(minutes=11)
         self.assertEqual(svc.check(self.ctx, rid, request).state, "timeout")
         self.write_result(request, result_of(request, "failed"))
         self.assertEqual(svc.check(self.ctx, rid, request).state, "failed")

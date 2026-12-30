@@ -29,7 +29,11 @@ PHOTO_2 = "C:/Users/tester/Pictures/battery-02.jpg"
 
 def shorts_op(controller, op):
     starter, ok, failed = (getattr(controller, name) for name in {"create": ("start_shorts_request", "apply_shorts_result", "apply_shorts_error"),
-                                                                   "check": ("start_shorts_check", "apply_shorts_result", "apply_shorts_error")}[op])
+                                                                   "check": ("start_shorts_check", "apply_shorts_result", "apply_shorts_error"),
+                                                                   "verify": ("start_shorts_verify", "apply_shorts_result", "apply_shorts_error"),
+                                                                   "open": ("start_shorts_open", "apply_shorts_result", "apply_shorts_error"),
+                                                                   "restore": ("start_shorts_restore", "apply_shorts_result", "apply_shorts_error"),
+                                                                   "dismiss": ("start_shorts_dismiss", "apply_shorts_result", "apply_shorts_error")}[op])
     results = {}
     status, job = starter(on_done=lambda result, _p: results.setdefault("ok", result), on_error=lambda failure, _p: results.setdefault("failed", failure))
     if job is not None:
@@ -125,12 +129,65 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(shorts_op(controller, "check"), ("started", "poll"))
         self.assertEqual(controller.shorts_card()["text"], T["shorts_in_progress"])
         provider.shorts_states[rid] = "completed"
-        self.assertEqual(shorts_op(controller, "check"), ("started", "done"))
+        self.assertEqual(shorts_op(controller, "check"), ("started", "verify"), "완료되면 먼저 영상 파일을 검증한다(D-1206)")
         self.assertEqual(controller.shorts_card()["state"], "completed")
+        self.assertFalse(controller.shorts_card()["open"]["enabled"], "검증 전에는 완성 영상 열기가 꺼져 있다")
+        self.assertEqual(shorts_op(controller, "verify"), ("started", "done"))
+        self.assertTrue(controller.shorts_card()["open"]["enabled"], "다시 검증을 통과하면 완성 영상 열기가 켜진다")
+        self.assertEqual(controller.shorts_card()["open"]["text"], T["shorts_open_btn"])
+        self.assertEqual(controller.shorts_card()["text"], T["shorts_completed_ready"])
         self.assertEqual(controller.notice, ("ok", T["shorts_completed"]))
         self.assertEqual(controller.shorts_card()["button"], T["shorts_btn_again"])
         self.assertNotIn(rid, str(controller.view()["normal"]["side"]["shorts"]))
         self.assertNotIn("C:/Users", str(controller.view()["normal"]["side"]["shorts"]))
+        self.assertNotIn(rid, str(controller.view()["normal"]["side"]["shorts"]))
+
+    def test_open_rechecks_the_video_and_reports_the_path_only_to_the_shell(self):
+        controller, provider = made_saving()
+        controller.shorts_dialog()
+        self.assertEqual(shorts_op(controller, "create"), ("started", "poll"))
+        rid = controller.shorts.request_id
+        provider.shorts_states[rid] = "completed"
+        self.assertEqual(shorts_op(controller, "check"), ("started", "verify"))
+        self.assertEqual(shorts_op(controller, "verify"), ("started", "done"))
+        status, applied = shorts_op(controller, "open")
+        self.assertEqual((status, applied), ("started", "open"))
+        self.assertEqual(controller.shorts_open_path, f"C:/example/{rid}/out/short.mp4")
+        self.assertNotIn("short.mp4", str(controller.shorts_card()), "뷰모델에는 경로가 없다")
+        self.assertNotIn(rid, str(controller.shorts_card()))
+        provider.shorts_output_missing.add(rid)
+        self.assertEqual(shorts_op(controller, "open"), ("started", "failed"))
+        self.assertEqual(controller.shorts_card()["state"], "invalid")
+        self.assertEqual(controller.notice, ("error", T["shorts_output_missing"]))
+
+    def test_restart_restores_the_pending_request_and_dismiss_clears_it(self):
+        controller, provider = made_saving()
+        controller.shorts_dialog()
+        self.assertEqual(shorts_op(controller, "create"), ("started", "poll"))
+        request = provider.shorts_requests[-1]
+        provider.shorts_states[request["request_id"]] = "completed"
+        controller.leave()
+        self.assertEqual(controller.shorts.state, "queued", "화면을 떠나도 진행 중인 요청은 남는다(D-1206)")
+        self.assertTrue(controller.shorts_pending is None)
+        status, applied = shorts_op(controller, "restore")
+        self.assertEqual((status, applied), ("started", "verify"))
+        self.assertEqual(controller.shorts.request_id, request["request_id"])
+        self.assertEqual(shorts_op(controller, "verify"), ("started", "done"))
+        self.assertTrue(controller.shorts_card()["open"]["enabled"])
+        self.assertEqual(shorts_op(controller, "dismiss"), ("started", "done"))
+        self.assertEqual(controller.shorts.state, "idle")
+        self.assertEqual(controller.shorts.request_id, "")
+
+    def test_timeout_sentence_mentions_checking_crew_and_close_is_offered(self):
+        controller, provider = made_saving()
+        controller.shorts_dialog()
+        self.assertEqual(shorts_op(controller, "create"), ("started", "poll"))
+        provider.shorts_states[controller.shorts.request_id] = "timeout"
+        self.assertEqual(shorts_op(controller, "check"), ("started", "done"))
+        card = controller.shorts_card()
+        self.assertIn("크루가 켜져 있는지 확인", card["text"])
+        self.assertTrue(card["dismiss"]["visible"])
+        self.assertEqual(card["button"], T["shorts_btn_again"])
 
     def test_failure_and_invalid_states_are_reported_with_fixed_sentences_and_allow_retry(self):
         controller, provider = made_saving()

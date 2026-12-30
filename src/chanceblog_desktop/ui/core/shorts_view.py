@@ -1,7 +1,8 @@
 """'쇼츠로 보내기'(② 초안 작성 화면)의 화면 쪽 규칙 — 순수 파이썬(파일·서비스·시계·네트워크·무작위 없음).
 
 `ShortsBoard` 가 이 초안의 쇼츠 요청 상태와 확인 창의 요약을 들고, 화면이 그대로 그릴 뷰모델을 만든다.
-  · 상태 — `idle` · `queued`(요청 보냄) · `in_progress`(크루가 만드는 중) · `completed`(영상 완성) · `failed`(만들지 못함) · `timeout`(30분 지남) · `invalid`(받은 결과를 확인할 수 없음).
+  · 상태 — `idle` · `queued`(요청 보냄) · `in_progress`(크루가 만드는 중) · `completed`(영상 완성) · `failed`(만들지 못함) · `timeout`(10분 지남) · `invalid`(받은 결과를 확인할 수 없음).
+    완료(`completed`)는 `apply_output_ready(True)` 로 파일 다시 검증을 통과했을 때만 `완성 영상 열기` 가 켜진다(D-1206). 끝난 상태(완료·실패·시간 초과·확인 불가)는 `dismiss()` 로 상태와 pending.json 을 지운다.
     대기·진행 중에는 새 요청을 막고, 완료·실패·시간 초과·확인 불가일 때만 `다시 보내기`(늘 새 요청 번호 = 새 폴더, 앞 폴더는 보존)를 연다.
   · 확인 창 — 보낼 문장 수와 함께 보낼 사진 수만 보인다. 경로·파일 이름·요청 번호는 없다.
   · 뷰모델에는 경로·요청 번호·파일 이름이 없다 — 상태 한 줄·단추 글·꺼진 까닭·확인 창의 요약뿐이다.
@@ -23,11 +24,12 @@ class ShortsBoard:
         self.clear()
 
     def clear(self):
-        """새 초안·화면 떠남·저장한 초안 열기 — 요청 상태와 확인 창 요약을 모두 비운다."""
+        """새 초안·화면 떠남·저장한 초안 열기 — 요청 상태와 확인 창 요약을 모두 비운다(진행 중이 아닐 때만 부른다 — `DraftsController._clear_draft`)."""
         self.state = "idle"
         self.request_id = ""
         self.request = None
         self.requested_at = ""
+        self.output_ready = False
         self.ask = None
 
     # ---- 확인 창 ----
@@ -58,14 +60,27 @@ class ShortsBoard:
         self.request = dict(request)
         self.requested_at = str(request.get("requested_at", ""))
         self.state = "queued"
+        self.output_ready = False
         self.ask = None
         return "ok"
 
     def apply_state(self, state):
-        """공급자가 본 상태로 바꾼다 → `ok`·`refused`(모르는 상태)."""
+        """공급자가 본 상태로 바꾼다 → `ok`·`refused`(모르는 상태). 완료가 아닌 상태가 되면 영상 파일 검증 표시를 건다(D-1206)."""
         if state not in KNOWABLE_STATES:
             return "refused"
+        if state != "completed":
+            self.output_ready = False
         self.state = state
+        return "ok"
+
+    def apply_output_ready(self, ready):
+        """다시 검증을 통과한 완성 영상 파일이 있는가(`completed_output`) — `완성 영상 열기` 단추를 여닫는다(D-1206)."""
+        self.output_ready = bool(ready) and self.state == "completed"
+        return "ok"
+
+    def dismiss(self):
+        """`닫기` — 끝난 요청 상태를 치우고 `idle` 로 돌아간다(요청 폴더는 남긴다, D-1206)."""
+        self.send_failed()
         return "ok"
 
     def send_failed(self):
@@ -85,7 +100,7 @@ class ShortsBoard:
         if state == "in_progress":
             return T["shorts_in_progress"]
         if state == "completed":
-            return T["shorts_completed"]
+            return T["shorts_completed_ready"] if self.output_ready else T["shorts_completed"]
         if state == "failed":
             return T["shorts_failed"]
         if state == "timeout":
@@ -101,10 +116,13 @@ class ShortsBoard:
         active = self.active
         enabled = bool(allow) and bool(ready) and not active
         why = T["shorts_waiting_why"] if active else ("" if (allow and ready) else (T["shorts_need_more"] if allow else T["shorts_need_draft"]))
+        completed = self.state == "completed"
         return {"title": T["shorts_card_title"], "note": T["shorts_card_note"], "state": self.state, "text": text, "tone": STATE_TONES.get(self.state, "slate"),
                 "a11y": T["shorts_state_a11y"].format(text=text) if text else "",
                 "button": T["shorts_btn_again"] if retry else T["shorts_btn"], "button_a11y": T["shorts_again_a11y"] if retry else T["shorts_btn_a11y"],
-                "enabled": enabled, "why": why, "active": active}
+                "enabled": enabled, "why": why, "active": active,
+                "open": {"text": T["shorts_open_btn"], "a11y": T["shorts_open_a11y"], "visible": completed, "enabled": completed and self.output_ready},
+                "dismiss": {"text": T["shorts_close_btn"], "a11y": T["shorts_close_a11y"], "visible": retry}}
 
     def dialog(self):
         """확인 창의 뷰모델 — 열려 있지 않으면 None. 제목·본문 요약과 `보내기`/`그만두기`(취소가 기본 초점)."""

@@ -12,10 +12,13 @@
   · **읽기** — 요청·결과 파일은 64KB·128KB 상한과 보통 파일(링크·클라우드 내려받기 아님) 여부를 먼저 보고 읽는다(`own_posts._read_prefix` — 읽기 전용, 상한 + 1바이트).
     결과가 없으면 '아직 기다리는 중' 이고, 있으면 `content/shorts_request.validate_result` 로 모양을 엄격히 본다(모르는 칸·모르는 상태·단계·비용 0 아님 거절).
   · **산출물 확인** — 완료 결과의 `out/short.mp4` 가 요청 폴더 바로 아래 `out` 폴더(링크 아님) 안의 보통 파일(링크·클라우드 아님)이고 결과에 적힌 바이트 수와 같은지 본다(내용은 읽지 않는다).
+  · **보낸 요청 기억** — 보낼 때 `<사용자 데이터 폴더>/crew-shorts/pending.json` 한 파일(`chanceblog.shorts-pending/1`)에 요청 번호·요청 시각을 원자적으로 쓴다(D-1206).
+    앱을 다시 켜면 이 번호로 결과를 이어서 확인한다. 새 요청을 보내면 새 번호로 바뀌고, 그만두기(`clear_pending`)는 이 파일 하나만 지운다.
   · 오류는 기존 `CONTENT_INVALID`·`FILE_WRITE_FAILED`·`DISK_FULL` 의 고정 문장이고 경로·파일 이름·글은 오류·`repr` 에 없다. 네트워크·하위 프로세스·표준 출력 0.
 """
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import stat
@@ -34,6 +37,10 @@ WHERE = "쇼츠 요청 폴더"
 FOLDER_NAME = "crew-shorts"
 REQUEST_FILE = "request.json"
 RESULT_FILE = "result.json"
+PENDING_FILE = "pending.json"
+PENDING_SCHEMA = "chanceblog.shorts-pending/1"
+MAX_PENDING_BYTES = 4 * 1024
+PENDING_KEYS = ("schema", "request_id", "requested_at")
 OUTPUT_DIR = "out"
 OUTPUT_NAME = "short.mp4"
 KST = timezone(timedelta(hours=9))
@@ -120,6 +127,71 @@ def new_request_id(ctx):
     """`vd-<YYYYMMDD-HHMMSS>-<무작위 4자리 16진>` — 한국 시각과 무작위 꼬리로 번호를 만든다."""
     stamp = _now(ctx).astimezone(KST).strftime("%Y%m%d-%H%M%S")
     return f"vd-{stamp}-{secrets.token_hex(2)}"
+
+
+def pending_path(ctx):
+    """보낸 요청 번호를 기억하는 파일 — `<사용자 데이터 폴더>/crew-shorts/pending.json`(D-1206, 사진 글감의 pending.json 과 같은 모양)."""
+    return Path(ctx.workspace.root) / FOLDER_NAME / PENDING_FILE
+
+
+# ---- 보낸 요청 번호 기억(D-1206 — 앱을 껐다 켜도 대기·완료 상태를 되살린다) -------------------------------------------------------------
+def save_pending(ctx, request_id, requested_at):
+    """보낸 요청 번호를 `pending.json` 에 원자적으로 적는다. 링크·폴더처럼 쓸 수 없는 자리면 거절한다."""
+    if not sr.is_request_id(request_id):
+        raise _refuse(_R_FORM)
+    path = pending_path(ctx)
+    folder = path.parent
+    info = _lstat(folder)
+    if info is not None and not _dir_ok(info):
+        raise _refuse(_R_ROOT)
+    pending_info = _lstat(path)
+    if pending_info is not None and not _file_ok(pending_info):
+        raise _refuse(_R_ROOT)
+    payload = {"schema": PENDING_SCHEMA, "request_id": request_id, "requested_at": requested_at}
+    try:
+        write_json(path, payload, unique_temp=True)
+    except AppError as error:
+        code = "DISK_FULL" if error.code == "DISK_FULL" else "FILE_WRITE_FAILED"
+        error.__traceback__ = None
+        raise AppError(code, {"경로": WHERE}, detail="보낸 요청 번호를 적지 못했다") from None
+    return payload
+
+
+def read_pending(ctx):
+    """`pending.json` → `{schema, request_id, requested_at}` 또는 None(없음·모양 틀림·링크·너무 큼)."""
+    path = pending_path(ctx)
+    info = _lstat(path)
+    if not _file_ok(info) or info.st_size > MAX_PENDING_BYTES:
+        return None
+    data = _read_bytes(path, info, MAX_PENDING_BYTES)
+    if data is None:
+        return None
+    try:
+        found = json.loads(data.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(found, dict) or set(found) != set(PENDING_KEYS) or found.get("schema") != PENDING_SCHEMA:
+        return None
+    if not sr.is_request_id(found.get("request_id")) or sr.time_problem(found.get("requested_at")) is not None:
+        return None
+    return found
+
+
+def clear_pending(ctx):
+    """`pending.json` 을 지운다 → 지웠으면 True. 링크·폴더는 건드리지 않는다(False). 실패하면 고정 문장으로 거절한다."""
+    path = pending_path(ctx)
+    info = _lstat(path)
+    if info is None:
+        return False
+    if not _file_ok(info):
+        return False
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        raise AppError("FILE_WRITE_FAILED", {"경로": WHERE}, detail="보낸 요청 번호를 지우지 못했다") from None
+    return True
 
 
 # ---- 요청 쓰기 --------------------------------------------------------------------------------------------------------------------------------
@@ -209,6 +281,7 @@ def create_request(ctx, spec):
     if written is not None:
         code = "DISK_FULL" if written == "DISK_FULL" else "FILE_WRITE_FAILED"
         raise AppError(code, {"경로": WHERE}, detail="쇼츠 요청 파일을 쓰지 못했다")
+    save_pending(ctx, request["request_id"], request["requested_at"])
     return request
 
 
@@ -250,7 +323,7 @@ def _read_result_file(folder, request):
 def check(ctx, request_id, request, now=None):
     """요청 하나의 지금 상태 → `Reply(state, request)`. 상태는 `queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`.
 
-    결과 파일이 없거나 아직 `queued`/`in_progress` 면 30분 기준으로 시간 초과를 판정하고, 모양이 틀린 결과·잘못된 요청 번호는 `invalid` 다(파일은 건드리지 않는다)."""
+    결과 파일이 없거나 아직 `queued`/`in_progress` 면 10분(D-1206) 기준으로 시간 초과를 판정하고, 모양이 틀린 결과·잘못된 요청 번호는 `invalid` 다(파일은 건드리지 않는다)."""
     if not sr.is_request_id(request_id) or not isinstance(request, dict) or request.get("request_id") != request_id:
         return Reply("invalid", None)
     try:
@@ -302,4 +375,44 @@ def completed_output(ctx, request_id, request):
     return {"path": str(path), "bytes": output["bytes"], "durationSec": output["durationSec"], "sha256": output["sha256"]}
 
 
-__all__ = ["Reply", "check", "completed_output", "create_request", "default_root", "new_request_id", "root_of"]
+# ---- 복원(D-1206 — 앱을 껐다 켜도 보낸 요청을 이어서 확인한다) -------------------------------------------------------------------------------
+def _read_request_file(path):
+    """`request.json` 하나를 읽는다 → 요청 dict 또는 None(없음·모양 틀림·너무 큼·링크)."""
+    info = _lstat(path)
+    if not _file_ok(info) or info.st_size > sr.MAX_REQUEST_BYTES:
+        return None
+    data = _read_bytes(path, info, sr.MAX_REQUEST_BYTES)
+    if data is None:
+        return None
+    try:
+        return sr.request_from_text(data.decode("utf-8"))
+    except (AppError, UnicodeDecodeError):
+        return None
+
+
+def load_request(ctx, request_id):
+    """요청 번호로 `request.json` 을 읽는다 → 요청 dict 또는 None(없음·모양 틀림·링크·폴더 아님)."""
+    if not sr.is_request_id(request_id):
+        return None
+    folder, problem = _folder_of(root_of(ctx), request_id)
+    if problem != "ok":
+        return None
+    found = _read_request_file(folder / REQUEST_FILE)
+    return found if found is not None and found["request_id"] == request_id else None
+
+
+def pending_request(ctx):
+    """`pending.json` 이 가리키는 요청 → `(요청 dict, 상태)` 또는 None. 요청 파일이 없거나 모양이 틀리면 None."""
+    pending = read_pending(ctx)
+    if pending is None:
+        return None
+    request = load_request(ctx, pending["request_id"])
+    if request is None:
+        return None
+    reply = check(ctx, request["request_id"], request)
+    if reply.state == "invalid":
+        return None
+    return request, reply.state
+
+
+__all__ = ["Reply", "check", "clear_pending", "completed_output", "create_request", "default_root", "load_request", "new_request_id", "pending_path", "pending_request", "read_pending", "root_of", "save_pending"]

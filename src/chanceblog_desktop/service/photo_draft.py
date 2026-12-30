@@ -355,7 +355,7 @@ def _read_result_file(folder, request):
 def check(ctx, request_id, request, now=None):
     """요청 하나의 지금 상태 → `Reply(state, request)`. 상태는 `queued`·`in_progress`·`completed`·`failed`·`rejected`·`timeout`·`invalid`.
 
-    결과 파일이 없거나 아직 `queued`/`in_progress` 면 30분 기준으로 시간 초과를 판정하고, 모양이 틀린 결과·잘못된 요청 번호는 `invalid` 다(파일은 건드리지 않는다).
+    결과 파일이 없거나 아직 `queued`/`in_progress` 면 10분(D-1206) 기준으로 시간 초과를 판정하고, 모양이 틀린 결과·잘못된 요청 번호는 `invalid` 다(파일은 건드리지 않는다).
     """
     if not pd.is_request_id(request_id) or not isinstance(request, dict) or request.get("request_id") != request_id:
         return Reply("invalid", None)

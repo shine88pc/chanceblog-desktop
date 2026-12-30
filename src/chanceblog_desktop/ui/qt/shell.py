@@ -22,7 +22,7 @@ from ..core.blogs_view import WRITE_KEY as BLOGS_WRITE_KEY
 from ..core.candidates import MakePreview
 from ..core.candidates_view import WRITE_KEY as CANDIDATES_WRITE_KEY
 from ..core.drafts_view import STORE_KEY
-from ..core.open_url import guarded_open
+from ..core.open_url import guarded_open, guarded_open_video
 from ..core.onboarding import Onboarding
 from ..core.seeds_view import WRITE_KEY as SEEDS_WRITE_KEY
 from ..core.keys_view import WRITE_KEY as KEYS_WRITE_KEY
@@ -126,6 +126,12 @@ def qt_open_url(url):
     return guarded_open(url, lambda checked: QDesktopServices.openUrl(QUrl(checked)))
 
 
+def qt_open_local_file(path):
+    """검증을 마친 완성 쇼츠 영상 파일 하나를 기본 영상 프로그램으로 연다(D-1206) — **먼저 `guarded_open_video` 가 경로 모양을 본다**(이 PC 안 절대 경로·`.mp4`·이름에 돌아가는 구간 없음).
+    파일 내용은 읽지 않고, 서비스 `shorts_request.completed_output` 이 결과의 바이트 수·보통 파일·링크 아님을 다시 본 뒤 돌려준 경로만 온다. 시험은 가짜 열기 함수를 넣는다."""
+    return guarded_open_video(path, lambda checked: QDesktopServices.openUrl(QUrl.fromLocalFile(checked)))
+
+
 def qt_file_picker(parent, title, filter_text):
     """이미지 파일 하나를 고르는 윈도 대화상자 — 고른 파일의 **위치**(고르지 않으면 빈 글). 파일을 읽거나 복사하지 않는다(시험은 이 대화상자 대신 가짜 선택기를 넣는다)."""
     path, _selected = QFileDialog.getOpenFileName(parent, title, "", filter_text)
@@ -155,7 +161,7 @@ def _marks_follow_screen(method):
 
 
 class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, BlogImportActionsMixin, BlogWizardActionsMixin, HistoryFlowMixin, PostFlowMixin, NavFlowMixin, FlowBarMixin, AssistActionsMixin, QMainWindow):
-    def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None, folder_picker=None, pages=None, blogger=None, blog_wizard=None, assist=None, telegram=None, ref_links=None):
+    def __init__(self, provider=None, *, connections=None, clipboard=None, runner=None, clock=None, version_info=None, autoload=True, blogs=None, file_picker=None, seeds=None, clipboard_wipe=None, candidates=None, drafts=None, url_opener=None, file_opener=None, style=None, backups=None, references=None, files_picker=None, photos=None, photo_preview_maker=None, environment=None, ocr=None, ocr_options=None, posts=None, folder_picker=None, pages=None, blogger=None, blog_wizard=None, assist=None, telegram=None, ref_links=None):
         super().__init__()
         self.version_info = version_info or read_version()                                # 사이드바 아래에 보일 버전(`v0.0.0` 또는 `개발 버전`)
         self.clock = clock or SystemClock()                                              # 시계는 주입한다(시험·사진은 가짜 시계) — 위젯이 `datetime.now()` 를 직접 부르지 않는다
@@ -167,6 +173,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         self._clipboard = clipboard or qt_clipboard_set
         self._environment = environment or self._read_environment                        # 진단 정보 복사에 넣을 이 PC 의 값(윈도 빌드 번호·화면 배율 — `{"windows_build": 정수, "scale_percent": 정수}`)을 읽는 함수(시험은 가짜를 주입한다)
         self._url_opener = url_opener or qt_open_url                                     # 네이버 글쓰기 주소를 여는 함수(시험·사진은 가짜 열기 함수를 주입한다 — 주소만 연다)
+        self._file_opener = file_opener or qt_open_local_file                            # 완성 쇼츠 영상 파일을 여는 함수(시험은 가짜 열기 함수를 주입한다, D-1206)
         self._copy_timers = {}                                                           # 복사 단추의 `✓ … 복사됨` 모양을 되돌리는 시간 재개(복사한 항목마다 하나)
         self._close_confirmed = False                                                    # 앱을 닫을 때 고친 내용이 사라진다는 확인창에서 `그래도 닫기` 를 눌렀다
         self._onboarding = None                                                           # 열려 있는 첫 실행 연결 마법사(결정 D-1204) — 마치지 않았을 때만 앱 시작에 저절로 열린다
@@ -357,6 +364,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         if step == 0:
             self.reload()
             self._start_photo_draft_restore()                                                 # 앱을 다시 켰다 — 보낸 사진 글감 요청(pending.json)이 있으면 이어서 확인한다(없으면 아무 일도 없다)
+            self._start_shorts_restore()                                                      # 앱을 다시 켰다 — 보낸 쇼츠 요청(pending.json)이 있으면 대기·완료 상태를 되살린다(D-1206)
         elif step == 1:
             self._load_blog_names()                                                           # 다른 화면이 사용자가 정한 별명으로 블로그를 부르도록 블로그 정보도 앱이 열릴 때 한 번 읽는다(읽기만)
         else:
@@ -942,6 +950,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             if previous_page == "blogs" and key != "blogs":
                 self.blog_wizard_menu_left()
             self.render()
+            if key == "drafts":
+                self._resume_crew_polling()                                           # 글쓰기 화면에 다시 들어왔다 — 대기·진행 중인 크루 요청의 5초 확인을 다시 켠다(D-1206)
             if arrive is not None:                                                    # 도착했다 — 도착한 화면에서 할 일(가져오기 창 열기)은 화면을 그린 뒤에 한다
                 arrive()
         self._sync_nav_checks()                                                       # 어느 길로 끝나든(옮겼다·막혔다·모르는 메뉴) 선택 표시는 지금 화면과 같다
@@ -1987,6 +1997,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
     def _render_drafts(self):
         if self.state.page == "drafts":                                          # 다른 화면을 보는 중이면 값만 받아 둔다(떠난 뒤에 온 답은 컨트롤러가 버린다)
             self.render()
+            self._resume_crew_polling()                                            # 대기·진행 중인 크루 요청이 있으면 5초 확인을 다시 켠다(D-1206)
 
     def _on_drafts_made(self, result):
         self._guarded(self._show_drafts_made, result, recover=self._recover_drafts)
@@ -2522,6 +2533,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
                     self.state.write_step = 2
                 self._render_drafts()
                 self._start_image_request_restore()                               # 저장한 초안이면 같은 초안 번호의 가장 새 크루 이미지 요청을 찾아 상태를 되살린다
+                self._start_shorts_restore()                                      # 보낸 쇼츠 요청(pending.json)이 있으면 대기·완료 상태를 되살린다(D-1206)
         elif op == "delete":
             if controller.apply_deleted(result):
                 self._start_saved_list()
@@ -3444,6 +3456,13 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         self.close_dialog()
         return "closed"
 
+    def drf_image_request_dismiss(self, _checked=False):
+        """`닫기` — 시간이 지난 이미지 요청 상태를 치운다(D-1206)."""
+        status = self.state.drafts.image_request_dismiss()
+        if status == "ok":
+            self._image_request_after("done")
+        return status
+
     def drf_image_request_send(self):
         """`요청 보내기` — 요청 파일을 작업 스레드에서 쓴다. 시작하면 창을 닫고 사진 카드를 맞춘 뒤 5초 확인을 시작한다."""
         if self._image_request_live() is None:
@@ -3475,7 +3494,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         if status == "poll":
             if controller.can_poll_image_request() and not self._image_timer.isActive():
                 self._image_timer.start(IMAGE_POLL_MS)
-        elif status in ("done", "failed", "left"):
+        elif status in ("done", "failed", "left") and not controller.can_poll_image_request():
             self._image_timer.stop()
         if controller.notice:
             self.notify(controller.notice[1], controller.notice[0])
@@ -3508,9 +3527,9 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         self.notify(T["pho_crew_send_failed"])
 
     def drf_image_request_tick(self):
-        """5초마다 — 대기·진행 중이고 초안 화면이면 상태를 확인하고, 아니면 타이머를 멈춘다."""
+        """5초마다 — 대기·진행 중이면 지금 화면과 상관없이 상태를 확인하고, 끝났으면 타이머를 멈춘다(D-1206)."""
         controller = self.state.drafts
-        if self.state.page != "drafts" or not controller.can_poll_image_request():
+        if not controller.can_poll_image_request():
             self._image_timer.stop()
             return None
         status, _job = controller.start_image_request_check(**self.image_bridge.callbacks())
@@ -3679,7 +3698,7 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         if status == "poll":
             if controller.can_poll_photo_draft() and not self._photo_draft_timer.isActive():
                 self._photo_draft_timer.start(PHOTO_DRAFT_POLL_MS)
-        elif status in ("done", "failed", "left", "cancelled"):
+        elif status in ("done", "failed", "left", "cancelled") and not controller.can_poll_photo_draft():
             self._photo_draft_timer.stop()
         if controller.notice:
             self.notify(controller.notice[1], controller.notice[0])
@@ -3729,9 +3748,9 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         self.notify(T["pdr_send_failed"])
 
     def drf_photo_draft_tick(self):
-        """5초마다 — 대기·진행 중이고 초안 화면이면 상태를 확인하고, 아니면 타이머를 멈춘다."""
+        """5초마다 — 대기·진행 중이면 지금 화면과 상관없이 상태를 확인하고, 끝났으면 타이머를 멈춘다(D-1206)."""
         controller = self.state.drafts
-        if self.state.page != "drafts" or not controller.can_poll_photo_draft():
+        if not controller.can_poll_photo_draft():
             self._photo_draft_timer.stop()
             return None
         status, _job = controller.start_photo_draft_check(**self.photo_draft_bridge.callbacks())
@@ -3771,18 +3790,59 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             ds.refresh_shorts(page, self.state.drafts.shorts_card())
 
     def _shorts_after(self, status):
-        """쇼츠 요청 작업의 답이 왔다 — 카드를 맞추고 이어서 할 일(계속 확인·멈춤)을 한다."""
+        """쇼츠 요청 작업의 답이 왔다 — 카드를 맞추고 이어서 할 일(영상 파일 검증·열기·계속 확인·멈춤)을 한다."""
         controller = self.state.drafts
         self.shorts_card_refresh()
+        if status == "verify":
+            started, _job = controller.start_shorts_verify(**self.shorts_bridge.callbacks())
+            if started == "started":
+                return started
+            status = "done"
+        elif status == "open":
+            path, controller.shorts_open_path = controller.shorts_open_path, ""
+            if not (path and self._file_opener(path)):
+                self.notify(T["shorts_open_failed"])
         if status == "poll":
             if controller.can_poll_shorts() and not self._shorts_timer.isActive():
                 self._shorts_timer.start(SHORTS_POLL_MS)
-        elif status in ("done", "failed", "left"):
+        elif status in ("done", "failed", "left", "open") and not controller.can_poll_shorts():
             self._shorts_timer.stop()
         if controller.notice:
             self.notify(controller.notice[1], controller.notice[0])
             controller.notice = None
         return status
+
+    def drf_shorts_open_file(self, _checked=False):
+        """`완성 영상 열기` — 여는 직전에 영상 파일을 다시 검증하고 통과하면 기본 영상 프로그램으로 연다(D-1206)."""
+        controller = self.state.drafts
+        status, _job = controller.start_shorts_open(**self.shorts_bridge.callbacks())
+        if status != "started" and status != "busy":
+            return status
+        if status == "busy":
+            self.notify(T["shorts_send_failed"])
+        return status
+
+    def drf_shorts_dismiss(self, _checked=False):
+        """`닫기` — 끝난 쇼츠 요청 상태와 `pending.json` 을 지운다(D-1206)."""
+        controller = self.state.drafts
+        status, _job = controller.start_shorts_dismiss(**self.shorts_bridge.callbacks())
+        if status == "busy":
+            self.notify(T["shorts_send_failed"])
+        return status
+
+    def _start_shorts_restore(self):
+        """앱을 다시 켰다·저장한 초안을 열었다 — `pending.json` 이 가리키는 보낸 쇼츠 요청이 있으면 이어서 확인한다(없으면 아무 일도 없다, D-1206)."""
+        status, _job = self.state.drafts.start_shorts_restore(**self.shorts_bridge.callbacks())
+        return status
+
+    def _resume_crew_polling(self):
+        """글쓰기 화면에 다시 들어왔다 — 대기·진행 중인 크루 요청이 있으면 5초 확인 타이머를 다시 켠다(D-1206)."""
+        controller = self.state.drafts
+        for can_poll, timer, interval in ((controller.can_poll_image_request, self._image_timer, IMAGE_POLL_MS),
+                                          (controller.can_poll_photo_draft, self._photo_draft_timer, PHOTO_DRAFT_POLL_MS),
+                                          (controller.can_poll_shorts, self._shorts_timer, SHORTS_POLL_MS)):
+            if can_poll() and not timer.isActive():
+                timer.start(interval)
 
     def _on_shorts_done(self, result):
         self._guarded(self._show_shorts_done, result, recover=self._recover_shorts)
@@ -3810,9 +3870,9 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         self.notify(T["shorts_send_failed"])
 
     def drf_shorts_tick(self):
-        """5초마다 — 대기·진행 중이고 초안 화면이면 상태를 확인하고, 아니면 타이머를 멈춘다."""
+        """5초마다 — 대기·진행 중이면 지금 화면과 상관없이 상태를 확인하고, 끝났으면 타이머를 멈춘다(D-1206)."""
         controller = self.state.drafts
-        if self.state.page != "drafts" or not controller.can_poll_shorts():
+        if not controller.can_poll_shorts():
             self._shorts_timer.stop()
             return None
         status, _job = controller.start_shorts_check(**self.shorts_bridge.callbacks())

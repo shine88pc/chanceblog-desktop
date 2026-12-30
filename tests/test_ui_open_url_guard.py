@@ -204,7 +204,7 @@ def guard_problems(source):
             continue
         child, current, guarded = node, parents.get(node), False
         while current is not None and not isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Module)):
-            if isinstance(current, ast.Call) and isinstance(current.func, ast.Name) and current.func.id == "guarded_open":
+            if isinstance(current, ast.Call) and isinstance(current.func, ast.Name) and current.func.id in ("guarded_open", "guarded_open_video"):        # D-1206: 완성 쇼츠 영상 파일 열기(guarded_open_video)도 같은 규칙이다
                 openers = ([current.args[1]] if len(current.args) > 1 else []) + [keyword.value for keyword in current.keywords if keyword.arg == "opener"]
                 guarded = any(child is item for item in openers)
                 break
@@ -214,8 +214,8 @@ def guard_problems(source):
     return problems
 
 
-def wrapper_problems(source, name):
-    """모듈 맨 위 함수 `name` 의 첫 문장(머리글 다음)이 `return guarded_open(<그 함수의 첫 인자>, …)` 하나뿐인가."""
+def wrapper_problems(source, name, guard="guarded_open"):
+    """모듈 맨 위 함수 `name` 의 첫 문장(머리글 다음)이 `return <guard>(<그 함수의 첫 인자>, …)` 하나뿐인가."""
     tree = ast.parse(source)
     found = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name]
     if len(found) != 1:
@@ -223,15 +223,18 @@ def wrapper_problems(source, name):
     func = found[0]
     body = func.body[1:] if func.body and isinstance(func.body[0], ast.Expr) and isinstance(func.body[0].value, ast.Constant) and isinstance(func.body[0].value.value, str) else func.body
     if len(body) != 1 or not isinstance(body[0], ast.Return) or not isinstance(body[0].value, ast.Call):
-        return [f"{name} 의 첫 문장이 `return guarded_open(…)` 하나가 아니다"]
+        return [f"{name} 의 첫 문장이 `return {guard}(…)` 하나가 아니다"]
     call = body[0].value
-    if not (isinstance(call.func, ast.Name) and call.func.id == "guarded_open" and call.args and isinstance(call.args[0], ast.Name) and call.args[0].id == func.args.args[0].arg):
-        return [f"{name} 이 `guarded_open(<첫 인자>, …)` 로 시작하지 않는다"]
+    if not (isinstance(call.func, ast.Name) and call.func.id == guard and call.args and isinstance(call.args[0], ast.Name) and call.args[0].id == func.args.args[0].arg):
+        return [f"{name} 이 `{guard}(<첫 인자>, …)` 로 시작하지 않는다"]
     return []
 
 
 class OpenUrlSourceRuleTest(unittest.TestCase):
-    OPEN_FUNCTIONS = {SHELL: "qt_open_url", COMPONENTS: "_open_in_browser"}
+    OPEN_FUNCTIONS = {SHELL: ("qt_open_url", "guarded_open"), COMPONENTS: ("_open_in_browser", "guarded_open")}
+    # 의도적 갱신(D-1206): shell.py 에 완성 쇼츠 영상 파일을 여는 `qt_open_local_file`(guarded_open_video)이 생겨 openUrl 호출이 둘이다
+    OPEN_CALLS = {SHELL: 2, COMPONENTS: 1}
+    IMPORTS = {SHELL: [("core.open_url", 2, ["guarded_open", "guarded_open_video"])], COMPONENTS: [("core.open_url", 2, ["guarded_open"])]}
 
     def test_every_open_call_in_the_two_allowed_files_is_inside_the_opener_argument_of_guarded_open(self):
         for path in (SHELL, COMPONENTS):
@@ -239,19 +242,20 @@ class OpenUrlSourceRuleTest(unittest.TestCase):
                 source = path.read_text(encoding="utf-8")
                 self.assertEqual(guard_problems(source), [])
                 count = sum(1 for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Attribute) and node.attr == "openUrl")
-                self.assertEqual(count, 1, "허용 목록의 열기 곳은 파일마다 하나다 — 열기 호출을 더하려면 허용 목록 시험과 이 시험을 함께 고친다")
+                self.assertEqual(count, self.OPEN_CALLS[path], "허용 목록의 열기 곳 — 열기 호출을 더하려면 허용 목록 시험과 이 시험을 함께 고친다")
 
     def test_the_open_function_of_each_file_starts_with_the_guard(self):
-        for path, name in self.OPEN_FUNCTIONS.items():
+        for path, (name, guard) in self.OPEN_FUNCTIONS.items():
             with self.subTest(file=path.name, function=name):
-                self.assertEqual(wrapper_problems(path.read_text(encoding="utf-8"), name), [])
+                self.assertEqual(wrapper_problems(path.read_text(encoding="utf-8"), name, guard), [])
+        self.assertEqual(wrapper_problems(SHELL.read_text(encoding="utf-8"), "qt_open_local_file", "guarded_open_video"), [], "완성 쇼츠 영상 열기도 경로 모양 검사로 시작한다(D-1206)")
 
     def test_no_other_ui_file_uses_an_open_call_and_both_files_import_guarded_open_from_the_pure_table(self):
         users = sorted(path.relative_to(UI).as_posix() for path in UI.rglob("*.py") if any(isinstance(node, ast.Attribute) and node.attr == "openUrl" for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))))
         self.assertEqual(users, ["qt/components.py", "qt/shell.py"], "화면 층에서 `openUrl` 을 쓰는 파일은 허용 목록의 두 곳뿐이다")
         for path in (SHELL, COMPONENTS):
             imports = [(node.module, node.level, [alias.name for alias in node.names]) for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(node, ast.ImportFrom) and node.module == "core.open_url"]
-            self.assertEqual(imports, [("core.open_url", 2, ["guarded_open"])], path.name)
+            self.assertEqual(imports, self.IMPORTS[path], path.name)
 
     def test_the_qt_files_keep_the_old_promises_that_other_tests_pin(self):
         """`tests/test_blogger_input_open.py` 는 화면(Qt) 파일에 `check_open_url` 글자가 없음을, `tests/test_pages_compare_link.py` 는 링크를 다루는 파일(`compare_link`·속성 `link`)이 열기 호출을 같이 가지지 않음을 지킨다."""
@@ -319,6 +323,27 @@ class OpenUrlSourceRuleTest(unittest.TestCase):
                 self.assertTrue(wrapper_problems(source, "qt_open_url"), f"첫 문장 규칙이 걸리지 않았다: {label}")
 
 
+class GuardedOpenVideoCoreTest(unittest.TestCase):
+    """D-1206 — 완성 쇼츠 영상 파일 열기 앞의 경로 모양 검사(이 PC 안 절대 경로·`.mp4`·돌아가는 구간 없음)."""
+
+    def test_only_a_plain_local_mp4_absolute_path_is_opened(self):
+        good = [r'C:\\Users\\tester\\CrewShorts\\vd-20261230-140012-ab12\\out\\short.mp4', "/home/tester/crew-shorts/vd-20261230-140012-ab12/out/short.mp4"]
+        for path in good:
+            with self.subTest(path=path):
+                self.assertIsNone(open_url.local_video_path_problem(path))
+                seen = Recorder()
+                self.assertTrue(open_url.guarded_open_video(path, seen))
+                self.assertEqual(seen.urls, [path], "검사한 경로를 그대로 연다")
+        bad = ["", "short.mp4", "out/short.mp4", "\\\\server\\share\\short.mp4", "//server/share/short.mp4", "C:/x/../short.mp4", "C:/x/short.exe", "C:/x/short.mp4\n",
+               "file:///C:/x/short.mp4", "https://example.test/short.mp4", "C:/x/" + "a" * 300 + ".mp4", None, 5, b"C:/x/short.mp4"]
+        for path in bad:
+            with self.subTest(path=str(path)[:40]):
+                self.assertIsNotNone(open_url.local_video_path_problem(path))
+                seen = Recorder()
+                self.assertIs(open_url.guarded_open_video(path, seen), False)
+                self.assertEqual(seen.urls, [], "모양이 아니면 열기 함수를 부르지 않는다")
+
+
 @unittest.skipUnless(HAVE_QT, "PySide6 가 없다 — 진짜 열기 함수를 부르는 시험은 로컬(Qt 있는 환경)에서만 돈다")
 class OpenUrlQtWiringTest(unittest.TestCase):
     """진짜 `qt_open_url`·출처 링크 기본 열기에 모양이 아닌 주소를 주면 `QDesktopServices.openUrl` 이 한 번도 불리지 않고, 모양이면 같은 글로 한 번 불린다."""
@@ -348,6 +373,17 @@ class OpenUrlQtWiringTest(unittest.TestCase):
                     with patched:
                         self.assertIs(self.opener[module](url), False)
                     self.assertEqual(fake.openUrl.call_count, 0)
+
+    def test_the_shorts_video_opener_refuses_other_paths_and_opens_a_local_mp4_as_a_file_url(self):
+        from chanceblog_desktop.ui.qt import shell
+        fake, patched = self.fake_desktop(shell)
+        with patched:
+            for path in ("https://evil.test/x.mp4", "C:/x/out/short.exe", "short.mp4"):
+                self.assertIs(shell.qt_open_local_file(path), False)
+            self.assertEqual(fake.openUrl.call_count, 0)
+            self.assertIs(shell.qt_open_local_file("C:/shorts/out/short.mp4"), True)
+            self.assertEqual(fake.openUrl.call_count, 1)
+            self.assertEqual(fake.openUrl.call_args.args[0], self.QUrl.fromLocalFile("C:/shorts/out/short.mp4"))
 
     def test_an_allowed_shape_is_opened_once_with_the_same_text_and_the_answer_comes_back(self):
         for module in self.modules:

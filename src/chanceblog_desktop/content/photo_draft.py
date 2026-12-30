@@ -14,7 +14,7 @@
     완료(`completed`)일 때만 `draft`(`title` ≤80자 · `body` ≤8,000자, `[이미지 N]` 이 1..count 각각 정확히 한 번, `{{`·`}}` 금지 · `warnings` ≤20개 각 ≤200자)와
     `placements`(`count` 개 — `photo_id`·`slot`(1..count 각각 한 번)·`section`(`도입` 또는 본문의 소제목 줄 그대로)·`caption`(≤100자, 사진 설명 글 규칙)·`alt`(≤100자 한국어 한 줄)·`uncertain_label`·`uncertain_reason`)가 있다.
     그 밖의 상태는 `draft` 가 `null`, `placements` 가 빈 목록이다.
-  · 상태(`state_of`) — 결과가 없거나 `queued` 이면 요청 시각(`requested_at`)부터, `in_progress` 이면 결과 갱신 시각(`updated_at`)부터 `TIMEOUT_SECONDS`(30분)이 지나면 시간 초과(`timeout`).
+  · 상태(`state_of`) — 결과가 없거나 `queued` 이면 요청 시각(`requested_at`)부터, `in_progress` 이면 결과 갱신 시각(`updated_at`)부터 `TIMEOUT_SECONDS`(10분, D-1206)이 지나면 시간 초과(`timeout`).
     상태를 바꾸지는 않는다 — 화면이 '다시 요청할 수 있어요' 를 보일 뿐이다.
   · 경로 — 요청 루트는 절대 경로만(인터넷 주소·네트워크 위치·`..`·260자 초과·제어 문자 거절) `directory_problem` 이 본다.
     사진 파일 검증(링크 아님·크기·해시)은 `service/photo_draft.py` 가 한다.
@@ -69,7 +69,7 @@ RULES = {"language": "ko", "style_only": True, "no_content_copy": True, "no_inve
          "caption_review_required": True, "no_auto_publish": True}
 STATUSES = ("queued", "in_progress", "completed", "failed", "rejected")
 SYNC_STATUSES = ("queued", "in_progress")                      # 아직 끝나지 않아 더 기다리는 상태
-TIMEOUT_SECONDS = 30 * 60
+TIMEOUT_SECONDS = 10 * 60                                     # 크루가 켜져 있으면 보통 1~2분 안에 끝난다 — 30분 대기 대신 10분에 멈추고 '크루가 켜져 있는지 확인해 주세요'를 안내한다(D-1206)
 
 REQUEST_KEYS = ("schema", "request_id", "guidelines_version", "count", "title", "memo", "photos", "style_references", "rules", "requested_at", "requester")
 PHOTO_KEYS = ("photo_id", "order", "path", "ext", "bytes", "sha256")

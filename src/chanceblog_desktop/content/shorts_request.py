@@ -19,7 +19,7 @@
     `captions`(out/subtitles.ass·srt·문장 수만큼의 cues·burned true), `audio`(out/voice.wav · edge|sapi · 음성 이름),
     `credits`(장면·제공자·id·작성자·페이지 주소)가 있고, 그 밖의 상태는 셋 다 null 에 `credits` 가 빈 목록이다.
   · 상태(`state_of`) — 결과가 없거나 `queued` 이면 요청 시각(`requested_at`)부터, `in_progress` 이면 결과 갱신 시각(`updated_at`)부터
-    `TIMEOUT_SECONDS`(30분)이 지나면 시간 초과(`timeout`)다. 상태를 바꾸지는 않는다 — 화면이 '다시 보낼 수 있어요' 를 보일 뿐이다.
+    `TIMEOUT_SECONDS`(10분, D-1206)이 지나면 시간 초과(`timeout`)다. 상태를 바꾸지는 않는다 — 화면이 '크루가 켜져 있는지 확인해 주세요' 와 `다시 보내기` 를 보일 뿐이다.
   · 대본(`script_from_body`) — 본문을 문장으로 나누고 24자 이하 자막 단위로 다듬어 3~14문장(목표 6~10문장)을 고른다(원문 순서 유지, 지어내기 없음).
   · 경로 — 요청 루트는 절대 경로만(인터넷 주소·네트워크 위치·`..`·260자 초과·제어 문자 거절) `directory_problem` 이 본다.
     재료 파일 검증(링크 아님·크기·값)은 `service/shorts_request.py` 가 한다.
@@ -52,7 +52,7 @@ FORMAT = {"width": 1080, "height": 1920, "fps": 30}
 STATUSES = ("queued", "in_progress", "completed", "failed")
 STAGES = ("tts", "caption", "visual", "render", "verify")
 SYNC_STATUSES = ("queued", "in_progress")
-TIMEOUT_SECONDS = 30 * 60
+TIMEOUT_SECONDS = 10 * 60                                     # 크루가 켜져 있으면 보통 몇 분 안에 끝난다 — 30분 대기 대신 10분에 멈추고 '크루가 켜져 있는지 확인해 주세요'를 안내한다(D-1206)
 
 SCRIPT_MIN, SCRIPT_MAX = 3, 14
 SENTENCE_MAX = 24

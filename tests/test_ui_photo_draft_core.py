@@ -322,13 +322,29 @@ class FlowTest(unittest.TestCase):
         request = provider.photo_drafts[-1]
         provider.photo_states[request["request_id"]] = "completed"
         controller.leave()
-        self.assertEqual(controller.photo_draft.state, "idle")
+        self.assertEqual(controller.photo_draft.state, "queued", "D-1206: 화면을 떠나도 진행 중인 요청은 그대로 지켜본다")
         status, applied = photo_op(controller, "restore")
         self.assertEqual((status, applied), ("started", "import"))
         self.assertEqual(controller.photo_draft.request_id, request["request_id"])
         self.assertEqual(photo_op(controller, "import"), ("started", "done"))
         self.assertEqual(len(controller.photos.manifest.photos), 2)
         self.assertEqual(controller.photo_draft_card()["state"], "completed")
+
+    def test_timeout_mentions_checking_crew_and_close_dismisses_the_state(self):
+        """D-1206 — 10분이 지나면 쉬운 안내와 재시도·닫기 동선을 준다."""
+        controller, provider = filled(opened()[0], count=1)
+        photo_op(controller, "create")
+        rid = controller.photo_draft.request_id
+        provider.photo_states[rid] = "timeout"
+        self.assertEqual(photo_op(controller, "check"), ("started", "done"))
+        card = controller.photo_draft_card()
+        self.assertIn("크루가 켜져 있는지 확인", card["text"])
+        self.assertTrue(card["cancel"]["visible"])
+        self.assertEqual(card["cancel"]["text"], T["pdr_close_btn"])
+        self.assertEqual(card["button"], T["pdr_btn_again"])
+        self.assertEqual(photo_op(controller, "cancel"), ("started", "cancelled"))
+        self.assertEqual(controller.photo_draft.state, "idle")
+        self.assertIsNone(controller.notice, "닫기는 '그만뒀어요' 알림을 띄우지 않는다")
 
     def test_without_a_dialog_sending_is_unconfirmed_and_without_photos_unready(self):
         controller, _provider = saving()
