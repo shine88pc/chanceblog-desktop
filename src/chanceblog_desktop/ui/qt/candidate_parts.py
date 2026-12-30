@@ -244,6 +244,7 @@ class CandidateGrid(QWidget):
     more = Signal()
     reset = Signal()
     blogs = Signal()
+    make = Signal()
 
     def __init__(self, columns=2, gap=None):
         super().__init__()
@@ -300,7 +301,7 @@ class CandidateGrid(QWidget):
         cap = self._columns * K.CARD["w_range"][1] + (self._columns - 1) * self._gap
         self.holder.setMaximumWidth(cap if self._columns == K.FRAME["detail_columns_wide"] else 16777215)
         if vm["empty"] is not None:
-            empty = empty_card(vm["empty"], self.reset.emit, self.blogs.emit)
+            empty = empty_card(vm["empty"], self.reset.emit, self.blogs.emit, self.make.emit)
             self._outer.addWidget(empty)
             self._extras.append(empty)
         if vm["more"] is not None:
@@ -333,8 +334,8 @@ class CandidateGrid(QWidget):
             QWidget.setTabOrder(first, second)
 
 
-def empty_card(vm, on_reset=None, on_action=None):
-    """빈 화면 안내 카드 — 아이콘 + 제목 + 설명, 거른 결과가 없을 때는 `거르기 풀기`, 점수 불일치로 모두 뺐을 때는 블로그 관리 이동 단추(D1-3) 하나. **주요 단추는 없다**(주요 행동은 머리의 `후보 만들기` 하나)."""
+def empty_card(vm, on_reset=None, on_action=None, on_make=None):
+    """빈 화면 안내 카드 — 아이콘 + 제목 + **왜 0개인지 한 줄**(`desc`) + 바로 할 일 단추 하나(거르기 풀기·블로그 관리 열기·후보 만들기 — 결정 D-1204). **주요 단추는 없다**(주요 행동은 머리의 `후보 만들기` 하나)."""
     frame, layout = UI.Card((K.SPACE["8"], K.SPACE["8"], K.SPACE["8"], K.SPACE["8"]))
     layout.setSpacing(K.SPACE["3"])
     layout.addWidget(UI.ToneSwatch("inbox", "blue", glyph=K.ICON["empty"], box=72), 0, Qt.AlignHCenter)
@@ -354,9 +355,14 @@ def empty_card(vm, on_reset=None, on_action=None):
         frame.action = button
     action = vm.get("action")
     if action:
-        button = UI.Button("secondary", action["text"], accessible=action["a11y"], focus_key="cand-empty-blogs")
-        if on_action:
-            button.clicked.connect(on_action)
+        if action["key"] == "make":
+            button = UI.Button("secondary", action["text"], accessible=action["a11y"], focus_key="cand-empty-make")
+            if on_make:
+                button.clicked.connect(on_make)
+        else:
+            button = UI.Button("secondary", action["text"], accessible=action["a11y"], focus_key="cand-empty-blogs")
+            if on_action:
+                button.clicked.connect(on_action)
         layout.addWidget(button, 0, Qt.AlignHCenter)
         frame.action = button
     frame.setAccessibleName(vm["title"])

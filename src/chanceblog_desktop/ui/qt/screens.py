@@ -8,7 +8,7 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
-from ..core import app_state, part_rules
+from ..core import app_state, board_view, part_rules
 from ..core import tokens as K
 from ..core.text import T
 from . import board
@@ -212,18 +212,19 @@ def _error(shell, vm):
     return UI.StateCard("alert", "red", vm["error"]["title"], vm["error"]["user"] or vm["error"]["desc"], vm["error"]["button"], shell.reload, _diagnostics(vm["error"]["diag"]))
 
 
-def _note(state, section):
-    """구역 하나의 안내 — 빈 상태·꺼짐·못 읽음·읽기 전·연결 전. 문장은 모두 뷰모델이 준다(여기서는 상태에 맞는 아이콘만 고른다). 쓰기 단추는 없다."""
+def _note(state, section, extra=None):
+    """구역 하나의 안내 — 빈 상태·꺼짐·못 읽음·읽기 전·연결 전. 문장은 모두 뷰모델이 준다(여기서는 상태에 맞는 아이콘만 고른다). 쓰기 단추는 없다 — 빈 상태·꺼짐에는 바로 할 일 이동 단추(`extra`)가 붙을 수 있다(결정 D-1204)."""
     icon, tone = NOTE_LOOK[state]
     if state == "error":
         return board.section_note(icon, tone, section["error"]["title"], section["error"]["desc"], _diagnostics(section["error"]["diag"], left=True))
     if state == "off":
-        return board.section_note(icon, tone, section["off"])
-    return board.section_note(icon, tone, section["empty"]["title"], section["empty"]["desc"])
+        return board.section_note(icon, tone, section["off"], section["empty"]["desc"], extra)
+    return board.section_note(icon, tone, section["empty"]["title"], section["empty"]["desc"], extra)
 
 
 def _recommend(shell, section):
-    """Naver A·B 추천 한 구역 — 머리(채널 이름 + 후보 수 + 꺼짐 표시) 아래에 추천 줄(최대 5) 또는 이 구역만의 안내. 줄을 누르면 기존 상세 서랍이 열린다."""
+    """Naver A·B 추천 한 구역 — 머리(채널 이름 + 후보 수 + 꺼짐 표시) 아래에 추천 줄(최대 5) 또는 이 구역만의 안내. 줄을 누르면 기존 상세 서랍이 열린다.
+    빈 상태·꺼짐에는 왜 0개인지 한 줄과 바로 할 일 이동 단추 하나(주제 후보 보기·블로그 관리 열기)를 붙인다(결정 D-1204 — 이동 전용, 쓰기 없음)."""
     state = section["state"]
     badges = [UI.Badge("muted", section["enabled_text"])] if section["enabled"] is False else []                  # 꺼진 채널은 색이 아니라 글자('꺼짐')로 말한다
     count = section["count_text"] if state in ("normal", "empty") else ""
@@ -236,7 +237,13 @@ def _recommend(shell, section):
         if section["note"]:
             inner.addWidget(UI.label(section["note"], "caption", wrap=True))
     else:
-        inner.addWidget(_note(state, section))
+        extra = None
+        target = board_view.RECOMMEND_ACTIONS.get(state)
+        if target:
+            screen, text_key, a11y_key = target
+            extra = UI.Button("secondary", T[text_key], size="sm", accessible=T[a11y_key], focus_key="home-rec:" + section["key"])
+            extra.clicked.connect(lambda _=False, screen=screen: shell.home_recommend(screen))
+        inner.addWidget(_note(state, section, extra))
     board.finish_section(frame, inner)
     return frame
 
@@ -404,6 +411,20 @@ def settings_advanced(shell, vm):
     return page
 
 
+def onboarding_entry_card(shell):
+    """설정 화면 맨 아래의 작은 카드 — 첫 실행 연결 마법사를 마친 뒤에도 설정에서 다시 열 수 있는 길 하나(결정 D-1204). 파일·연결 값은 건드리지 않고 마지는 보여 준다."""
+    frame, inner = UI.Card((18, 16, 18, 16), kind="true")
+    inner.setSpacing(6)
+    inner.addWidget(UI.label(T["onb_entry_title"], "h3", wrap=True))
+    inner.addWidget(UI.label(T["onb_entry_desc"], "small", wrap=True))
+    button = UI.Button("secondary", T["onb_entry_open"], accessible=T["onb_entry_open_a11y"], focus_key="onboarding-open")
+    button.clicked.connect(lambda _=False: shell.show_onboarding())
+    inner.addWidget(button, 0, Qt.AlignLeft)
+    frame.setProperty("onboarding_entry", True)
+    frame.entry_button = button
+    return frame
+
+
 def about_card(about, shell=None):
     """설정 화면 맨 위의 '버전·업데이트' 한눈 카드(D-1203) — 지금 버전·최신 릴리스(마지막 확인 기록)·이 버전에 들어 있는 기능·해시·서명 확인 상태를 한눈에 보여 주고, `릴리스 페이지 열기` 로 공개 릴리스 페이지를 기본 브라우저에서 연다.
     읽기만 표시하고, 누르는 것은 `릴리스 페이지 열기` 하나뿐이다(앱은 설치·접속하지 않는다 — 주소 모양 검사는 `guarded_open` 이 한다)."""
@@ -507,6 +528,7 @@ def settings_screen(shell, vm):
     if vm.get("backup"):                                                                    # 백업·복원 카드(BACKUPUI) — 연결 정보와 따로 읽고 그리므로 연결 정보를 못 읽은 상태에서도 보인다
         outer.addWidget(backup_section(vm["backup"], shell, primary=not (state in ("normal", "partial", "offline") and bool(vm.get("status") and vm["status"].get("create")))))
     outer.addWidget(style_entry_card(shell))                                           # 맨 아래의 작은 카드 — 내 글 문체 참고값 보기(N-3a)를 여는 읽기 전용 대화상자의 진입점(연결 상태와 상관없이 늘 있다)
+    outer.addWidget(onboarding_entry_card(shell))                                       # 그 아래 카드 — 첫 실행 연결 마법사 다시 열기(결정 D-1204 — 마친 뒤에도 다시 본다)
     outer.addStretch(1)
     return page
 

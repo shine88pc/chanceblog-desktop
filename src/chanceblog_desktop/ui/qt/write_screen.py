@@ -226,7 +226,6 @@ def topics_page(shell, vm):
     card, inner = UI.Card((K.SPACE["4"], K.SPACE["4"], K.SPACE["4"], K.SPACE["4"]))
     inner.setSpacing(K.SPACE["3"])
     inner.addWidget(UI.label(T["drf_wf_topics_title"], "h3"))
-    inner.addWidget(UI.label(T["drf_wf_topics_note"], "caption", wrap=True))
     state = topics.get("state")
     if state == "loading":
         inner.addWidget(UI.Skeleton(2, topics["loading"]["a11y"]))
@@ -235,6 +234,9 @@ def topics_page(shell, vm):
         err = topics["error"]
         inner.addWidget(UI.StateCard("alert", "red", err["title"], err.get("user") or err["desc"], err["button"], shell.reload_candidates))
     else:
+        empty_vm = (topics.get("grid") or {}).get("empty")
+        if empty_vm is None:                                                              # 빈 안내 카드가 이미 까닭을 말하면 머리 안내와 고르기 안내를 겹쳐 두지 않는다(결정 D-1204)
+            inner.addWidget(UI.label(T["drf_wf_topics_note"], "caption", wrap=True))
         if topics.get("filters") is not None:
             inner.addWidget(_filter_card(shell, topics, ui))
         columns = 2 if shell.width() >= 1100 else 1
@@ -245,10 +247,11 @@ def topics_page(shell, vm):
         grid.more.connect(shell.cand_more)
         grid.reset.connect(shell.cand_reset_filters)
         grid.blogs.connect(shell.cand_go_blogs)
+        grid.make.connect(shell.cand_make)
         grid.set_content(topics["grid"], columns, after=ui.last_stop)
         ui.grid = grid
         inner.addWidget(grid)
-        label = T["drf_wf_topics_none_picked"] if pick is None else (pick["reason"] or "")
+        label = "" if empty_vm is not None else (T["drf_wf_topics_none_picked"] if pick is None else (pick["reason"] or ""))
         if label:
             inner.addWidget(UI.label(label, "caption", wrap=True))
         button = UI.Button("primary", T["drf_wf_topics_button"], "arrow_right", size="lg", accessible=T["drf_wf_topics_button_a11y"], focus_key="write:make-draft")

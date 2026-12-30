@@ -499,9 +499,15 @@ class EmptyStatesTest(unittest.TestCase):
         self.assertEqual(len(set(titles)), 5)
         self.assertEqual([item["kind"] for item in (nostore, old, none, skipped, filtered)], ["nostore", "old", "none", "skipped", "filtered"])
         self.assertEqual([item["reset"] for item in (nostore, old, none, skipped, filtered)], [False, False, False, False, True], "다음 행동 단추는 거른 결과가 없을 때의 '거르기 풀기' 하나(주요 행동은 머리의 `후보 만들기` 하나)")
-        self.assertIn("읽기만 해서 새로 만들지 않았어요", nostore["desc"])
+        self.assertIn("아직 후보를 한 번도 만들지 않아", nostore["desc"])              # 의도적 갱신(D-1204): 빈 화면 설명은 '왜 0개인지' 한 줄이다 — 옛 '읽기만 해서 새로 만들지 않았어요' 는 중복 안내라 빠졌다
         self.assertIn("옛 구조", old["title"])
         self.assertIn("옛 모양 사본", old["desc"])
+        for kind, item in zip(("nostore", "old", "none", "skipped"), (nostore, old, none, skipped)):
+            self.assertTrue(item["desc"].strip(), f"{kind}: 왜 0개인지 한 줄이 있다")
+            self.assertIsNotNone(item["action"], f"{kind}: 바로 할 일 단추가 있다(D-1204)")
+        self.assertEqual([item["action"]["key"] for item in (nostore, old, none, skipped)], ["make", "make", "blogs", "blogs"], "none 은 채널 정보가 없는 자료라 '후보 만들기가 켜진 블로그 없음' 가지다")
+        self.assertEqual(filtered["action"], None)
+        self.assertEqual(filtered["desc"], T["cand_empty_filtered_desc"])
 
     def test_without_any_candidate_there_is_no_filter_card_but_a_filtered_empty_list_keeps_it(self):
         for kwargs in (dict(store="missing"), dict(store="old_structure"), dict(store="ready"), dict(store="ready", skipped=3, total=3)):
@@ -518,9 +524,11 @@ class EmptyStatesTest(unittest.TestCase):
         controller = new_controller(data=cd.CandidatesData((), "empty", (), (), 0, 0, False))
         view = controller.view()
         self.assertEqual(view["grid"]["empty"]["kind"], "nostore")
-        self.assertEqual([banner[0] for banner in view["banners"]], ["info"])
+        self.assertEqual(view["banners"], [], "의도적 갱신(D-1204): 보관함이 없다는 알림 줄을 빈 안내 카드가 이미 한 번 말하므로 배너로 겹쳐 보이지 않는다")
         sample = new_controller(data=cd.CandidatesData((), "missing", (), (), 0, 0, True))
         self.assertEqual(sample.view()["banners"], [], "예시 데이터에는 파일 안내를 붙이지 않는다")
+        partial = new_controller(data=data_of(ts.rated(80, candidate_id="c-ok"), skipped=2))
+        self.assertEqual([b[0] for b in partial.view()["banners"]], ["warning"], "후보가 남아 있을 때는 건너뛴 수를 알림 줄로 말한다")
 
     def test_candidates_dropped_because_their_score_cannot_be_trusted_are_counted_in_one_sentence(self):
         controller = new_controller(data=data_of(ts.rated(80, candidate_id="c-ok"), skipped=2))

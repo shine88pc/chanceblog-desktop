@@ -44,9 +44,12 @@ T = {
     # 홈(UI-C1c·UI-C1d) — 뷰모델(`board_view.py`)이 쓰고 새 홈 화면(UI-C1d)이 그리는 글. 월 검색량·문서 수 글은 없다(가져오지도 보이지도 않는다).
     "board_sample_tag": "예시", "board_score_none": "점수 계산 전", "board_on": "켜짐", "board_off": "꺼짐",
     "board_interest_rising": "관심도 상승", "board_interest_flat": "관심도 보통", "board_interest_falling": "관심도 하락", "board_interest_none": "관심도 데이터 부족",
-    "board_rec_title": "{name} 추천", "board_count": "후보 {n}개", "board_rec_empty_title": "아직 추천할 후보가 없어요.", "board_rec_empty_desc": "후보가 만들어지면 점수가 높은 순서로 여기에 보여요.",
-    "board_rec_nostore": "후보를 보관하는 파일이 아직 없어요. 이 화면은 읽기만 해서 새로 만들지 않았어요.", "board_rec_oldstore": "후보 보관함이 옛 구조라 읽지 않았어요. 이 화면은 읽기만 해서 바꾸지 않았어요.",
-    "board_rec_off": "이 채널은 후보 생성이 꺼져 있어요.", "board_rec_error_title": "추천 후보를 읽지 못했어요.", "board_rec_skipped": "점수를 확인할 수 없어 뺀 후보가 {n}개 있어요.",
+    "board_rec_title": "{name} 추천", "board_count": "후보 {n}개", "board_rec_empty_title": "아직 추천할 후보가 없어요.", "board_rec_empty_desc": "아직 후보를 만들지 않아 보여 드릴 후보가 없어요.",
+    "board_rec_nostore": "후보 보관함 파일이 아직 없어서 보여 드릴 후보가 없어요.", "board_rec_oldstore": "후보 보관함이 옛 구조라 아직 읽지 않았어요.",
+    "board_rec_off": "이 채널은 후보 생성이 꺼져 있어요.", "board_rec_off_desc": "블로그 관리에서 이 채널의 후보 만들기를 켜면 추천을 받을 수 있어요.",
+    "board_rec_action_topics": "주제 후보 보기", "board_rec_action_topics_a11y": "주제 후보 화면으로 가서 추천 후보 살펴보기",
+    "board_rec_action_blogs": "블로그 관리 열기", "board_rec_action_blogs_a11y": "블로그 관리 화면으로 가서 채널 설정 보기",
+    "board_rec_error_title": "추천 후보를 읽지 못했어요.", "board_rec_skipped": "점수를 확인할 수 없어 뺀 후보가 {n}개 있어요.",
     "board_draft_title": "작성 중인 초안", "board_draft_empty_title": "작성 중인 초안이 없어요.", "board_draft_empty_desc": "초안을 만들면 여기에서 이어서 볼 수 있어요.", "board_draft_error_title": "작성 중인 초안을 읽지 못했어요.",
     "board_stage_generated": "초안 생성됨", "board_stage_review": "검토 필요", "board_stage_saved": "저장됨",
     "board_draft_count": "{n}편", "board_draft_link": "저장한 초안 보기", "board_draft_link_a11y": "저장한 초안 목록으로 가기",
@@ -267,6 +270,10 @@ T.update(API_CARD_T)                                                 # 설정 'A
 from .telegram_text import TELEGRAM_T  # noqa: E402
 
 T.update(TELEGRAM_T)                                                 # 설정 텔레그램 카드의 운영 구역(단계 1, 표시 전용) 문구도 새 파일(`telegram_text.py`)에 따로 두고 합친다
+
+from .onboarding_text import ONBOARDING_T  # noqa: E402
+
+T.update(ONBOARDING_T)                                               # 첫 실행 연결 마법사(결정 D-1204)의 문구도 새 파일(`onboarding_text.py`)에 따로 두고 합친다 — 열쇠가 모두 `onb_` 로 시작한다
 
 FORBIDDEN = ("상위노출", "노출 확률", "검색 1위", "수익 보장", "수익보장", "보장")      # 화면 글에 쓰지 않는 표현(시험이 확인)
 

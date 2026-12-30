@@ -42,6 +42,12 @@ KPI_TARGETS = {
     "pub": {"screen": "history", "reset_filters": False, "status": None},
     "ideas": {"screen": "topics", "reset_filters": True, "status": legacy.HOLD},
 }
+# 추천 구역이 비었을 때(빈 상태·꺼짐) 바로 할 일 하나(결정 D-1204) — 구역 상태 → (갈 화면 열쇠, 단추 글 열쇠, 읽기용 이름 열쇠).
+# 뷰모델 딕셔너리에는 넣지 않는다(화면 이동 열쇠는 뷰모델의 글이 아니다 — KPI 와 같은 규칙, D-201). 쓰기 단추는 없다.
+RECOMMEND_ACTIONS = {
+    "empty": ("topics", "board_rec_action_topics", "board_rec_action_topics_a11y"),
+    "off": ("blogs", "board_rec_action_blogs", "board_rec_action_blogs_a11y"),
+}
 
 
 def _shown(value, limit=300):
@@ -132,7 +138,12 @@ def channel_vm(channel, trend_hidden=False):
         state = "off"
     else:
         state = "empty" if not rows else "normal"
-    desc = {"missing": T["board_rec_nostore"], "old": T["board_rec_oldstore"]}.get(channel.reason, T["board_rec_empty_desc"]) if channel.state == "unavailable" else T["board_rec_empty_desc"]
+    if state == "empty":                                                                           # 왜 0개인지 한 줄(`empty["desc"]`) — 바로 할 일 단추는 구역 상태로 화면 틀이 고른다(`RECOMMEND_ACTIONS`, 결정 D-1204)
+        desc = {"missing": T["board_rec_nostore"], "old": T["board_rec_oldstore"]}.get(channel.reason, T["board_rec_empty_desc"]) if channel.state == "unavailable" else T["board_rec_empty_desc"]
+    elif state == "off":
+        desc = T["board_rec_off_desc"]
+    else:
+        desc = T["board_rec_empty_desc"]
     skipped = channel.skipped if _count(channel.skipped) else 0
     return {"key": key, "name": name, "title": T["board_rec_title"].format(name=name), "enabled": channel.enabled, "enabled_text": "" if channel.enabled is None else T["board_on" if channel.enabled else "board_off"],
             "state": state, "count": len(rows), "count_text": T["board_count"].format(n=len(rows)), "rows": rows, "empty": {"title": T["board_rec_empty_title"], "desc": desc},

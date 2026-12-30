@@ -203,9 +203,10 @@ class ChannelViewTest(unittest.TestCase):
     def test_no_candidates_is_a_normal_empty_state_not_an_error_and_has_no_write_button(self):
         view = board_view.channel_vm(channel("B"))
         self.assertEqual((view["state"], view["count"], view["rows"], view["error"]), ("empty", 0, [], None))
-        self.assertEqual(view["empty"], {"title": "아직 추천할 후보가 없어요.", "desc": "후보가 만들어지면 점수가 높은 순서로 여기에 보여요."})
+        self.assertEqual(view["empty"], {"title": "아직 추천할 후보가 없어요.", "desc": "아직 후보를 만들지 않아 보여 드릴 후보가 없어요."})       # 의도적 갱신(D-1204): 설명이 '왜 0개인지' 한 줄이 됐다
         self.assertNotIn("button", view)
         self.assertNotIn("button", view["empty"])
+        self.assertNotIn("action", view, "바로 할 일 단추는 화면 틀이 상태로 고른다(`RECOMMEND_ACTIONS`, 뷰모델에 이동 열쇠 없음 — D-201 유지)")
         for word in ("주제 분석", "분석 시작", "만들기", "저장", "발행하기"):
             self.assertNotIn(word, texts_of(view), word)                                                    # 쓰기 동작(후보 저장·초안 만들기·발행) 글이 없다
 
@@ -214,9 +215,11 @@ class ChannelViewTest(unittest.TestCase):
         old = board_view.channel_vm(channel("A", state="unavailable", reason="old"))
         other = board_view.channel_vm(channel("A", state="unavailable", reason="???"))
         self.assertEqual([view["state"] for view in (missing, old, other)], ["empty", "empty", "empty"])
-        self.assertEqual(missing["empty"]["desc"], "후보를 보관하는 파일이 아직 없어요. 이 화면은 읽기만 해서 새로 만들지 않았어요.")
-        self.assertEqual(old["empty"]["desc"], "후보 보관함이 옛 구조라 읽지 않았어요. 이 화면은 읽기만 해서 바꾸지 않았어요.")
+        self.assertEqual(missing["empty"]["desc"], "후보 보관함 파일이 아직 없어서 보여 드릴 후보가 없어요.")       # 의도적 갱신(D-1204): 빈 화면 설명은 왜 0개인지 한 줄만 말한다
+        self.assertEqual(old["empty"]["desc"], "후보 보관함이 옛 구조라 아직 읽지 않았어요.")
         self.assertEqual(other["empty"]["desc"], text.T["board_rec_empty_desc"])
+        off_note = board_view.channel_vm(channel("A", enabled=False))
+        self.assertEqual(off_note["empty"]["desc"], text.T["board_rec_off_desc"], "꺼짐도 왜 0개인지 한 줄로 말한다")
         self.assertTrue(all(view["error"] is None for view in (missing, old, other)))
 
     def test_a_channel_with_generation_turned_off_says_so_and_unknown_is_not_off(self):
