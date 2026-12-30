@@ -12,7 +12,7 @@ from ..errors import AppError
 from ..service.context import make_context
 from .adapters import is_folder
 from .core.draft_rules import build_options, shown
-from .core.drafts import DeletedOutcome, DraftFailure, DraftResult, DraftsProvider, ImageImport, ImageRequestCheck, ImageRequestStarted, ImportedImage, ImportedPhotoDraftPhoto, OpenedResult, PhotoDraftCheck, PhotoDraftImport, PhotoDraftStarted, PhotosRestored, RestoredImageRequest, RestoredPhotoDraft, SavedListing, SavedOutcome, SavedRow, option_failure, photo_failure, restored_result, save_failure
+from .core.drafts import DeletedOutcome, DraftFailure, DraftResult, DraftsProvider, ImageImport, ImageRequestCheck, ImageRequestStarted, ImportedImage, ImportedPhotoDraftPhoto, OpenedResult, PhotoDraftCheck, PhotoDraftImport, PhotoDraftStarted, PhotosRestored, RestoredImageRequest, RestoredPhotoDraft, SavedListing, SavedOutcome, SavedRow, ShortsCheck, ShortsStarted, option_failure, photo_failure, restored_result, save_failure
 from .core.jobs import JobCancelled
 from .core.text import T
 
@@ -48,6 +48,11 @@ def image_request_failure(error, fallback_key="pho_crew_send_failed"):
 def photo_draft_failure(error, fallback_key="pdr_send_failed"):
     """사진 글감 요청·확인·가져오기에서 난 서비스 오류 → 화면용 실패 — 서비스의 고정 이유 문장이 있으면 그것, 없으면 `fallback_key` 의 쉬운 말."""
     return _request_failure(error, "사진 글감 요청", fallback_key)
+
+
+def shorts_failure(error, fallback_key="shorts_send_failed"):
+    """쇼츠 요청·확인에서 난 서비스 오류 → 화면용 실패 — 서비스의 고정 이유 문장이 있으면 그것, 없으면 `fallback_key` 의 쉬운 말."""
+    return _request_failure(error, "쇼츠 요청", fallback_key)
 
 
 def _request_failure(error, subject, fallback_key):
@@ -326,5 +331,31 @@ class ServiceDraftsProvider(DraftsProvider):
             raise JobCancelled()
         return "cancelled"
 
+    # ---- 쇼츠로 보내기 — 로컬 요청 폴더에 요청 파일을 쓰고, 크루가 채운 결과의 상태만 읽는다(네트워크 호출 없음) ----
+    def create_shorts_request(self, request, progress, cancelled):
+        """요청 파일 하나를 원자적으로 쓴다 — 본문이 짧거나 키·토큰 모양·못 읽는 재료가 있으면 서비스가 쓰지 않고 거절한다."""
+        from ..service import shorts_request as shorts_service
+        ctx = self._context()
+        spec = {"draft_id": request.draft_id, "title": request.title, "body": request.body, "materials": list(request.materials)}
+        try:
+            made = shorts_service.create_request(ctx, spec)
+        except AppError as error:
+            raise shorts_failure(error) from None
+        if cancelled():
+            raise JobCancelled()
+        return ShortsStarted(made["request_id"], made, made.get("requested_at", ""))
 
-__all__ = ["KIND_OF_CODE", "ServiceDraftsProvider", "failure_of", "image_request_failure", "photo_draft_failure"]
+    def check_shorts_request(self, request_id, request, progress, cancelled):
+        """보낸 쇼츠 요청의 지금 상태를 본다(읽기뿐)."""
+        from ..service import shorts_request as shorts_service
+        ctx = self._context()
+        try:
+            reply = shorts_service.check(ctx, request_id, request)
+        except AppError as error:
+            raise shorts_failure(error, "shorts_unverified") from None
+        if cancelled():
+            raise JobCancelled()
+        return ShortsCheck(request_id, reply.state)
+
+
+__all__ = ["KIND_OF_CODE", "ServiceDraftsProvider", "failure_of", "image_request_failure", "photo_draft_failure", "shorts_failure"]

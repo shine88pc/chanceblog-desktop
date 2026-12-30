@@ -367,3 +367,17 @@ python -X utf8 scripts/release_check.py --json                             같�
 | 설정 | `service/context.py` | `settings.json` 의 `photo_draft_dir` 칸(빈 값이면 쓰지 않아 옛 파일과 호환) · 환경 변수 `CHANCEBLOG_PHOTO_DRAFTS_DIR` · 기본값(윈도 `E:\work\chanceblog-photo-drafts`, 그 밖은 데이터 폴더 아래 `photo-drafts`) |
 
 크루 쪽 짝은 같은 폴더 규격을 읽는 별도 저장소(`Crew` PR #213 `agent-hub/photo-draft-queue.js`)이고, 이 앱은 그 규격만 지킨다. 시험: `tests/test_content_photo_draft.py` · `tests/test_service_photo_draft.py` · `tests/test_ui_photo_draft_core.py` · `tests/test_ui_qt_photo_draft.py`.
+## 쇼츠로 보내기 — ② 초안 작성에서 제목·본문·확인한 사진을 크루 영상 큐로 보낸다 (D-1201)
+
+② 초안 작성 화면 오른쪽 칸의 `쇼츠로 보내기` 카드를 누르면 앱 안 중앙 확인 팝업(`쇼츠로 보낼까요?`, 처음 포커스 취소)이 열린다. `보내기` 는 이 PC 안의 로컬 요청 폴더(`D:\\CrewShorts\\<요청 번호>\\request.json`, `crew.video-request/1`)에 요청 파일 하나를 원자적으로 쓰고, 크루가 채운 `result.json`(`crew.video-result/1`)의 상태를 대기·진행 중일 때만 5초마다 확인해 카드의 상태 한 줄로 보여 준다. 네트워크 호출 0.
+
+| 층 | 파일 | 하는 일 |
+|---|---|---|
+| 순수 규격 | `content/shorts_request.py` | `crew.video-request/1`(칸 12개·대본 3~14문장 24자 이하·재료 0~20개·객체 `voice`(`provider: edge`)·`stock` pixabay+kenburns·1080×1920 30fps) · `crew.video-result/1`(완료일 때만 output·captions·audio·credits, 비용 0원) · 30분 시간 초과 · 본문 → 대본(`script_from_body`) |
+| 서비스 | `service/shorts_request.py` | `create_request`(원문 비밀 모양 검사→재료 경로·크기 검사→폴더 만들기→`write_json(unique_temp=True)`) · `check`(결과 읽기·상태) · `completed_output`(`out/short.mp4` 재확인) |
+| 화면 규칙 | `ui/core/shorts_view.py` · `ui/core/shorts_text.py` | `ShortsBoard` — 상태 기계(`idle`·`queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`), 카드·확인 창 뷰모델, 문구 표 |
+| 초안 컨트롤러 | `ui/core/drafts_view.py` · `ui/core/drafts.py` · `ui/drafts_adapter.py` | 공급자 메서드 둘(`create_shorts_request`·`check_shorts_request`), `SHORTS_KEY` 작업, 확인한 사진만 재료로, 대기·진행 중 새 요청 차단 |
+| 화면 | `ui/qt/draft_screen.py` · `ui/qt/shell.py` | 오른쪽 `쇼츠로 보내기` 카드(상태 한 줄·꺼진 까닭·`다시 보내기`), 중앙 확인 팝업, 5초 `QTimer` 상태 확인 |
+| 설정 | `service/context.py` | `settings.json` 의 `shorts_request_dir` 칸(빈 값이면 쓰지 않아 옛 파일과 호환) · 환경 변수 `CREW_SHORTS_DIR` · 기본값(윈도 `D:\\CrewShorts`, 그 밖은 데이터 폴더 아래 `crew-shorts`) |
+
+크루 쪽 짝은 같은 폴더 규격을 읽는 별도 저장소(`Crew` `agent-hub/video-queue.js`)이고, 이 앱은 그 규격만 지킨다. 시험: `tests/test_content_shorts_request.py` · `tests/test_service_shorts_request.py` · `tests/test_ui_shorts_core.py` · `tests/test_ui_qt_shorts.py`.

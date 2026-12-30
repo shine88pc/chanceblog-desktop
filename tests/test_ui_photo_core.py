@@ -998,7 +998,7 @@ class DraftsControllerTest(unittest.TestCase):
         controller = self.made()
         self.assertIsInstance(controller.photos, pv.PhotoBoard)
         normal = controller.view()["normal"]
-        self.assertEqual(set(normal["side"]), {"inspect", "garbage", "keywords", "tags", "category", "summary", "photos", "image", "checks"})
+        self.assertEqual(set(normal["side"]), {"inspect", "garbage", "keywords", "tags", "category", "summary", "photos", "shorts", "image", "checks"})
         self.assertEqual(normal["side"]["photos"], controller.photos_card())
         self.assertEqual(normal["options"]["photos"], controller.photos_card())
         self.assertEqual({key: value for key, value in normal["side"]["photos"].items() if key not in ("remake", "request")}, controller.photos.card(), "컨트롤러의 카드는 사진 카드에 '다시 만들기 안내'·'크루 요청' 두 칸만 더한다")

@@ -65,6 +65,7 @@ from .workers import JobBridge
 RELAYOUT_AFTER_RESIZE_MS = 30                                                     # 창 크기가 바뀐 뒤 배치를 다시 계산하기까지 기다리는 시간 — 끌어 바꾸는 동안 계속 미루어진다
 IMAGE_POLL_MS = 5000                                                              # 크루 이미지 요청이 대기·진행 중일 때만 5초마다 상태를 확인한다(끝나거나 화면을 떠나면 멈춘다)
 PHOTO_DRAFT_POLL_MS = 5000                                                        # 사진 글감 요청이 대기·진행 중일 때만 5초마다 상태를 확인한다(끝나거나 그만두면 멈춘다)
+SHORTS_POLL_MS = 5000                                                             # 쇼츠 요청이 대기·진행 중일 때만 5초마다 상태를 확인한다(끝나거나 화면을 떠나면 멈춘다)
 CHOICE_DIALOG_WIDTH = 560                                                            # 세 갈래 확인창의 폭(논리 픽셀) — 단추 셋(`저장`·`저장 안 하고 나가기`·`계속 고치기`)이 한 줄에 들어간다
 WRITE_CLOSE_WAIT = 10.0                                                           # 창을 닫을 때 저장·복제·삭제가 돌고 있으면 끝나기를 기다리는 최대 시간(초) — 쓰기는 중간에 끊을 수 없다
 IMAGE_FILTER = "(*.png *.jpg *.jpeg *.webp)"                                       # 이미지 고르기 대화상자의 파일 종류(JPG·JPEG·PNG·WebP)
@@ -305,6 +306,13 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         self._photo_draft_timer = QTimer(self)                                          # 대기·진행 중일 때만 5초마다 상태를 확인한다(끝나거나 그만두면 멈춘다)
         self._photo_draft_timer.setInterval(PHOTO_DRAFT_POLL_MS)
         self._photo_draft_timer.timeout.connect(self.drf_photo_draft_tick)
+        self.shorts_bridge = JobBridge(self)                                             # 쇼츠로 보내기(② 초안 작성)의 다리 — 요청 쓰기·상태 확인을 작업 스레드에서 하고 화면 스레드로 넘긴다
+        self.shorts_bridge.loaded.connect(self._on_shorts_done)
+        self.shorts_bridge.failed.connect(self._on_shorts_failed)
+        self.shorts_bridge.cancelled.connect(self._on_shorts_cancelled)
+        self._shorts_timer = QTimer(self)                                                # 대기·진행 중일 때만 5초마다 상태를 확인한다(끝나거나 화면을 떠나면 멈춘다)
+        self._shorts_timer.setInterval(SHORTS_POLL_MS)
+        self._shorts_timer.timeout.connect(self.drf_shorts_tick)
         self.style = StyleStudy(style or ServiceStyleProvider())                         # 내 글 문체 참고값 보기(N-3a)의 상태 — 앱이 사는 동안 하나이고 열 때 비우고 닫을 때 버린다(세대 번호가 이어 올라 옛 계산이 새 창에 섞이지 않는다)
         self.style_form = None                                                           # 열려 있는 대화상자의 안쪽 부품(없으면 None)
         self.style_bridge = JobBridge(self)                                              # 문체 숫자 계산(읽기뿐 — 아무것도 저장하지 않는다)의 다리 — `계산하기` 를 눌렀을 때만 시작한다
@@ -1947,8 +1955,8 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         page = self.screen_widget
         return page if self.state.page == "drafts" and page is not None and hasattr(page, "drf_ui") else None
 
-    def _live_drafts(self, *, picks=False, status=False, inspect=False, options=False, garbage=False, save=False):
-        """글을 고친 뒤 — 화면을 다시 그리지 않고 글자 수·고친 정도·제목 후보 표시·검사 카드·글 모양 점검 카드(`본문이 변경됨`)·만드는 방법 칸만 그 자리에서 바꾼다(입력 중이던 커서·한글 조합이 사라지지 않게)."""
+    def _live_drafts(self, *, picks=False, status=False, inspect=False, options=False, garbage=False, save=False, shorts=False):
+        """글을 고친 뒤 — 화면을 다시 그리지 않고 글자 수·고친 정도·제목 후보 표시·검사 카드·글 모양 점검 카드(`본문이 변경됨`)·만드는 방법 칸·쇼츠 카드만 그 자리에서 바꾼다(입력 중이던 커서·한글 조합이 사라지지 않게)."""
         page = self._drafts_screen()
         if page is None:
             return
@@ -1966,15 +1974,17 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             ds.refresh_options(page, controller.options_vm())
         if save:
             ds.refresh_save(page, controller.save_vm())
+        if shorts:
+            ds.refresh_shorts(page, controller.shorts_card())
 
     def drf_title_edited(self, text):
         self.state.drafts.set_title(text)
-        self._live_drafts(picks=True, status=True, inspect=True, garbage=True)
+        self._live_drafts(picks=True, status=True, inspect=True, garbage=True, shorts=True)
         self._assist_text_changed()                                              # 점검표 카드는 '낡음' 표시만 켠다(AI-1c — 다시 재지 않고 아무것도 시작하지 않는다)
 
     def drf_body_edited(self, text):
         self.state.drafts.set_body(text)
-        self._live_drafts(status=True, inspect=True, garbage=True)
+        self._live_drafts(status=True, inspect=True, garbage=True, shorts=True)
         self._assist_text_changed()
 
     def drf_option_edited(self, name, text):
@@ -3641,6 +3651,87 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             self._photo_draft_timer.stop()
             return None
         status, _job = controller.start_photo_draft_check(**self.photo_draft_bridge.callbacks())
+        return status
+
+    # ---- 쇼츠로 보내기(② 초안 작성) — 확인 창(중앙 팝업, 취소 기본 초점)과 대기·진행 중일 때만 5초마다 도는 상태 확인. 요청 파일은 이 컴퓨터 안의 폴더에만 쓴다(네트워크 호출 없음) ----
+    def drf_shorts_open(self, _checked=False):
+        """`쇼츠로 보내기`·`다시 보내기` — 확인 창을 연다(다른 대화상자가 열려 있으면 열지 않는다). 처음 포커스는 취소다."""
+        if self.dialog.is_open or self._drafts_screen() is None:
+            return None
+        controller = self.state.drafts
+        vm = controller.shorts_dialog()
+        if vm is None:
+            if controller.notice:
+                self.notify(controller.notice[1], controller.notice[0])
+                controller.notice = None
+            return None
+        self.show_dialog(vm["title"], vm["body"], ok=vm["ok"], cancel=vm["cancel"], on_ok=self._shorts_confirmed, safe_focus=True, on_cancel=controller.shorts_cancel)
+        return vm
+
+    def _shorts_confirmed(self):
+        """확인 창에서 `보내기` — 요청 파일을 작업 스레드에서 쓴다. 시작하면 카드를 맞추고 5초 확인을 시작한다."""
+        controller = self.state.drafts
+        status, _job = controller.start_shorts_request(**self.shorts_bridge.callbacks())
+        if status != "started":
+            self.notify(T["shorts_waiting_why"] if status == "busy" else T["shorts_send_failed"])
+            return status
+        self.shorts_card_refresh()
+        self._shorts_timer.start(SHORTS_POLL_MS)
+        return status
+
+    def shorts_card_refresh(self):
+        """초안 작성 화면의 `쇼츠로 보내기` 카드를 지금 상태에 맞춘다(화면 전체를 다시 그리지 않는다)."""
+        page = self._drafts_screen()
+        if page is not None:
+            from . import draft_screen as ds
+            ds.refresh_shorts(page, self.state.drafts.shorts_card())
+
+    def _shorts_after(self, status):
+        """쇼츠 요청 작업의 답이 왔다 — 카드를 맞추고 이어서 할 일(계속 확인·멈춤)을 한다."""
+        controller = self.state.drafts
+        self.shorts_card_refresh()
+        if status == "poll":
+            if controller.can_poll_shorts() and not self._shorts_timer.isActive():
+                self._shorts_timer.start(SHORTS_POLL_MS)
+        elif status in ("done", "failed", "left"):
+            self._shorts_timer.stop()
+        if controller.notice:
+            self.notify(controller.notice[1], controller.notice[0])
+            controller.notice = None
+        return status
+
+    def _on_shorts_done(self, result):
+        self._guarded(self._show_shorts_done, result, recover=self._recover_shorts)
+
+    def _show_shorts_done(self, result):
+        status = self.state.drafts.apply_shorts_result(result)
+        self._shorts_after(status)
+
+    def _on_shorts_failed(self, failure):
+        self._guarded(self._show_shorts_failed, failure, recover=self._recover_shorts)
+
+    def _show_shorts_failed(self, failure):
+        status = self.state.drafts.apply_shorts_error(failure)
+        if status != "left":
+            self._shorts_after(status)
+
+    def _on_shorts_cancelled(self):
+        self.state.drafts.apply_shorts_cancelled()
+        self._shorts_after("left")
+
+    def _recover_shorts(self, error):
+        """쇼츠 요청 작업의 답을 받다 예외가 났다 — 쉬운 안내만 하고 카드를 맞춘다."""
+        report_unexpected(type(error), "")
+        self.state.drafts.shorts_pending = None
+        self.notify(T["shorts_send_failed"])
+
+    def drf_shorts_tick(self):
+        """5초마다 — 대기·진행 중이고 초안 화면이면 상태를 확인하고, 아니면 타이머를 멈춘다."""
+        controller = self.state.drafts
+        if self.state.page != "drafts" or not controller.can_poll_shorts():
+            self._shorts_timer.stop()
+            return None
+        status, _job = controller.start_shorts_check(**self.shorts_bridge.callbacks())
         return status
 
     # ---- 되돌릴 사본(사진 연동 3단계, 운영자 확인 024) — 저장한 초안을 지울 때 남긴 사진 정보 사본을 되돌리거나 비운다. 둘 다 사용자가 단추를 눌렀을 때만 시작하는 작업이다(사진 파일은 건드리지 않는다) ----

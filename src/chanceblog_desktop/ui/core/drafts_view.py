@@ -24,9 +24,10 @@ from . import draft_rules as rules
 from . import reference_links as link_rules
 from . import write_flow
 from .board_view import time_text
-from .drafts import DraftFailure, DraftRequest, DraftResult, DraftTarget, ImageRequestSpec, PhotoDraftSpec, SaveRequest, review_health
+from .drafts import DraftFailure, DraftRequest, DraftResult, DraftTarget, ImageRequestSpec, PhotoDraftSpec, SaveRequest, ShortsSpec, review_health
 from .image_request_view import ImageRequestBoard
 from .photo_draft_view import PhotoDraftBoard
+from .shorts_view import ShortsBoard
 from .jobs import Job, JobFailure
 from .photo_rules import short_name
 from .photo_view import PhotoBoard
@@ -51,6 +52,7 @@ DRAFT_KEY = "drafts-make"                                    # 초안을 만드�
 STORE_KEY = "drafts-store"                                   # 저장한 초안의 저장·목록·열기·지우기 작업의 이름 — 넷은 한 번에 하나만 돈다(서로 겹쳐 보관함을 두 번 쓰지 않는다)
 IMAGE_REQUEST_KEY = "drafts-image-request"                   # 크루 이미지 요청·상태 확인·가져오기·복원 작업의 이름 — 한 번에 하나만 돈다
 PHOTO_DRAFT_KEY = "drafts-photo-draft"                     # 사진으로 글감 만들기(요청 쓰기·상태 확인·가져오기·복원·그만두기) 작업의 이름 — 한 번에 하나만 돈다
+SHORTS_KEY = "drafts-shorts"                                # 쇼츠로 보내기(요청 쓰기·상태 확인) 작업의 이름 — 한 번에 하나만 돈다
 MAX_PHOTO_DRAFT_PHOTOS = 8                                 # 확인 창에서 고를 수 있는 사진 수(1~8장)
 SAVE_STATES = ("none", "unsaved", "saved", "changed", "saving")
 STATES = ("empty", "loading", "normal", "refused", "notfound", "error")
@@ -82,6 +84,8 @@ class DraftsController:
         self.image_pending = None                            # 도는 크루 이미지 요청 작업 하나 `{"op": create|check|import|restore, …}`
         self.photo_draft = PhotoDraftBoard()                 # 사진으로 글감 만들기(① 주제·레퍼런스) — 로컬 요청 폴더로 맡기고 받은 초안·사진을 ② 초안 작성과 사진 정리에 넣는다(네트워크 호출 없음)
         self.photo_draft_pending = None                      # 도는 사진 글감 요청 작업 하나 `{"op": create|check|import|restore|cancel, …}`
+        self.shorts = ShortsBoard()                          # 쇼츠로 보내기(② 초안 작성) — 로컬 요청 폴더로 제목·본문·확인한 사진을 보낸다(네트워크 호출 없음)
+        self.shorts_pending = None                           # 도는 쇼츠 요청 작업 하나 `{"op": create|check, …}`
         self.ref_links = ()                                  # 저장한 고정 레퍼런스(`SavedLink` — 앱이 사는 동안 셸이 읽어 넣는다, D-1191). 초안마다 비우지 않는다
         self.ref_links_notice = ""                           # 고르기 칩을 눌러 참고 URL 칸이 가득 찼을 때의 안내
         self._clear_draft()
@@ -125,6 +129,8 @@ class DraftsController:
         self.image_pending = None
         self.photo_draft.clear()                             # 사진으로 글감 만들기 상태·확인 창 고르기도 비운다
         self.photo_draft_pending = None
+        self.shorts.clear()                                  # 쇼츠로 보내기 상태·확인 창 요약도 비운다
+        self.shorts_pending = None
         self.photos_baseline = None                          # 저장한(또는 연) 사진 정보 — 지금 사진 목록이 이것과 다르면 '사진 정보를 고쳤어요'(None = 비어 있는 것)
         self.photos_state = "none"                           # 연 초안의 사진 정보 파일 상태: none · ok · broken(깨졌다 — 건드리지 않는다) · unreadable(지금 못 연다)
         self.photos_trash = False                            # 이 초안에 되돌릴 사본이 남아 있다(확인 024 — 지운 뒤 되살린 초안)
@@ -1093,6 +1099,154 @@ class DraftsController:
             self.image_request.send_failed()
         return "cancelled"
 
+    # ---- 쇼츠로 보내기(② 초안 작성) — 로컬 요청 폴더로 제목·본문·확인한 사진을 보내고(네트워크 0) 결과 상태만 읽는다 ----
+    def _shorts_allow(self):
+        """지금 쇼츠로 보낼 수 있는 상태인가 — 초안이 있고, 만드는 중이 아니며, 저장 작업에 잠기지 않았다."""
+        return self.result is not None and self.state == "normal" and not self.busy and not self.locked
+
+    def _shorts_title(self):
+        """쇼츠 요청에 실을 제목 — 지금 편집기의 제목, 비면 만든 초안의 제목·주제."""
+        body = self.result.body if self.result is not None else None
+        return self.title or getattr(body, "selected_title", "") or getattr(body, "topic", "") or ""
+
+    def _shorts_materials(self):
+        """함께 보낼 사진 — `확인했어요` 를 켠 사진의 절대 경로만 순서대로, 겹침 없이, 최대 20장."""
+        paths, seen = [], set()
+        for item in self.photos.manifest.photos:
+            if item.confirmed_by_user and item.local_path and item.local_path not in seen:
+                seen.add(item.local_path)
+                paths.append(item.local_path)
+            if len(paths) >= 20:
+                break
+        return tuple(paths)
+
+    def _shorts_preview(self):
+        """지금 본문으로 보낼 수 있는지 — `{"sentences", "photos"}` 또는 None(본문이 세 문장보다 짧다). 파일은 쓰지 않는다."""
+        from ...content import shorts_request as sr
+        if self.result is None:
+            return None
+        try:
+            texts = sr.script_from_body(self.body, title=self._shorts_title())
+        except AppError:
+            return None
+        return {"sentences": len(texts), "assets": len(self._shorts_materials())}
+
+    def shorts_card(self):
+        """오른쪽 `쇼츠로 보내기` 카드 뷰모델."""
+        return self.shorts.card(allow=self._shorts_allow(), ready=self._shorts_preview() is not None)
+
+    def shorts_dialog(self):
+        """`쇼츠로 보내기` 단추 — 확인 창을 열고 뷰모델을 돌려준다(초안이 없거나 본문이 짧으면 None)."""
+        if not self._shorts_allow():
+            return None
+        preview = self._shorts_preview()
+        if preview is None:
+            self.notice = ("error", T["shorts_need_more"])
+            return None
+        if not self.shorts.asking:
+            self.shorts.reset_ask(preview)
+        return self.shorts.dialog()
+
+    def shorts_cancel(self):
+        self.shorts.close_ask()
+        return "closed"
+
+    def _shorts_spec(self):
+        """확인 창에서 보낼 값 — 지금 편집기의 제목·본문과 확인한 사진 경로들(확인 창이 닫혀 있으면 None)."""
+        body = self.result.body if self.result is not None else None
+        if body is None or not self.shorts.asking:
+            return None
+        return ShortsSpec(self.saved_id or "", self._shorts_title(), self.body, self._shorts_materials())
+
+    def start_shorts_request(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """확인 창에서 `보내기` — 요청 파일을 작업 스레드에서 쓴다 → `(상태, 작업)`: `unavailable`·`unconfirmed`·`busy`·`started`. 대기·진행 중이면 새 요청을 막는다."""
+        if not self._shorts_allow():
+            return "unavailable", None
+        if not self.shorts.asking:
+            return "unconfirmed", None
+        if self.shorts.active or self.runner.running(SHORTS_KEY):
+            return "busy", None
+        spec = self._shorts_spec()
+        if spec is None:
+            return "unavailable", None
+        provider = self.provider
+        self.shorts_pending = {"op": "create", "draft_id": spec.draft_id}
+        job = self.runner.start(SHORTS_KEY, lambda progress, cancelled: provider.create_shorts_request(spec, progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.shorts_pending = None
+            return "busy", None
+        self.shorts.close_ask()
+        return "started", job
+
+    def can_poll_shorts(self):
+        """지금 상태를 확인할 수 있는가 — 대기·진행 중이고 초안 화면이 살아 있으며 그 작업이 돌고 있지 않다."""
+        return self.shorts.active and self.result is not None and self.state == "normal" and not self.runner.running(SHORTS_KEY)
+
+    def start_shorts_check(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """보낸 쇼츠 요청의 상태를 작업 스레드에서 확인한다(읽기뿐) → `(상태, 작업)`: `unavailable`·`busy`·`started`."""
+        if not self.can_poll_shorts():
+            return "unavailable", None
+        request_id, request = self.shorts.request_id, self.shorts.request
+        if not request_id or not isinstance(request, dict):
+            return "unavailable", None
+        provider = self.provider
+        self.shorts_pending = {"op": "check", "request_id": request_id}
+        job = self.runner.start(SHORTS_KEY, lambda progress, cancelled: provider.check_shorts_request(request_id, request, progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.shorts_pending = None
+            return "busy", None
+        return "started", job
+
+    def apply_shorts_result(self, result):
+        """쇼츠 요청 작업의 답 → `poll`(계속 확인)·`done`·`failed`·`left`(그 사이 떠났다)."""
+        pending, self.shorts_pending = self.shorts_pending, None
+        if pending is None:
+            return "left"
+        op = pending.get("op")
+        if op == "create":
+            request = getattr(result, "request", None)
+            if not isinstance(request, dict):
+                self.shorts.send_failed()
+                self.notice = ("error", T["shorts_send_failed"])
+                return "failed"
+            self.shorts.remember(request)
+            self.notice = ("info", T["shorts_queued"])
+            return "poll"
+        if op == "check":
+            if getattr(result, "request_id", "") != self.shorts.request_id:
+                return "left"
+            state = str(getattr(result, "state", "invalid"))
+            if self.shorts.apply_state(state) != "ok":
+                return "left"
+            if state in ("queued", "in_progress"):
+                return "poll"
+            if state == "completed":
+                self.notice = ("ok", T["shorts_completed"])
+            elif state == "invalid":
+                self.notice = ("error", T["shorts_unverified"])
+            return "done"
+        return "left"
+
+    def apply_shorts_error(self, failure):
+        """쇼츠 요청 작업이 실패했다 — 고정 문장만 알리고 다시 시도할 수 있게 둔다 → `failed`·`left`."""
+        pending, self.shorts_pending = self.shorts_pending, None
+        if pending is None:
+            return "left"
+        message = getattr(failure, "user_message", "") or T["shorts_send_failed"]
+        if (pending.get("op") or "") == "create":
+            self.shorts.send_failed()
+        self.notice = ("error", message)
+        return "failed"
+
+    def apply_shorts_cancelled(self):
+        op = (self.shorts_pending or {}).get("op")
+        self.shorts_pending = None
+        if op == "create":
+            self.shorts.send_failed()
+        return "cancelled"
+
     # ---- 사진으로 글감 만들기(① 주제·레퍼런스) — 로컬 요청 폴더로 크루에 맡기고(네트워크 0) 받은 초안·사진을 ② 초안 작성과 사진 정리에 넣는다(확인은 사용자가) ----
     def photo_draft_card(self):
         """① 화면의 `사진으로 글감 만들기` 카드 뷰모델."""
@@ -1907,6 +2061,7 @@ class DraftsController:
             "category": {"title": T["drf_side_category"], "text": rules.shown(body.category, 60) if body.category else T["drf_category_none"], "missing": not body.category},
             "summary": {"title": T["drf_side_summary"], "text": rules.shown(body.summary, 200), "copy": self._copy_button("summary", T["drf_copy_summary"])},
             "photos": self.photos_card(),
+            "shorts": self.shorts_card(),
             "image": {"title": T["drf_side_image"], "state": self.image_state, "state_text": T["drf_image_skip" if self.image_state == "skip" else "drf_image_before"], "desc": T["drf_image_desc"],
                       "button": T["drf_image_undo" if self.image_state == "skip" else "drf_image_btn"], "button_a11y": T["drf_image_undo_a11y" if self.image_state == "skip" else "drf_image_btn_a11y"]},
             "checks": {"title": T["drf_side_checks"], "status": self._source_status(specific, common), "open_text": T["conn_group_open"], "closed_text": T["conn_group_closed"], "specific": {"key": "specific", "title": T["drf_chk_specific"], "lines": list(specific), "open": True, "empty": T["drf_chk_specific_none"], "chip": T["drf_chk_count"].format(n=len(specific)), "tone": "warning" if specific else "muted"},

@@ -40,6 +40,7 @@ class DraftsUi:
         self.photos_remake = None                                                  # 만든 뒤 사진 정보를 바꿨다 — '다시 만들기' 안내(본문은 몰래 고치지 않는다)
         self.photos_uncertain = None                                               # 사진 글감 결과가 오독 우려로 표시한 `확인 필요 K장` 배지 줄(결정 D-1200)
         self.photos_request_note = self.photos_request_status = self.photos_request_button = None      # 크루에 이미지 요청(2단계) — 사진 카드 안의 안내·상태 한 줄·단추
+        self.shorts_status = self.shorts_why = self.shorts_button = None                       # 쇼츠로 보내기 — 오른쪽 카드의 상태 한 줄·꺼진 까닭·단추
         self.accordions = {}
         self.checks_status = None
         self.back = self.apply = self.actions = self.action_bar = None
@@ -494,6 +495,41 @@ def _apply_trash(ui, trash):
     ui.photos_clear.setEnabled(trash["clear_enabled"])
 
 
+def _apply_shorts(ui, vm):
+    """`쇼츠로 보내기` 카드의 상태 한 줄·꺼진 까닭·단추를 뷰모델에 맞춘다(글자로 상태를 알리고 색만으로 알리지 않는다)."""
+    status, button, why = ui.shorts_status, ui.shorts_button, ui.shorts_why
+    if status is None or button is None:
+        return
+    status.set_text(vm["text"])
+    status.setAccessibleName(vm["a11y"])
+    status.set_tone(vm["tone"])
+    status.setVisible(bool(vm["text"]))
+    if why is not None:
+        why.set_text(vm["why"])
+        why.setVisible(bool(vm["why"]))
+    button.setText(vm["button"])
+    button.setAccessibleName(vm["button_a11y"])
+    button.setEnabled(vm["enabled"])
+
+
+def _shorts_card(shell, vm, ui):
+    """오른쪽 `쇼츠로 보내기` 카드 — 안내·상태 한 줄·꺼진 까닭·단추. 누르면 셸의 `drf_shorts_open` 이 확인 창을 연다."""
+    card, inner = _section(vm["title"])
+    inner.addWidget(UI.label(vm["note"], "caption", wrap=True))
+    ui.shorts_status = UI.label(vm["text"], "small", wrap=True)
+    ui.shorts_status.setAccessibleName(vm["a11y"])
+    ui.shorts_status.setVisible(bool(vm["text"]))
+    inner.addWidget(ui.shorts_status)
+    ui.shorts_why = UI.label(vm["why"], "caption", wrap=True)
+    ui.shorts_why.setVisible(bool(vm["why"]))
+    inner.addWidget(ui.shorts_why)
+    ui.shorts_button = UI.Button("secondary", vm["button"], size="sm", accessible=vm["button_a11y"], focus_key="drf-shorts")
+    ui.shorts_button.clicked.connect(shell.drf_shorts_open)
+    inner.addWidget(ui.shorts_button, 0, Qt.AlignLeft)
+    _apply_shorts(ui, vm)
+    return card
+
+
 def _checks_card(shell, vm, ui):
     card, inner = _section(vm["title"])
     ui.checks_status = UI.label(vm["status"], "small", wrap=True)                    # 출처와 확인 필요 상태 한 줄(완료 조건 ⑭)
@@ -524,6 +560,7 @@ def _right(shell, side, ui):
     column.addWidget(_text_card(side["summary"]["title"], side["summary"]["text"], False, _copy_button(shell, ui, side["summary"]["copy"])))
     column.addWidget(_image_card(shell, side["image"], ui))
     column.addWidget(_photos_card(shell, side["photos"], ui))
+    column.addWidget(_shorts_card(shell, side["shorts"], ui))
     column.addWidget(_checks_card(shell, side["checks"], ui))
     column.addStretch(1)
     return column
@@ -622,7 +659,7 @@ def _stops(ui):
     chain += [ui.back, ui.saved_list, ui.options_toggle]
     chain += [ui.ref_chips.get(key) for key in ui.ref_chips] + [ui.ref_manage, *ui.ref_fields.values()]
     chain += [ui.blog_chips.get(key) for key in ("naver_a", "naver_b")] + list(ui.type_chips.values()) + list(ui.fields.values()) + [ui.photos_row_button, ui.apply]
-    chain += [ui.title, *ui.picks, ui.editor, *(ui.assist.stops() if ui.assist is not None else []), ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_request_button, ui.photos_restore, ui.photos_clear]
+    chain += [ui.title, *ui.picks, ui.editor, *(ui.assist.stops() if ui.assist is not None else []), ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_request_button, ui.shorts_button, ui.photos_restore, ui.photos_clear]
     chain += [ui.accordions[key].toggle for key in ("specific", "common")]
     chain += [ui.actions[key] for key in ("bridge", "save", "all", "title", "body", "open") if key in ui.actions]
     return [widget for widget in chain if widget is not None]
@@ -838,6 +875,13 @@ def refresh_photos(page, card):
             button.setAccessibleName(card["button_a11y"])
     _apply_trash(ui, card["trash"])
     _apply_request(ui, card["request"])
+
+
+def refresh_shorts(page, card):
+    """`쇼츠로 보내기` 카드의 상태 한 줄·꺼진 까닭·단추 글을 그 자리에서 바꾼다(화면 전체를 다시 그리지 않는다)."""
+    ui = _ui(page)
+    if ui is not None:
+        _apply_shorts(ui, card)
 
 
 def show_copy(page, key, copied_text, copied):

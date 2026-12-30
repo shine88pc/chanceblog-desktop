@@ -129,6 +129,30 @@ class PhotosRestored:
 
 
 @dataclass(frozen=True)
+class ShortsSpec:
+    """`쇼츠로 보내기` 확인 창에서 보내는 값 — 제목·본문과 확인한 사진의 절대 경로 목록. 본문·경로는 `repr` 에도 없다."""
+    draft_id: str = ""
+    title: str = field(default="", repr=False)
+    body: str = field(default="", repr=False)
+    materials: tuple = field(default=(), repr=False)
+
+
+@dataclass(frozen=True)
+class ShortsStarted:
+    """쇼츠 요청 파일을 보냈다 — 요청 번호와 쓴 요청 내용(검증된 것), 요청 시각."""
+    request_id: str
+    request: object
+    requested_at: str = ""
+
+
+@dataclass(frozen=True)
+class ShortsCheck:
+    """쇼츠 요청 하나를 지금 보니 어떤 상태인가 — `queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`."""
+    request_id: str
+    state: str = "queued"
+
+
+@dataclass(frozen=True)
 class ImageRequestSpec:
     """`크루에 이미지 요청` 을 보낼 때 화면이 서비스에 넘기는 값 — 편집 중인 글의 제목·요약·소제목·키워드와 고른 스타일·소제목 그림. 파일 경로는 없다."""
     draft_id: str = ""
@@ -426,6 +450,14 @@ class DraftsProvider:
         """보낸 요청 그만두기 — `pending.json` 을 지운다."""
         raise NotImplementedError
 
+    def create_shorts_request(self, request, progress, cancelled):
+        """쇼츠로 보내기 — 로컬 요청 폴더에 요청 파일 하나를 원자적으로 쓴다 → `ShortsStarted`."""
+        raise NotImplementedError
+
+    def check_shorts_request(self, request_id, request, progress, cancelled):
+        """보낸 쇼츠 요청의 지금 상태를 본다(읽기뿐) → `ShortsCheck`."""
+        raise NotImplementedError
+
 
 @lru_cache(maxsize=4096)
 def _stage_of(unit):
@@ -472,6 +504,7 @@ class FakeDraftsProvider(DraftsProvider):
         self.photo_files, self.photo_trash, self.photo_fail = {}, {}, None                  # 사진 정보(메모리에서만) — 초안 번호 → `PhotoManifest`. `photo_fail` 이 있으면 사진 정보 저장만 그 이유로 실패한다
         self.image_requests, self.image_states, self.image_files = [], {}, {}                  # 크루 이미지 요청(메모리에서만) — 보낸 요청들·요청 번호별 상태·요청 번호별 도착 파일
         self.photo_drafts, self.photo_states, self.photo_imports = [], {}, {}                  # 사진 → 글감(메모리에서만) — 보낸 요청들·요청 번호별 상태·요청 번호별 도착 결과
+        self.shorts_requests, self.shorts_states = [], {}                                  # 쇼츠로 보내기(메모리에서만) — 보낸 요청들·요청 번호별 상태
 
     def make_draft(self, request, progress, cancelled):
         from ...content import candidates as legacy
@@ -693,7 +726,23 @@ class FakeDraftsProvider(DraftsProvider):
             self.photo_states[made["request_id"]] = "cancelled"
         return "cancelled"
 
+    # ---- 쇼츠로 보내기(메모리에서만) — 서비스와 같은 규격(`content/shorts_request.py`)을 쓴다 ----
+    def create_shorts_request(self, request, progress, cancelled):
+        from ...content import shorts_request as sr
+        _pause(self.delay, cancelled)
+        seq = len(self.shorts_requests) + 1
+        moment = f"{SAMPLE_DAY}T{9 + self.ticks // 60:02d}:{self.ticks % 60:02d}:00+09:00"
+        self.ticks += 1
+        made = sr.build_request(request_id=f"vd-20261105-09{seq % 100:02d}00-{seq:04x}", title=request.title, body=request.body, materials=list(request.materials), requested_at=moment)
+        self.shorts_requests.append(made)
+        self.shorts_states[made["request_id"]] = "queued"
+        return ShortsStarted(made["request_id"], made, moment)
+
+    def check_shorts_request(self, request_id, request, progress, cancelled):
+        _pause(self.delay, cancelled)
+        return ShortsCheck(request_id, self.shorts_states.get(request_id, "queued"))
+
 
 __all__ = ["DeletedOutcome", "DraftFailure", "DraftRequest", "DraftResult", "DraftTarget", "DraftsProvider", "FakeDraftsProvider", "ImageImport", "ImageRequestCheck", "ImageRequestSpec", "ImageRequestStarted", "ImportedImage", "ImportedPhotoDraftPhoto",
            "KINDS_OF_FAILURE", "OpenedResult", "PHOTO_EXISTS_REASON", "PhotoDraftCheck", "PhotoDraftImport", "PhotoDraftSpec", "PhotoDraftStarted", "PhotosRestored", "RestoredBody", "RestoredImageRequest", "RestoredPhotoDraft", "SaveRequest", "SavedListing", "SavedOutcome", "SavedRow",
-           "option_failure", "photo_failure", "restored_result", "review_health", "save_failure", "secret_failure"]
+           "ShortsCheck", "ShortsSpec", "ShortsStarted", "option_failure", "photo_failure", "restored_result", "review_health", "save_failure", "secret_failure"]
