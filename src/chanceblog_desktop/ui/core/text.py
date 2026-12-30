@@ -192,6 +192,10 @@ from .photo_text import PHOTO_T  # noqa: E402
 
 T.update(PHOTO_T)                                                    # 사진 정리 화면(사진 연동 2단계, 결정 D-499)의 문구도 새 파일(`photo_text.py`)에 따로 두고 합친다
 
+from .shorts_text import SHORTS_T  # noqa: E402
+
+T.update(SHORTS_T)                                                   # 쇼츠로 보내기(결정 D-1201)의 문구도 새 파일(`shorts_text.py`)에 따로 두고 합친다
+
 # 플랫폼별 사진 안내 한 줄과 확인 항목(체크리스트 모양)의 문구 열쇠 표 — 검토 화면·Blogger 카드가 같은 표를 쓴다(문구는 `photo_text.py` 한곳)
 PLATFORM_GUIDE = {
     "naver": ("pho_platform_naver",),

@@ -24,7 +24,7 @@ from chanceblog_desktop.ui.adapters import ServiceHomeProvider  # noqa: E402
 from chanceblog_desktop.ui.core.blogger import ApproveRequest, CheckRequest, ListBlogsRequest, LoginRequest, ReviewRequest, RevokeRequest, SwitchRequest  # noqa: E402
 from chanceblog_desktop.ui.core.blogger import DisconnectRequest as BloggerDisconnectRequest  # noqa: E402
 from chanceblog_desktop.ui.core.blogger import SaveRequest as SaveRequest_  # noqa: E402
-from chanceblog_desktop.ui.core.drafts import ImageRequestSpec, PhotoDraftSpec, SaveRequest  # noqa: E402
+from chanceblog_desktop.ui.core.drafts import ImageRequestSpec, PhotoDraftSpec, SaveRequest, ShortsSpec  # noqa: E402
 from chanceblog_desktop.ui.core.blog_wizard import ReadStateRequest, SaveBlogRequest, WizardCheckRequest, WizardLoginRequest  # noqa: E402
 from chanceblog_desktop.ui.core.pages import (AbandonRequest, ConnectRequest, DeployRequest, DisconnectRequest, LegacyCancelRequest, MergeCheckRequest, PlanRequest, PublishRequest)  # noqa: E402
 
@@ -155,6 +155,8 @@ class EveryScreenActionTest(unittest.TestCase):
             sample_photo.write_bytes(b"\xff\xd8\xff\xe0" + b"test" * 8)
             photo_spec = PhotoDraftSpec(title="시험 글", memo="한 줄 메모", photos=(str(sample_photo),), ref_ids=())
             photo_made = {}
+            shorts_spec = ShortsSpec(title="겨울 자동차 배터리 관리", body="오늘은 겨울 자동차 배터리를 살펴봤어요. 추운 날에는 시동이 늦게 걸려요. 배터리를 먼저 확인해 보세요.", materials=(str(sample_photo),))
+            shorts_made = {}
             Path(data).mkdir(parents=True, exist_ok=True)                                               # 데이터 폴더를 먼저 만든다 — 없으면 어댑터가 첫 줄에서 `DATA_DIR_NOT_FOUND` 로 끝나 실제 길이 돌지 않는다
             calls = [
                 ("home.load_home", lambda: home.load_home(progress, cancelled)), ("home.load_connections", lambda: home.load_connections(progress, cancelled)),
@@ -178,6 +180,8 @@ class EveryScreenActionTest(unittest.TestCase):
                 ("drafts.import_photo_draft", lambda: drafts.import_photo_draft(photo_made["made"].request_id, photo_made["made"].request, progress, cancelled)),                                # 결과가 아직 없어 고정 문장으로 거절된다
                 ("drafts.restore_photo_draft", lambda: drafts.restore_photo_draft(progress, cancelled)),
                 ("drafts.cancel_photo_draft", lambda: drafts.cancel_photo_draft(progress, cancelled)),
+                ("drafts.create_shorts_request", lambda: shorts_made.update(made=drafts.create_shorts_request(shorts_spec, progress, cancelled))),                                                    # 쇼츠로 보내기 — 이 PC 데이터 폴더 안 요청 폴더에만 쓴다
+                ("drafts.check_shorts_request", lambda: drafts.check_shorts_request(shorts_made["made"].request_id, shorts_made["made"].request, progress, cancelled)),
                 ("seeds.load_seeds", lambda: seeds.load_seeds(progress, cancelled)), ("seeds.set_state", lambda: seeds.set_state("s1", "paused", "0", progress, cancelled)),
                 ("seeds.set_states", lambda: seeds.set_states(["s1"], "paused", "0", progress, cancelled)), ("seeds.edit_seed", lambda: seeds.edit_seed("s1", {"keyword": "시험"}, "0", progress, cancelled)),
                 ("seeds.create_seed", lambda: seeds.create_seed({"keyword": "시험"}, "0", progress, cancelled)),
@@ -238,7 +242,7 @@ class EveryScreenActionTest(unittest.TestCase):
                         if isinstance(item, ast.FunctionDef) and not item.name.startswith("_") and item.args.args[-2:] and [arg.arg for arg in item.args.args[-2:]] == ["progress", "cancelled"]:
                             found.add(f"{prefix}.{item.name}")
         expected = {"home.load_home", "home.load_connections", "blogs.load_blogs", "blogs.save_blog", "blogs.clone_blog", "blogs.clear_blog", "candidates.load_candidates", "candidates.preview_make",
-                    "candidates.make_candidates", "candidates.recover_store", "candidates.delete_candidates", "candidates.reset_candidates", "drafts.make_draft", "drafts.save_draft", "drafts.list_saved", "drafts.open_saved", "drafts.restore_photos", "drafts.clear_photos_trash", "drafts.delete_saved", "drafts.create_image_request", "drafts.check_image_request", "drafts.import_image_request", "drafts.restore_image_request", "drafts.create_photo_draft", "drafts.check_photo_draft", "drafts.import_photo_draft", "drafts.restore_photo_draft", "drafts.cancel_photo_draft", "seeds.load_seeds", "seeds.set_state", "seeds.set_states", "seeds.edit_seed", "seeds.create_seed", "seeds.preview_import",
+                    "candidates.make_candidates", "candidates.recover_store", "candidates.delete_candidates", "candidates.reset_candidates", "drafts.make_draft", "drafts.save_draft", "drafts.list_saved", "drafts.open_saved", "drafts.restore_photos", "drafts.clear_photos_trash", "drafts.delete_saved", "drafts.create_image_request", "drafts.check_image_request", "drafts.import_image_request", "drafts.restore_image_request", "drafts.create_photo_draft", "drafts.check_photo_draft", "drafts.import_photo_draft", "drafts.restore_photo_draft", "drafts.cancel_photo_draft", "drafts.create_shorts_request", "drafts.check_shorts_request", "seeds.load_seeds", "seeds.set_state", "seeds.set_states", "seeds.edit_seed", "seeds.create_seed", "seeds.preview_import",
                     "seeds.apply_import", "keys.add_key", "keys.remove_key", "keys.set_key_state", "keys.rename_key", "keys.move_key", "keys.test_key", "keys.auto_check_connections",
                     "backups.load_backups", "backups.create_backup", "backups.restore_backup", "backups.revert_interrupted",
                     "pages.load_connection", "pages.connect", "pages.disconnect", "pages.check_access", "pages.plan_publish", "pages.publish", "pages.merge_check", "pages.abandon", "pages.check_deploy", "pages.cancel_legacy",
