@@ -29,6 +29,7 @@ WRITE_KEY = "candidates-write"                               # 미리 보기·�
 LAYOUT_MODES = ("fixed", "drawer")
 FAILURE_TEXT = {"busy": "cand_fail_busy", "disk": "cand_fail_disk", "io": "cand_fail_io", "newer": "cand_fail_newer", "corrupt": "cand_fail_corrupt", "pending": "cand_fail_pending", "invalid": "cand_fail_invalid", "other": "cand_fail_other"}
 LACK_TEXT = {"no_channel": "cand_prep_no_channel", "no_seed": "cand_prep_no_seed", "full": "cand_prep_full", "none": "cand_prep_none"}
+MANUAL_LACKS = ("no_seed", "none")                           # 직접 주제 입력을 여는 까닭 — 승인한 관심 주제가 없거나, 관심 주제가 있어도 지금 새로 만들 후보가 없을 때(남은 자리가 있을 때만 — full·no_channel 은 제외)
 HEX_ID = re.compile(r"tc-[a-z_]+-[a-z_]+-([0-9a-f]{16})")    # 엔진이 만드는 후보 번호의 모양 — 앞 8자만 화면에 보인다(`service/topics.py::short_ref` 와 같은 규칙 — 시험이 견준다)
 
 
@@ -330,8 +331,8 @@ class CandidatesController:
 
     # ---- 직접 입력한 주제로 후보 만들기(관심 주제는 선택사항, 결정 D-1210) — 확인창이 먼저, 쓰기는 `start_manual` 하나 ----
     def manual_open(self):
-        """직접 주제 입력을 쓸 수 있나 — 후보를 읽었고 준비 안내의 까닭이 `no_seed`(승인한 관심 주제 없음)일 때만 연다."""
-        return self.state == "normal" and self.data is not None and self.preview is not None and "no_seed" in self.preview.lacks
+        """직접 주제 입력을 쓸 수 있나 — 후보를 읽었고 준비 안내의 까닭이 `no_seed`(승인한 관심 주제 없음)이거나 `none`(관심 주제는 있으나 지금 새로 만들 후보가 없음)일 때 연다(남은 자리가 있는 경우만 — `full`·`no_channel` 은 열지 않는다)."""
+        return self.state == "normal" and self.data is not None and self.preview is not None and any(key in self.preview.lacks for key in MANUAL_LACKS)
 
     def manual_dialog(self, text):
         """`이 주제로 후보 만들기` — 입력한 낱말을 다듬어 확인창의 글을 돌려준다(아직 아무것도 쓰지 않는다). 비었거나 60자를 넘으면 None 과 알림 줄."""
@@ -579,7 +580,7 @@ class CandidatesController:
             lines.append(T["cand_prep_proposed"].format(n=preview.seeds_proposed))
         buttons = [{"key": "seed", "text": T["cand_prep_seed"]}, {"key": "blogs", "text": T["cand_prep_blogs"]}, {"key": "close", "text": T["cand_prep_close"]}]
         manual = None
-        if "no_seed" in preview.lacks:                                             # 관심 주제가 없어도 직접 적은 주제로 후보를 만들 수 있다(D-1210)
+        if any(key in preview.lacks for key in MANUAL_LACKS):                       # 관심 주제가 없거나 있어도 새로 만들 후보가 없을 때, 직접 적은 주제로 후보를 만들 수 있다(D-1210·D-1212)
             manual = {"label": T["cand_manual_label"], "placeholder": T["cand_manual_placeholder"], "a11y": T["cand_manual_a11y"], "button": T["cand_manual_button"],
                       "button_a11y": T["cand_manual_button_a11y"], "hint": T["cand_manual_hint"], "enabled": not self.busy and not self.loading}
         return {"title": T["cand_prep_title"], "lead": T["cand_prep_lead"], "lines": lines, "buttons": buttons, "manual": manual, "a11y": T["cand_prep_a11y"], "sample": bool(preview.sample), "sample_tag": T["sample_tag"]}
