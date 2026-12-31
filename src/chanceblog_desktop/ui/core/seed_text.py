@@ -25,7 +25,7 @@ SEED_T = {
     "seeds_target_none": "대상 유형 미정", "seeds_flag_priority": "우선 표시", "seeds_flag_region": "지역 값 필요", "seeds_flag_brand": "브랜드 예외", "seeds_flag_unsaved": "저장 전 변경",
     "seeds_idle_badge": "쉬게 할까요?", "seeds_row_a11y": "{title}, {status}, {scope}, {importance}", "seeds_row_a11y_idle": "{base}, 쉬게 할지 정해 보세요", "seeds_row_a11y_unsaved": "{base}, 저장 전 변경이 있어요",
     "seeds_check_a11y": "{title} 고르기", "seeds_row_open_hint": "누르면 자세한 내용이 열려요",
-    "seeds_empty_title": "아직 관심 주제가 없어요.", "seeds_empty_desc": "제안 파일을 불러오거나 새 관심 주제를 등록해 보세요. 등록한 관심 주제는 모두 승인 전으로 시작해요.",
+    "seeds_empty_title": "아직 관심 주제가 없어요.", "seeds_empty_desc": "관심 주제는 선택사항이에요 — 등록하지 않아도 직접 적은 주제로 후보를 만들 수 있어요. 제안 파일을 불러오거나 새 관심 주제를 등록하면 자동 추천에 함께 쓰여요. 등록한 관심 주제는 모두 승인 전으로 시작해요.",
     "seeds_none_found": "조건에 맞는 관심 주제가 없어요. 거르기를 풀어 보세요.", "seeds_more": "{n}개 더 보기", "seeds_more_a11y": "관심 주제 {n}개 더 보기",
     # 일괄 변경 줄
     "seeds_bulk_a11y": "고른 관심 주제 한꺼번에 바꾸기", "seeds_bulk_none": "고른 관심 주제가 없어요", "seeds_bulk_selected": "{n}개 골랐어요",
@@ -78,7 +78,7 @@ SEED_T = {
     "seeds_act_revert_nothing": "되돌릴 변경이 없어요.",
     "seeds_saving": "저장하는 중이에요…", "seeds_save_invalid": "입력한 값 중에 확인할 곳이 있어요. 표시된 칸을 고쳐 주세요.",
     # 새 Seed 서랍
-    "seeds_new_title": "새 관심 주제 등록", "seeds_new_a11y": "새 관심 주제 등록 입력", "seeds_new_note": "등록한 관심 주제는 승인 전으로 시작해요. 승인하기 전에는 후보 생성에 쓰이지 않아요. 번호는 프로그램이 정해요.",
+    "seeds_new_title": "새 관심 주제 등록", "seeds_new_a11y": "새 관심 주제 등록 입력", "seeds_new_note": "등록한 관심 주제는 승인 전으로 시작해요. 승인하면 자동 추천에 쓰여요. 관심 주제는 선택사항이라 등록하지 않아도 후보를 만들 수 있어요. 번호는 프로그램이 정해요.",
     # 앱 닫기 확인(F025, D-535) — 저장하지 않은 입력이 있을 때만(두 갈래, 처음 포커스는 계속 고치기)
     "seeds_close_title": "저장하지 않은 관심 주제 입력이 있어요. 닫을까요?",
     "seeds_close_body": "관심 주제 관리에서 고치거나 새로 입력한 내용을 아직 저장하지 않았어요. 지금 닫으면 그 내용은 사라져요. ‘계속 고치기’ 를 누르면 입력한 내용이 그대로 남아 있어요.",
@@ -86,7 +86,7 @@ SEED_T = {
     # 결과·실패
     "seeds_saved": "저장했어요.", "seeds_unchanged": "바뀐 내용이 없어요.", "seeds_approved": "승인했어요. 이제 후보 생성에 쓰여요.", "seeds_rested": "쉬게 했어요. 후보 생성에서 빠져요.", "seeds_resumed": "다시 쓰기로 했어요.",
     "seeds_bulk_done_activate": "{n}개를 사용 중으로 바꿨어요.", "seeds_bulk_done_rest": "{n}개를 쉬는 중으로 바꿨어요.",
-    "seeds_created": "승인 전 관심 주제로 등록했어요. 승인하기 전에는 후보 생성에 쓰이지 않아요.", "seeds_imported": "{n}개를 승인 전 관심 주제로 등록했어요. 항목마다 승인하기 전에는 후보 생성에 쓰이지 않아요.",
+    "seeds_created": "승인 전 관심 주제로 등록했어요. 승인하면 후보 생성에 쓰여요.", "seeds_imported": "{n}개를 승인 전 관심 주제로 등록했어요. 항목마다 승인하면 후보 생성에 쓰여요.",
     "seeds_stale_reloaded": "다른 곳에서 바뀐 내용을 다시 불러왔어요. 입력한 내용은 그대로 두었어요. 확인한 뒤 다시 해 주세요.",
     "seeds_fail_conflict": "다른 곳에서 먼저 바뀌었어요. 입력한 내용은 그대로 두었어요. 최신 내용을 불러오는 중이에요.",
     "seeds_fail_busy": "다른 창에서 저장하는 중이에요. 잠시 뒤에 다시 해 주세요. 입력한 내용은 그대로예요.",
@@ -109,6 +109,6 @@ SEED_T = {
     "seeds_error_desc": "관심 주제 파일은 고치거나 지우지 않았어요. 잠시 뒤에 다시 읽어 보세요. 계속되면 아래 진단 정보를 함께 알려 주세요.", "seeds_error_btn": "다시 읽기",
     "seeds_sample_tip": "화면에 보이는 관심 주제는 모두 예시예요. 바꿔도 이 PC 의 파일에는 쓰지 않아요.",
     "seeds_sample_dialog_body": "지금 보이는 관심 주제 낱말과 분류는 화면을 확인하려고 넣어 둔 예시예요. 여기서 승인하거나 고쳐도 이 PC 의 파일에는 아무것도 쓰지 않아요.",
-    "seeds_missing_note": "아직 저장한 관심 주제가 없어요. 제안 파일을 불러오거나 새 관심 주제를 등록하면 이 PC 의 데이터 폴더에 파일이 만들어져요.",
+    "seeds_missing_note": "아직 저장한 관심 주제가 없어요. 관심 주제는 선택사항이에요. 제안 파일을 불러오거나 새 관심 주제를 등록하면 이 PC 의 데이터 폴더에 파일이 만들어져요.",
     "seeds_profiles_unknown": "채널 프로필을 읽지 못해서 후보 생성이 켜져 있는지는 확인하지 못했어요.",
 }

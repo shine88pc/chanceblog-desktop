@@ -34,7 +34,7 @@ from typing import NamedTuple
 from ..content.candidates import keyword_key, parse_stamp
 from ..errors import AppError
 from . import brand, dedupe, expand, feasibility, hold, safety, schedule, score, wording
-from .channels import CHANNELS, FOLLOW_UP_PER_POST, PER_SEED, SOURCE_MIX, USE_NONE, ChannelProfile
+from .channels import CHANNELS, FOLLOW_UP_PER_POST, PER_SEED, SOURCE_MIX, USE_NONE, ChannelProfile, invalid_in
 from .history import HistoryRecord, valid_day
 from .model import TopicCandidate, check_candidate_expiry, check_candidate_score
 from .schedule import CalendarEntry
@@ -737,6 +737,54 @@ def generate(profile, seeds, calendar, history, today, *, existing=(), interest=
     return Generated(profile.key, tuple(candidate for candidate, _route in ordered), tuple(reports), drops.rows(), tuple(notes), region_missing)
 
 
+# ---- 직접 입력한 주제(관심 주제 등록 없이) → 후보 ------------------------------------------------------------------------------------
+MANUAL_MAJOR = "직접 입력"                                      # 임시 씨앗의 대분류·중분류 — 저장하지 않는다
+MANUAL_SEED_PREFIX = "manual-"                                  # 임시 씨앗 번호의 앞부분(저장된 씨앗 번호와 겹치지 않는다)
+
+
+def manual_seed(keyword, channel, today):
+    """직접 입력한 주제 낱말 → 이번 후보 생성에만 쓰는 **임시 씨앗**(어디에도 저장하지 않는다). 낱말 규칙은 씨앗 낱말과 같다(1~60자·결과를 약속하는 표현 금지).
+    번호는 낱말에서 정한 안정된 해시라 같은 주제로 다시 만들어도 같은 후보 번호가 나온다(중복을 안다)."""
+    word = keyword.strip() if isinstance(keyword, str) else keyword
+    key = keyword_key(word) if isinstance(word, str) else ""
+    seed_id = MANUAL_SEED_PREFIX + expand.stable_id("manual-topic", key or "empty")
+    return Seed(seed_id=seed_id, major=MANUAL_MAJOR, minor=MANUAL_MAJOR, keyword=word, seed_type="general", scope=channel, registered_on=today, state="active")
+
+
+def manual_topic(keyword):
+    """직접 입력한 주제 글 → 다듬은 낱말. 틀리면 `CONTENT_INVALID`(항목: 직접 입력한 주제 — 이유). 입력한 글은 오류 어디에도 되풀이하지 않는다."""
+    if not isinstance(keyword, str):
+        raise invalid_in("직접 입력한 주제", "낱말을 적어 주세요")
+    word = " ".join(keyword.split())
+    if not word:
+        raise invalid_in("직접 입력한 주제", "낱말을 적어 주세요")
+    if len(word) > 60:
+        raise invalid_in("직접 입력한 주제", "60자까지 적을 수 있습니다")
+    try:
+        return manual_seed(word, "naver_a", "2026-01-01").keyword
+    except AppError as error:
+        if error.code != "CONTENT_INVALID":
+            raise
+        raise invalid_in("직접 입력한 주제", getattr(error, "reason", "") or "낱말 모양이 올바르지 않습니다") from None
+
+
+def manual_candidates(profile, keyword, today, *, existing=(), target=DEFAULT_TARGET, created_at=None):
+    """직접 입력한 주제 하나로 후보를 만든다 — 임시 씨앗 하나를 `generate` 에 넣은 것과 같아 점수·구간·보류 기한·중복·안전 표시가 다른 후보와 같은 규칙이다(같은 입력이면 늘 같은 후보 번호 — `existing` 은 쓰지 않는다: 이미 있는 후보는 부르는 쪽이 거른다).
+    다만 **씨앗 번호는 남기지 않는다**(저장된 관심 주제에서 나온 후보가 아니다 — 화면은 '관심 주제 없이 만들어진 후보' 로 보인다). 추천 이유 줄의 '씨앗' 표현만 '직접 입력한 주제' 로 고친다.
+    `target` 은 채널의 남은 자리다. 고른 주제로 만들 수 있는 후보가 없으면 빈 튜플."""
+    if not isinstance(profile, ChannelProfile):
+        raise TypeError("manual_candidates(채널 프로필, 주제 낱말, 기준일) 로 불러야 한다")
+    seed = manual_seed(manual_topic(keyword), profile.key, today)
+    found = generate(profile, (seed,), (), (), today, target=target, created_at=created_at)          # 이미 있는 후보는 부르는 쪽이 같은 후보 열쇠로 거른다(같은 주제로 다시 불러도 더 나오지 않게)
+    kept = []
+    for candidate in found.candidates:
+        if candidate.source_type != "seed":
+            continue
+        lines = tuple(line.replace(f"씨앗 ‘{seed.keyword}’ 에서", "직접 입력한 주제에서").replace("넓힌 씨앗 후보입니다", "넓힌 후보입니다") for line in candidate.selection_reasons)
+        kept.append(dataclasses.replace(candidate, seed_id=None, selection_reasons=lines))
+    return tuple(kept)
+
+
 def generate_all(profiles, seeds, calendar, history, today, **options):
     """후보 생성이 켜진 채널마다 `generate` 를 부른 결과(채널 코드 순서). 꺼진 채널은 이유만 담은 빈 결과다. `options` 는 `generate` 의 선택 인자(`existing`·`interest`·`realtime`·`target`·`created_at`)이고 `existing`·`history`·`realtime` 은
     채널마다 그 채널의 것만 쓰인다. 채널 사이의 같은 주제 검사는 이 결과의 후보들을 `dedupe.check_topic_spread` 에 넘긴다."""
@@ -748,6 +796,6 @@ def generate_all(profiles, seeds, calendar, history, today, **options):
 
 __all__ = [
     "CLUSTER_MONETIZATION", "DEFAULT_TARGET", "DROP_BRAND_ONLY", "DROP_BRAND_UNFEASIBLE", "DROP_REASONS", "Dropped", "EVIDENCE_BASE", "FOLLOW_UP_TEMPLATES", "Generated", "InterestReading", "MAX_TARGET", "ORDER_FIX_NOTE", "OrderFix", "REALTIME_STABLE_HOURS", "ROUTES", "ROUTE_KO",
-    "ROUTE_TYPES", "RealtimeItem", "RealtimeVerdict", "RouteReport", "SEASON_CALENDAR", "SPONSOR_CHANNELS", "Source", "TARGET_READERS", "TOPIC_TEMPLATES_KO", "TREND_SHORTAGE_NOTES", "candidate_type_of", "check_realtime", "generate", "generate_all", "minimum_order", "mix_for",
+    "ROUTE_TYPES", "RealtimeItem", "RealtimeVerdict", "RouteReport", "SEASON_CALENDAR", "SPONSOR_CHANNELS", "Source", "TARGET_READERS", "TOPIC_TEMPLATES_KO", "TREND_SHORTAGE_NOTES", "MANUAL_MAJOR", "MANUAL_SEED_PREFIX", "candidate_type_of", "check_realtime", "generate", "generate_all", "manual_candidates", "manual_seed", "manual_topic", "minimum_order", "mix_for",
     "route_targets", "site_key",
 ]

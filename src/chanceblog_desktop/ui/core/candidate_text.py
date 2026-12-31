@@ -9,7 +9,7 @@ CAND_T = {
     # 화면 머리
     "cand_title": "주제 후보",
     "cand_refresh": "후보 다시 불러오기", "cand_make": "후보 만들기",
-    "cand_make_tip": "승인한 관심 주제로 새 후보를 만들어요. 먼저 미리 보고, 확인한 뒤에만 저장해요.",
+    "cand_make_tip": "관심 주제로 새 후보를 만들어요(관심 주제는 선택사항이에요). 먼저 미리 보고, 확인한 뒤에만 저장해요.",
     "cand_make_why_loading": "후보를 읽는 중에는 쓸 수 없어요.", "cand_make_why_busy": "저장하거나 미리 보는 중에는 쓸 수 없어요.", "cand_make_why_error": "후보를 읽은 뒤에 쓸 수 있어요.",
     "cand_plan_working": "만들 후보를 미리 보는 중이에요…", "cand_make_working": "후보를 만드는 중이에요…",
     # 읽는 중·오류·예시
@@ -22,7 +22,7 @@ CAND_T = {
     # 빈 화면 — 다섯 갈래마다 왜 0개인지 한 줄(`desc`)과 바로 할 일(`action` 또는 `reset`)을 이어 준다(결정 D-1204 — 중복 안내 뺌)
     "cand_empty_nostore_title": "후보를 보관하는 파일이 아직 없어요.", "cand_empty_nostore_desc": "아직 후보를 한 번도 만들지 않아 보여 드릴 후보가 없어요.",
     "cand_empty_old_title": "후보 보관함이 옛 구조라 읽지 않았어요.", "cand_empty_old_desc": "보관함이 옛 구조라 아직 보여 드리지 않았어요. ‘후보 만들기’ 를 하면 새 구조로 올리고 옛 모양 사본을 남겨요.",
-    "cand_empty_none_title": "아직 후보가 없어요.", "cand_empty_none_desc": "아직 승인한 관심 주제로 후보를 만들지 않아 보여 드릴 후보가 없어요.",
+    "cand_empty_none_title": "아직 후보가 없어요.", "cand_empty_none_desc": "아직 후보가 없어요. 관심 주제는 선택사항이라, 직접 주제를 적어 후보를 만들거나 사진·레퍼런스로 초안을 시작할 수 있어요.",
     "cand_empty_none_nochannel_desc": "후보 만들기가 켜진 블로그가 없어 보여 드릴 후보가 없어요.",
     "cand_empty_skipped_link_a11y": "블로그 관리 화면으로 가서 채널 가중치 확인하기",
     "cand_empty_skipped_title": "보여 줄 수 있는 후보가 없어요.", "cand_empty_skipped_desc": "저장된 후보의 점수를 확인할 수 없어 모두 뺐어요. 블로그 관리의 채널 가중치를 확인해 주세요.",
@@ -61,7 +61,7 @@ CAND_T = {
     "cand_trend_value": "{n} (0~100 사이의 상대값)", "cand_trend_label_value": "관심도 값", "cand_trend_label_change": "변화", "cand_trend_label_period": "비교 기간", "cand_trend_label_group": "비교 키워드",
     "cand_trend_label_day": "조회일", "cand_trend_missing": "데이터 부족", "cand_trend_unavailable": "조회하지 못했어요",
     "cand_trend_note": "이 값은 비교한 기간 안의 상대적인 관심도예요. 검색한 횟수가 아니에요.", "cand_trend_note_missing": "관심도 값이 아직 없어요. 0 이 아니라 모르는 값이에요.",
-    "cand_seed_route": "후보가 생긴 경로", "cand_seed_word": "관심 주제", "cand_seed_path": "{major} › {minor}", "cand_seed_unknown": "관심 주제 정보를 찾지 못했어요", "cand_seed_none": "관심 주제 없이 만들어진 후보예요",
+    "cand_seed_route": "후보가 생긴 경로", "cand_seed_word": "관심 주제", "cand_seed_path": "{major} › {minor}", "cand_seed_unknown": "관심 주제 정보를 찾지 못했어요", "cand_seed_none": "관심 주제 없이 만들어진 후보예요", "cand_seed_route_manual": "직접 입력한 주제", "cand_seed_manual": "직접 적은 주제로 만든 후보예요",
     "cand_safety_none": "확인이 필요한 표시는 없어요.", "cand_level_info": "참고", "cand_level_warning": "확인 필요", "cand_level_error": "자동 초안 중지",
     "cand_safety_stop": "이 후보는 자동으로 초안을 만들지 않아요. 내용을 직접 확인한 뒤 정해 주세요.",
     "cand_hold_text": "{date}", "cand_hold_note": "점수가 보류 구간이라 이 날짜까지 보관하며 다시 평가해요.",
@@ -70,7 +70,7 @@ CAND_T = {
     # 후보 만들기 — 미리 보기·확인창·준비 안내·결과
     "cand_make_title": "후보를 최대 {n}개 만들까요?", "cand_make_ok": "만들기", "cand_make_cancel": "취소",
     "cand_make_counts": "새 후보를 최대 {total}개 만들어요 — {rows}", "cand_make_row": "{name}: {n}개",
-    "cand_make_seeds": "승인한 관심 주제 {used}개에서 만들어요. 승인 전 관심 주제 {proposed}개는 쓰이지 않아요.", "cand_make_seeds_none_proposed": "승인한 관심 주제 {used}개에서 만들어요.",
+    "cand_make_seeds": "승인한 관심 주제 {used}개에서 만들어요. 승인 전 관심 주제 {proposed}개는 쓰이지 않아요.", "cand_make_seeds_none_proposed": "승인한 관심 주제 {used}개에서 만들어요.", "cand_make_seeds_none": "관심 주제 없이 기존 글 이어쓰기 등으로 만들어요. 관심 주제는 선택사항이라 등록하면 추천에 함께 쓰여요.",
     "cand_make_skips": "건너뛰는 것: {items}", "cand_make_skip_dup": "이미 있는 후보와 같아서 건너뛰는 후보 {n}개", "cand_make_skip_more": "외 {n}가지",
     "cand_make_adds": "후보는 이 PC 의 후보 보관함에 더해져요. 지금 있는 후보는 지워지거나 바뀌지 않아요.",
     "cand_make_store_missing": "후보를 보관하는 파일이 아직 없어서 처음 한 번 새로 만들어요. 그 밖의 파일은 만들지 않아요.",
@@ -80,7 +80,7 @@ CAND_T = {
     "cand_made": "후보 {n}개를 만들었어요.", "cand_made_dup": "같은 후보 {n}개는 건너뛰었어요.", "cand_made_withheld": "키·토큰처럼 보이는 글이 든 후보 {n}개는 저장하지 않았어요.", "cand_made_none": "새로 만든 후보가 없어요.",
     "cand_prep_title": "아직 후보를 만들 수 없어요", "cand_prep_lead": "아무것도 만들지 않았고 파일도 바꾸지 않았어요.",
     "cand_prep_no_channel": "후보 생성이 켜진 채널이 없어요. 블로그 관리에서 채널의 후보 생성을 켜 주세요.",
-    "cand_prep_no_seed": "승인한 관심 주제가 없어요. 관심 주제 관리에서 관심 주제를 승인해 주세요.", "cand_prep_proposed": "승인 전 관심 주제 {n}개는 승인하기 전에는 쓰이지 않아요.",
+    "cand_prep_no_seed": "관심 주제는 선택사항이에요. 아래에 직접 주제를 적으면 그 낱말로 바로 후보를 만들어요. 관심 주제를 등록·승인하면 자동 추천에도 함께 쓰여요.", "cand_prep_proposed": "승인 전 관심 주제 {n}개는 승인하기 전에는 자동 추천에 쓰이지 않아요.",
     "cand_prep_full": "채널마다 정해 둔 목표 개수가 이미 찼어요.", "cand_prep_none": "지금은 새로 만들 수 있는 후보가 없어요. 이미 있는 후보와 같거나 시기가 아니에요.",
     "cand_prep_seed": "관심 주제 관리 열기", "cand_prep_blogs": "블로그 관리 열기", "cand_prep_close": "닫기", "cand_prep_a11y": "후보를 만들 수 없는 이유와 이동 단추",
     # 실패 — 종류별 쉬운 문장(오류의 세부·경로·입력한 값은 화면에 나가지 않는다). 후보 보관함은 쓰기 전 상태 그대로다
@@ -93,4 +93,13 @@ CAND_T = {
     "cand_fail_invalid": "주제 엔진 설정 파일을 읽지 못해서 만들지 않았어요. 파일은 고치거나 지우지 않았어요. 계속되면 진단 정보를 함께 알려 주세요.",
     "cand_fail_other": "후보를 만들지 못했어요. 지금 있는 후보는 그대로예요. 계속되면 진단 정보를 함께 알려 주세요.",
     "cand_plan_failed": "만들 후보를 미리 보지 못했어요. 아무것도 바뀌지 않았어요.",
+    # 직접 입력한 주제로 후보 만들기(관심 주제는 선택사항, 결정 D-1210)
+    "cand_manual_label": "직접 주제 입력 (선택)", "cand_manual_placeholder": "예: 크리스마스 선물", "cand_manual_a11y": "직접 주제 입력 — 관심 주제 없이 이 낱말로 후보를 만들어요",
+    "cand_manual_button": "이 주제로 후보 만들기", "cand_manual_button_a11y": "직접 입력한 주제로 후보 만들기 — 확인 창이 먼저 떠요",
+    "cand_manual_hint": "관심 주제를 등록하지 않아도 괜찮아요. 낱말을 적으면 그 주제로 후보를 만들어요.",
+    "cand_manual_title": "‘{topic}’ 주제로 후보를 만들까요?", "cand_manual_ok": "만들기", "cand_manual_cancel": "취소",
+    "cand_manual_body": "이 PC 의 후보 보관함에 새 후보를 더해요. 지금 있는 후보는 지워지거나 바뀌지 않아요.\n관심 주제는 선택사항이라 등록하지 않아도 되고, 등록·승인한 관심 주제는 자동 추천에 함께 쓰여요.\n키나 네트워크는 쓰지 않아요.",
+    "cand_manual_working": "직접 입력한 주제로 후보를 만드는 중이에요…",
+    "cand_manual_empty": "만들 주제 낱말을 먼저 적어 주세요.", "cand_manual_long": "주제 낱말은 60자까지 적을 수 있어요.",
+    "cand_manual_invalid": "이 주제로는 후보를 만들지 못했어요. 낱말을 조금 바꿔 다시 적어 주세요. 지금 있는 후보는 그대로예요.",
 }

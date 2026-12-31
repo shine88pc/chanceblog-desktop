@@ -356,8 +356,9 @@ class PreviewTest(unittest.TestCase):
         drive(controller, controller.start_preview)
         self.assertIsNone(controller.make_dialog())
         prep = controller.view()["prep"]
-        self.assertIn("승인한 관심 주제가 없어요. 관심 주제 관리에서 관심 주제를 승인해 주세요.", prep["lines"])
-        self.assertIn("승인 전 관심 주제 2개는 승인하기 전에는 쓰이지 않아요.", prep["lines"])
+        self.assertIn("관심 주제는 선택사항이에요. 아래에 직접 주제를 적으면 그 낱말로 바로 후보를 만들어요. 관심 주제를 등록·승인하면 자동 추천에도 함께 쓰여요.", prep["lines"])
+        self.assertIn("승인 전 관심 주제 2개는 승인하기 전에는 자동 추천에 쓰이지 않아요.", prep["lines"])
+        self.assertIsNotNone(prep["manual"], "관심 주제가 없어도 직접 적은 주제로 후보를 만들 수 있다(D-1210)")
         self.assertFalse(world.paths.database.exists(), "승인 전 Seed 만 있으면 보관함도 안 만든다")
 
     def test_no_seed_file_at_all_is_the_lacking_case_and_creates_nothing(self):
@@ -898,7 +899,7 @@ class SourceRulesTest(unittest.TestCase):
     def test_the_adapter_reaches_the_service_only_through_three_topic_functions_and_three_setting_reads(self):
         tree = ast.parse((UI_DIR / "candidates_adapter.py").read_text(encoding="utf-8"))
         used = sorted({ast.unparse(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call) and ast.unparse(node.func).startswith(("service.", "topic_files."))})
-        self.assertEqual(used, ["service.delete_candidates", "service.generate_candidates", "service.list_candidates", "service.plan_candidates", "service.recover_store", "service.reset_candidates", "topic_files.load_profiles", "topic_files.load_seeds", "topic_files.topic_paths"])  # 의도적 갱신(2026-12-29): 사용자 확인 뒤의 후보 지우기·초기화 함수 둘 추가
+        self.assertEqual(used, ["service.add_manual_candidate", "service.delete_candidates", "service.generate_candidates", "service.list_candidates", "service.plan_candidates", "service.recover_store", "service.reset_candidates", "topic_files.load_profiles", "topic_files.load_seeds", "topic_files.topic_paths"])  # 의도적 갱신(2026-12-29): 사용자 확인 뒤의 후보 지우기·초기화 함수 둘 추가 · 2026-12-31: 직접 입력한 주제로 후보 만들기(D-1210) 추가
         text_of = (UI_DIR / "candidates_adapter.py").read_text(encoding="utf-8")
         writes = [ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Call) and ast.unparse(node.func) == "service.generate_candidates"]
         self.assertEqual(writes, ["service.generate_candidates(ctx, confirmed=True, trend=None)"], "쓰는 서비스 호출은 한 곳이고 확인 표시와 관심도 없음이 늘 같이 간다")
@@ -910,9 +911,10 @@ class SourceRulesTest(unittest.TestCase):
 
     def test_the_only_function_that_writes_is_make_candidates(self):
         tree = ast.parse((UI_DIR / "candidates_adapter.py").read_text(encoding="utf-8"))
-        writers = [node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and any(name in ast.unparse(node) for name in ("generate_candidates", "recover_store", "service.delete_candidates", "service.reset_candidates"))]
-        self.assertEqual(writers, ["make_candidates", "recover_store", "delete_candidates", "reset_candidates"], "쓰는 길은 후보 만들기·저널 정리·지우기·초기화 넷뿐이다")
+        writers = [node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and any(name in ast.unparse(node) for name in ("generate_candidates", "recover_store", "service.delete_candidates", "service.reset_candidates", "add_manual_candidate"))]
+        self.assertEqual(writers, ["make_candidates", "add_manual_candidate", "recover_store", "delete_candidates", "reset_candidates"], "쓰는 길은 후보 만들기·직접 주제로 후보 만들기(D-1210)·저널 정리·지우기·초기화 다섯뿐이다")
         self.assertIn("confirmed", ast.unparse(next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "make_candidates")))
+        self.assertIn("confirmed=True", ast.unparse(next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "add_manual_candidate")), "직접 주제로 후보 만들기도 확인 표시가 늘 같이 간다")
 
     def test_the_service_test_allow_list_for_low_level_writes_was_not_widened(self):
         source = (Path(__file__).resolve().parent / "test_service_safety.py").read_text(encoding="utf-8")

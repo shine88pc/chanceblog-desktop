@@ -146,6 +146,22 @@ def _prep_card(shell, prep):
     inner.addWidget(UI.label(prep["lead"], "small", wrap=True))
     for line in prep["lines"]:
         inner.addWidget(UI.label("· " + line, "body", wrap=True))
+    manual = prep.get("manual")
+    if manual is not None:                                                      # 관심 주제가 없어도 직접 적은 주제로 후보를 만든다(D-1210)
+        inner.addWidget(UI.label(manual["label"], "small"))
+        row = QHBoxLayout()
+        row.setSpacing(K.SPACE["2"])
+        edit = UI.TextInput(manual["a11y"], manual["placeholder"])
+        edit.setAccessibleDescription(manual["hint"])
+        row.addWidget(edit, 1)
+        made_button = UI.Button("secondary", manual["button"], size="sm", accessible=manual["button_a11y"], focus_key="cand-manual:make")
+        made_button.setEnabled(bool(manual["enabled"]))
+        made_button.clicked.connect(lambda _=False, box=edit: shell.cand_manual_make(box.text()))
+        edit.returnPressed.connect(lambda box=edit: shell.cand_manual_make(box.text()))
+        row.addWidget(made_button)
+        inner.addLayout(row)
+        inner.addWidget(UI.label(manual["hint"], "caption", wrap=True))
+        frame.manual_edit, frame.manual_button = edit, made_button
     buttons = []
     for button in prep["buttons"]:
         made = UI.Button("ghost" if button["key"] == "close" else "secondary", button["text"], focus_key="cand-prep:" + button["key"])

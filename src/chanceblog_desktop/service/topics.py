@@ -508,6 +508,58 @@ def generate_candidates(ctx, *, confirmed, today=None, target=None, channel=None
     return PlanResult(day, done[0], True, STORE_READY, inputs.history_read, _overall_notes(inputs.history_read, inputs, STORE_READY, (*state_notes, *_spread_notes(done[0]))))
 
 
+@dataclass(frozen=True)
+class ManualAdd:
+    """직접 입력한 주제로 후보를 만든 결과(결정 D-1210) — 더한 수·건너뛴 수·후보가 생긴 채널들."""
+    added: int
+    duplicates: int
+    channels: tuple
+
+    def to_dict(self):
+        return {"added": self.added, "duplicates": self.duplicates, "channels": list(self.channels)}
+
+
+def add_manual_candidate(ctx, topic, *, channel=None, today=None, confirmed=False):
+    """**직접 입력한 주제 낱말 하나로 후보 만들기** — 관심 주제(씨앗)를 등록·승인하지 않아도 후보를 만들 수 있다(관심 주제는 선택사항, D-1210).
+    낱말 규칙은 씨앗 낱말과 같고(`generate.manual_topic`), 후보 생성이 켜진 채널(고른 채널이 있으면 그 채널만)마다 그 낱말로 후보를 만들어 한 트랜잭션으로 보관함에 더한다.
+    씨앗 번호는 남기지 않는다(저장된 관심 주제가 아니다). 읽기만 하다가 `confirmed=True` 가 있을 때만 쓰고, 쓸 수 있는 채널이 없거나 남은 자리가 없으면 아무것도 쓰지 않고 added 0 이다.
+    같은 주제로 다시 부르면 같은 후보 번호라 이미 있는 후보와 겹치는 것은 더하지 않는다(`duplicates`)."""
+    require_confirmation(confirmed, "직접 입력한 주제로 후보 만들기")
+    day, goal, only = today_of(ctx, today), gen.DEFAULT_TARGET, check_channel(channel)
+    word = gen.manual_topic(topic)
+    if tbackup.scan_key_shape(word):
+        raise invalid_in("직접 입력한 주제", "키·토큰처럼 보이는 글은 쓸 수 없습니다")              # 비밀 모양은 보관함에 넣지 않는다(D-68)
+    paths = tf.topic_paths(ctx.workspace)
+    profiles = [profile for profile in tf.load_profiles(paths).value if profile.generation_enabled and (only is None or profile.key == only)]
+    if not profiles:
+        return ManualAdd(0, 0, ())
+    _existing_ro, _state, _ledger, links, ghosts = _existing_candidates(paths)
+    stamp = now_stamp(ctx, today)
+    states, _notes = _draft_states(ctx, links)
+    seen = {}
+
+    def plan(existing):
+        added, duplicates = [], 0
+        for profile in profiles:
+            mine = tuple(item for item in existing if item.channel == profile.key)
+            known = {item.candidate_id for item in mine}
+            counted = slots.count_slots(mine, goal, stamp, draft_states={key: value for key, value in states.items() if key in known})
+            if counted.remaining <= 0:
+                continue
+            made = gen.manual_candidates(profile, word, day, existing=mine, target=counted.remaining, created_at=stamp)
+            kept, dropped = _filter_same(made, mine, ghosts)
+            kept, _withheld = _withhold_key_shaped(kept)
+            added.extend(kept)
+            duplicates += dropped
+        seen["added"], seen["duplicates"] = len(added), duplicates
+        return tuple(added)
+
+    with open_for_write(paths.database) as store:
+        saved = store.add_candidates(plan, now=ctx.stamp(), history=(), reviewed_on=day)
+    channels = tuple(dict.fromkeys(item.channel for item in saved))
+    return ManualAdd(len(saved), seen.get("duplicates", 0), channels)
+
+
 # ---- 상태·검사·초기화 ---------------------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class FileState:
@@ -1172,6 +1224,6 @@ def restore_topics(ctx, ref=None, *, latest=False, confirmed):
 
 __all__ = [
     "ChannelPlan", "CheckResult", "CleanupResult", "DeleteResult", "FileState", "HistoryChannel", "HistoryReading", "InitResult", "ListResult", "PlanResult", "ReviewItem", "ReviewResult", "Row", "SeedImport", "ShowResult", "StatusResult", "TopChannel",
-    "TopResult", "backup_topics", "backups_folder", "check_channel", "check_files", "check_target", "check_today", "cleanup_hold", "delete_candidates", "generate_candidates", "import_seeds", "init_topics", "list_candidates", "merge_history", "now_stamp",
+    "ManualAdd", "TopResult", "add_manual_candidate", "backup_topics", "backups_folder", "check_channel", "check_files", "check_target", "check_today", "cleanup_hold", "delete_candidates", "generate_candidates", "import_seeds", "init_topics", "list_candidates", "merge_history", "now_stamp",
     "plan_candidates", "read_blog_history", "recover_store", "reset_candidates", "resolve", "restore_topics", "review_holds", "short_ref", "show_candidate", "status", "today_of", "top_candidates",
 ]

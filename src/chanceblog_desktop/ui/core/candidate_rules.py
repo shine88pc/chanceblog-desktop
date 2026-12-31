@@ -225,6 +225,8 @@ def trend_rows(candidate):
 
 def seed_rows(candidate, seed=None):
     """Seed 출처 — 후보가 생긴 경로와 그 Seed(낱말·분류). Seed 번호는 글에 나가지 않는다 — 찾지 못했으면 그렇게 말한다."""
+    if candidate.source_type == "seed" and not candidate.seed_id:                    # 직접 입력한 주제로 만든 후보(관심 주제를 등록하지 않았다, D-1210)
+        return [(T["cand_seed_route"], T["cand_seed_route_manual"], False), (T["cand_seed_word"], T["cand_seed_manual"], True)]
     rows = [(T["cand_seed_route"], wording.SOURCE_TYPE_KO.get(candidate.source_type, ""), False)]
     if seed is not None:
         path = T["cand_seed_path"].format(major=shown(seed.major, 30), minor=shown(seed.minor, 30)) if seed.major or seed.minor else ""

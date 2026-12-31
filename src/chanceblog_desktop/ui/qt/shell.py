@@ -1868,6 +1868,29 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             self.state.candidates.discard_make()
             self._notify_restoring()
 
+    def cand_manual_make(self, text):
+        """준비 안내 카드의 `이 주제로 후보 만들기` — 입력한 주제 낱말로 확인창을 먼저 띄운다(쓰기는 확인한 뒤에만, D-1210).
+        낱말이 비었거나 60자를 넘으면 컨트롤러가 알림 줄만 남기고 확인창을 띄우지 않는다."""
+        controller = self.state.candidates
+        if self.state.save_blocked():
+            self._notify_restoring()
+            return
+        dialog = controller.manual_dialog(text)
+        if dialog is not None:
+            self.show_dialog(dialog["title"], dialog["body"], ok=dialog["ok"], cancel=dialog["cancel"], on_ok=self.cand_manual_confirmed, safe_focus=True, on_cancel=controller.discard_manual)
+        else:
+            self._render_candidates()
+
+    def cand_manual_confirmed(self):
+        status, _detail = self.state.candidates.start_manual(**self.cand_write_bridge.callbacks())
+        if status == "started":
+            self.render()
+        elif status == "restoring":
+            self.state.candidates.discard_manual()
+            self._notify_restoring()
+        elif status == "unconfirmed":
+            self.render()
+
     def cand_prep_action(self, key):
         """준비 안내 카드의 단추 — 이미 있는 화면(Seed 관리·블로그 관리)으로 가거나 카드를 닫는다. 새 화면·쓰기는 없다."""
         if key == "close":
