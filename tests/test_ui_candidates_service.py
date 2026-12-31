@@ -664,6 +664,7 @@ class AdapterToNoticeTest(unittest.TestCase):
         self.assertIsNone(controller.make_dialog())
         self.assertIn(T["cand_prep_full"], controller.view()["prep"]["lines"])
         self.assertNotIn(T["cand_prep_none"], controller.view()["prep"]["lines"])
+        self.assertIsNone(controller.view()["prep"]["manual"], "자리가 없으면(full) 직접 주제 입력도 열지 않는다")
         left = World(self, seeds=approved_seeds(3))                                                      # 씨앗 셋 — 두 번 만들면 더 만들 후보가 없지만 자리는 남는다
         for _ in range(2):
             self.assertTrue(left.provider.preview_make(SAFE, NEVER).can_make)
@@ -677,6 +678,13 @@ class AdapterToNoticeTest(unittest.TestCase):
         self.assertIsNone(controller.make_dialog())
         self.assertIn(T["cand_prep_none"], controller.view()["prep"]["lines"])
         self.assertNotIn(T["cand_prep_full"], controller.view()["prep"]["lines"])
+        self.assertIsNotNone(controller.view()["prep"]["manual"], "관심 주제가 있어도 새로 만들 후보가 없으면 직접 주제 입력 칸을 연다(D-1212)")
+        before = len(left.stored())
+        self.assertIsNotNone(controller.manual_dialog("겨울 가습기"))
+        self.assertEqual(drive(controller, controller.start_manual), ("started", "ok"), "직접 입력한 주제로 후보를 더한다")
+        self.assertEqual(controller.notice[0], "ok")
+        self.assertGreater(len(left.stored()), before, "새 후보가 보관함에 더해진다")
+        self.assertIsNone(controller.view()["prep"], "더한 뒤에는 준비 안내가 사라진다")
 
     def test_a_channel_turned_off_in_the_profile_file_is_reported_off_and_is_neither_a_chip_nor_in_the_preview(self):
         world = World(self, seeds=approved_seeds())

@@ -825,7 +825,7 @@ class MakeFlowTest(unittest.TestCase):
             prep = controller.view()["prep"]
             self.assertTrue(any(expected in line for line in prep["lines"]), (lacks, prep["lines"]))
             self.assertEqual([button["key"] for button in prep["buttons"]], ["seed", "blogs", "close"], "이미 있는 화면(Seed 관리·블로그 관리)으로만 간다")
-            self.assertEqual(prep["manual"] is not None, lacks == ("no_seed",), "직접 입력한 주제 칸은 관심 주제가 없을 때만 연다")
+            self.assertEqual(prep["manual"] is not None, lacks in (("no_seed",), ("none",)), "직접 입력한 주제 칸은 관심 주제가 없을 때(no_seed)와 관심 주제가 있어도 새로 만들 후보가 없을 때(none) 연다 — 남은 자리가 없는 full·일하는 채널이 없는 no_channel 에서는 열지 않는다")
             self.assertEqual(provider.calls, ["load", "preview"])
         provider = Scripted(data_of(ts.make(candidate_id="c-1")), preview=cd.MakePreview("ready", (), 0, 0, 2, ("no_seed",), False))
         controller = new_controller(provider)
@@ -833,6 +833,26 @@ class MakeFlowTest(unittest.TestCase):
         self.assertIn("승인 전 관심 주제 2개는 승인하기 전에는 자동 추천에 쓰이지 않아요.", controller.view()["prep"]["lines"])
         controller.close_preview()
         self.assertIsNone(controller.view()["prep"])
+
+    def test_when_nothing_new_is_left_but_slots_remain_a_direct_topic_still_confirms_first_and_adds_a_candidate(self):
+        """관심 주제가 있어도 지금 새로 만들 후보가 없으면(`none`) 준비 안내 카드에 직접 주제 입력 칸을 내주고, 확인창 뒤에 그 주제로 후보를 더한다(D-1212 — v1.4.4 실기 버그)."""
+        provider = Scripted(data_of(ts.make(candidate_id="c-1")), preview=cd.MakePreview("ready", (), 0, 0, 2, ("none",), False), outcome=cd.MakeOutcome(1))
+        controller = new_controller(provider)
+        self.assertFalse(controller.manual_open(), "미리 보기 전에는 직접 주제 입력을 열지 않는다")
+        drive(controller, controller.start_preview)
+        self.assertTrue(controller.manual_open(), "none 이면 직접 주제 입력을 연다")
+        prep = controller.view()["prep"]
+        self.assertIsNotNone(prep["manual"], "준비 안내 카드에 직접 주제 입력 칸이 보인다")
+        self.assertEqual((prep["manual"]["label"], prep["manual"]["enabled"]), (T["cand_manual_label"], True))
+        self.assertEqual(controller.manual_dialog("   "), None, "빈 낱말은 확인창을 열지 않는다")
+        self.assertEqual(controller.start_manual(), ("unconfirmed", None), "확인창 없이는 쓰지 않는다")
+        dialog = controller.manual_dialog("  겨울 가습기  ")
+        self.assertEqual((dialog["topic"], dialog["ok"]), ("겨울 가습기", T["cand_manual_ok"]))
+        self.assertEqual(drive(controller, controller.start_manual), ("started", "ok"))
+        self.assertEqual(provider.calls.count("manual"), 1, "직접 입력한 주제로 후보 만들기가 한 번 불린다")
+        self.assertEqual(provider.topic, "겨울 가습기")
+        self.assertEqual(controller.notice, ("ok", T["cand_made"].format(n=1)))
+        self.assertIsNone(controller.view()["prep"], "만든 뒤에는 준비 안내가 사라진다")
 
     def test_the_dialog_also_tells_the_first_time_store_step_and_the_old_structure_step_and_the_approximate_count(self):
         for store, expected in (("missing", "처음 한 번 새로 만들어요"), ("empty", "비어 있는 후보 보관함 파일을 새로 채워요"), ("old_structure", "새 구조로 올려요")):
