@@ -333,7 +333,7 @@ class SeedCloseRuleTest(unittest.TestCase):
 
 # ---- 2) 복원 중 저장 겹침 막기 ---------------------------------------------------------------------------------------------------------------
 GUARDED = {"blogs_view.py": {"start_save", "start_clone", "start_clear"}, "seeds_view.py": {"start_save", "start_state", "start_bulk", "start_create", "start_import_apply"},
-           "candidates_view.py": {"start_make", "start_recover", "start_delete", "start_clear"}, "drafts_view.py": {"start_save", "start_delete"}}
+           "candidates_view.py": {"start_make", "start_manual", "start_recover", "start_delete", "start_clear"}, "drafts_view.py": {"start_save", "start_delete"}}
 NOT_GUARDED = {"blogs_view.py": {"start_load", "start_adding"}, "seeds_view.py": {"start_load", "start_import_preview"}, "candidates_view.py": {"start_load", "start_preview"},
                "drafts_view.py": {"start_make", "start_regenerate", "start_list", "start_open_saved", "start_restore_photos", "start_clear_trash", "start_garbage",
                                   "start_image_request", "start_image_request_check", "start_image_request_import", "start_image_request_restore",

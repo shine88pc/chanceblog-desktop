@@ -152,6 +152,7 @@ def _prep_card(shell, prep):
         row = QHBoxLayout()
         row.setSpacing(K.SPACE["2"])
         edit = UI.TextInput(manual["a11y"], manual["placeholder"])
+        edit.setProperty("focus_key", "cand-manual:topic")
         edit.setAccessibleDescription(manual["hint"])
         row.addWidget(edit, 1)
         made_button = UI.Button("secondary", manual["button"], size="sm", accessible=manual["button_a11y"], focus_key="cand-manual:make")
