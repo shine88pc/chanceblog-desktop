@@ -251,6 +251,9 @@ def topics_page(shell, vm):
         err = topics["error"]
         inner.addWidget(UI.StateCard("alert", "red", err["title"], err.get("user") or err["desc"], err["button"], shell.reload_candidates))
     else:
+        if topics.get("prep") is not None:                                                # 후보를 만들 수 없을 때의 안내(직접 주제 입력 포함 — D-1210). 주제 후보 화면과 같은 카드다
+            from .candidate_screen import _prep_card
+            inner.addWidget(_prep_card(shell, topics["prep"]))
         empty_vm = (topics.get("grid") or {}).get("empty")
         if empty_vm is None:                                                              # 빈 안내 카드가 이미 까닭을 말하면 머리 안내와 고르기 안내를 겹쳐 두지 않는다(결정 D-1204)
             inner.addWidget(UI.label(T["drf_wf_topics_note"], "caption", wrap=True))

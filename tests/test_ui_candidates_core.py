@@ -73,6 +73,11 @@ class Scripted(cd.CandidatesProvider):
         self._enter("make")
         return self.outcome
 
+    def add_manual_candidate(self, topic, progress, cancelled):
+        self._enter("manual")
+        self.topic = topic
+        return self.outcome
+
     def recover_store(self, progress, cancelled):
         self._enter("recover")
         return True
@@ -811,7 +816,7 @@ class MakeFlowTest(unittest.TestCase):
         self.assertFalse(controller.busy)
 
     def test_a_preview_with_nothing_to_make_has_no_dialog_no_write_and_a_card_that_says_what_is_missing(self):
-        for lacks, expected in ((("no_channel",), "후보 생성이 켜진 채널이 없어요"), (("no_seed",), "승인한 관심 주제가 없어요"), (("full",), "목표 개수가 이미 찼어요"), (("none",), "새로 만들 수 있는 후보가 없어요")):
+        for lacks, expected in ((("no_channel",), "후보 생성이 켜진 채널이 없어요"), (("no_seed",), "관심 주제는 선택사항이에요"), (("full",), "목표 개수가 이미 찼어요"), (("none",), "새로 만들 수 있는 후보가 없어요")):
             provider = Scripted(data_of(ts.make(candidate_id="c-1")), preview=cd.MakePreview("ready", (), 0, 0, 2, lacks, False))
             controller = new_controller(provider)
             drive(controller, controller.start_preview)
@@ -820,11 +825,12 @@ class MakeFlowTest(unittest.TestCase):
             prep = controller.view()["prep"]
             self.assertTrue(any(expected in line for line in prep["lines"]), (lacks, prep["lines"]))
             self.assertEqual([button["key"] for button in prep["buttons"]], ["seed", "blogs", "close"], "이미 있는 화면(Seed 관리·블로그 관리)으로만 간다")
+            self.assertEqual(prep["manual"] is not None, lacks == ("no_seed",), "직접 입력한 주제 칸은 관심 주제가 없을 때만 연다")
             self.assertEqual(provider.calls, ["load", "preview"])
         provider = Scripted(data_of(ts.make(candidate_id="c-1")), preview=cd.MakePreview("ready", (), 0, 0, 2, ("no_seed",), False))
         controller = new_controller(provider)
         drive(controller, controller.start_preview)
-        self.assertIn("승인 전 관심 주제 2개는 승인하기 전에는 쓰이지 않아요.", controller.view()["prep"]["lines"])
+        self.assertIn("승인 전 관심 주제 2개는 승인하기 전에는 자동 추천에 쓰이지 않아요.", controller.view()["prep"]["lines"])
         controller.close_preview()
         self.assertIsNone(controller.view()["prep"])
 

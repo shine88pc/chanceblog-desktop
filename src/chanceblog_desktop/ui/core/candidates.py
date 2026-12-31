@@ -22,6 +22,7 @@ LACKS = ("no_channel", "no_seed", "full", "none")                       # 후보
 STORE_STATES = ("missing", "empty", "ready", "old_structure")            # 서비스의 보관함 상태(`service/topics.py` 의 `STORE_*` 와 같은 이름)
 SAMPLE_STAMP = "2026-11-05T09:00:00Z"
 FAKE_MAKE = 4                                                            # 가짜 공급자가 `만들기` 때 더하는 후보 수
+MANUAL_TOPIC_LIMIT = 60                                                  # 직접 입력한 주제 낱말의 최대 글자 수 — 엔진 씨앗 낱말 상한(`topics.seeds.MAX_KEYWORD`)과 같은 값(시험이 견준다)
 
 
 class CandidateFailure(JobFailure):
@@ -132,6 +133,10 @@ class CandidatesProvider:
     def make_candidates(self, preview, progress, cancelled):
         raise NotImplementedError
 
+    def add_manual_candidate(self, topic, progress, cancelled):
+        """직접 입력한 주제 낱말로 후보를 더한다(관심 주제 등록 없이 — 결정 D-1210). 사용자가 확인창에서 확인한 뒤에만."""
+        raise NotImplementedError
+
     def delete_candidates(self, candidate_ids, progress, cancelled):
         raise NotImplementedError
 
@@ -226,6 +231,7 @@ class FakeCandidatesProvider(CandidatesProvider):
         self.store = {"no_store": "missing", "old_structure": "old_structure"}.get(scenario, "ready")
         self.calls = []
         self.made_batches = 0
+        self.topic = ""                                       # 마지막으로 직접 입력한 주제 낱말(시험이 본다)
 
     def _data(self):
         rows = tuple(CandidateRow(number, item, safety.assess(item).stop) for number, item in enumerate(self.candidates, start=1))      # 자동 초안 중지는 서비스(`list_candidates`)와 같은 순수 함수가 정한다
@@ -262,6 +268,17 @@ class FakeCandidatesProvider(CandidatesProvider):
         self.store = "ready"
         return MakeOutcome(len(added), 0, 0)
 
+    def add_manual_candidate(self, topic, progress, cancelled):
+        """메모리에서만 — 직접 입력한 주제로 예시 후보 하나를 더한다(관심 주제 없이 만든 후보 — `seed_id` 없음)."""
+        self._enter("manual", cancelled)
+        self.made_batches += 1
+        self.topic = str(topic or "").strip()
+        word = self.topic[:MANUAL_TOPIC_LIMIT] or "예시 주제"
+        added = [build_candidate(900 + self.made_batches, f"{word} — 예시 후보", "naver_a", "good", keywords=(word,), seed_id=None, source="seed")]
+        self.candidates = [*self.candidates, *added]
+        self.store = "ready"
+        return MakeOutcome(1, 0, 0)
+
     def recover_store(self, progress, cancelled):
         self._enter("recover", cancelled)
         return True
@@ -282,4 +299,4 @@ class FakeCandidatesProvider(CandidatesProvider):
         return DeleteOutcome(removed, 0)
 
 
-__all__ = ["CandidateFailure", "CandidateRow", "CandidatesData", "CandidatesProvider", "ChannelInfo", "ChannelPreview", "DeleteOutcome", "FakeCandidatesProvider", "MakeOutcome", "MakePreview", "SeedInfo", "build_candidate"]
+__all__ = ["CandidateFailure", "CandidateRow", "CandidatesData", "CandidatesProvider", "ChannelInfo", "ChannelPreview", "DeleteOutcome", "FakeCandidatesProvider", "MANUAL_TOPIC_LIMIT", "MakeOutcome", "MakePreview", "SeedInfo", "build_candidate"]

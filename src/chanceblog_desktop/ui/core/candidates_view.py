@@ -17,7 +17,7 @@ import re
 from . import candidate_rules as rules
 from . import channel_names as cn
 from . import gauges as G
-from .candidates import CandidateFailure
+from .candidates import MANUAL_TOPIC_LIMIT, CandidateFailure
 from .draft_rules import BLOG_NAMES
 from .drafts import DraftTarget
 from .jobs import JobFailure
@@ -57,6 +57,7 @@ class CandidatesController:
         self.pending = None                                  # 돌고 있는 일: {"kind": "plan"|"make"|"delete"|"clear"|"recover"}
         self.preview = None                                  # 읽어 본 미리 보기(`MakePreview`) — 확인창을 보이고 나서야 만든다
         self.make_asked = False
+        self.manual_asked = None                             # 직접 입력한 주제로 후보 만들기 확인창을 보인 뒤의 낱말(메모리에만 — 확인창 전에는 쓰지 않는다)
         self.delete_asked = None                             # 지우기 확인창을 보인 후보 번호
         self.clear_asked = None                              # 정리 확인창을 보인 대상 `{"filtered": 번호들, "all": None}`(확인창을 보인 뒤에만 시작한다)
         self.load_count = 0
@@ -108,7 +109,7 @@ class CandidatesController:
     def apply_unexpected(self, error, when=None):
         """화면 스레드의 슬롯에서 예상하지 못한 예외가 났다 — 받아 둔 값을 버리고 오류 상태로(쉬운 문장 + 예외 이름만 진단 정보에)."""
         from .app_state import clean_failure
-        self.data, self.pending, self.preview, self.make_asked, self.delete_asked, self.clear_asked, self.selected, self.opened = None, None, None, False, None, None, None, False
+        self.data, self.pending, self.preview, self.make_asked, self.manual_asked, self.delete_asked, self.clear_asked, self.selected, self.opened = None, None, None, False, None, None, None, None, False
         self._index, self._notices = {}, {}
         self.failure, self.failed_at = clean_failure(JobFailure(T["job_failed"], code=type(error).__name__)), when
         self.state = "error"
@@ -284,7 +285,10 @@ class CandidatesController:
         self.make_asked = True
         rows = " · ".join(T["cand_make_row"].format(name=rules.shown(item.name, 30), n=item.new) for item in cn.display_order(preview.channels, key=lambda item: item.key) if item.new)      # 화면 순서(검증 Q3-1)
         lines = [T["cand_make_counts"].format(total=preview.total_new, rows=rows)]
-        lines.append(T["cand_make_seeds"].format(used=preview.seeds_used, proposed=preview.seeds_proposed) if preview.seeds_proposed else T["cand_make_seeds_none_proposed"].format(used=preview.seeds_used))
+        if not preview.seeds_used:                                                # 관심 주제 없이 다른 경로(기존 글 이어쓰기 등)로 만든다 — 관심 주제는 선택사항(D-1210)
+            lines.append(T["cand_make_seeds_none"])
+        else:
+            lines.append(T["cand_make_seeds"].format(used=preview.seeds_used, proposed=preview.seeds_proposed) if preview.seeds_proposed else T["cand_make_seeds_none_proposed"].format(used=preview.seeds_used))
         skips = list(dict.fromkeys(reason for item in preview.channels for reason in item.reasons))
         parts = [T["cand_make_skip_dup"].format(n=preview.duplicates)] if preview.duplicates else []
         shown_reasons = skips[:4]
@@ -304,7 +308,7 @@ class CandidatesController:
 
     def close_preview(self):
         """준비 안내 카드를 닫는다."""
-        self.preview, self.make_asked = None, False
+        self.preview, self.make_asked, self.manual_asked = None, False, None
         return True
 
     @blocked_while_restoring
@@ -322,6 +326,48 @@ class CandidatesController:
         started = self._start("make", {"count": preview.total_new}, lambda progress, cancelled: provider.make_candidates(preview, progress, cancelled), callbacks)
         if started[0] == "started":
             self.notice = ("info", T["cand_make_working"])
+        return started
+
+    # ---- 직접 입력한 주제로 후보 만들기(관심 주제는 선택사항, 결정 D-1210) — 확인창이 먼저, 쓰기는 `start_manual` 하나 ----
+    def manual_open(self):
+        """직접 주제 입력을 쓸 수 있나 — 후보를 읽었고 준비 안내의 까닭이 `no_seed`(승인한 관심 주제 없음)일 때만 연다."""
+        return self.state == "normal" and self.data is not None and self.preview is not None and "no_seed" in self.preview.lacks
+
+    def manual_dialog(self, text):
+        """`이 주제로 후보 만들기` — 입력한 낱말을 다듬어 확인창의 글을 돌려준다(아직 아무것도 쓰지 않는다). 비었거나 60자를 넘으면 None 과 알림 줄."""
+        self.manual_asked = None
+        if not self.manual_open():
+            return None
+        if self.busy or self.loading:
+            self.notice = ("info", T["cand_make_why_busy"])
+            return None
+        word = " ".join(str(text or "").split())
+        if not word:
+            self.notice = ("error", T["cand_manual_empty"])
+            return None
+        if len(word) > MANUAL_TOPIC_LIMIT or any(ord(ch) < 32 for ch in word):
+            self.notice = ("error", T["cand_manual_long"])
+            return None
+        self.manual_asked, self.notice = word, None
+        return {"title": T["cand_manual_title"].format(topic=rules.shown(word, 40)), "body": T["cand_manual_body"], "ok": T["cand_manual_ok"], "cancel": T["cand_manual_cancel"], "topic": word}
+
+    def discard_manual(self):
+        """확인창을 확인 없이 닫았다(취소·Esc) — '확인창을 보였다' 표시를 거둔다."""
+        self.manual_asked = None
+
+    @blocked_while_restoring
+    def start_manual(self, **callbacks):
+        """확인창에서 `만들기` 를 눌렀을 때만 — 직접 입력한 주제로 후보를 만든다(공급자 `add_manual_candidate`). 확인창을 보이지 않았거나 낱말이 없으면 아무것도 하지 않는다(`unconfirmed`)."""
+        word = self.manual_asked
+        if not self.manual_open() or not word:
+            return "unconfirmed", None
+        if self.busy or self.loading:
+            return "busy", None
+        self.manual_asked = None
+        provider = self.provider
+        started = self._start("manual", {}, lambda progress, cancelled: provider.add_manual_candidate(word, progress, cancelled), callbacks)
+        if started[0] == "started":
+            self.notice = ("info", T["cand_manual_working"])
         return started
 
     # ---- 후보 지우기·초기화(확인창이 먼저, 후보 표만 건드린다) ----
@@ -417,7 +463,7 @@ class CandidatesController:
             self.preview, self.make_asked = None, False
             self.notice = ("ok", T["cand_deleted"].format(n=getattr(result, "deleted", 0)))
             return
-        self.preview, self.make_asked = None, False
+        self.preview, self.make_asked, self.manual_asked = None, False, None
         made = getattr(result, "made", 0)
         parts = [T["cand_made"].format(n=made) if made else T["cand_made_none"]]
         if getattr(result, "duplicates", 0):
@@ -430,7 +476,7 @@ class CandidatesController:
         """미리 보기·만들기·지우기·초기화가 실패했다 — 후보 목록은 그대로다. 문장은 종류별로 정해진 쉬운 말뿐이다."""
         work, self.pending = self.pending or {"kind": "make"}, None
         kind = failure.kind if isinstance(failure, CandidateFailure) else "other"
-        self.preview, self.make_asked = None, False
+        self.preview, self.make_asked, self.manual_asked = None, False, None
         if work["kind"] in ("delete", "clear"):
             self.notice = ("error", T["cand_delete_failed"])
             return kind
@@ -442,7 +488,7 @@ class CandidatesController:
 
     def apply_write_unexpected(self, error):
         work = self.pending or {}
-        self.pending, self.preview, self.make_asked, self.delete_asked, self.clear_asked = None, None, False, None, None
+        self.pending, self.preview, self.make_asked, self.manual_asked, self.delete_asked, self.clear_asked = None, None, False, None, None, None
         self.notice = ("error", T["cand_delete_failed"] if work.get("kind") in ("delete", "clear") else T["cand_fail_other"])
 
     # ---- 뷰모델 ----
@@ -532,7 +578,11 @@ class CandidatesController:
         if "no_seed" in preview.lacks and preview.seeds_proposed:
             lines.append(T["cand_prep_proposed"].format(n=preview.seeds_proposed))
         buttons = [{"key": "seed", "text": T["cand_prep_seed"]}, {"key": "blogs", "text": T["cand_prep_blogs"]}, {"key": "close", "text": T["cand_prep_close"]}]
-        return {"title": T["cand_prep_title"], "lead": T["cand_prep_lead"], "lines": lines, "buttons": buttons, "a11y": T["cand_prep_a11y"], "sample": bool(preview.sample), "sample_tag": T["sample_tag"]}
+        manual = None
+        if "no_seed" in preview.lacks:                                             # 관심 주제가 없어도 직접 적은 주제로 후보를 만들 수 있다(D-1210)
+            manual = {"label": T["cand_manual_label"], "placeholder": T["cand_manual_placeholder"], "a11y": T["cand_manual_a11y"], "button": T["cand_manual_button"],
+                      "button_a11y": T["cand_manual_button_a11y"], "hint": T["cand_manual_hint"], "enabled": not self.busy and not self.loading}
+        return {"title": T["cand_prep_title"], "lead": T["cand_prep_lead"], "lines": lines, "buttons": buttons, "manual": manual, "a11y": T["cand_prep_a11y"], "sample": bool(preview.sample), "sample_tag": T["sample_tag"]}
 
     def view(self, diag_text=""):
         data, state = self.data, self.state

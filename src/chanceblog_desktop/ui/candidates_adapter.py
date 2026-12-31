@@ -82,10 +82,14 @@ def preview_from(plan, profiles, seeds):
     lacks = []
     if not enabled:
         lacks.append("no_channel")
-    elif not any(seedmod.usable_seeds(seeds, item.channel) for item in enabled):
-        lacks.append("no_seed")
     elif not total:
-        lacks.append("full" if all(item.slots is not None and item.slots.remaining == 0 for item in enabled) else "none")
+        if all(item.slots is not None and item.slots.remaining == 0 for item in enabled):
+            lacks.append("full")
+        elif not any(seedmod.usable_seeds(seeds, item.channel) for item in enabled):
+            lacks.append("no_seed")                                                # 관심 주제(승인한 Seed)가 없다 — 이제 선택사항이라 막지 않고 직접 입력을 안내한다(D-1210)
+        else:
+            lacks.append("none")
+    # 관심 주제가 없어도 기존 글 이어쓰기 같은 다른 경로로 새 후보가 있으면(total > 0) 막지 않는다 — 관심 주제는 선택사항이다(D-1210)
     used = len({candidate.seed_id for item in enabled for candidate in item.candidates if candidate.seed_id})
     proposed = sum(1 for seed in seeds if seed.state == seedmod.STATE_PROPOSED)
     return MakePreview(plan.store_state, rows, total, used, proposed, tuple(lacks), False)
@@ -151,6 +155,19 @@ class ServiceCandidatesProvider(CandidatesProvider):
         except AppError as error:
             raise failure_of(error) from None
         return MakeOutcome(saved.total, sum(item.duplicates for item in saved.plans), sum(len(item.withheld) for item in saved.plans))
+
+    def add_manual_candidate(self, topic, progress, cancelled):
+        """**직접 입력한 주제로 후보 만들기**(D-1210) — 사용자가 확인창에서 `만들기` 를 눌렀을 때만 불린다. 서비스 `add_manual_candidate(confirmed=True)` 한 번이고,
+        관심 주제(승인한 Seed)를 등록하지 않아도 된다. 중간에 끊을 수 없다(취소 신호를 보지 않는다).
+        낱말 규칙에 맞지 않으면 고정 문장 `cand_manual_invalid` 로, 그 밖의 오류는 다른 쓰기와 같은 종류별 문장으로 알린다."""
+        ctx = self._context()
+        try:
+            saved = service.add_manual_candidate(ctx, topic, confirmed=True)
+        except AppError as error:
+            if error.code == "CONTENT_INVALID":
+                raise CandidateFailure(T["cand_manual_invalid"], code="CONTENT_INVALID", kind="other") from None
+            raise failure_of(error) from None
+        return MakeOutcome(saved.added, saved.duplicates, 0)
 
     def recover_store(self, progress, cancelled):
         """정리 못 한 저장(저널)만 정리한다(D1-7) — 사용자가 오류 화면의 `정리하고 다시 읽기` 를 눌렀을 때만 불린다. 후보를 만들거나 지우지 않고 설정 파일도 만들지 않는다."""

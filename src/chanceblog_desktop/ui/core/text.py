@@ -18,7 +18,7 @@ T = {
     "nav_settings_basic": "기본", "nav_settings_advanced": "고급",                              # 설정 화면의 두 탭 — 기본(연결 관리·백업·정보) / 고급(관심 주제 관리·블로그 관리)
     "menu_tabs_a11y": "오늘 할 일 단계", "settings_tabs_a11y": "설정 구역",                       # 같은 메뉴 안의 탭 줄 읽기용 이름
     "settings_adv_sub": "관심 주제와 블로그 관리는 여기에서 열어요. 연결 키·AI 보조·백업·연결 관리는 '기본' 탭에 있어요.",
-    "settings_adv_seed_title": "관심 주제 관리", "settings_adv_seed_desc": "주제 후보를 만들 때 쓰는 관심 주제를 추가하고 고치고 정리해요.", "settings_adv_seed_btn": "관심 주제 관리 열기",
+    "settings_adv_seed_title": "관심 주제 관리", "settings_adv_seed_desc": "관심 주제는 선택사항이에요. 등록·승인하면 주제 후보 추천에 쓰여요. 여기서 추가하고 고치고 정리해요.", "settings_adv_seed_btn": "관심 주제 관리 열기",
     "settings_adv_blogs_title": "블로그 관리", "settings_adv_blogs_desc": "블로그를 추가하고 주소·별명·사용 여부를 관리해요.", "settings_adv_blogs_btn": "블로그 관리 열기",
     "settings_adv_note": "이 화면에서는 아무것도 바꾸지 않아요. 열기 단추를 누르면 그 화면에서 추가·수정할 수 있어요.",
     "nav_soon_title": "다음 단계", "nav_soon_a11y": "준비 중 — 아직 열 수 없는 화면", "nav_soon_item_a11y": "{name}, 준비 중",

@@ -108,6 +108,23 @@ class DraftScreensPinTest(PinCheck, PhotoBase):
         window = self.make()
         self.pin("주제 후보", window.screen_widget, window)
 
+    def test_topics_with_the_direct_topic_prep_card(self):
+        """관심 주제가 없어 준비 안내 카드가 뜬 때만 직접 주제 입력 칸 하나가 더 보인다(결정 D-1210)."""
+        from chanceblog_desktop.ui.core import candidates as cd
+        from chanceblog_desktop.ui.qt import shell as shell_module
+        window = shell_module.AppShell(services.FakeHomeProvider(), candidates=cd.FakeCandidatesProvider("lacking"), autoload=False, clipboard=lambda value: True)
+        window.resize(1366, 768)
+        window.show()
+        self.addCleanup(window.close)
+        self.settle()
+        window.go("topics")
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: window.state.candidates.state != "loading" and not window.state.candidates.loading, 10))
+        self.settle()
+        window.cand_make()
+        self.assertTrue(ui_offscreen.wait_until(self.app, lambda: window.state.candidates.preview is not None and not window.state.candidates.busy, 10))
+        self.settle()
+        self.pin("주제 후보 › 준비 안내(관심 주제 없음)", window.screen_widget, window)
+
     def test_draft_with_the_how_to_make_panel_folded(self):
         window = self.drafted()
         self.pin("초안 작성", window.screen_widget, window)
@@ -430,7 +447,7 @@ class SettingsPinOpenWorldTest(OpenWorldMixin, SettingsPinTest):
 class TableCoversTheStatesTest(unittest.TestCase):
     """표의 상태 이름과 시험이 만드는 상태가 같다 — 다른 시험이 모두 돈 뒤가 아니라 이름 목록만 비교한다."""
 
-    STATES = {"주제 후보", "초안 작성", "초안 작성 › 만드는 방법 펼침", "초안 작성 › AI 자동 보완 켬", "초안 작성 › AI 자동 보완 켬 › 복사 단계", "사진 정리(사진 한 장)", "Seed 관리", "Seed 관리 › 새 Seed 등록", "Seed 관리 › Seed 고치기",
+    STATES = {"주제 후보", "주제 후보 › 준비 안내(관심 주제 없음)", "초안 작성", "초안 작성 › 만드는 방법 펼침", "초안 작성 › AI 자동 보완 켬", "초안 작성 › AI 자동 보완 켬 › 복사 단계", "사진 정리(사진 한 장)", "Seed 관리", "Seed 관리 › 새 Seed 등록", "Seed 관리 › Seed 고치기",
               "블로그 관리 › 새 블로그(네이버)", "블로그 관리 › 새 블로그(Blogger)", "블로그 관리 › 새 블로그(GitHub Pages)", "블로그 관리 › 블로그 추가 단계(주소)", "블로그 관리 › 블로그 추가 단계(채움)", "설정", "설정 › 키 등록(AI 보조)", "설정 › 키 등록(이미지 공급자)",
               "설정 › 키 등록(NAVER API HUB)", "설정 › 키 등록(Blogger)", "설정 › 별칭 바꾸기(AI 보조)", "설정 › 별칭 바꾸기(Blogger)", "설정 › 내 글 문체 참고값", "설정 › 참고 글 보관함", "고정 레퍼런스 관리",
               "글 검토 › 글 고치기", "글 검토 › Pages 검토 값", "글 검토 › 글 가져오기", "글 검토 › 발행 주소 기록", "글 검토 › Blogger 초안 카드"}
