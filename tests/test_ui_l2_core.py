@@ -336,7 +336,7 @@ GUARDED = {"blogs_view.py": {"start_save", "start_clone", "start_clear"}, "seeds
            "candidates_view.py": {"start_make", "start_manual", "start_recover", "start_delete", "start_clear"}, "drafts_view.py": {"start_save", "start_delete"}}
 NOT_GUARDED = {"blogs_view.py": {"start_load", "start_adding"}, "seeds_view.py": {"start_load", "start_import_preview"}, "candidates_view.py": {"start_load", "start_preview"},
                "drafts_view.py": {"start_make", "start_regenerate", "start_list", "start_open_saved", "start_restore_photos", "start_clear_trash", "start_garbage",
-                                  "start_image_request", "start_image_request_check", "start_image_request_import", "start_image_request_restore",
+                                  "start_image_request", "start_image_request_check", "start_image_request_import", "start_image_request_restore", "start_image_request_switch",
                                   "start_photo_draft", "start_photo_draft_check", "start_photo_draft_import", "start_photo_draft_restore", "start_photo_draft_cancel",
                                   "start_shorts_request", "start_shorts_check", "start_shorts_verify", "start_shorts_open", "start_shorts_restore", "start_shorts_dismiss"}}      # 읽기이거나 복원이 바꾸는 파일에 쓰지 않는 시작 함수 — 크루 이미지 요청·사진 글감 요청·쇼츠 요청은 데이터 폴더 밖의 로컬 요청 폴더에만 쓴다(결정 D-1199·D-1200·D-1201·D-1206)
 

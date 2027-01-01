@@ -27,12 +27,13 @@ class DraftFailure(JobFailure):
     """초안 만들기의 실패 — 쉬운 문장(`user_message`)과 진단용 코드, 그리고 화면이 다르게 다룰 종류: `stopped` 자동 초안 중지 후보 · `channel` 네이버가 아닌 채널 · `notfound` 후보가 보관함에 없다 · `option` 선택 입력의 한 칸이 틀렸다(`field` 가 그 칸) ·
     `invalid` 후보의 글을 초안에 쓸 수 없다 · `io`·`newer`·`corrupt` 읽기 오류 · `other`."""
 
-    def __init__(self, user_message, code="", *, kind="other", field="", retryable=True, reason="", advice=""):
+    def __init__(self, user_message, code="", *, kind="other", field="", retryable=True, reason="", advice="", suggestion=""):
         super().__init__(user_message, code, retryable)
         self.kind = kind if kind in KINDS_OF_FAILURE else "other"
         self.field = field if isinstance(field, str) else ""
         self.reason = reason if isinstance(reason, str) else ""                       # 저장 한도 실패의 이유 한 구절(서비스가 정한 고정 문장)
         self.advice = advice if isinstance(advice, str) else ""                       # 비밀 모양을 찾았을 때의 안내(위치·종류와 고치는 법 — 찾은 글은 없다)
+        self.suggestion = suggestion if isinstance(suggestion, str) else ""           # 이미지 요청 폴더를 쓸 수 없을 때 사용자가 누를 수 있는 대체 폴더(설정은 아직 그대로다)
 
 
 def option_failure(error):
@@ -447,6 +448,10 @@ class DraftsProvider:
         """저장한 초안 번호로 가장 새 요청을 찾는다 → `RestoredImageRequest` 또는 None."""
         raise NotImplementedError
 
+    def switch_image_request_root(self, path, progress, cancelled):
+        """사용자가 누른 `이 폴더로 바꾸기` — 대체 폴더를 설정에 저장한다 → 저장한 경로."""
+        raise NotImplementedError
+
     def create_photo_draft(self, request, progress, cancelled):
         """사진으로 글감 만들기 — 로컬 요청 폴더에 요청 파일 하나를 원자적으로 쓴다 → `PhotoDraftStarted`."""
         raise NotImplementedError
@@ -532,6 +537,7 @@ class FakeDraftsProvider(DraftsProvider):
         self.save_fail, self.save_calls, self.saved, self.ticks = save_fail, [], dict(saved or {}), 0
         self.photo_files, self.photo_trash, self.photo_fail = {}, {}, None                  # 사진 정보(메모리에서만) — 초안 번호 → `PhotoManifest`. `photo_fail` 이 있으면 사진 정보 저장만 그 이유로 실패한다
         self.image_requests, self.image_states, self.image_files = [], {}, {}                  # 크루 이미지 요청(메모리에서만) — 보낸 요청들·요청 번호별 상태·요청 번호별 도착 파일
+        self.switched_roots = []                                                             # `이 폴더로 바꾸기` 로 고른 대체 폴더들(메모리에서만)
         self.photo_drafts, self.photo_states, self.photo_imports = [], {}, {}                  # 사진 → 글감(메모리에서만) — 보낸 요청들·요청 번호별 상태·요청 번호별 도착 결과
         self.shorts_requests, self.shorts_states = [], {}                                  # 쇼츠로 보내기(메모리에서만) — 보낸 요청들·요청 번호별 상태
         self.shorts_pending = False                                                        # 보낸 쇼츠 요청을 기억하는가(pending.json 대역, D-1206)
@@ -714,6 +720,13 @@ class FakeDraftsProvider(DraftsProvider):
             if made.get("draft_id") == draft_id:
                 return RestoredImageRequest(made, self.image_states.get(made["request_id"], "queued"))
         return None
+
+    def switch_image_request_root(self, path, progress, cancelled):
+        """`이 폴더로 바꾸기`(메모리에서만) — 고른 대체 폴더를 기억하고 그 경로를 돌려준다."""
+        _pause(self.delay, cancelled)
+        text = str(path or "")
+        self.switched_roots.append(text)
+        return text
 
     # ---- 사진 → 글감(메모리에서만) — 서비스와 같은 규격(`content/photo_draft.py`)을 쓴다 ----
     def create_photo_draft(self, request, progress, cancelled):

@@ -22,7 +22,8 @@ from chanceblog_desktop.ui.core import drafts, text  # noqa: E402
 
 T = text.T
 OPS = {"create": ("start_image_request", "apply_image_request_result", "apply_image_request_error"), "check": ("start_image_request_check", "apply_image_request_result", "apply_image_request_error"),
-       "import": ("start_image_request_import", "apply_image_request_result", "apply_image_request_error"), "restore": ("start_image_request_restore", "apply_image_request_result", "apply_image_request_error")}
+       "import": ("start_image_request_import", "apply_image_request_result", "apply_image_request_error"), "restore": ("start_image_request_restore", "apply_image_request_result", "apply_image_request_error"),
+       "switch": ("start_image_request_switch", "apply_image_request_result", "apply_image_request_error")}
 
 
 def image_op(controller, op):
@@ -162,6 +163,28 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(len(controller.photos.manifest.photos), 0)
         self.assertEqual(controller.photos_card()["request"]["state"], "invalid")
         self.assertEqual(controller.notice[1], T["pho_crew_unverified"])
+
+    def test_a_folder_failure_offers_a_switch_button_and_switches_only_when_pressed(self):
+        controller, provider = prepared()
+        controller.image_request_dialog()
+        bad, usable = "E:\\work\\chanceblog-images", "C:\\Users\\me\\chanceblog-images"
+        message = f"이미지 요청 폴더 {bad} 를 쓸 수 없어요: 이 컴퓨터에 없는 드라이브(E:)를 가리키고 있어요. 대신 {usable} 폴더를 쓸 수 있어요"
+        failure = drafts.DraftFailure(message, code="CONTENT_INVALID", kind="invalid", suggestion=usable)
+        with mock.patch.object(provider, "create_image_request", side_effect=failure):
+            self.assertEqual(image_op(controller, "create"), ("started", "failed"))
+        self.assertIn(bad, controller.notice[1])
+        self.assertIn("없는 드라이브(E:)", controller.notice[1])
+        card = controller.photos_card()["request"]
+        self.assertEqual((card["state"], card["text"], card["tone"]), ("idle", message, "orange"))
+        self.assertEqual((card["fix"]["visible"], card["fix"]["text"], card["fix"]["enabled"]), (True, T["pho_crew_fix_btn"], True))
+        self.assertIn(usable, card["fix_note"])
+        self.assertEqual(provider.switched_roots, [], "누르기 전에는 아무것도 바꾸지 않는다")
+        self.assertEqual(image_op(controller, "switch"), ("started", "done"))
+        self.assertEqual(provider.switched_roots, [usable])
+        self.assertFalse(controller.photos_card()["request"]["fix"]["visible"])
+        self.assertEqual(controller.photos_card()["request"]["text"], "")
+        self.assertIn("바꿨어요", controller.notice[1])
+        self.assertIn(usable, controller.notice[1])
 
     def test_a_saved_draft_reopens_and_restores_its_latest_request(self):
         controller, provider = prepared()

@@ -1036,6 +1036,20 @@ class DraftsController:
             return "busy", None
         return "started", job
 
+    def start_image_request_switch(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """`이 폴더로 바꾸기` — 사용자가 누르면 제안받은 대체 폴더를 설정에 저장한다(자동 뎮어쓰기 금지) → `(상태, 작업)`: `unavailable`·`busy`·`started`."""
+        fix = self.image_request.root_fix
+        if not fix or self.runner.running(IMAGE_REQUEST_KEY):
+            return "unavailable", None
+        provider = self.provider
+        self.image_pending = {"op": "switch", "path": fix}
+        job = self.runner.start(IMAGE_REQUEST_KEY, lambda progress, cancelled: provider.switch_image_request_root(fix, progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.image_pending = None
+            return "busy", None
+        return "started", job
+
     def apply_image_request_result(self, result):
         """크루 이미지 요청 작업의 답 → `poll`(계속 확인)·`import`(가져오기 시작)·`done`·`failed`·`left`(그 사이 떠났다)."""
         pending, self.image_pending = self.image_pending, None
@@ -1087,19 +1101,40 @@ class DraftsController:
             if state == "completed":
                 return "import"
             return "poll" if state in ("queued", "in_progress") else "done"
+        if op == "switch":
+            chosen = result if isinstance(result, str) else ""
+            if not chosen or chosen != pending.get("path"):
+                return "left"
+            self.image_request.clear_root_fix()
+            self.notice = ("ok", T["pho_crew_fix_done"].format(path=chosen))
+            return "done"
         return "left"
 
     def apply_image_request_error(self, failure):
-        """크루 이미지 요청 작업이 실패했다 — 고정 문장만 알리고 다시 시도할 수 있게 둔다 → `failed`·`left`."""
+        """크루 이미지 요청 작업이 실패했다 — 고정 문장만 알리고 다시 시도할 수 있게 둔다 → `failed`·`left`.
+        요청 폴더를 쓸 수 없어 실패했으면(대체 폴더 `suggestion` 가 실려 왔다) 사용자가 바꿀 수 있는 폴더와 안내를 카드에 남긴다 — 설정은 사용자가 누를 때만 바뀐다."""
         pending, self.image_pending = self.image_pending, None
         if pending is None:
             return "left"
         op = pending.get("op")
         message = getattr(failure, "user_message", "") or T["pho_crew_send_failed"]
+        suggestion = getattr(failure, "suggestion", "")
+        suggestion = suggestion if isinstance(suggestion, str) else ""
         if op == "create":
             self.image_request.send_failed()
+            if suggestion:
+                self.image_request.offer_root_fix(suggestion, message)
+        elif op == "check":
+            if suggestion:
+                self.image_request.send_failed()
+                self.image_request.offer_root_fix(suggestion, message)
+        elif op == "restore":
+            if suggestion:
+                self.image_request.offer_root_fix(suggestion, message)
         elif op == "import":
             self.image_request.apply_state("invalid")
+            if suggestion:
+                self.image_request.offer_root_fix(suggestion, message)
         self.notice = ("error", message)
         return "failed"
 

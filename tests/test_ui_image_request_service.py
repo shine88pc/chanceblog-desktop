@@ -7,12 +7,14 @@ import sys
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_ui_drafts_service import Setup, drive, target_of  # noqa: E402
 
+from chanceblog_desktop.service import image_request as svc  # noqa: E402
 from chanceblog_desktop.ui.core import drafts_view as dv, jobs, text  # noqa: E402
 
 T = text.T
@@ -84,6 +86,42 @@ class AdapterFlowTest(unittest.TestCase):
         self.assertEqual([photo.confirmed_by_user for photo in photos], [False, False])
         self.assertIn("이미지 2장이 도착했어요", controller.photos_card()["request"]["text"])
         self.assertEqual((Path(photos[0].local_path).read_bytes(), Path(photos[1].local_path).read_bytes()), (thumb, section))
+
+    def test_a_missing_drive_shows_the_path_reason_and_switch_button_and_switches_only_when_pressed(self):
+        bad = "E:\\work\\chanceblog-images"
+        self.setup.ctx.settings.save_image_request_dir(bad)
+        usable = Path(self.setup.world.tmp) / "usable-shots"
+        self.made()
+        controller = self.controller
+        controller.image_request_dialog()
+        with mock.patch.object(svc, "suggest_roots", return_value=(str(usable),)):
+            self.assertEqual(image_op(controller, "create"), ("started", "failed"))
+        card = controller.photos_card()["request"]
+        self.assertEqual(card["state"], "idle")
+        self.assertTrue(card["fix"]["visible"])
+        self.assertEqual(card["fix"]["text"], T["pho_crew_fix_btn"])
+        self.assertIn(str(usable), card["fix_note"])
+        self.assertIn(bad, controller.notice[1], "실패 안내에 시도한 경로가 보인다")
+        self.assertIn("없는 드라이브(E:)", controller.notice[1], "실패 이유가 보인다")
+        self.assertIn(str(usable), controller.notice[1], "대체 폴더를 알려 준다")
+        self.assertIn(bad, card["text"])
+        self.assertEqual(self.setup.ctx.settings.image_request_dir(), bad, "실패만으로 설정을 바꾸지 않는다")
+        self.assertEqual(controller.image_request.root_fix, str(usable))
+
+        results = {}
+        status, job = controller.start_image_request_switch(on_done=lambda result, _p: results.setdefault("ok", result), on_error=lambda failure, _p: results.setdefault("failed", failure))
+        if job is not None:
+            job.join(30)
+        self.assertEqual(status, "started")
+        self.assertNotIn("failed", results)
+        self.assertEqual(controller.apply_image_request_result(results["ok"]), "done")
+        self.assertEqual(self.setup.ctx.settings.image_request_dir(), str(usable), "누른 때에만 바뀐다")
+        self.assertFalse(controller.photos_card()["request"]["fix"]["visible"])
+        self.assertIn("바꿨어요", controller.notice[1])
+
+        controller.image_request_dialog()
+        self.assertEqual(image_op(controller, "create"), ("started", "poll"), "바꾼 폴더에서는 요청이 성공한다")
+        self.assertEqual(len([item for item in usable.iterdir() if item.is_dir()]), 1)
 
     def test_a_tampered_file_is_refused_with_the_fixed_sentence_and_adds_nothing(self):
         self.made()

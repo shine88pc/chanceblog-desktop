@@ -60,9 +60,10 @@ def _request_failure(error, subject, fallback_key):
     code = str(getattr(error, "code", "") or "")
     item = str(slots.get("항목", ""))
     head, separator, reason = item.partition(" — ")
+    suggestion = str(slots.get("제안", "") or "")
     if code == "CONTENT_INVALID" and separator and head.startswith(subject) and reason:
-        return DraftFailure(reason, code=code, kind="invalid")
-    return DraftFailure(T[fallback_key], code=code, kind=KIND_OF_CODE.get(code, "other"))
+        return DraftFailure(reason, code=code, kind="invalid", suggestion=suggestion)
+    return DraftFailure(T[fallback_key], code=code, kind=KIND_OF_CODE.get(code, "other"), suggestion=suggestion)
 
 
 class ServiceDraftsProvider(DraftsProvider):
@@ -260,6 +261,18 @@ class ServiceDraftsProvider(DraftsProvider):
         if cancelled():
             raise JobCancelled()
         return RestoredImageRequest(made, reply.state)
+
+    def switch_image_request_root(self, path, progress, cancelled):
+        """사용자가 누른 `이 폴더로 바꾸기` — 대체 폴더를 `settings.json` 의 `image_request_dir` 에 저장한다(누를 때만 바뀐다)."""
+        from ..service import image_request as image_service
+        ctx = self._context()
+        try:
+            chosen = image_service.choose_root(ctx, path)
+        except AppError as error:
+            raise image_request_failure(error) from None
+        if cancelled():
+            raise JobCancelled()
+        return chosen
 
     # ---- 사진으로 글감 만들기(① 주제·레퍼런스) — 로컬 요청 폴더에 요청 파일을 쓰고, 크루가 채운 결과를 다시 검증한다(네트워크 호출 없음) ----
     def create_photo_draft(self, request, progress, cancelled):

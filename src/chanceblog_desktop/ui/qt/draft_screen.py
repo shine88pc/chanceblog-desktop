@@ -44,6 +44,7 @@ class DraftsUi:
         self.photos_uncertain = None                                               # 사진 글감 결과가 오독 우려로 표시한 `확인 필요 K장` 배지 줄(결정 D-1200)
         self.photos_request_note = self.photos_request_status = self.photos_request_button = None      # 크루에 이미지 요청(2단계) — 사진 카드 안의 안내·상태 한 줄·단추
         self.photos_request_dismiss = None                                                                # 시간이 지난 이미지 요청 상태를 치우는 `닫기`(D-1206)
+        self.photos_request_fix = self.photos_request_fix_note = None                                     # 요청 폴더를 쓸 수 없을 때 대체 폴더 안내·`이 폴더로 바꾸기`
         self.shorts_status = self.shorts_why = self.shorts_button = None                       # 쇼츠로 보내기 — 오른쪽 카드의 상태 한 줄·꺼진 까닭·단추
         self.video_open_button = self.video_dismiss_button = None                                          # 쇼츠로 보내기 — `완성 영상 열기`·`닫기`(D-1206)
         self.accordions = {}
@@ -460,6 +461,16 @@ def _photos_card(shell, vm, ui):
     ui.photos_request_dismiss = UI.Button("ghost", dismiss.get("text", ""), size="sm", accessible=dismiss.get("a11y", ""), focus_key="drf-photos-request-dismiss")
     ui.photos_request_dismiss.clicked.connect(shell.drf_image_request_dismiss)
     inner.addWidget(ui.photos_request_dismiss, 0, Qt.AlignLeft)
+    fix = request.get("fix") or {}
+    ui.photos_request_fix_note = UI.label(request.get("fix_note", ""), "caption", wrap=True)
+    ui.photos_request_fix_note.set_tone("orange")
+    ui.photos_request_fix_note.setVisible(bool(request.get("fix_note")))
+    inner.addWidget(ui.photos_request_fix_note)
+    ui.photos_request_fix = UI.Button("secondary", fix.get("text", ""), size="sm", accessible=fix.get("a11y", ""), focus_key="drf-photos-request-fix")
+    ui.photos_request_fix.setVisible(bool(fix.get("visible")))
+    ui.photos_request_fix.setEnabled(bool(fix.get("enabled")))
+    ui.photos_request_fix.clicked.connect(shell.drf_image_request_switch)
+    inner.addWidget(ui.photos_request_fix, 0, Qt.AlignLeft)
     _apply_request(ui, request)
     return card
 
@@ -481,6 +492,17 @@ def _apply_request(ui, request):
         ui.photos_request_dismiss.setText(dismiss.get("text", ""))
         ui.photos_request_dismiss.setAccessibleName(dismiss.get("a11y", ""))
         ui.photos_request_dismiss.setVisible(bool(dismiss.get("visible")))
+    fix = request.get("fix") or {}
+    if getattr(ui, "photos_request_fix", None) is not None:
+        ui.photos_request_fix.setText(fix.get("text", ""))
+        ui.photos_request_fix.setAccessibleName(fix.get("a11y", ""))
+        ui.photos_request_fix.setEnabled(bool(fix.get("enabled")))
+        ui.photos_request_fix.setVisible(bool(fix.get("visible")))
+    if getattr(ui, "photos_request_fix_note", None) is not None:
+        note = request.get("fix_note", "")
+        ui.photos_request_fix_note.set_text(note)
+        ui.photos_request_fix_note.setAccessibleName(note)
+        ui.photos_request_fix_note.setVisible(bool(note))
     if hasattr(ui, "photos_request_note") and ui.photos_request_note is not None:
         ui.photos_request_note.set_text(request["note"])
 
@@ -717,7 +739,7 @@ def _stops(ui):
     chain += [ui.back, ui.saved_list, ui.options_toggle]
     chain += [ui.ref_chips.get(key) for key in ui.ref_chips] + [ui.ref_manage, *ui.ref_fields.values()]
     chain += [ui.blog_chips.get(key) for key in ("naver_a", "naver_b")] + list(ui.type_chips.values()) + list(ui.fields.values()) + [ui.photos_row_button, ui.apply]
-    chain += [ui.title, *ui.picks, ui.editor, *(ui.assist.stops() if ui.assist is not None else []), ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_request_button, ui.photos_request_dismiss, ui.shorts_button, ui.video_open_button, ui.video_dismiss_button, ui.photos_restore, ui.photos_clear]
+    chain += [ui.title, *ui.picks, ui.editor, *(ui.assist.stops() if ui.assist is not None else []), ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_request_button, ui.photos_request_dismiss, ui.photos_request_fix, ui.shorts_button, ui.video_open_button, ui.video_dismiss_button, ui.photos_restore, ui.photos_clear]
     chain += [ui.accordions[key].toggle for key in ("specific", "common")]
     chain += [ui.actions[key] for key in ("bridge", "save", "all", "title", "body", "open") if key in ui.actions]
     return [widget for widget in chain if widget is not None]
