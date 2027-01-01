@@ -156,6 +156,98 @@ class CreateTest(Base):
         return caught.exception
 
 
+class RootAvailabilityTest(Base):
+    """요청 폴더를 쓸 수 없는 경우(없는 드라이브·쓰기 권한 없음·파일과 이름 겹침) — 경로·이유·대체 폴더를 알리고 설정은 함부로 바꾸지 않는다."""
+
+    BAD_DRIVE = "E:\\work\\chanceblog-images"
+
+    def test_a_missing_drive_reports_the_path_and_reason_and_suggests_a_usable_folder_without_touching_settings(self):
+        self.ctx.settings.save_image_request_dir(self.BAD_DRIVE)
+        error = self.assert_error(svc.create_request, self.ctx, spec())
+        self.assertEqual(error.code, "CONTENT_INVALID")
+        self.assertEqual(error.slots["경로"], self.BAD_DRIVE)
+        self.assertEqual(error.slots["이유"], svc.CAUSE_MISSING_DRIVE)
+        self.assertIn(self.BAD_DRIVE, error.slots["항목"])
+        self.assertIn("없는 드라이브(E:)", error.slots["항목"])
+        suggestion = error.slots["제안"]
+        self.assertTrue(suggestion)
+        self.assertNotEqual(suggestion, self.BAD_DRIVE)
+        self.assertIn(suggestion, error.slots["항목"])
+        self.assertIsNone(ir.directory_problem(suggestion))
+        self.assertEqual(self.ctx.settings.image_request_dir(), self.BAD_DRIVE, "오류 뒤에도 저장된 설정은 그대로다")
+        diagnosis = svc.diagnose_root(self.ctx)
+        self.assertEqual((diagnosis.ok, diagnosis.reason, diagnosis.path), (False, svc.CAUSE_MISSING_DRIVE, self.BAD_DRIVE))
+        self.assertIn(suggestion, diagnosis.suggestions)
+        for candidate in diagnosis.suggestions:
+            self.assertIsNone(ir.directory_problem(candidate))
+            self.assertTrue(svc.diagnose_root_path(candidate).ok)
+
+    def test_an_existing_drive_still_passes_the_drive_check_the_same_way(self):
+        with mock.patch.object(svc, "_drive_exists", return_value=True):
+            diagnosis = svc.diagnose_root_path(self.BAD_DRIVE)
+        self.assertNotEqual(diagnosis.reason, svc.CAUSE_MISSING_DRIVE)
+        self.assertTrue(diagnosis.ok, "드라이브가 있으면 기존처럼 그 경로를 그대로 쓴다")
+
+    def test_a_read_only_folder_reports_not_writable_with_its_path_and_keeps_settings(self):
+        readonly = self.tmp / "readonly-shots"
+        readonly.mkdir()
+        os.chmod(readonly, 0o555)
+        self.addCleanup(lambda: os.chmod(readonly, 0o755))
+        self.ctx.settings.save_image_request_dir(str(readonly))
+        error = self.assert_error(svc.create_request, self.ctx, spec())
+        self.assertEqual(error.code, "CONTENT_INVALID")
+        self.assertEqual(error.slots["경로"], str(readonly))
+        self.assertEqual(error.slots["이유"], svc.CAUSE_NOT_WRITABLE)
+        self.assertIn(str(readonly), error.slots["항목"])
+        self.assertIn("쓸 권한이 없어요", error.slots["항목"])
+        self.assertEqual(self.ctx.settings.image_request_dir(), str(readonly))
+
+    def test_a_file_with_the_same_name_reports_not_directory_with_its_path(self):
+        blocker = self.tmp / "same-name-file"
+        blocker.write_text("x", encoding="utf-8")
+        self.ctx.settings.save_image_request_dir(str(blocker))
+        error = self.assert_error(svc.create_request, self.ctx, spec())
+        self.assertEqual(error.code, "CONTENT_INVALID")
+        self.assertEqual(error.slots["경로"], str(blocker))
+        self.assertEqual(error.slots["이유"], svc.CAUSE_NOT_DIRECTORY)
+        self.assertIn(str(blocker), error.slots["항목"])
+        self.assertIn("같은 이름의 파일", error.slots["항목"])
+
+    def test_mkdir_permission_error_is_reported_as_not_writable_with_path_and_suggestion(self):
+        with mock.patch.object(Path, "mkdir", side_effect=PermissionError(13, "denied")):
+            error = self.assert_error(svc.create_request, self.ctx, spec())
+        self.assertEqual(error.code, "CONTENT_INVALID")
+        self.assertEqual(error.slots["경로"], str(self.root))
+        self.assertEqual(error.slots["이유"], svc.CAUSE_NOT_WRITABLE)
+        self.assertIn(str(self.root), error.slots["항목"])
+        self.assertIn("제안", error.slots)
+        self.assertEqual(self.ctx.settings.image_request_dir(), str(self.root), "설정은 그대로다")
+
+    def test_choose_root_saves_the_chosen_folder_only_when_called_and_then_a_request_succeeds(self):
+        self.ctx.settings.save_image_request_dir(self.BAD_DRIVE)
+        self.assert_error(svc.create_request, self.ctx, spec())
+        self.assertEqual(self.ctx.settings.image_request_dir(), self.BAD_DRIVE, "실패만으로는 바뀌지 않는다")
+        chosen = self.tmp / "chosen-shots"
+        self.assertEqual(svc.choose_root(self.ctx, str(chosen)), str(chosen))
+        self.assertEqual(self.ctx.settings.image_request_dir(), str(chosen))
+        made = self.create()
+        self.assertTrue((chosen / made["request_id"] / "request.json").is_file())
+        self.assertTrue(svc.diagnose_root(self.ctx).ok)
+
+    def test_a_normal_folder_diagnoses_ok_with_no_suggestions_and_creates_the_request_as_before(self):
+        diagnosis = svc.diagnose_root(self.ctx)
+        self.assertTrue(diagnosis.ok)
+        self.assertEqual(diagnosis.suggestions, ())
+        self.assertEqual(svc.root_of(self.ctx), self.root)
+        made = self.create()
+        self.assertTrue((self.root / made["request_id"] / "request.json").is_file())
+
+    def assert_error(self, call, *args, **kwargs):
+        with self.assertRaises(AppError) as caught:
+            call(*args, **kwargs)
+        return caught.exception
+
+
 class StateTest(Base):
     def test_states_follow_the_result_file_and_time_out_after_ten_minutes(self):         # D-1206: 30분 → 10분
         request = self.create()

@@ -17,6 +17,8 @@ PHOTO_T = {
     "pho_crew_completed": "이미지 {n}장이 도착했어요 · 사진 정리에 넣었어요", "pho_crew_completed_partial": "이미지 {n}장이 도착했어요 · {m}장은 확인할 수 없어 넣지 않았어요",
     "pho_crew_failed": "이미지를 만들지 못했어요 · 다시 요청할 수 있어요", "pho_crew_timeout": "시간이 지났어요 · 크루가 켜져 있는지 확인한 뒤 다시 요청해 주세요",
     "pho_crew_unverified": "받은 이미지 파일을 확인할 수 없어 넣지 않았어요", "pho_crew_send_failed": "이미지 요청을 보내지 못했어요 · 다시 시도할 수 있어요",
+    "pho_crew_fix_btn": "이 폴더로 바꾸기", "pho_crew_fix_a11y": "이미지 요청 폴더를 {path} 로 바꾸기", "pho_crew_fix_note": "바꿀 수 있는 폴더: {path}",
+    "pho_crew_fix_done": "이미지 요청 폴더를 {path} 로 바꿨어요 · 다시 요청해 주세요",
     "pho_crew_waiting_why": "요청을 기다리는 중이에요", "pho_crew_need_draft": "이미지를 요청하려면 먼저 초안을 만들어 주세요",
     "pho_crew_dialog_title": "크루에 이미지 요청", "pho_crew_intro": "글 제목·요약·소제목을 이 컴퓨터 안의 요청 폴더에 적어 크루에 맡겨요. 밖으로 보내지 않아요.",
     "pho_crew_style_title": "원하는 그림 스타일", "pho_crew_preset_natural_snapshot": "자연광 스냅 사진", "pho_crew_preset_editorial_photo": "실사 느낌 사진풍", "pho_crew_preset_simple_diagram": "단순 도식",

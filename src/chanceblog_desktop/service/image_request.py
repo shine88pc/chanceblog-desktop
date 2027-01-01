@@ -5,7 +5,9 @@
     요청 하나는 `<루트>/<request_id>/` 폴더 하나이고, 그 안 `request.json`(앱이 씀) · `images/…` · `result.json`(크루·에이전트가 씀)만 본다.
     `request_id` 는 정해진 모양(`content/image_request.is_request_id`)만 폴더 이름이 된다 — 사용자가 준 글자는 어떤 경우에도 경로가 되지 않는다.
   · **쓰기** — 요청 파일은 `security.scan` 으로 키·토큰 모양을 먼저 검사하고(찾으면 폴더도 만들지 않는다) `context.write_json(unique_temp=True)` 로 원자적으로 쓴다.
-    루트·요청 폴더가 링크(윈도의 정션 포함)이거나 폴더가 아니면 거절하고, 쓰기 실패 문장에는 실제 경로 대신 고정 이름 `이미지 요청 폴더` 만 쓴다.
+    루트·요청 폴더가 링크(윈도의 정션 포함)이거나 폴더가 아니면 거절하고, 요청 파일 쓰기 실패 문장에는 실제 경로 대신 고정 이름 `이미지 요청 폴더` 만 쓴다.
+    다만 폴더 자체를 쓸 수 없을 때(없는 드라이브·쓰기 권한 없음·파일과 이름 겹침)는 사용자가 고칠 수 있게 시도한 경로·이유와 대체 폴더 후보를 문장에 담는다(비밀값은 없다).
+    대체 폴더는 추천만 하고 설정을 자동으로 바꾸지 않는다 — 사용자가 고른 뒤 `choose_root` 를 부를 때만 `settings.json` 이 바뀐다.
   · **읽기** — 요청·결과 파일은 16KB·64KB 상한과 보통 파일(링크·클라우드 내려받기 아님) 여부를 먼저 보고 읽는다(`own_posts._read_prefix` — 읽기 전용, 상한 + 1바이트).
     결과가 없으면 '아직 기다리는 중' 이고, 있으면 `content/image_request.validate_result` 로 모양을 엄격히 본다(모르는 칸·겹치는 자리·모르는 상태 거절).
   · **그림 파일 검증** — 완료 결과의 파일마다 상대 경로가 `images/<이름>.<확장자>` 모양인지, 요청 폴더 바로 아래 `images` 폴더(링크 아님) 안의 보통 파일(링크·클라우드 아님)인지,
@@ -15,6 +17,7 @@
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import re
@@ -46,12 +49,37 @@ _R_READ = "저장된 이미지 요청 정보를 읽을 수 없어요"
 _R_RESULT = "받은 이미지 파일을 확인할 수 없어 넣지 않았어요"
 _R_FORM = "이미지 요청 내용이 올바르지 않아요"
 
+# 요청 폴더를 쓸 수 없는 이유 — 화면·오류 문장에 쓰는 고정 말(경로는 따로 붙인다)
+CAUSE_MISSING_DRIVE = "missing_drive"
+CAUSE_NOT_WRITABLE = "not_writable"
+CAUSE_NOT_DIRECTORY = "not_directory"
+CAUSE_INVALID_PATH = "invalid_path"
+CAUSE_CREATE_FAILED = "create_failed"
+CAUSE_TEXT = {
+    CAUSE_MISSING_DRIVE: "이 컴퓨터에 없는 드라이브({drive})를 가리키고 있어요",
+    CAUSE_NOT_WRITABLE: "이 폴더에 쓸 권한이 없어요",
+    CAUSE_NOT_DIRECTORY: "같은 이름의 파일이 있어 폴더로 쓸 수 없어요",
+    CAUSE_INVALID_PATH: "이 컴퓨터의 절대 경로가 아니어서 쓸 수 없어요",
+    CAUSE_CREATE_FAILED: "요청 폴더를 만들지 못했어요",
+}
+
 
 @dataclass(frozen=True)
 class Reply:
     """결과를 읽어 본 답 — 상태(`queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`)와 요청 dict(모르면 None). 경로·파일 이름은 없다."""
     state: str
     request: object = None
+
+
+@dataclass(frozen=True)
+class RootDiagnosis:
+    """요청 폴더 진단 — `ok`, 시도한 `path`, 고정 사유 `reason`(CAUSE_*), 사람이 읽는 `cause`, 지금 쓸 수 있는 대체 폴더 `suggestions`(문자열 경로들).
+    만들지는 않는다 — 폴더 만들기는 `create_request` 의 몫이고, `suggestions` 는 사용자가 `이 폴더로 바꾸기` 를 눌렀을 때만 설정에 저장된다."""
+    ok: bool
+    path: str = ""
+    reason: str = ""
+    cause: str = ""
+    suggestions: tuple = ()
 
 
 def _refuse(reason):
@@ -94,14 +122,174 @@ def default_root(ctx):
     return Path(ctx.workspace.root) / FOLDER_NAME
 
 
+def _drive_root(path):
+    """`E:\\work` · `E:/work` → `E:\\` — 윈도 드라이브 경로가 아니면 빈 글."""
+    match = re.match(r"^([A-Za-z]):", str(path))
+    return f"{match.group(1).upper()}:\\" if match else ""
+
+
+def _drive_exists(drive):
+    """드라이브 뿌리(`E:\\`)가 이 PC 에 있는가 — 시험이 바꿔 끼울 수 있게 작은 함수로 둔다."""
+    try:
+        return os.path.isdir(drive)
+    except OSError:
+        return False
+
+
+def _writable(path):
+    """쓸 수 있는 폴더인가 — 사전 검사일 뿐이고, 실제 실패는 `mkdir`·쓰기의 OSError 로도 거른다."""
+    try:
+        return os.access(str(path), os.W_OK)
+    except OSError:
+        return False
+
+
+def _nearest_existing(path):
+    """가장 가까운 이미 있는 상위 폴더(또는 파일) → `(경로, lstat 정보)` — 하나도 없으면 `(None, None)`."""
+    probe = Path(path)
+    for _step in range(12):
+        info = _lstat(probe)
+        if info is not None:
+            return probe, info
+        parent = probe.parent
+        if parent == probe:
+            break
+        probe = parent
+    return None, None
+
+
+def _is_drive_root(path):
+    drive = _drive_root(path)
+    return bool(drive) and str(path).rstrip("\\/").casefold() == drive.rstrip("\\/").casefold()
+
+
+def diagnose_root_path(path, *, check_shape=True):
+    """요청 폴더 하나를 만들지 않고 살펴본다 → `RootDiagnosis`(대체 폴더 `suggestions` 는 비어 있다 — `diagnose_root`·`suggest_roots` 가 채운다).
+    없는 윈도 드라이브·파일과 이름이 겹침·쓸 권한 없음·일반 오류를 구분하고, 아직 없어도 만들 수 있는 경로는 `ok` 다.
+    `check_shape=False` 는 기본값 경로(따로 검사를 거치지 않는 값)에만 쓴다."""
+    text = str(path)
+    if check_shape and ir.directory_problem(text) is not None:
+        return RootDiagnosis(False, text, CAUSE_INVALID_PATH, CAUSE_TEXT[CAUSE_INVALID_PATH])
+    drive = _drive_root(text)
+    if drive and not _drive_exists(drive):
+        letter = drive[:2]
+        return RootDiagnosis(False, text, CAUSE_MISSING_DRIVE, CAUSE_TEXT[CAUSE_MISSING_DRIVE].format(drive=letter))
+    info = _lstat(text)
+    if info is not None:
+        if not _dir_ok(info):
+            return RootDiagnosis(False, text, CAUSE_NOT_DIRECTORY, CAUSE_TEXT[CAUSE_NOT_DIRECTORY])
+        if not _writable(text):
+            return RootDiagnosis(False, text, CAUSE_NOT_WRITABLE, CAUSE_TEXT[CAUSE_NOT_WRITABLE])
+        return RootDiagnosis(True, text)
+    ancestor, ancestor_info = _nearest_existing(text)
+    if ancestor_info is None:
+        return RootDiagnosis(False, text, CAUSE_CREATE_FAILED, CAUSE_TEXT[CAUSE_CREATE_FAILED])
+    if not _dir_ok(ancestor_info):
+        return RootDiagnosis(False, text, CAUSE_NOT_DIRECTORY, CAUSE_TEXT[CAUSE_NOT_DIRECTORY])
+    if not _is_drive_root(ancestor) and not _writable(ancestor):
+        return RootDiagnosis(False, text, CAUSE_NOT_WRITABLE, CAUSE_TEXT[CAUSE_NOT_WRITABLE])
+    return RootDiagnosis(True, text)
+
+
+def _os_error_reason(error):
+    """`mkdir` 의 OSError → `CAUSE_*` — 쓰기 권한·디스크 가득·이름 겹침·모름을 나눈다."""
+    number = getattr(error, "errno", None)
+    winerror = getattr(error, "winerror", None)
+    if number in (errno.EACCES, errno.EPERM, errno.EROFS) or winerror == 5:
+        return CAUSE_NOT_WRITABLE
+    if number == errno.ENOSPC or winerror == 112:
+        return "disk_full"
+    if number in (errno.ENOTDIR, errno.EEXIST) or winerror in (3, 15, 183):
+        return CAUSE_NOT_DIRECTORY
+    return CAUSE_CREATE_FAILED
+
+
+def suggest_roots(ctx, failed=""):
+    """지금 쓸 수 있는 대체 요청 폴더 후보 → 문자열 경로 tuple — 존재하는 드라이브·쓸 수 있는 상위 폴더 기준이고 만들지는 않는다.
+    홈 폴더 아래 `chanceblog-images`, 윈도는 시스템 드라이브의 `work\\chanceblog-images`, 그 밖에는 사용자 데이터 폴더 아래 `image-requests` 순서다."""
+    candidates = []
+    try:
+        home = Path.home()
+    except (RuntimeError, OSError):
+        home = None
+    if home is not None:
+        candidates.append(home / "chanceblog-images")
+    if os.name == "nt":
+        system_drive = (getattr(home, "drive", "") if home is not None else "") or "C:"
+        system_drive = system_drive.rstrip("\\/") or "C:"
+        candidates.append(Path(f"{system_drive}\\work\\chanceblog-images"))
+    workspace_root = getattr(getattr(ctx, "workspace", None), "root", "")
+    if workspace_root:
+        candidates.append(Path(workspace_root) / FOLDER_NAME)
+    blocked = os.path.normcase(str(failed)) if failed else ""
+    found = []
+    seen = set()
+    for candidate in candidates:
+        text = str(candidate)
+        key = os.path.normcase(text)
+        if key in seen or (blocked and key == blocked):
+            continue
+        if ir.directory_problem(text) is not None or not diagnose_root_path(text).ok:
+            continue
+        seen.add(key)
+        found.append(text)
+    return tuple(found[:3])
+
+
+def _with_suggestions(ctx, diagnosis):
+    if diagnosis.ok:
+        return diagnosis
+    return RootDiagnosis(False, diagnosis.path, diagnosis.reason, diagnosis.cause, suggest_roots(ctx, diagnosis.path))
+
+
+def diagnose_root(ctx):
+    """지금 설정·기본값이 가리키는 요청 루트 진단 → `RootDiagnosis` — 쓸 수 없으면 경로·이유와 대체 폴더 `suggestions`."""
+    chosen = ctx.image_request_dir()
+    if chosen:
+        if ir.directory_problem(chosen) is not None:
+            return RootDiagnosis(False, str(chosen), CAUSE_INVALID_PATH, CAUSE_TEXT[CAUSE_INVALID_PATH], suggest_roots(ctx, str(chosen)))
+        root = Path(chosen)
+        return _with_suggestions(ctx, diagnose_root_path(root))
+    return _with_suggestions(ctx, diagnose_root_path(default_root(ctx), check_shape=False))
+
+
+def _root_failure(diagnosis):
+    """쓸 수 없는 요청 폴더 → 화면이 그대로 보일 오류 — 시도한 경로·이유, 그리고 있으면 대체 폴더를 문장에 담는다(비밀값 없음)."""
+    path_text = diagnosis.path
+    message = f"이미지 요청 폴더 {path_text} 를 쓸 수 없어요: {diagnosis.cause}"
+    suggestion = diagnosis.suggestions[0] if diagnosis.suggestions else ""
+    if suggestion:
+        message += f". 대신 {suggestion} 폴더를 쓸 수 있어요"
+    slots = {"항목": f"{SUBJECT} — {message}", "경로": path_text, "이유": diagnosis.reason}
+    if suggestion:
+        slots["제안"] = suggestion
+    return AppError("CONTENT_INVALID", slots, detail=f"요청 폴더를 쓸 수 없다({diagnosis.reason})")
+
+
 def root_of(ctx):
-    """지금 요청 루트 — `settings.json` 값 > 환경 변수 > 기본값. 모양이 틀리면 `CONTENT_INVALID`(경로는 문장에 없다)."""
+    """지금 요청 루트 — `settings.json` 값 > 환경 변수 > 기본값. 모양이 틀리면 `CONTENT_INVALID`(경로는 문장에 없다).
+    쓸 수 없는 폴더(없는 드라이브·파일과 겹침·쓰기 권한 없음)면 시도한 경로·이유·대체 폴더를 화면 문장에 담아 `CONTENT_INVALID` 로 거절한다."""
     chosen = ctx.image_request_dir()
     if chosen:
         if ir.directory_problem(chosen) is not None:
             raise _refuse(_R_ROOT)
-        return Path(chosen)
-    return default_root(ctx)
+        diagnosis = diagnose_root_path(Path(chosen))
+    else:
+        diagnosis = diagnose_root_path(default_root(ctx), check_shape=False)
+    if not diagnosis.ok:
+        raise _root_failure(_with_suggestions(ctx, diagnosis))
+    return Path(diagnosis.path)
+
+
+def choose_root(ctx, path):
+    """사용자가 누른 `이 폴더로 바꾸기` — 고른 대체 폴더를 `settings.json` 의 `image_request_dir` 에 저장하고 그 경로를 돌려준다.
+    자동으로는 절대 부르지 않는다: 지금 저장된 값은 사용자가 이 동작을 누를 때만 바뀐다."""
+    text = str(path or "").strip()
+    diagnosis = diagnose_root_path(text) if text else RootDiagnosis(False, text, CAUSE_INVALID_PATH, CAUSE_TEXT[CAUSE_INVALID_PATH])
+    if not diagnosis.ok:
+        raise _root_failure(_with_suggestions(ctx, diagnosis))
+    ctx.settings.save_image_request_dir(text)
+    return text
 
 
 def _now(ctx):
@@ -154,14 +342,15 @@ def create_request(ctx, spec):
         raise _refuse(reason)
     info = _lstat(root)
     if info is not None and not _dir_ok(info):
-        raise _refuse(_R_ROOT)
-    failed = ""
+        raise _root_failure(_with_suggestions(ctx, RootDiagnosis(False, str(root), CAUSE_NOT_DIRECTORY, CAUSE_TEXT[CAUSE_NOT_DIRECTORY])))
     try:
         root.mkdir(parents=True, exist_ok=True)                     # 루트·요청 폴더 만들기(허용: 이 함수의 mkdir 하나뿐)
-    except OSError:
-        failed = "root"
-    if failed:
-        raise AppError("FILE_WRITE_FAILED", {"경로": WHERE}, detail="이미지 요청 폴더를 만들지 못했다")
+    except OSError as error:
+        reason = _os_error_reason(error)
+        if reason == "disk_full":
+            raise AppError("DISK_FULL", {"경로": WHERE}, detail="이미지 요청 폴더를 만들지 못했다") from None
+        cause = CAUSE_TEXT.get(reason, CAUSE_TEXT[CAUSE_CREATE_FAILED])
+        raise _root_failure(_with_suggestions(ctx, RootDiagnosis(False, str(root), reason, cause))) from None
     folder = None
     for _attempt in range(5):
         request = dict(request, request_id=new_request_id(ctx))
@@ -170,8 +359,12 @@ def create_request(ctx, spec):
             candidate.mkdir(exist_ok=False)
         except FileExistsError:
             continue
-        except OSError:
-            raise AppError("FILE_WRITE_FAILED", {"경로": WHERE}, detail="이미지 요청 폴더를 만들지 못했다") from None
+        except OSError as error:
+            reason = _os_error_reason(error)
+            if reason == "disk_full":
+                raise AppError("DISK_FULL", {"경로": WHERE}, detail="이미지 요청 폴더를 만들지 못했다") from None
+            cause = CAUSE_TEXT.get(reason, CAUSE_TEXT[CAUSE_CREATE_FAILED])
+            raise _root_failure(_with_suggestions(ctx, RootDiagnosis(False, str(root), reason, cause))) from None
         folder = candidate
         break
     if folder is None:
@@ -335,4 +528,4 @@ def find_latest_for_draft(ctx, draft_id):
     return None
 
 
-__all__ = ["Reply", "check", "create_request", "default_root", "find_latest_for_draft", "new_request_id", "root_of", "verified_files"]
+__all__ = ["Reply", "RootDiagnosis", "check", "choose_root", "create_request", "default_root", "diagnose_root", "diagnose_root_path", "find_latest_for_draft", "new_request_id", "root_of", "suggest_roots", "verified_files"]

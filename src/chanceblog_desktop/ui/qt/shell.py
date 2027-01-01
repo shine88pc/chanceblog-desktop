@@ -3486,6 +3486,17 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             self._image_request_after("done")
         return status
 
+    def drf_image_request_switch(self, _checked=False):
+        """`이 폴더로 바꾸기` — 사용자가 누르면 제안받은 대체 폴더를 요청 폴더로 저장한다(설정 파일은 이때만 바뀌다)."""
+        controller = self.state.drafts
+        if not controller.image_request.root_fix:
+            return None
+        status, _job = controller.start_image_request_switch(**self.image_bridge.callbacks())
+        if status != "started":
+            self.notify(T["pho_crew_waiting_why"] if status == "busy" else T["pho_crew_send_failed"])
+        self.photos_card_refresh()
+        return status
+
     def drf_image_request_send(self):
         """`요청 보내기` — 요청 파일을 작업 스레드에서 쓴다. 시작하면 창을 닫고 사진 카드를 맞춘 뒤 5초 확인을 시작한다."""
         if self._image_request_live() is None:

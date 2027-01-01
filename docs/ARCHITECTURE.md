@@ -344,10 +344,10 @@ python -X utf8 scripts/release_check.py --json                             같�
 | 층 | 파일 | 하는 일 |
 |---|---|---|
 | 순수 규격 | `content/image_request.py` | `chanceblog.image-request/1` · `chanceblog.image-result/1` 스키마 검증(칸·한도·자리 규격 1:1 1024x1024 / 16:9 1280x720·`guidelines_version v1.1`·`style_preset` 기본 `natural_snapshot`·`style`(옛 칸)·`no_text`·`alt` 한국어 한 줄 필수), 상태·10분 시간 초과 판정(D-1206), 요청 루트 모양 검사. 파일·시계·무작위 없음 |
-| 서비스 | `service/image_request.py` | `create_request`(검사→`security.scan`→폴더 만들기→`write_json(unique_temp=True)`) · `check`(결과 읽기·상태) · `verified_files`(상대 경로·링크·크기·바이트 수·SHA-256·규격 재검증) · `find_latest_for_draft`(저장한 초안 번호로 가장 새 요청 복원) |
-| 화면 규칙 | `ui/core/image_request_view.py` | `ImageRequestBoard` — 상태 기계(`idle`·`queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`), 스타일 고르기(기본 `natural_snapshot`), 소제목 고르기 최대 2장(모두 1~3장), 재요청 중복 차단, 카드·확인 창 뷰모델 |
-| 초안 컨트롤러 | `ui/core/drafts_view.py` · `ui/core/drafts.py` · `ui/drafts_adapter.py` | 공급자 메서드 넷(`create_image_request`·`check_image_request`·`import_image_request`·`restore_image_request`), `IMAGE_REQUEST_KEY` 작업, 완료되면 `PhotoBoard.add_requested` 로 넣기(확인은 켜지 않음), 저장한 초안을 열면 가장 새 요청 복원 |
-| 화면 | `ui/qt/draft_screen.py` · `ui/qt/shell.py` | 사진 카드의 `크루에 이미지 요청`/`다시 요청` 단추·상태 한 줄, 확인 창(`ImageRequestForm`: 스타일 칩·소제목 체크·요청할 장수), 대기·진행 중일 때만 5초 `QTimer` 로 상태 확인(화면을 떠나거나 끝나면 정지) |
+| 서비스 | `service/image_request.py` | `create_request`(검사→`security.scan`→폴더 만들기→`write_json(unique_temp=True)`) · `check`(결과 읽기·상태) · `verified_files`(상대 경로·링크·크기·바이트 수·SHA-256·규격 재검증) · `find_latest_for_draft`(저장한 초안 번호로 가장 새 요청 복원) · `diagnose_root`·`suggest_roots`·`choose_root`(쓸 수 없는 폴더면 경로·이유와 대체 폴더 후보, 사용자가 누를 때만 설정 저장, D-1214) |
+| 화면 규칙 | `ui/core/image_request_view.py` | `ImageRequestBoard` — 상태 기계(`idle`·`queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`), 스타일 고르기(기본 `natural_snapshot`), 소제목 고르기 최대 2장(모두 1~3장), 재요청 중복 차단, 카드·확인 창 뷰모델, 폴더를 쓸 수 없을 때의 경로·이유 안내와 `이 폴더로 바꾸기` 제안(`root_fix`·`root_note`, D-1214) |
+| 초안 컨트롤러 | `ui/core/drafts_view.py` · `ui/core/drafts.py` · `ui/drafts_adapter.py` | 공급자 메서드 다섯(`create_image_request`·`check_image_request`·`import_image_request`·`restore_image_request`·`switch_image_request_root`), `IMAGE_REQUEST_KEY` 작업, 완료되면 `PhotoBoard.add_requested` 로 넣기(확인은 켜지 않음), 저장한 초안을 열면 가장 새 요청 복원, `DraftFailure.suggestion` 로 대체 폴더 전달(D-1214) |
+| 화면 | `ui/qt/draft_screen.py` · `ui/qt/shell.py` | 사진 카드의 `크루에 이미지 요청`/`다시 요청` 단추·상태 한 줄·`이 폴더로 바꾸기` 단추, 확인 창(`ImageRequestForm`: 스타일 칩·소제목 체크·요청할 장수), 대기·진행 중일 때만 5초 `QTimer` 로 상태 확인(화면을 떠나거나 끝나면 정지) |
 | 설정 | `service/context.py` | `settings.json` 의 `image_request_dir` 칸(빈 값이면 쓰지 않아 옛 파일과 호환) · 환경 변수 `CHANCEBLOG_IMAGES_DIR` · 기본값 |
 
 크루 쪽 짝은 같은 폴더 규격을 읽는 별도 저장소(`Crew` 의 이미지 요청 중계 모듈)이고, 이 앱은 그 규격만 지킨다. 시험: `tests/test_content_image_request.py` · `tests/test_service_image_request.py` · `tests/test_ui_image_request_core.py` · `tests/test_ui_qt_image_request.py`.

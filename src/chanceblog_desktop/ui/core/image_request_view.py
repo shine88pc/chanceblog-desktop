@@ -48,6 +48,8 @@ class ImageRequestBoard:
         self.imported = 0
         self.refused = 0
         self.ask = None
+        self.root_fix = ""
+        self.root_note = ""
 
     # ---- 확인 창 고르기 ----
     def reset_ask(self, headings=()):
@@ -113,6 +115,7 @@ class ImageRequestBoard:
         self.refused = 0
         self.state = "queued"
         self.ask = None
+        self.clear_root_fix()
         return "ok"
 
     def apply_state(self, state):
@@ -140,6 +143,20 @@ class ImageRequestBoard:
         self.requested_at = ""
         self.imported = 0
         self.refused = 0
+        self.clear_root_fix()
+
+    def offer_root_fix(self, path, message=""):
+        """요청 폴더를 쓸 수 없어 실패했다 — 사용자가 눌러 바꿀 수 있는 대체 폴더와 안내를 기억한다(설정 파일은 아직 그대로다)."""
+        text = path.strip() if isinstance(path, str) else ""
+        self.root_fix = text
+        self.root_note = message.strip() if isinstance(message, str) else ""
+        return "ok" if text else "refused"
+
+    def clear_root_fix(self):
+        """대체 폴더 제안·안내를 지운다 — 요청을 보내거나 사용자가 폴더를 바꿨을 때."""
+        self.root_fix = ""
+        self.root_note = ""
+        return "ok"
 
     # ---- 뷰모델 ----
     def status_text(self):
@@ -162,14 +179,23 @@ class ImageRequestBoard:
         return ""
 
     def card(self, *, allow=True):
-        """'사진' 카드 안의 크루 요청 뷰모델 — 상태 한 줄·단추·꺼진 까닭·안내. `allow` 는 지금 요청 창을 열 수 있는가(초안이 있고 만드는 중이 아닐 때)."""
+        """'사진' 카드 안의 크루 요청 뷰모델 — 상태 한 줄·단추·꺼진 까닭·안내. `allow` 는 지금 요청 창을 열 수 있는가(초안이 있고 만드는 중이 아닐 때).
+        폴더를 쓸 수 없어 실패했으면 시도한 경로·이유(`text`)와 바꿀 수 있는 폴더(`fix_note`)·`이 폴더로 바꾸기` 단추(`fix`)를 보인다."""
         text = self.status_text()
+        tone = STATE_TONES.get(self.state, "slate")
+        if not text and self.state == "idle" and self.root_note:
+            text = self.root_note
+            tone = "orange"
         retry = self.state in RETRY_STATES
         enabled = bool(allow) and self.state not in ACTIVE_STATES
-        return {"state": self.state, "text": text, "tone": STATE_TONES.get(self.state, "slate"), "a11y": T["pho_crew_state_a11y"].format(text=text) if text else "",
+        fix_visible = bool(self.root_fix)
+        return {"state": self.state, "text": text, "tone": tone, "a11y": T["pho_crew_state_a11y"].format(text=text) if text else "",
                 "button": T["pho_crew_btn_again"] if retry else T["pho_crew_btn"], "button_a11y": T["pho_crew_again_a11y"] if retry else T["pho_crew_btn_a11y"],
                 "enabled": enabled, "why": T["pho_crew_waiting_why"] if self.state in ACTIVE_STATES else ("" if allow else T["pho_crew_need_draft"]), "note": T["pho_crew_note"],
-                "active": self.active, "dismiss": {"text": T["pho_crew_close_btn"], "a11y": T["pho_crew_close_a11y"], "visible": self.state == "timeout"}}      # 시간 초과 때만 `닫기`(D-1206)
+                "active": self.active, "dismiss": {"text": T["pho_crew_close_btn"], "a11y": T["pho_crew_close_a11y"], "visible": self.state == "timeout"},
+                "fix": {"visible": fix_visible, "text": T["pho_crew_fix_btn"], "enabled": fix_visible and self.state not in ACTIVE_STATES,
+                        "a11y": T["pho_crew_fix_a11y"].format(path=self.root_fix) if fix_visible else ""},
+                "fix_note": T["pho_crew_fix_note"].format(path=self.root_fix) if fix_visible else ""}      # 시간 초과 때만 `닫기`(D-1206)
 
     def dialog(self):
         """확인 창의 뷰모델 — 열려 있지 않으면 None. 스타일 칩 넷·소제목 고르기(최대 2장)·요청할 장수·단추 글."""
