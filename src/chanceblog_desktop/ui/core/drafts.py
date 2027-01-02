@@ -117,6 +117,27 @@ class SavedOutcome:
 
 
 @dataclass(frozen=True)
+class PreviewRequest:
+    """`미리보기 문서 저장` 을 눌렀을 때 화면이 서비스에 넘기는 것 — 지금 편집기의 제목·본문·태그와 첨부한 사진 정보(`PhotoManifest`), 저장할 폴더(빈 글 = 사용자 데이터 폴더 아래 `previews`).
+    네이버 임시저장 없이 이미지를 포함한 초안 내용을 운영자가 직접 보고 공유할 수 있게 만드는 HTML 문서다(결정 D-1215)."""
+    title: str
+    body: str
+    tags: tuple = ()
+    photos: object = None
+    folder: str = ""
+
+
+@dataclass(frozen=True)
+class PreviewSaved:
+    """미리보기 문서를 저장했다 — 파일 이름·저장한 폴더·문서에 넣은 사진 수·넣지 못한 사진 번호·문서 바이트 수."""
+    file_name: str
+    folder: str
+    embedded: int = 0
+    skipped: tuple = ()
+    bytes: int = 0
+
+
+@dataclass(frozen=True)
 class DeletedOutcome:
     """저장한 초안을 지웠다 — 번호와 사진 정보의 처리: `none`(사진 정보가 없었다) · `trash`(되돌릴 사본으로 옮겨 뒀다 — 운영자 확인 024) · `failed`(옮기지 못했다 — 사진 정보 파일은 그대로 남아 있다)."""
     draft_id: str
@@ -384,6 +405,17 @@ def photo_failure(error, fallback_key="pho_restore_fail"):
     return DraftFailure(T[fallback_key], code=code, kind=SAVE_KIND_OF_CODE.get(code, "other"))
 
 
+def preview_failure(error):
+    """미리보기 문서 저장에서 난 서비스 오류(`AppError` — 코드와 칸만 읽는다) → 화면용 실패. 서비스가 정한 고정 이유 문장(경로·글 없음)이 있으면 그것, 그 밖은 `drf_preview_fail` 의 쉬운 말이다."""
+    code = str(getattr(error, "code", "") or "")
+    item = str((getattr(error, "slots", None) or {}).get("항목", "")) if code == "CONTENT_INVALID" else ""
+    head, separator, reason = item.partition(" — ")
+    if separator and head == "미리보기 문서" and reason:
+        return DraftFailure(shown_reason(reason), code=code, kind="invalid")
+    kind = "io" if code in ("FILE_WRITE_FAILED", "DISK_FULL") else "other"
+    return DraftFailure(T["drf_preview_doc_fail"], code=code, kind=kind)
+
+
 def secret_failure(findings, code="DRAFT_SECRET_FOUND"):
     """키·토큰 모양을 찾았다는 실패 — 안내는 위치(칸·줄)와 종류와 고치는 법뿐이다('만든 초안' 칸에서 찾았으면 전용 문구 — 서비스와 같은 `saved_draft.secret_advice`)."""
     from ...content import saved_draft as sd
@@ -408,6 +440,7 @@ class DraftsProvider:
     저장 기능이 있는 공급자(`saving` 이 참)는 사용자가 `저장`·`열기`·`지우기` 를 눌렀을 때만 부르는 넷을 더 가진다 — 목록(`list_saved`)과 열기(`open_saved`)는 읽기뿐이고 쓰는 것은 저장(`save_draft`)·지우기(`delete_saved`)뿐이다."""
     sample = False
     saving = False
+    previewing = False                      # 미리보기 문서 저장(HTML)을 맡길 수 있는 공급자인가 — 실서비스·가짜 공급자는 참
 
     def make_draft(self, request, progress, cancelled):
         raise NotImplementedError
@@ -430,6 +463,10 @@ class DraftsProvider:
 
     def clear_photos_trash(self, draft_id, progress, cancelled):
         """`사진 정보 사본 비우기` — 되돌릴 사본을 지운다."""
+        raise NotImplementedError
+
+    def preview_document(self, request, progress, cancelled):
+        """`미리보기 문서 저장` — 제목·본문·태그와 첨부한 사진을 한 파일짜리 HTML 로 저장한다(네이버 임시저장 없음) → `PreviewSaved`."""
         raise NotImplementedError
 
     def create_image_request(self, request, progress, cancelled):
@@ -529,6 +566,7 @@ class FakeDraftsProvider(DraftsProvider):
     """메모리에서만 일하는 가짜 공급자 — 파일·서비스를 부르지 않는다. 후보는 `source`(가짜 후보 공급자가 가진 엔진 후보 `TopicCandidate` 들을 돌려주는 함수)에서 번호 전체가 같은 것을 찾고,
     서비스(`service/draft_engine.py`)와 같은 순서(안전 판정 중지 거절 → 블로그 정하기 → 생성기)로 초안을 만든다. `fail` 은 만들 때 그대로 던질 실패(시험)."""
     sample = True
+    previewing = True
 
     def __init__(self, source=None, delay=0.0, *, fail=None, saving=False, save_fail=None, saved=None):
         self._source, self.delay, self.fail = source or (lambda: ()), delay, fail
@@ -543,6 +581,7 @@ class FakeDraftsProvider(DraftsProvider):
         self.shorts_pending = False                                                        # 보낸 쇼츠 요청을 기억하는가(pending.json 대역, D-1206)
         self.shorts_output_missing = set()                                                 # 완성 영상 파일을 찾지 못하게 할 요청 번호(시험)
         self.shorts_outputs = {}                                                           # 요청 번호별 완성 영상 파일(시험 — 없으면 지어낸 경로)
+        self.preview_calls, self.preview_fail, self.preview_skip = [], None, None          # 미리보기 문서 저장(메모리에서만) — 보낸 요청들·실패·넣지 못한 사진 번호(시험)
 
     def make_draft(self, request, progress, cancelled):
         from ...content import candidates as legacy
@@ -687,6 +726,19 @@ class FakeDraftsProvider(DraftsProvider):
             raise photo_failure(AppError("CONTENT_NOT_FOUND", {"항목": "사진 정보"}))
         del self.photo_trash[draft_id]
         return draft_id
+
+    # ---- 미리보기 문서 저장(메모리에서만) — 서비스 `preview_doc` 과 같은 모양의 답을 돌려준다(실제 파일은 쓰지 않는다) ----
+    def preview_document(self, request, progress, cancelled):
+        _pause(self.delay, cancelled)
+        self.preview_calls.append(request)
+        if self.preview_fail is not None:
+            raise self.preview_fail
+        photos = tuple(getattr(request.photos, "photos", ()) or ()) if request.photos is not None else ()
+        if self.preview_skip is not None:
+            skipped = tuple(self.preview_skip)
+        else:
+            skipped = ()
+        return PreviewSaved("초안-미리보기-예시.html", request.folder or "예시 폴더", max(0, len(photos) - len(skipped)), skipped, 1024)
 
     # ---- 크루 이미지 요청(메모리에서만) — 서비스와 같은 규격(`content/image_request.py`)을 쓴다 ----
     def create_image_request(self, request, progress, cancelled):

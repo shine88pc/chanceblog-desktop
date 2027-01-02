@@ -25,7 +25,7 @@ from . import draft_status as dstatus
 from . import reference_links as link_rules
 from . import write_flow
 from .board_view import time_text
-from .drafts import DraftFailure, DraftRequest, DraftResult, DraftTarget, ImageRequestSpec, PhotoDraftSpec, SaveRequest, ShortsSpec, review_health
+from .drafts import DraftFailure, DraftRequest, DraftResult, DraftTarget, ImageRequestSpec, PhotoDraftSpec, PreviewRequest, SaveRequest, ShortsSpec, review_health
 from .image_request_view import ImageRequestBoard
 from .photo_draft_view import PhotoDraftBoard
 from .shorts_view import ShortsBoard
@@ -54,6 +54,7 @@ STORE_KEY = "drafts-store"                                   # 저장한 초안�
 IMAGE_REQUEST_KEY = "drafts-image-request"                   # 크루 이미지 요청·상태 확인·가져오기·복원 작업의 이름 — 한 번에 하나만 돈다
 PHOTO_DRAFT_KEY = "drafts-photo-draft"                     # 사진으로 글감 만들기(요청 쓰기·상태 확인·가져오기·복원·그만두기) 작업의 이름 — 한 번에 하나만 돈다
 SHORTS_KEY = "drafts-shorts"                                # 쇼츠로 보내기(요청 쓰기·상태 확인) 작업의 이름 — 한 번에 하나만 돈다
+PREVIEW_KEY = "drafts-preview-doc"                           # 미리보기 문서 저장(HTML) 작업의 이름 — 한 번에 하나만 돈다(D-1215)
 MAX_PHOTO_DRAFT_PHOTOS = 8                                 # 확인 창에서 고를 수 있는 사진 수(1~8장)
 SAVE_STATES = ("none", "unsaved", "saved", "changed", "saving")
 STATES = ("empty", "loading", "normal", "refused", "notfound", "error")
@@ -141,6 +142,7 @@ class DraftsController:
         self.photos_state = "none"                           # 연 초안의 사진 정보 파일 상태: none · ok · broken(깨졌다 — 건드리지 않는다) · unreadable(지금 못 연다)
         self.photos_trash = False                            # 이 초안에 되돌릴 사본이 남아 있다(확인 024 — 지운 뒤 되살린 초안)
         self.trash_asked = False                             # 사진 정보 사본 비우기 확인창을 보였다
+        self.preview_pending = None                          # 도는 미리보기 문서 저장 작업 하나 `{"request": PreviewRequest}`(D-1215)
 
     # ---- 읽기(파일·폴더를 만들지 않는다) ----
     @property
@@ -828,6 +830,7 @@ class DraftsController:
             card["trash"] = dict(card["trash"], restore_enabled=self.photos.count == 0 and not self.store_busy and savable, clear_enabled=not self.store_busy)
             if not savable:                                                          # 저장해 둔 사진 정보 파일이 깨졌거나 못 열렸다 — 되돌리기는 그 파일 때문에 늘 거절된다(서비스의 안전한 거절): 켜 두지 않고 까닭을 사실대로 말한다(검증 S PS-13)
                 card["trash"]["restore_note"] = T["pho_restore_blocked_file"]
+        card["preview"] = self.preview_vm()                                          # 미리보기 문서 저장(사진 포함 HTML — 네이버 임시저장 없음, D-1215)
         return card
 
     def start_restore_photos(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
@@ -906,6 +909,72 @@ class DraftsController:
             self.photos_trash = False
         self.notice = ("error", T["pho_trash_clear_fail"])
         return kind
+
+    # ---- 미리보기 문서 저장(테스트 단계) — 네이버 임시저장 없이 사진을 포함한 초안을 한 파일 HTML 문서로 저장한다(D-1215) ----
+    def preview_vm(self):
+        """`미리보기 문서 저장` 단추 — 초안이 있고 만드는·저장하는 중이 아니며 저장할 수 있는 공급자일 때 켜진다."""
+        has = self.result is not None and self.state == "normal"
+        busy = self.preview_pending is not None or self.store_busy or self.busy or self.locked
+        enabled = bool(has and not busy and getattr(self.provider, "previewing", False))
+        why = "" if enabled else (T["drf_preview_doc_busy"] if has else T["drf_preview_doc_why"])
+        return {"text": T["drf_preview_doc"], "a11y": T["drf_preview_doc_a11y"], "note": T["drf_preview_doc_note"], "enabled": enabled, "why": why}
+
+    def _preview_ready(self):
+        return (self.result is not None and self.state == "normal" and not self.busy and not self.store_busy and not self.locked
+                and self.preview_pending is None and bool(getattr(self.provider, "previewing", False)))
+
+    def start_preview_document(self, folder="", on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """`미리보기 문서 저장` — 지금 편집기의 제목·본문·태그와 첨부한 사진을 작업 스레드에서 HTML 문서로 저장한다. `(상태, 작업)`: `unavailable`·`busy`·`started`.
+        저장 직전에 키·토큰 모양과 폴더를 서비스가 다시 검사한다(이 함수는 파일을 만지지 않는다)."""
+        if not self._preview_ready():
+            return "unavailable", None
+        body = self.draft_body()
+        tags = tuple(getattr(body, "tags", ()) or ()) if body is not None else ()
+        request = PreviewRequest(self.title, self.body, tags, self.photos.manifest, folder if isinstance(folder, str) else "")
+        provider = self.provider
+        self.preview_pending = {"request": request}
+        job = self.runner.start(PREVIEW_KEY, lambda progress, cancelled: provider.preview_document(request, progress, cancelled),
+                                on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        if job is None:
+            self.preview_pending = None
+            return "busy", None
+        self.notice = ("info", T["drf_preview_doc_saving"])
+        return "started", job
+
+    def apply_preview_saved(self, outcome):
+        """미리보기 문서를 저장했다 → `saved`·`failed`(답 모양이 틀렸다)·`left`. 알림 한 줄에 파일 이름·사진 수·폴더와 넣지 못한 사진 번호를 적는다."""
+        pending, self.preview_pending = self.preview_pending, None
+        if pending is None or self.result is None:
+            return "left"
+        name = getattr(outcome, "file_name", "")
+        if not isinstance(name, str) or not name:
+            self.notice = ("error", T["drf_preview_doc_fail"])
+            return "failed"
+        embedded = getattr(outcome, "embedded", 0)
+        folder = getattr(outcome, "folder", "") or ""
+        text = T["drf_preview_doc_saved"].format(name=name, n=embedded if isinstance(embedded, int) else 0, folder=folder)
+        skipped = tuple(number for number in (getattr(outcome, "skipped", ()) or ()) if isinstance(number, int))
+        if skipped:
+            text += " " + T["drf_preview_doc_skipped"].format(numbers=", ".join(str(number) for number in skipped))
+        self.notice = ("ok", text)
+        return "saved"
+
+    def apply_preview_failed(self, failure):
+        """미리보기 문서를 저장하지 못했다 — 서비스가 정한 고정 문장만 알리고 다시 시도할 수 있게 둔다."""
+        pending, self.preview_pending = self.preview_pending, None
+        if pending is None:
+            return "left"
+        message = getattr(failure, "user_message", "") or T["drf_preview_doc_fail"]
+        self.notice = ("error", message)
+        return getattr(failure, "kind", "other")
+
+    def apply_preview_cancelled(self):
+        """미리보기 문서 저장을 그만뒀다 — 도는 표시를 거두고 알린다."""
+        op = self.preview_pending is not None
+        self.preview_pending = None
+        if op:
+            self.notice = ("info", T["drf_preview_doc_cancelled"])
+        return "cancelled"
 
     # ---- 크루에 이미지 요청(2단계 초안 작성) — 로컬 요청 폴더로 크루에 맡기고(네트워크 0) 받은 그림을 사진 정리에 넣는다(확인은 사용자가) ----
     def _image_allow(self):

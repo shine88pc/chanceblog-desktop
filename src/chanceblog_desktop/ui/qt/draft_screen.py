@@ -39,6 +39,7 @@ class DraftsUi:
         self.ref_chips, self.ref_signature = {}, None
         self.image_state = self.image_button = None
         self.photos_count = self.photos_button = self.photos_unsaved = self.photos_row_button = None        # 사진 정리(2단계) — 오른쪽 '사진' 카드와 '만드는 방법' 칸의 줄
+        self.photos_preview = self.photos_preview_note = None                              # 미리보기 문서 저장(사진 포함 HTML — 네이버 임시저장 없음, D-1215)
         self.photos_trash_box = self.photos_trash_text = self.photos_restore = self.photos_restore_note = self.photos_clear = None   # 되돌릴 사본(확인 024) — 지운 초안의 사진 정보를 되살리는 안내와 두 단추
         self.photos_remake = None                                                  # 만든 뒤 사진 정보를 바꿨다 — '다시 만들기' 안내(본문은 몰래 고치지 않는다)
         self.photos_uncertain = None                                               # 사진 글감 결과가 오독 우려로 표시한 `확인 필요 K장` 배지 줄(결정 D-1200)
@@ -447,6 +448,13 @@ def _photos_card(shell, vm, ui):
     ui.photos_button = UI.Button("secondary", vm["button"], size="sm", accessible=vm["button_a11y"], focus_key="drf-photos")
     ui.photos_button.clicked.connect(shell.photos_open)
     inner.addWidget(ui.photos_button, 0, Qt.AlignLeft)
+    preview = vm.get("preview") or {"text": "", "a11y": "", "note": "", "enabled": False}      # 미리보기 문서 저장(사진 포함 HTML — 네이버 임시저장 없음, D-1215)
+    ui.photos_preview = UI.Button("secondary", preview.get("text", ""), size="sm", accessible=preview.get("a11y", ""), focus_key="drf-photos-preview")
+    ui.photos_preview.setEnabled(bool(preview.get("enabled")))
+    ui.photos_preview.clicked.connect(shell.drf_preview_doc)
+    inner.addWidget(ui.photos_preview, 0, Qt.AlignLeft)
+    ui.photos_preview_note = UI.label(preview.get("note", ""), "caption", wrap=True)
+    inner.addWidget(ui.photos_preview_note)
     inner.addWidget(_photos_trash(shell, vm["trash"], ui))
     request = vm["request"]
     inner.addWidget(UI.label(request["note"], "caption", wrap=True))
@@ -739,7 +747,7 @@ def _stops(ui):
     chain += [ui.back, ui.saved_list, ui.options_toggle]
     chain += [ui.ref_chips.get(key) for key in ui.ref_chips] + [ui.ref_manage, *ui.ref_fields.values()]
     chain += [ui.blog_chips.get(key) for key in ("naver_a", "naver_b")] + list(ui.type_chips.values()) + list(ui.fields.values()) + [ui.photos_row_button, ui.apply]
-    chain += [ui.title, *ui.picks, ui.editor, *(ui.assist.stops() if ui.assist is not None else []), ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_request_button, ui.photos_request_dismiss, ui.photos_request_fix, ui.shorts_button, ui.video_open_button, ui.video_dismiss_button, ui.photos_restore, ui.photos_clear]
+    chain += [ui.title, *ui.picks, ui.editor, *(ui.assist.stops() if ui.assist is not None else []), ui.inspect_button, *(ui.garbage.stops() if ui.garbage is not None else []), ui.copy.get("keywords"), ui.copy.get("tags"), ui.copy.get("summary"), ui.image_button, ui.photos_button, ui.photos_preview, ui.photos_request_button, ui.photos_request_dismiss, ui.photos_request_fix, ui.shorts_button, ui.video_open_button, ui.video_dismiss_button, ui.photos_restore, ui.photos_clear]
     chain += [ui.accordions[key].toggle for key in ("specific", "common")]
     chain += [ui.actions[key] for key in ("bridge", "save", "all", "title", "body", "open") if key in ui.actions]
     return [widget for widget in chain if widget is not None]
@@ -961,6 +969,13 @@ def refresh_photos(page, card):
         if button is not None:
             button.setText(card["button"])
             button.setAccessibleName(card["button_a11y"])
+    preview = card.get("preview") or {}
+    if ui.photos_preview is not None:
+        ui.photos_preview.setText(preview.get("text", ""))
+        ui.photos_preview.setAccessibleName(preview.get("a11y", ""))
+        ui.photos_preview.setEnabled(bool(preview.get("enabled")))
+    if ui.photos_preview_note is not None:
+        ui.photos_preview_note.set_text(preview.get("note", ""))
     _apply_trash(ui, card["trash"])
     _apply_request(ui, card["request"])
 

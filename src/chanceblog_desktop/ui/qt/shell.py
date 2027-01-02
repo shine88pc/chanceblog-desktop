@@ -303,6 +303,10 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         self.image_bridge.loaded.connect(self._on_image_request_done)
         self.image_bridge.failed.connect(self._on_image_request_failed)
         self.image_bridge.cancelled.connect(self._on_image_request_cancelled)
+        self.preview_bridge = JobBridge(self)                                           # 미리보기 문서 저장(테스트 단계 — 사진 포함 HTML, 네이버 임시저장 없음, D-1215)의 다리
+        self.preview_bridge.loaded.connect(self._on_preview_done)
+        self.preview_bridge.failed.connect(self._on_preview_failed)
+        self.preview_bridge.cancelled.connect(self._on_preview_cancelled)
         self.image_request_form = None                                                  # 열려 있는 크루 이미지 요청 확인 창의 안쪽 부품(없으면 None)
         self._image_timer = QTimer(self)                                                # 대기·진행 중일 때만 5초마다 상태를 확인한다(화면을 떠나거나 끝나면 멈춘다)
         self._image_timer.setInterval(IMAGE_POLL_MS)
@@ -3418,6 +3422,43 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
             from . import draft_screen as ds
             ds.refresh_photos(page, self.state.drafts.photos_card())
             self._live_drafts(save=True)                                              # 사진 정보를 고치면 저장 상태 줄도 '고친 내용이 있어요' 로 바뀐다
+
+    # ---- 미리보기 문서 저장(테스트 단계) — 네이버 임시저장 없이 사진을 포함한 초안을 한 파일 HTML 문서로 저장한다(D-1215). 저장은 작업 스레드의 서비스가 하고 여기서는 폴더 고르기·알림만 한다 ----
+    def drf_preview_doc(self, _checked=False):
+        """`미리보기 문서 저장` — 저장할 폴더를 고르게 하고(취소하면 아무 일도 없다) 작업 스레드에서 HTML 문서를 저장한다. 저장 결과는 `_on_preview_done` 이 알린다."""
+        controller = self.state.drafts
+        if not controller.preview_vm()["enabled"]:
+            return "unavailable"
+        folder = self._folder_picker(self, T["drf_preview_doc_pick_title"])
+        if not folder:
+            return "cancelled"
+        status, _job = controller.start_preview_document(folder, **self.preview_bridge.callbacks())
+        if status != "started":
+            self.notify(T["drf_preview_doc_busy"])
+        self.photos_card_refresh()
+        return status
+
+    def _on_preview_done(self, result):
+        status = self.state.drafts.apply_preview_saved(result)
+        self.photos_card_refresh()
+        if status in ("saved", "failed"):
+            self._preview_notice()
+
+    def _on_preview_failed(self, failure):
+        status = self.state.drafts.apply_preview_failed(failure)
+        self.photos_card_refresh()
+        if status != "left":
+            self._preview_notice()
+
+    def _on_preview_cancelled(self):
+        self.state.drafts.apply_preview_cancelled()
+        self.photos_card_refresh()
+
+    def _preview_notice(self):
+        controller = self.state.drafts
+        if controller.notice:
+            self.notify(controller.notice[1], controller.notice[0])
+            controller.notice = None
 
     # ---- 크루에 이미지 요청(2단계 초안 작성) — 사진 카드의 `크루에 이미지 요청` 확인 창과, 대기·진행 중일 때만 5초마다 도는 상태 확인. 요청 파일은 이 컴퓨터 안의 폴더에만 쓴다(네트워크 호출 없음) ----
     def drf_image_request_open(self, _checked=False):
