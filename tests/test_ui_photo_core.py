@@ -1244,6 +1244,7 @@ class SourceRulesTest(unittest.TestCase):
         "content/preview_doc.py": "초안 미리보기 HTML 문서(결정 D-1215) — 사진 정보의 `{{사진 N}}` 자리표시자를 사진 그림으로 바꿔 운영자가 직접 보고 공유하는 미리보기 문서를 만든다(사진 경로·파일 왕래 없음)",
         "service/preview_doc.py": "초안 미리보기 문서 저장(결정 D-1215) — 사진 정보의 사진 파일을 읽기만 해 `data:` 주소로 HTML 한 파일에 담는다(원본은 그대로)",
         "content/style_profile.py": "레퍼런스 문체 프로필·초안 문체 점검(결정 D-1216) — 사진 수(정수)만 받아 사진 1장당 글자 수와 사진 자리 문단 분리를 숫자로 견준다(사진 목록·파일은 모른다)",
+        "service/style_profiles.py": "레퍼런스 문체 프로필 보관(결정 D-1216 후속 D-1217) — 참고 글에 사진 수(`photo_count`)가 있으면 그 정수만 넘기고, 보관 구조에 사진 수 칸이 없으면 None 으로 둔다(사진 목록·파일은 모른다)",
     }
 
     def test_only_the_listed_source_files_mention_photos_so_saving_making_exporting_and_backup_are_untouched(self):
