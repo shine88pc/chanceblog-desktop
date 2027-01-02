@@ -212,7 +212,8 @@ class RealSnapshotTest(unittest.TestCase):
         self.assertIn("60자 넘는 줄 3개", texts["line_breath"])
         self.assertIn("5/6줄", texts["period"])
         self.assertIn("47자", texts["photo_pace_low"])
-        self.assertIn("5개뿐", texts["photo_split"])
+        self.assertIn("6줄뿐", texts["photo_split"])
+        self.assertIn("문단 구획", texts["photo_split"])
         self.assertEqual(len(check.advice), 3)
         self.assertIn("인사말·예고·AI 상투구", check.advice[0])
         self.assertIn("890~1,829자", check.advice[1])
@@ -251,6 +252,82 @@ class RealSnapshotTest(unittest.TestCase):
             sp.check_draft_style("글", {"texts": 1})
         with self.assertRaises(ValueError):
             sp.check_draft_style("글", profile, photo_count=-1)
+
+
+# 문체 프로필과 같은 구조의 합성 참고 글 — 빈 줄이 없고 사진 1장마다 두 줄 이상(줄 수 ≥ 2×사진 수).
+REF_FLAT_A = """아침 일찍 동네 시장에 갔다가
+배가 고파서 어디를 갈까 하다가
+입구 옆 가게가 눈에 들어왔어요
+자주 지나치던 곳이라 궁금했거든요
+안으로 들어가 보니
+자리가 넉넉하고 깔끔했어요
+주문은 세트 메뉴로 했어요
+국물이 시원하고 반찬도 좋았습니다"""
+REF_FLAT_B = """아이를 키우다 보니
+집에서만 놀기에는 힘이 들어서
+가끔 실내 놀이터를 찾아요
+집 근처에 새로 생긴 곳이 있어서
+주말 아침에 다녀왔습니다
+입장료는 아이와 어른을 합쳐
+이만 원 정도였어요
+공놀이 공간과 블록 놀이방이
+따로 나뉘어 있어서 좋았어요
+사람이 많았지만 자리는 여유 있었습니다"""
+
+
+class SafetyNetTest(unittest.TestCase):
+    """PR #202 후속 — 사진 문단 구획 판정 통일과 품질 안전망 두 가지(미완성 마지막 줄·한글 숫자 풀어쓰기)."""
+
+    def test_photo_split_uses_one_rule_for_references_and_drafts(self):
+        profile = sp.extract_style_profile([REF_FLAT_A, REF_FLAT_B], photo_counts=[4, 5])
+        self.assertTrue(profile.photo_paragraph_split)
+        for text, count in ((REF_FLAT_A, 4), (REF_FLAT_B, 5)):     # 빈 줄이 없어도 줄 수가 사진 수×2 이상이면 통과
+            self.assertNotIn("photo_split", sp.check_draft_style(text, profile, photo_count=count).codes)
+        short = "가" * 100 + "\n" + "\n".join(["가" * 100] * 9)      # 10줄 · 사진 10장 → 10 < 20
+        check = sp.check_draft_style(short, real_profile(), photo_count=10)
+        self.assertIn("photo_split", check.codes)
+        self.assertNotIn("length_short", check.codes)
+        self.assertNotIn("length_long", check.codes)
+        self.assertIn("사진 자리마다 문단을 나눠 보세요.", check.advice)
+        self.assertFalse(any("늘려 보세요" in line for line in check.advice), "photo_split 만 걸렸는데 분량을 늘리라고 하지 않는다")
+
+    def test_trailing_incomplete_endings_are_caught(self):
+        profile = real_profile()
+        for tail in ("타요 컴퓨터 고민 중이면", "칫솔 일곱 개도 교체 주기 맞춰", "아침 일찍 해서", "문을 열었는데", "바람이 부는데",
+                     "노래를 들으며", "밥을 먹으면서", "기다리지만", "사과거나", "사러 가려고", "집에서"):
+            with self.subTest(tail=tail):
+                check = sp.check_draft_style("첫 줄입니다\n" + tail, profile)
+                self.assertIn("trailing_incomplete", check.codes)
+        check = sp.check_draft_style("첫 줄입니다\n타요 컴퓨터 고민 중이면", profile)
+        texts = {item.code: item.text for item in check.warnings}
+        self.assertIn("끊겼어요", texts["trailing_incomplete"])
+        self.assertNotIn("고민", texts["trailing_incomplete"], "초안 낱말을 경고에 담지 않는다")
+        self.assertIn("마지막 줄이 끊기지 않게 문장을 끝까지 마무리하세요.", check.advice)
+
+    def test_complete_endings_and_reactions_pass(self):
+        profile = real_profile()
+        for tail in ("좋아요", "했습니다", "그렇죠", "그렇네", "갈까", "맞아", "좋아해", "안 돼", "정말!", "괜찮아?", "끝.",
+                     "좋아~", "재밌어 ㅎㅎ", "웃겨 ㅋㅋ", "슬퍼 ㅠㅠ", "고마워 :)", "멋져 ^^", "히히", "귀여워 >_<", "제품 화면"):
+            with self.subTest(tail=tail):
+                check = sp.check_draft_style("첫 줄입니다\n" + tail, profile)
+                self.assertNotIn("trailing_incomplete", check.codes)
+
+    def test_korean_numeral_spelling_is_caught(self):
+        draft = "\n".join(("치약은 예꼬맘 삼 단계", "천 피피엠이라고 적혀 있고", "육십 그램이라", "유통기한은 이천이십구년", "십일월 사 일까지",
+                           "단계는 영 세에서 두 세용", "일곱 개입에 내열 팔십 도", "백 프로 비건 이십일 종", "다섯 박스에 세 달마다", "네 개가 들어 있어요"))
+        check = sp.check_draft_style(draft, real_profile())
+        texts = {item.code: item.text for item in check.warnings}
+        self.assertIn("korean_numeral_spelling", texts)
+        self.assertIn("아라비아 숫자·단위 표기(예: 3단계, 1000ppm, 60g)로 바꾸면 읽기 편해요.", check.advice)
+        self.assertNotIn("단계", texts["korean_numeral_spelling"], "초안 낱말을 경고에 담지 않는다")
+
+    def test_korean_numeral_spelling_needs_two_spots_or_an_attached_number(self):
+        profile = real_profile()
+        self.assertNotIn("korean_numeral_spelling", sp.check_draft_style("한 달 지났어요", profile).codes)       # 1곳(띄어 씀)은 넘긴다
+        self.assertIn("korean_numeral_spelling", sp.check_draft_style("한 달 지나고 두 달 지났어요", profile).codes)   # 2곳 이상
+        self.assertIn("korean_numeral_spelling", sp.check_draft_style("이천이십구년에 살게요", profile).codes)     # 붙어 쓴 두 글자 숫자
+        false_alarm = "이번 주에 한쪽에는 구분이 있고 7천원을 냈어요. 아이도 좋아해요"
+        self.assertNotIn("korean_numeral_spelling", sp.check_draft_style(false_alarm, profile).codes)
 
 
 if __name__ == "__main__":

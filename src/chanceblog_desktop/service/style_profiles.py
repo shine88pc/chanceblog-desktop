@@ -42,15 +42,28 @@ def _reference_ids(ctx, reference_ids=None):
     return [entry.ref_id for entry in listing.entries[:MAX_REFS]]
 
 
+def _photo_count(ref):
+    """참고 글에 사진 수가 들어 있으면 그 값, 없으면(지금 보관 구조에는 사진 수 칸이 없다) None."""
+    count = getattr(ref, "photo_count", None)
+    if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+        return count
+    return None
+
+
 def extract_from_references(ctx, reference_ids=None):
     """등록된 참고 글 2~3편에서 문체 프로필을 뽑는다(읽기만 — 저장하지 않는다) → `StyleProfile` 또는 None(글이 2편 미만).
+    참고 글에 사진 수(`photo_count`)가 있으면 `extract_style_profile(texts, photo_counts=…)` 로 그대로 넘기고,
+    보관 구조에 사진 수가 없는 지금은 모두 None 으로 넘겨 사진 관련 칸을 미확인(None)으로 둔다.
     참고 글 보관함을 읽지 못하면 None(보조 기능이라 초안 흐름을 막지 않는다)."""
     try:
         ids = _reference_ids(ctx, reference_ids)
         if len(ids) < sp.MIN_REFERENCE_TEXTS:
             return None
-        texts = [references.open_reference(ctx, ref_id).body for ref_id in ids]
-        return sp.extract_style_profile(texts)
+        refs = [references.open_reference(ctx, ref_id) for ref_id in ids]
+        texts = [ref.body for ref in refs]
+        counts = [_photo_count(ref) for ref in refs]
+        photo_counts = counts if any(count is not None for count in counts) else None
+        return sp.extract_style_profile(texts, photo_counts=photo_counts)
     except (AppError, ValueError):
         return None
 

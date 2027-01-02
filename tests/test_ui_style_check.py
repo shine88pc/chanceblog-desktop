@@ -218,6 +218,27 @@ class StyleProfileServiceTest(unittest.TestCase):
         self.assertEqual(picked.texts, 2)
         self.assertIsNotNone(fourth.ref_id)
 
+    def test_reference_photo_counts_are_passed_when_present(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        self.assertIsNone(style_profiles.extract_from_references(self.ctx).photos_min, "보관 구조에 사진 수가 없으면 None 유지")
+        refs = [SimpleNamespace(body="첫 줄입니다\n둘째 줄이에요 ㅎㅎ\n셋째 줄입니다", photo_count=3),
+                SimpleNamespace(body="다른 첫 줄입니다\n다른 둘째 줄이에요 :)\n다른 셋째 줄입니다", photo_count=4)]
+        with mock.patch.object(style_profiles.references, "open_reference", side_effect=refs):
+            profile = style_profiles.extract_from_references(self.ctx)
+        self.assertEqual((profile.photos_min, profile.photos_max), (3, 4))
+        self.assertIsNotNone(profile.chars_per_photo_min)
+        self.assertIsNotNone(profile.photo_paragraph_split)
+
+    def test_quality_safety_nets_show_in_the_view(self):
+        vm = draft_status.style_check("AA 건전지 네 개가 필요하고\n건전지 네 개 같이 넣어요\n타요 컴퓨터 고민 중이면", real_profile())
+        self.assertEqual((vm["state"], vm["tone"]), ("todo", "orange"))
+        self.assertIn("마지막 줄이 문장 중간에서 끊겼어요", vm["detail"])
+        self.assertIn("아라비아 숫자·단위 표기(예: 3단계, 1000ppm, 60g)로 바꾸면 읽기 편해요.", vm["detail"])
+        self.assertEqual(len(vm["advice"]), 3)
+        self.assertIn("마지막 줄이 끊기지 않게 문장을 끝까지 마무리하세요.", vm["advice"][0])
+
 
 if __name__ == "__main__":
     unittest.main()

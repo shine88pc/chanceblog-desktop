@@ -13,6 +13,9 @@
 
 **원문은 결과에 한 글자도 남지 않는다** — `StyleProfile` 의 모든 칸은 숫자·참/거짓·None 과 고정 목록의 표현(종결어미·리액션 토큰·금지 상투구)뿐이고, 레퍼런스 원문 문장·낱말은 담지 않는다.
 `to_dict`/`from_dict` 는 저장용 직렬화다(JSON 으로 쓸 수 있는 값뿐). 파일·네트워크·시계·무작위·전역 상태는 쓰지 않는다.
+품질 안전망(경고 두 가지):
+  7) 마지막 문장 미완성(`trailing_incomplete`) — 마지막 줄이 연결 어미·꼬리(`~면`, `~서`, `~는데`, `~며`, `~면서`, `~지만`, `~거나`, `~려고`, `맞춰` 등)로 끊겼으면 경고한다. `요/다/죠/네/까/야/해/돼` 와 리액션·문장부호로 끝난 자연스러운 마무리는 통과한다.
+  8) 과도한 한글 숫자 풀어쓰기(`korean_numeral_spelling`) — 단위·스펙·연도/날짜·단계·수량 앞의 한글 숫자(`삼 단계`, `천 피피엠`, `이천이십구년`, `네 개` 등)를 정규식으로 찾되, 오탐을 줄이려 **2곳 이상이거나 숫자와 단위가 붙어 있는 두 글자 이상 숫자 1곳**일 때만 경고한다.
 미확인 사실 원칙: 가격·연령·건전지·내돈내산처럼 확인하지 않은 사실은 지어 쓰지 않고 빈칸이나 확인 요청으로 남긴다 — 그 원칙을 보완 항목(`FACT_NOTE`)에도 적는다.
 정규식은 모두 선형 시간이다(겹치는 글자 모음을 쓰지 않는다). Python 3.10 문법.
 """
@@ -58,9 +61,27 @@ _HEADING = re.compile(r"^\s*#{1,6}\s")
 _DIVIDER = re.compile(r"^\s*(?:[-=*_]\s*){3,}$")
 _BULLET = re.compile(r"^\s*(?:[-*+•·▪○●□■▶✔]\s+|\d{1,3}[.)]\s+|[①-⑳]\s*)")
 _PARENS = re.compile(r"\([^()\n]{1,80}\)")
-_BLANKS = re.compile(r"\n\s*\n")
 _WS = re.compile(r"\s+")
 _TRAIL_NOISE = set(" \t.!?~…,;:'\"()[]{}<>^ㅋㅎㅠㅜㅡ_+-=*`")          # 끝모양을 볼 때 떼는 글자(부호·닫는 괄호·웃음 자모)
+# 마지막 줄이 자연스럽게 끝난 것으로 보는 종결 — 이 글자로 끝나면 미완성으로 보지 않는다.
+COMPLETE_ENDINGS = ("요", "다", "죠", "네", "까", "야", "해", "돼")
+# 마지막 줄이 문장 중간에서 끊겼을 때 남는 연결 어미·꼬리(긴 것부터).
+_INCOMPLETE_END = re.compile(r"(?:으라서|으니까|으면서|으려고|느라고|이라는|이라서|해서|아서|어서|여서|라서|니까|는데|은데|인데|건데|던데|한데|"
+                             r"면서|지만|거나|려고|으면|므로|도록|기에|길래|더니|느라|다가|맞춰|춰|쳐|며|으며|면|서)$")
+# 연결 어미처럼 보여도 낱말인 것 — 미완성으로 보지 않는다.
+_INCOMPLETE_NOUNS = ("화면", "장면", "표면", "수면", "측면", "단면", "평면", "지면", "벽면", "해면", "질서", "도서")
+# 한글 숫자 풀어쓰기 — 고유어 수와 한자어 수(한 글자 이상).
+_KOREAN_SINO = "영일이삼사오육칠팔구십백천만"
+_KOREAN_NATIVE = ("하나|둘|셋|넷|다섯|여섯|일곱|여덟|아홉|열한|열|스물|서른|마흔|쉰|예순|일흔|여든|아흔|"
+                  "한|두|세|네")
+# 숫자 뒤에 오면 풀어쓰기로 보는 단위·스펙·연도/날짜·단계·수량(긴 것부터). 흔히 낱말의 일부가 되는 말(`번`·`쪽`·`분`·`주`·`장`·`원`)은 넣지 않았다.
+_KOREAN_UNITS = ("피피엠|프로|퍼센트|그램|킬로그램|밀리그램|밀리리터|리터|센티미터|밀리미터|킬로미터|인치|"
+                 "개입|박스|단계|개월|시간|학년|년|월|일|세|살|개|종|도|달")
+# 단위 뒤에 붙을 수 있는 조사·꼬리(한 번만) — 이 밖의 글자가 바로 붙으면 낱말의 일부로 본다.
+_KOREAN_UNIT_TAIL = (r"(?:까지라|이에요|예요|이야|입니다|이었다|이라는|이라고|이라도|이라서|이라는|이라|이란|이다|일까|일지|"
+                     r"은|는|이|가|을|를|의|에|에도|에서|만|부터|까지|씩|로|으로|과|와|도|라|라고|다|이고|여|이며|"
+                     r"마다|째|쯤|정도|전|후|동안|간|가량|이나|나|만큼|보다|처럼|같이|용|짜리|들이|들)?")
+_KOREAN_NUMERAL = re.compile(rf"(?<![가-힣A-Za-z0-9])(?P<num>[{_KOREAN_SINO}]+|{_KOREAN_NATIVE})(?P<space> ?)(?P<unit>{_KOREAN_UNITS}){_KOREAN_UNIT_TAIL}(?![가-힣])")
 
 
 def _prepare(text):
@@ -331,7 +352,7 @@ def extract_style_profile(texts, photo_counts=None):
         if count:                                     # 사진 수를 아는 글 — 0장이면 사진 1장당 글자 수를 셀 수 없다
             photo_list.append(count)
             per_photo.append(round(chars[-1] / count))
-            split_flags.append(len(lines) >= 2 * count)
+            split_flags.append(_photo_paragraphs_ok(lines, count))
     ordered_endings = tuple(sorted(((ending, number) for ending, number in endings.items() if number),
                                    key=lambda pair: (-pair[1], ENDING_SUFFIXES.index(pair[0])))[:ENDING_TOP])
     ordered_reactions = tuple(sorted(((token, number) for token, number in reactions.items() if number),
@@ -359,10 +380,39 @@ def _num(value):
     return f"{value:,}"
 
 
-def _blocks(text):
-    """빈 줄로 가른 글 덩어리 수(없으면 1)."""
-    stripped = text.strip()
-    return len([block for block in _BLANKS.split(stripped) if block.strip()]) if stripped else 0
+def _photo_paragraphs_ok(lines, photo_count):
+    """사진 자리마다 여러 줄 덩어리로 문단이 나뉘었는가 — 사진 1장마다 두 줄 이상(`줄 수 ≥ 2×사진 수`).
+    프로필 추출(`extract_style_profile`)과 초안 검사(`check_draft_style`)가 **이 판정 하나**를 같이 쓴다."""
+    return len(lines) >= 2 * photo_count
+
+
+def _trailing_incomplete(text):
+    """마지막 줄이 문장 중간에서 끊겼는가 — 자연스러운 완결(`요/다/죠/네/까/야/해/돼`)과 리액션·문장부호는 통과."""
+    last = ""
+    for line in reversed(_prepare(text).split("\n")):
+        if line.strip():
+            last = line.strip()
+            break
+    core = last
+    while core:
+        before = core
+        core = core.rstrip("".join(_TRAIL_NOISE)).rstrip()
+        if core.endswith("히히"):
+            core = core[:-2].rstrip()
+        if core == before:
+            break
+    if not core or core.endswith(COMPLETE_ENDINGS) or core.endswith(_INCOMPLETE_NOUNS):
+        return False
+    return _INCOMPLETE_END.search(core) is not None
+
+
+def _korean_numeral_spots(text):
+    """단위·스펙·연도/날짜·단계·수량 앞의 한글 숫자 풀어쓰기 자리 → 참/거짓 목록(참이면 숫자와 단위가 붙은 두 글자 이상 숫자)."""
+    spots = []
+    for match in _KOREAN_NUMERAL.finditer(text):
+        attached = match.group("space") == ""
+        spots.append(attached and len(match.group("num")) >= 2)
+    return spots
 
 
 def check_draft_style(draft_text, profile, photo_count=None):
@@ -414,26 +464,37 @@ def check_draft_style(draft_text, profile, photo_count=None):
         warnings.append(StyleWarning("headings", "소제목·구분선이 있어요 — 레퍼런스는 소제목 없이 이어 써요"))
     if not profile.uses_bullets and any(_BULLET.match(line) for line in lines):
         warnings.append(StyleWarning("bullets", "불릿·번호 목록이 있어요 — 레퍼런스는 불릿 없이 줄글로 써요"))
+    if _trailing_incomplete(prepared):
+        warnings.append(StyleWarning("trailing_incomplete", "마지막 줄이 문장 중간에서 끊겼어요 — 이어질 말을 마저 쓰거나 문장을 끝까지 닫아 주세요"))
+    numeral_spots = _korean_numeral_spots(prepared)
+    if len(numeral_spots) >= 2 or any(numeral_spots):
+        warnings.append(StyleWarning("korean_numeral_spelling", f"한글 숫자 풀어쓰기가 {len(numeral_spots)}곳 있어요 — 아라비아 숫자로 쓰면 읽기 편해요"))
     if photo_count and photo_count >= 1 and profile.chars_per_photo_min is not None and profile.chars_per_photo_max is not None:
         per = round(chars / photo_count)
         if per < profile.chars_per_photo_min:
             warnings.append(StyleWarning("photo_pace_low", f"사진 1장당 글자 수가 적어요 — {per}자(레퍼런스 {profile.chars_per_photo_min}~{profile.chars_per_photo_max}자, 사진 {photo_count}장)"))
         elif per > profile.chars_per_photo_max:
             warnings.append(StyleWarning("photo_pace_high", f"사진 1장당 글자 수가 많아요 — {per}자(레퍼런스 {profile.chars_per_photo_min}~{profile.chars_per_photo_max}자, 사진 {photo_count}장)"))
-    if photo_count and photo_count >= 2 and profile.photo_paragraph_split:
-        blocks = _blocks(draft_text)
-        if blocks < photo_count:
-            warnings.append(StyleWarning("photo_split", f"사진 {photo_count}장을 놓을 문단 구획이 {blocks}개뿐이에요 — 사진 자리마다 문단을 나눠 보세요"))
+    if photo_count and photo_count >= 2 and profile.photo_paragraph_split and not _photo_paragraphs_ok(lines, photo_count):
+        warnings.append(StyleWarning("photo_split", f"사진 {photo_count}장을 놓을 문단 구획이 부족해요 — 본문이 {len(lines)}줄뿐이에요(사진 1장당 2줄 이상). 사진 자리마다 문단을 나눠 보세요"))
     codes = {item.code for item in warnings}
     advice = []
+    if "trailing_incomplete" in codes:
+        advice.append("마지막 줄이 끊기지 않게 문장을 끝까지 마무리하세요.")
+    if "korean_numeral_spelling" in codes:
+        advice.append("아라비아 숫자·단위 표기(예: 3단계, 1000ppm, 60g)로 바꾸면 읽기 편해요.")
     if codes & {"greeting", "intro_preview", "banned_phrase"}:
         advice.append("인사말·예고·AI 상투구를 빼고 상황부터 바로 시작하세요.")
     if codes & {"length_short", "length_long", "photo_pace_low", "photo_pace_high", "photo_split"}:
         if "length_long" in codes:
             advice.append(f"본문을 레퍼런스 분량({_num(profile.chars_min)}~{_num(profile.chars_max)}자)에 맞춰 줄이고 사진 자리마다 문단을 나눠 보세요.")
-        else:
+        elif "length_short" in codes:
             photo_part = f", 사진 1장당 {profile.chars_per_photo_min}~{profile.chars_per_photo_max}자" if profile.chars_per_photo_min is not None else ""
             advice.append(f"본문을 레퍼런스 분량({_num(profile.chars_min)}~{_num(profile.chars_max)}자{photo_part})에 맞춰 늘려 보세요.")
+        elif codes & {"photo_pace_low", "photo_pace_high"}:
+            advice.append(f"사진 1장당 글자 수를 레퍼런스({profile.chars_per_photo_min}~{profile.chars_per_photo_max}자)에 맞춰 보세요.")
+        else:
+            advice.append("사진 자리마다 문단을 나눠 보세요.")
     if codes & {"line_breath", "period", "reactions", "asides", "headings", "bullets"}:
         advice.append("한 줄을 10~20자로 짧게 끊고 마침표를 줄여 ㅎㅎ·ㅋㅋ·:) 같은 리액션을 섞어 보세요.")
     if not advice:
