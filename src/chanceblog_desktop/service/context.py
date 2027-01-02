@@ -35,8 +35,17 @@ ENV_REPO = "CHANCEBLOG_LOCAL_REPO"
 ENV_IMAGES_DIR = "CHANCEBLOG_IMAGES_DIR"
 ENV_PHOTO_DRAFTS_DIR = "CHANCEBLOG_PHOTO_DRAFTS_DIR"
 ENV_SHORTS_DIR = "CREW_SHORTS_DIR"
+ENV_TELEGRAM_BOT = "CHANCEBLOG_TELEGRAM_BOT_USERNAME"      # 기대 텔레그램 봇 사용자 이름(선택) — 설정된 경우에만 발송 전 getMe 로 봇 이름을 확인한다(2027-01-03 밤샘 00:52). 비밀값이 아니라 공개 사용자 이름이다
 SETTINGS_SCHEMA = 1
 STORE_NAME = "chanceblog.db"
+
+
+def expected_telegram_bot(env=None):
+    """기대 텔레그램 봇 사용자 이름(환경 변수 `CHANCEBLOG_TELEGRAM_BOT_USERNAME`) — 비어 있으면 빈 글(봇 이름 확인 안 함).
+    환경 변수를 읽는 곳은 이 파일 한 곳뿐이다(`service/telegram_identity.py` 가 받아서 쓴다)."""
+    env = os.environ if env is None else env
+    value = env.get(ENV_TELEGRAM_BOT)
+    return value.strip() if isinstance(value, str) else ""
 
 
 def utc_now():

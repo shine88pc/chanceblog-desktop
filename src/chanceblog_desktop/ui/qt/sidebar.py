@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout
 
 from ..core import tokens as K
+from ..core import version as version_rules
 from ..core.app_state import NEXT_STEPS, nav_groups
 from ..core.text import T
 from . import components as UI
@@ -105,7 +106,8 @@ class Sidebar(QFrame):
 
     @staticmethod
     def _brand(version_info):
-        """하단 — 브랜드와 버전뿐(한 줄 소개는 상단 앱 바로 갔다). 버전은 `v0.0.0`, 못 읽으면 개발 화면에서는 `개발 버전`."""
+        """하단 — 브랜드와 버전뿐(한 줄 소개는 상단 앱 바로 갔다). 버전은 `v0.0.0`, 못 읽으면 개발 화면에서는 `개발 버전`.
+        묶음(PACKAGE_INFO.json)의 커밋 7자리를 읽었으면 `v1.4.5 · 커밋 ad363cf` 처럼 함께 보인다(기준 버전·커밋을 한눈에 — `ui/core/version.py` 의 `version_label`). 빌드 정보가 없으면 버전 글만 보인다."""
         card = QFrame()
         card.setObjectName("brandcard")
         inner = QVBoxLayout(card)
@@ -115,7 +117,7 @@ class Sidebar(QFrame):
         name = UI.label(T["brand_version"], "caption", wrap=True)
         name.setAlignment(Qt.AlignCenter)
         inner.addWidget(name)
-        version = UI.label(version_info.text, "caption")
+        version = UI.label(version_rules.version_label(version_info), "caption")
         version.setAlignment(Qt.AlignCenter)
         version.setObjectName("brandversion")
         inner.addWidget(version)

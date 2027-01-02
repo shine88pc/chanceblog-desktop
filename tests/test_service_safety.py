@@ -83,8 +83,11 @@ OS_CALLS["os.rename"] = {("backup_flow.py", "_finish_folder")}
 # 허용은 (파일, 함수) 단위이고 모드 검사도 그대로다(쓰기·덧붙이기·갱신 모드나 다른 함수의 `open` 은 걸린다 — 합성 소스로 시험한다). 이 서비스는 어떤 파일도 쓰지 않는다(`test_service_ocr_addon.py` 가 소스 모양도 본다).
 READ_OPENS = {("own_posts.py", "_read_prefix"), ("ocr_addon.py", "_open_read")}
 WRITE_CALLS = {"write_text", "write_bytes", "write", "unlink", "mkdir", "rmdir", "replace", "rename", "remove", "rmtree", "copy", "copy2", "copyfile", "copytree", "move", "touch", "open", "makedirs", "chmod"}
-ENV_NAMES = {"CHANCEBLOG_DESKTOP_DATA", "CHANCEBLOG_LOCAL_REPO", "CHANCEBLOG_IMAGES_DIR", "CHANCEBLOG_PHOTO_DRAFTS_DIR", "CREW_SHORTS_DIR", "LOCALAPPDATA", "XDG_DATA_HOME", "APPDATA", "USERPROFILE"}      # 뒤의 둘은 PCSEC1 M1 — 데이터 폴더가 사용자 프로필 안인지 문자열로 견주려고 위치만 읽는다(값을 쓰지 않는다); 앞의 것들은 로컬 요청 폴더 자리값(네트워크·외부 쓰기 아님)
-OTHER_NAMES = {"VERSION", "O_BINARY", "GEMINI_TEST_MODEL", "INVALID_ARGUMENT", "FAILED_PRECONDITION", "PERMISSION_DENIED", "UNAUTHENTICATED", "NOT_FOUND", "RESOURCE_EXHAUSTED", "UNAVAILABLE", "INTERNAL", "DEADLINE_EXCEEDED", "ABORTED", "ALREADY_EXISTS", "OUT_OF_RANGE", "UNIMPLEMENTED", "DATA_LOSS", "UNKNOWN", "CANCELLED", "SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "IMAGE_SAFETY", "RECITATION", "API_KEY_INVALID"}  # 파일 이름 · 잠금 파일 열기 표시(os.O_BINARY) · 연결 시험 모델 상수 이름과 제공처 오류 이름 허용 목록(D-1179, 환경 변수가 아니다) · Gemini 응답의 안전 종료 사유 이름(D-1202)
+ENV_NAMES = {"CHANCEBLOG_DESKTOP_DATA", "CHANCEBLOG_LOCAL_REPO", "CHANCEBLOG_IMAGES_DIR", "CHANCEBLOG_PHOTO_DRAFTS_DIR", "CREW_SHORTS_DIR", "CHANCEBLOG_TELEGRAM_BOT_USERNAME", "LOCALAPPDATA", "XDG_DATA_HOME", "APPDATA", "USERPROFILE"}      # 뒤의 둘은 PCSEC1 M1 — 데이터 폴더가 사용자 프로필 안인지 문자열로 견주려고 위치만 읽는다(값을 쓰지 않는다); 앞의 것들은 로컬 요청 폴더 자리값(네트워크·외부 쓰기 아님). CHANCEBLOG_TELEGRAM_BOT_USERNAME 은 기대 텔레그램 봇 사용자 이름(공개 이름, 비밀값 아님) — 설정된 경우에만 발송 전 봇 이름을 확인한다(2027-01-03 밤샘 00:52)
+OTHER_NAMES = {"VERSION", "O_BINARY", "GEMINI_TEST_MODEL", "INVALID_ARGUMENT", "FAILED_PRECONDITION", "PERMISSION_DENIED", "UNAUTHENTICATED", "NOT_FOUND", "RESOURCE_EXHAUSTED", "UNAVAILABLE", "INTERNAL", "DEADLINE_EXCEEDED", "ABORTED", "ALREADY_EXISTS", "OUT_OF_RANGE", "UNIMPLEMENTED", "DATA_LOSS", "UNKNOWN", "CANCELLED", "SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "IMAGE_SAFETY", "RECITATION", "API_KEY_INVALID",
+               # 아래는 환경 변수가 아니라 서비스 모듈이 `__all__`·상수 이름·결과 상태 글로 내보이는 대문자 이름이다(발행 파이프라인·네이버 초안·발행 이력 원장·이미지 요청 실패 기록·참고 글 후보 — D-1218·D-1220·D-1221·2027-01-03 밤샘 00:52 원장)
+               "CHANNEL_FAMILY", "CHANNEL_LABEL", "CHANNEL_MODE", "MAX_DRAFT_ID", "SKIPPED_ALREADY_PUBLISHED", "SKIPPED_MESSAGE", "STATUS_SKIPPED", "TARGETS", "FAILED",
+               "BLOG_KEYS", "TRANSPORT_METHOD", "MAX_KEYWORDS", "MAX_TOPIC_CHARS", "FAILURE_FILE", "MAX_FAILURES", "FILE_NAME", "SCHEMA", "STATUSES", "STATUS_FAILED", "STATUS_PUBLISHED"}  # 파일 이름 · 잠금 파일 열기 표시(os.O_BINARY) · 연결 시험 모델 상수 이름과 제공처 오류 이름 허용 목록(D-1179, 환경 변수가 아니다) · Gemini 응답의 안전 종료 사유 이름(D-1202)
 
 
 def parse(path):
@@ -378,6 +381,7 @@ class NoLocalPathLeakTest(unittest.TestCase):
 STORE_DRAFT_WRITERS = {
     ("draft_store.py", "save_draft"): "사용자가 `저장`(Ctrl+S)을 눌렀을 때 — 저장 직전 키·토큰 모양 검사(`security/scan.py`)를 통과한 글만, `Store.update_draft` 한 트랜잭션으로(읽기·확인·쓰기가 한 쓰기 잠금 안 — D-369, 건너뛰는 인자 없음)",
     ("draft_store.py", "delete_draft"): "사용자가 저장한 초안의 `지우기` 확인창에서 `지우기` 를 눌렀을 때 — 지우기 직전 사본(`backups/before-delete`)을 먼저 만들고, 확인(`confirmed=True`)이 없으면 아무것도 하지 않는다",
+    ("publish_pipeline.py", "_default_adapter"): "자동 발행 파이프라인이 기존 발행 흐름을 부르는 자리 — 여기서 부르는 `naver_draft.save_draft` 는 네이버 임시저장 흐름(원격), `blogger_flow.save_blogger_draft` 는 Blogger 초안 흐름(원격)이고 글 보관함의 초안 표(drafts)를 쓰는 함수가 아니다(이름만 같다)",
 }
 
 

@@ -415,9 +415,9 @@ class SidebarTest(QtBase):
         side = window.sidebar
         texts = [label.plain_text() for label in side.findChildren(UI.Label)]
         self.assertIn("ChanceBlog Desktop", texts)
-        self.assertIn(window.version_info.text, texts)
+        self.assertIn(version_rules.version_label(window.version_info), texts)
         self.assertNotIn(text.T["brand_line"], texts, "한 줄 소개는 상단 앱 바로 갔다")
-        self.assertEqual(side.findChild(QLabel, "brandversion").text(), window.version_info.text)
+        self.assertEqual(side.findChild(QLabel, "brandversion").text(), version_rules.version_label(window.version_info))
         joined = " ".join(texts)
         for word in ("채널", "Naver", "Blogger", "GitHub", "네이버"):
             self.assertNotIn(word, joined, "채널 바로가기는 표시하지 않는다")
@@ -428,6 +428,13 @@ class SidebarTest(QtBase):
         self.assertEqual(window.sidebar.findChild(QLabel, "brandversion").text(), "v" + raw)
         dev = self.make(version_info=version_rules.VersionInfo("개발 버전", "dev"))
         self.assertEqual(dev.sidebar.findChild(QLabel, "brandversion").text(), "개발 버전")
+
+    def test_the_version_label_shows_the_short_commit_next_to_the_version_when_the_bundle_has_one(self):
+        """묶음(PACKAGE_INFO.json)의 커밋을 읽었으면 사이드바 아래에 기준 버전과 커밋을 함께 보인다 — 최신 본선인지 한눈에 보고, 빌드 정보가 없으면 버전만 보인다."""
+        packaged = self.make(version_info=version_rules.VersionInfo("v1.4.5", "file", "ad363cf"))
+        self.assertEqual(packaged.sidebar.findChild(QLabel, "brandversion").text(), "v1.4.5 · 커밋 ad363cf")
+        plain = self.make(version_info=version_rules.VersionInfo("v1.4.5", "file"))
+        self.assertEqual(plain.sidebar.findChild(QLabel, "brandversion").text(), "v1.4.5")
 
     def test_everything_fits_inside_the_sidebar_at_the_minimum_window_and_the_window_minimum_is_unchanged(self):
         window = self.make(size=(900, 560))
