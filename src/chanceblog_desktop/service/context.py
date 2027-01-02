@@ -124,6 +124,31 @@ def write_json(path, data, *, unique_temp=False):
         raise problem from None
 
 
+def write_text(path, text, *, unique_temp=False):
+    """글 파일(HTML 같은 글)을 임시 파일에 다 쓰고 디스크에 내려보낸 뒤(`fsync`) 이름을 바꿔 넣는다 — `write_json` 과 같은 원자적 쓰기(이름 바꾸기가 윈도 공유 위반으로 막히면 같은 간격으로 다시 해 본다).
+    줄바꿈은 그대로(`O_BINARY`)이고 글자표는 UTF-8(BOM 없음)이다. 쓰다 실패하면 임시 파일을 지우고 `FILE_WRITE_FAILED`·`DISK_FULL`."""
+    path = Path(path)
+    temp = path.with_name(f"{path.name}.{os.getpid()}-{secrets.token_hex(4)}.tmp") if unique_temp else path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_durably(temp, str(text).encode("utf-8"))
+        for wait in (*REPLACE_RETRY_WAITS, None):
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError as error:
+                if wait is None or getattr(error, "winerror", None) not in SHARING_VIOLATIONS:
+                    raise
+                _sleep(wait)
+    except OSError as error:
+        problem = _write_error(error, path)
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError as leftover:
+            problem.detail += f" | 임시 파일도 지우지 못했다({type(leftover).__name__})"
+        raise problem from None
+
+
 def keep_bad_copy(path):
     """읽을 수 없는 파일을 지우지 않고 `.bak` 이름으로 옮겨 둔다(그 위에 새로 쓰기 전에). 옮겼으면 True, 파일이 없었으면 False. 못 옮기면 FILE_WRITE_FAILED."""
     path = Path(path)

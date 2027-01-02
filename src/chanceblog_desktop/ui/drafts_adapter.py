@@ -12,7 +12,7 @@ from ..errors import AppError
 from ..service.context import make_context
 from .adapters import is_folder
 from .core.draft_rules import build_options, shown
-from .core.drafts import DeletedOutcome, DraftFailure, DraftResult, DraftsProvider, ImageImport, ImageRequestCheck, ImageRequestStarted, ImportedImage, ImportedPhotoDraftPhoto, OpenedResult, PhotoDraftCheck, PhotoDraftImport, PhotoDraftStarted, PhotosRestored, RestoredImageRequest, RestoredPhotoDraft, RestoredShorts, SavedListing, SavedOutcome, SavedRow, ShortsCheck, ShortsOutput, ShortsStarted, option_failure, photo_failure, restored_result, save_failure
+from .core.drafts import DeletedOutcome, DraftFailure, DraftResult, DraftsProvider, ImageImport, ImageRequestCheck, ImageRequestStarted, ImportedImage, ImportedPhotoDraftPhoto, OpenedResult, PhotoDraftCheck, PhotoDraftImport, PhotoDraftStarted, PhotosRestored, PreviewSaved, RestoredImageRequest, RestoredPhotoDraft, RestoredShorts, SavedListing, SavedOutcome, SavedRow, ShortsCheck, ShortsOutput, ShortsStarted, option_failure, photo_failure, preview_failure, restored_result, save_failure
 from .core.jobs import JobCancelled
 from .core.text import T
 
@@ -69,6 +69,7 @@ def _request_failure(error, subject, fallback_key):
 class ServiceDraftsProvider(DraftsProvider):
     sample = False
     saving = True                                                                        # 저장한 초안(D-361) — 서비스 `draft_store` 가 한다
+    previewing = True                                                                    # 미리보기 문서 저장(HTML, D-1215) — 서비스 `preview_doc` 가 한다
 
     def __init__(self, data_dir=None, *, context_factory=None):
         self._data_dir, self._factory = data_dir, context_factory or make_context
@@ -207,6 +208,18 @@ class ServiceDraftsProvider(DraftsProvider):
         except AppError as error:
             raise photo_failure(error, "pho_trash_clear_fail") from None
         return draft_id
+
+    def preview_document(self, request, progress, cancelled):
+        """`미리보기 문서 저장` — 제목·본문·태그와 첨부한 사진(사진 정보)을 한 파일짜리 HTML 로 저장한다(네이버 임시저장 없음, D-1215). 사용자가 누를 때만 불린다."""
+        from ..service import preview_doc as preview_service
+        ctx = self._context()
+        try:
+            saved = preview_service.save_preview(ctx, title=request.title, body=request.body, tags=tuple(request.tags or ()), manifest=request.photos, folder=request.folder or None)
+        except AppError as error:
+            raise preview_failure(error) from None
+        if cancelled():
+            raise JobCancelled()
+        return PreviewSaved(saved.file_name, saved.folder, saved.embedded, tuple(saved.skipped), saved.bytes)
 
     # ---- 크루에 이미지 요청 — 로컬 요청 폴더에 요청 파일을 쓰고, 크루가 채운 결과와 그림 파일을 다시 검증한다(네트워크 호출 없음) ----
     def create_image_request(self, request, progress, cancelled):

@@ -228,4 +228,14 @@ DRAFT_T = {
     "drf_refstat_waiting": "레퍼런스 미연결 — 참고 주소 {n}개를 적었어요. 초안을 만들면 본문 끝 ‘참고한 자료’에 들어가요",
     "drf_refstat_none": "레퍼런스 없음 — 참고 URL 칸이 비어 있어요. 고정 레퍼런스를 고르거나 주소를 적으면 본문 끝 ‘참고한 자료’에 바로 들어가요",
     "drf_refstat_no_valid": "레퍼런스 없음 — 참고 URL 칸에 넣을 수 있는 공개 https 주소가 아직 없어요",
+    # 미리보기 문서 저장 — 네이버 임시저장 없이 사진을 포함한 초안을 한 파일 HTML 로(결정 D-1215)
+    "drf_preview_doc": "미리보기 문서 저장", "drf_preview_doc_a11y": "사진을 포함한 초안 미리보기 문서를 HTML 파일로 저장하기",
+    "drf_preview_doc_note": "네이버에 저장하지 않고, 사진을 포함한 초안 내용을 한 파일 HTML 문서로 저장해요.",
+    "drf_preview_doc_why": "초안을 만든 뒤에 저장할 수 있어요.", "drf_preview_doc_busy": "다른 저장 작업이 끝나면 저장할 수 있어요.",
+    "drf_preview_doc_saving": "미리보기 문서를 만드는 중이에요",
+    "drf_preview_doc_saved": "미리보기 문서를 저장했어요: {name} — 사진 {n}장 포함 · {folder}",
+    "drf_preview_doc_skipped": "사진 {numbers}번은 파일을 읽지 못해 문서에 넣지 못했어요.",
+    "drf_preview_doc_fail": "미리보기 문서를 저장하지 못했어요. 다시 시도해 주세요.",
+    "drf_preview_doc_pick_title": "미리보기 문서를 저장할 폴더 고르기",
+    "drf_preview_doc_cancelled": "미리보기 문서 저장을 그만뒀어요.",
 }

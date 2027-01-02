@@ -1001,7 +1001,7 @@ class DraftsControllerTest(unittest.TestCase):
         self.assertEqual(set(normal["side"]), {"inspect", "garbage", "keywords", "tags", "category", "summary", "photos", "shorts", "image", "checks"})
         self.assertEqual(normal["side"]["photos"], controller.photos_card())
         self.assertEqual(normal["options"]["photos"], controller.photos_card())
-        self.assertEqual({key: value for key, value in normal["side"]["photos"].items() if key not in ("remake", "request")}, controller.photos.card(), "컨트롤러의 카드는 사진 카드에 '다시 만들기 안내'·'크루 요청' 두 칸만 더한다")
+        self.assertEqual({key: value for key, value in normal["side"]["photos"].items() if key not in ("remake", "request", "preview")}, controller.photos.card(), "컨트롤러의 카드는 사진 카드에 '다시 만들기 안내'·'크루 요청'·'미리보기 문서 저장' 세 칸만 더한다")
         self.assertEqual(normal["side"]["photos"]["remake"], "", "사진을 안 만졌으면 안내가 없다")
         self.assertEqual(set(normal["options"]) - {"photos"}, {"open", "toggle", "title", "note", "blog_title", "blogs", "type_title", "types", "fields", "apply", "pending", "pending_text"})      # 의도적 갱신(단일 스텝 글쓰기): 고정 레퍼런스 고르기 줄·참고 URL 칸은 늘 보이는 `reference` 카드로 옮겼다
         self.assertEqual(normal["reference"]["field"]["name"], "urls")
@@ -1241,6 +1241,8 @@ class SourceRulesTest(unittest.TestCase):
         "ui/qt/photo_draft_form.py": "사진 → 글감 확인 창(결정 D-1200) — 뷰모델만 그린다(사진 경로·파일을 모른다)",
         "ui/qt/write_screen.py": "① 주제·레퍼런스의 `사진으로 글감 만들기` 카드(결정 D-1200) — 상태 한 줄·단추만 그린다",
         "service/context.py": "설정의 `photo_draft_dir`·환경 변수 `CHANCEBLOG_PHOTO_DRAFTS_DIR`(결정 D-1200 — 사진 글감 요청 폴더 자리값)",
+        "content/preview_doc.py": "초안 미리보기 HTML 문서(결정 D-1215) — 사진 정보의 `{{사진 N}}` 자리표시자를 사진 그림으로 바꿔 운영자가 직접 보고 공유하는 미리보기 문서를 만든다(사진 경로·파일 왕래 없음)",
+        "service/preview_doc.py": "초안 미리보기 문서 저장(결정 D-1215) — 사진 정보의 사진 파일을 읽기만 해 `data:` 주소로 HTML 한 파일에 담는다(원본은 그대로)",
     }
 
     def test_only_the_listed_source_files_mention_photos_so_saving_making_exporting_and_backup_are_untouched(self):
