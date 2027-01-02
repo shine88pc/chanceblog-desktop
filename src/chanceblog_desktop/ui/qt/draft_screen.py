@@ -28,6 +28,7 @@ class DraftsUi:
     def __init__(self):
         self.title = self.editor = self.count = self.edit = self.inspect = self.inspect_button = self.notice = self.body_card = None
         self.completeness = None                                                                   # 초안 완성도 한 줄 점검(제목·사진 배치·해시태그 — 결정 D-1205)
+        self.style_check = self.style_check_detail = None                                          # 레퍼런스 문체 점검(경고·보완 항목 — 결정 D-1216)
         self.picks, self.copy, self.blog_chips, self.type_chips, self.fields = [], {}, {}, {}, {}
         self.ref_fields = {}                                                                       # 레퍼런스 카드의 참고 URL 칸 — `fields` 는 ‘만드는 방법’ 칸들이고 거르기 카드가 `fields` 를 위젯으로 덮어쓰므로 따로 둔다
         self.options_panel = self.options_toggle = self.pending_note = None
@@ -257,6 +258,31 @@ def _apply_completeness(ui, vm):
     ui.completeness.set_text(vm["text"])
     ui.completeness.set_tone(vm["tone"])
     ui.completeness.setAccessibleName(vm["a11y"])
+
+
+def _style_check_card(vm, ui):
+    """레퍼런스 문체 점검(결정 D-1216) — 초안 완성도 아래에 경고와 보완 항목 1~3줄을 보여 준다. 저장·미리보기를 막지 않는다."""
+    frame, inner = UI.Card((K.SPACE["4"], K.SPACE["2"], K.SPACE["4"], K.SPACE["2"]), kind="plain")
+    frame.setProperty("write_part", "style-check")
+    frame.setAccessibleName(vm["a11y"])
+    inner.addWidget(UI.label(T["drf_style_title"], "h3"))
+    ui.style_check = UI.label(vm["text"], "body", wrap=True)
+    ui.style_check.setAccessibleName(vm["a11y"])
+    inner.addWidget(ui.style_check)
+    ui.style_check_detail = UI.label(vm["detail"], "small", wrap=True)
+    inner.addWidget(ui.style_check_detail)
+    _apply_style_check(ui, vm)
+    return frame
+
+
+def _apply_style_check(ui, vm):
+    if ui is None or ui.style_check is None or not vm:
+        return
+    ui.style_check.set_text(vm["text"])
+    ui.style_check.set_tone(vm["tone"])
+    ui.style_check.setAccessibleName(vm["a11y"])
+    if ui.style_check_detail is not None:
+        ui.style_check_detail.set_text(vm.get("detail", ""))
 
 
 def _choice_row(title, items, ui_map, handler, focus_prefix):
@@ -709,6 +735,8 @@ def _normal_page(shell, vm):
     ui.reference = reference_card(shell, normal["reference"], ui)                     # 늘 보이는 `레퍼런스 (선택)` 카드 — 접힌 ‘만드는 방법’ 밖
     outer.addWidget(ui.reference)
     outer.addWidget(_completeness_card(normal["completeness"], ui))               # 초안 완성도 한 줄 점검(제목·사진 배치·해시태그 — 결정 D-1205)
+    if normal.get("style_check"):
+        outer.addWidget(_style_check_card(normal["style_check"], ui))              # 레퍼런스 문체 점검(경고·보완 항목 — 결정 D-1216)
     outer.addWidget(_options_panel(shell, normal["options"], ui))
     left = QVBoxLayout()
     left.setSpacing(K.LAYOUT["gap"])
@@ -784,6 +812,7 @@ def refresh_editor_status(page, status):
             ui.save_status.set_tone(status["save_tone"])
             ui.save_status.setAccessibleName(status["save_a11y"])
     _apply_completeness(ui, status.get("completeness"))
+    _apply_style_check(ui, status.get("style_check"))
 
 
 def refresh_completeness(page, vm):

@@ -82,6 +82,7 @@ class DraftResult:
     channel_found: bool = False
     sample: bool = False
     address: str = "none"                                    # `blog_url` 의 출처: `profile`·`channel`·`unusable`·`none`(서비스 `EngineBody.address`)
+    style_profile: object = None                             # 레퍼런스 문체 프로필(`content/style_profile.StyleProfile`) 또는 None — 있으면 초안 문체 점검을 보여 준다(결정 D-1216)
 
 
 @dataclass(frozen=True)
@@ -364,7 +365,7 @@ class RestoredBody:
         return " ".join("#" + tag for tag in self.tags)
 
 
-def restored_result(draft, *, names=(), blog_url="", address="none", profile_found=False, channel_found=False, sample=False):
+def restored_result(draft, *, names=(), blog_url="", address="none", profile_found=False, channel_found=False, sample=False, style_profile=None):
     """저장한 기록(`SavedDraft`)과 블로그 정보 → 화면이 그리는 `DraftResult`. 화면의 제목·본문은 컨트롤러가 저장한 글을 따로 넣는다(`apply_loaded`) — 여기의 `body` 는 '만든 초안' 쪽(바탕)이다."""
     base = draft.base
     if base is None:
@@ -373,7 +374,8 @@ def restored_result(draft, *, names=(), blog_url="", address="none", profile_fou
         titles, selected, body_text, checks, domain, replaced = tuple(base.titles), base.title, base.body, tuple(base.checks), base.domain, base.replaced
     body = RestoredBody(draft.blog, draft.topic, draft.post_type, titles, selected, body_text, tuple(draft.core_keywords), tuple(draft.sub_keywords), tuple(draft.tags), draft.category, draft.summary,
                         checks, domain, replaced)
-    return DraftResult(draft.candidate_id, body, draft.blog, draft.post_type, dict(draft.options), tuple(names), blog_url, False, profile_found, channel_found, sample, address)
+    return DraftResult(draft.candidate_id, body, draft.blog, draft.post_type, dict(draft.options), tuple(names), blog_url, False, profile_found, channel_found, sample, address,
+                       style_profile=style_profile)
 
 
 def save_failure(error):
@@ -568,8 +570,9 @@ class FakeDraftsProvider(DraftsProvider):
     sample = True
     previewing = True
 
-    def __init__(self, source=None, delay=0.0, *, fail=None, saving=False, save_fail=None, saved=None):
+    def __init__(self, source=None, delay=0.0, *, fail=None, saving=False, save_fail=None, saved=None, style_profile=None):
         self._source, self.delay, self.fail = source or (lambda: ()), delay, fail
+        self.style_profile = style_profile                                            # 레퍼런스 문체 프로필(시험 — 있으면 초안 문체 점검을 보여 준다, D-1216)
         self.calls = []
         self.saving = bool(saving)                                                   # 참이면 `저장`·`저장한 초안` 이 켜진다(메모리에서만 — 앱을 닫으면 사라진다). 기본은 꺼짐
         self.save_fail, self.save_calls, self.saved, self.ticks = save_fail, [], dict(saved or {}), 0
@@ -615,7 +618,8 @@ class FakeDraftsProvider(DraftsProvider):
         except AppError as error:
             raise (option_failure(error) if error.code == "DRAFT_OPTION_INVALID" else DraftFailure(T["drf_fail_invalid"], code=error.code, kind="invalid")) from None
         urls = {key: url for key, _name, url in SAMPLE_BLOGS}
-        return DraftResult(engine.candidate_id, body, blog, body.post_type, dict(request.options or {}), tuple((key, name) for key, name, _url in SAMPLE_BLOGS), urls[blog], engine.work_status == legacy.REJECTED, False, False, True)
+        return DraftResult(engine.candidate_id, body, blog, body.post_type, dict(request.options or {}), tuple((key, name) for key, name, _url in SAMPLE_BLOGS), urls[blog], engine.work_status == legacy.REJECTED, False, False, True,
+                           style_profile=self.style_profile)
 
     # ---- 저장한 초안(메모리에서만) — 서비스(`service/draft_store.py`)와 같은 기록·같은 검사·같은 한도를 쓴다 ----
     def _stamp(self):
@@ -685,7 +689,7 @@ class FakeDraftsProvider(DraftsProvider):
         found = bool(draft.candidate_id) and any(item.candidate_id == draft.candidate_id for item in self._source())
         candidate = "none" if not draft.candidate_id else ("found" if found else "missing")
         urls = {key: url for key, _name, url in SAMPLE_BLOGS}
-        result = restored_result(draft, names=tuple((key, name) for key, name, _url in SAMPLE_BLOGS), blog_url=urls.get(draft.blog, ""), address="profile", sample=True)
+        result = restored_result(draft, names=tuple((key, name) for key, name, _url in SAMPLE_BLOGS), blog_url=urls.get(draft.blog, ""), address="profile", sample=True, style_profile=self.style_profile)
         photos = self.photo_files.get(draft_id)
         return OpenedResult(result, draft.draft_id, draft.revision, draft.updated_at, candidate, False, draft.topic, draft.title, draft.body, draft.post_type_choice, photos, "ok" if photos is not None else "none",
                             draft_id in self.photo_trash)

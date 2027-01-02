@@ -96,4 +96,34 @@ def reference_status(field_text, body, has_draft=True):
     return {"state": "none", "tone": "slate", "count": 0, "text": line, "a11y": line}
 
 
-__all__ = ["completeness", "reference_status"]
+def style_check(draft_text, profile, photo_count=None):
+    """레퍼런스 문체 점검 — 초안 본문을 레퍼런스 문체 프로필(`content/style_profile.StyleProfile` 또는 그 저장 모양)과 견준다(결정 D-1216).
+
+    → `{"state": "ok"|"todo", "tone": "green"|"orange", "text": 한 줄, "a11y": 읽기용, "warnings": (경고 문장…), "advice": (보완 항목 1~3줄), "detail": 화면에 보일 여러 줄 글, "count": 경고 수}`.
+    프로필이 없으면(`None`) 점검을 하지 않고 `None` 을 돌려준다. 저장·미리보기를 막지 않는 참고 정보다. 문장에는 초안의 글·경로·파일 이름이 담기지 않는다(숫자와 고정 문장뿐).
+    """
+    if profile is None:
+        return None
+    from ...content import style_profile as sp
+
+    if isinstance(profile, dict):
+        try:
+            profile = sp.StyleProfile.from_dict(profile)
+        except ValueError:
+            return None
+    if not isinstance(profile, sp.StyleProfile):
+        return None
+    check = sp.check_draft_style(draft_text if isinstance(draft_text, str) else "", profile, photo_count=photo_count)
+    warnings = tuple(item.text for item in check.warnings)
+    advice = tuple(check.advice)
+    if warnings:
+        line, state, tone = T["drf_style_todo"].format(n=len(warnings)), "todo", "orange"
+    else:
+        line, state, tone = T["drf_style_ok"], "ok", "green"
+    a11y = T["drf_style_a11y"].format(text=line, warnings=" ".join(warnings) or T["drf_style_none"], advice=" ".join(advice))
+    detail = "\n".join((T["drf_style_warn_label"] + ": " + (" / ".join(warnings) if warnings else T["drf_style_none"]),
+                          T["drf_style_advice_label"] + ": " + " / ".join(advice)))
+    return {"state": state, "tone": tone, "text": line, "a11y": a11y, "warnings": warnings, "advice": advice, "detail": detail, "count": len(warnings)}
+
+
+__all__ = ["completeness", "reference_status", "style_check"]
