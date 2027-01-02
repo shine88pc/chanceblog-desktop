@@ -3538,6 +3538,18 @@ class AppShell(PagesActionsMixin, BloggerActionsMixin, TelegramActionsMixin, Blo
         self.photos_card_refresh()
         return status
 
+    def drf_image_request_retry(self, _checked=False):
+        """`바로 다시 시도` — 확인 창 없이 같은 초안의 같은 값으로 새 요청을 보낸다(새 요청 번호 = 새 폴더, 앞 요청은 그대로)."""
+        controller = self.state.drafts
+        status, _job = controller.start_image_request_retry(**self.image_bridge.callbacks())
+        if status != "started":
+            self.notify(T["pho_crew_waiting_why"] if status == "busy" else T["pho_crew_send_failed"])
+            self.photos_card_refresh()
+            return status
+        self.photos_card_refresh()
+        self._image_timer.start(IMAGE_POLL_MS)
+        return status
+
     def drf_image_request_send(self):
         """`요청 보내기` — 요청 파일을 작업 스레드에서 쓴다. 시작하면 창을 닫고 사진 카드를 맞춘 뒤 5초 확인을 시작한다."""
         if self._image_request_live() is None:

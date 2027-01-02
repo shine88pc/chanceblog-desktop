@@ -23,7 +23,7 @@ from chanceblog_desktop.ui.core import drafts, text  # noqa: E402
 T = text.T
 OPS = {"create": ("start_image_request", "apply_image_request_result", "apply_image_request_error"), "check": ("start_image_request_check", "apply_image_request_result", "apply_image_request_error"),
        "import": ("start_image_request_import", "apply_image_request_result", "apply_image_request_error"), "restore": ("start_image_request_restore", "apply_image_request_result", "apply_image_request_error"),
-       "switch": ("start_image_request_switch", "apply_image_request_result", "apply_image_request_error")}
+       "switch": ("start_image_request_switch", "apply_image_request_result", "apply_image_request_error"), "retry": ("start_image_request_retry", "apply_image_request_result", "apply_image_request_error")}
 
 
 def image_op(controller, op):
@@ -252,6 +252,80 @@ class FlowTest(unittest.TestCase):
         card = controller.photos_card()["request"]
         self.assertEqual((card["state"], card["text"], card["enabled"], card["why"]), ("idle", "", False, T["pho_crew_need_draft"]))
         self.assertEqual(card["button"], T["pho_crew_btn"])
+        self.assertEqual((card["cause"], card["retry"]["visible"]), ("", False))
+
+    def test_a_failed_send_shows_stage_kind_time_and_direct_retry_sends_the_same_values(self):
+        controller, provider = prepared()
+        controller.image_request_dialog()
+        self.assertEqual(controller.image_request_set_preset("editorial_photo"), "ok")
+        headings = controller.image_request.ask["headings"]
+        if headings:
+            controller.image_request_toggle_heading(0)
+        cause = {"stage": "request_save", "kind": "file_write_failed", "at": "2026-11-02T10:30:12+09:00"}
+        failure = drafts.DraftFailure("이미지 요청을 보내지 못했어요 · 다시 시도할 수 있어요", code="FILE_WRITE_FAILED", kind="io", cause=cause)
+        with mock.patch.object(provider, "create_image_request", side_effect=failure):
+            self.assertEqual(image_op(controller, "create"), ("started", "failed"))
+        card = controller.photos_card()["request"]
+        self.assertEqual(card["state"], "idle")
+        self.assertEqual(card["cause"], "실패 단계: 요청 저장 · 오류 종류: 파일 쓰기 실패 · 시각: 2026-11-02 10:30:12")
+        self.assertEqual((card["retry"]["visible"], card["retry"]["enabled"], card["retry"]["text"]), (True, True, T["pho_crew_retry_btn"]))
+        self.assertEqual(provider.image_requests, [], "실패한 요청은 남지 않는다")
+        self.assertEqual(controller.start_image_request()[0], "unconfirmed", "확인 창 없이 바로 다시 보낸다")
+        self.assertEqual(image_op(controller, "retry"), ("started", "poll"))
+        made = provider.image_requests[-1]
+        self.assertEqual((made["style_preset"], made["count"]), ("editorial_photo", 2 if headings else 1), "같은 값으로 다시 보낸다")
+        self.assertEqual(made["draft_id"], "")
+        card = controller.photos_card()["request"]
+        self.assertEqual((card["state"], card["cause"], card["retry"]["visible"]), ("queued", "", False))
+
+    def test_failed_timeout_and_invalid_states_show_their_cause_and_direct_retry_uses_a_new_request_number(self):
+        for state, failure, expected in (("failed", {"stage": "image_generate", "kind": "crew_failed", "at": "2026-11-02T10:31:00+09:00"}, "실패 단계: 이미지 생성 · 오류 종류: 크루가 만들지 못함 · 시각: 2026-11-02 10:31:00"),
+                                         ("timeout", {"stage": "response_wait", "kind": "timeout", "at": "2026-11-02T10:40:12+09:00"}, "실패 단계: 응답 대기 · 오류 종류: 응답 시간 초과 · 시각: 2026-11-02 10:40:12"),
+                                         ("invalid", {"stage": "result_read", "kind": "result_invalid", "at": "2026-11-02T10:32:00+09:00"}, "실패 단계: 결과 읽기 · 오류 종류: 받은 결과가 올바르지 않음 · 시각: 2026-11-02 10:32:00")):
+            with self.subTest(state=state):
+                controller, provider = prepared()
+                controller.image_request_dialog()
+                self.assertEqual(image_op(controller, "create"), ("started", "poll"))
+                first = provider.image_requests[-1]["request_id"]
+                provider.image_states[first] = state
+                provider.image_failures[first] = failure
+                self.assertEqual(image_op(controller, "check"), ("started", "done"))
+                card = controller.photos_card()["request"]
+                self.assertEqual((card["state"], card["text"]), (state, T[{"failed": "pho_crew_failed", "timeout": "pho_crew_timeout", "invalid": "pho_crew_unverified"}[state]]))
+                self.assertEqual(card["cause"], expected, "실패 단계·오류 종류·시각을 카드에 보인다")
+                self.assertEqual((card["retry"]["visible"], card["retry"]["enabled"]), (True, True))
+                self.assertNotIn(first, str(card), "요청 번호는 화면에 나가지 않는다")
+                self.assertEqual(image_op(controller, "retry"), ("started", "poll"))
+                second = provider.image_requests[-1]["request_id"]
+                self.assertNotEqual(second, first, "재시도는 새 요청 번호 = 새 폴더")
+                self.assertEqual({key: provider.image_requests[-1][key] for key in ("draft_id", "title", "summary", "style_preset", "slots", "keywords")},
+                                 {key: provider.image_requests[0][key] for key in ("draft_id", "title", "summary", "style_preset", "slots", "keywords")})
+                self.assertIn(first, [item["request_id"] for item in provider.image_requests], "앞 요청 폴더는 그대로 남는다")
+                card = controller.photos_card()["request"]
+                self.assertEqual((card["state"], card["cause"]), ("queued", ""))
+
+    def test_direct_retry_without_a_previous_request_or_while_active_is_refused(self):
+        controller, _provider = prepared()
+        self.assertEqual(controller.start_image_request_retry()[0], "unavailable", "보낸 적이 없으면 바로 다시 시도할 수 없다")
+        self.assertFalse(controller.photos_card()["request"]["retry"]["visible"])
+        controller.image_request_dialog()
+        image_op(controller, "create")
+        self.assertEqual(controller.start_image_request_retry()[0], "busy", "대기·진행 중에는 새 요청을 막는다")
+        self.assertFalse(controller.photos_card()["request"]["retry"]["visible"])
+        controller.leave()
+        self.assertEqual(controller.start_image_request_retry()[0], "unavailable", "초안을 떠나면 앞 초안의 값으로 다시 보내지 않는다")
+
+    def test_a_failure_record_from_outside_keeps_only_closed_values_and_a_time(self):
+        controller, _provider = prepared()
+        board = controller.image_request
+        self.assertEqual(board.note_failure({"stage": "request_save", "kind": "file_write_failed", "at": "2026-11-02T10:30:12+09:00"}), "ok")
+        self.assertEqual(board.failure["stage"], "request_save")
+        self.assertEqual(board.note_failure({"stage": "AIza비밀", "kind": "token=abc", "at": "2026-11-02T10:30:12+09:00"}), "ok")
+        self.assertEqual((board.failure["stage"], board.failure["kind"]), ("other", "unexpected"), "닫힌 목록 밖의 값은 고정 대체값")
+        self.assertNotIn("비밀", board.cause_text())
+        self.assertEqual(board.note_failure({"stage": "request_save", "kind": "file_write_failed", "at": "not-a-time"}), "refused")
+        self.assertEqual(board.note_failure(None), "refused")
+        self.assertEqual(board.note_failure({"stage": "request_save", "kind": "file_write_failed", "at": "2026-11-02T10:30:12"}), "refused", "시간대 없는 시각은 거절한다")
 
 
 if __name__ == "__main__":

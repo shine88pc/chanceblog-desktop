@@ -13,12 +13,15 @@
   · **그림 파일 검증** — 완료 결과의 파일마다 상대 경로가 `images/<이름>.<확장자>` 모양인지, 요청 폴더 바로 아래 `images` 폴더(링크 아님) 안의 보통 파일(링크·클라우드 아님)인지,
     크기가 20MB 이하이고 결과에 적힌 바이트 수와 같은지, SHA-256 해시가 결과에 적힌 값과 같은지 본다. 하나라도 걸리면 아무 파일도 넘기지 않고 고정 문장만 낸다.
   · **복원** — 저장한 초안 번호(`dd-…`)와 같은 `draft_id` 를 가진 가장 새 요청을 루트 한 단계 폴더(최대 200개)에서 찾는다(요청 파일만 읽는다 — 그림 파일은 아직 열지 않는다).
+  · **실패 기록** — 요청·생성이 실패하면 사용자 데이터 폴더 아래 `image-request-failures.json` 에 `at`(한국 시각)·`stage`(실패 단계)·`kind`(오류 종류)·`request_id` 만 남긴다(최신 먼저 최대 20건, 같은 요청의 같은 상태는 한 번만).
+    닫힌 목록의 낱말과 시각뿐이고 오류 문장·경로·요청 글·비밀값은 기록에도 화면으로 나가는 값에도 넣지 않으며, 값은 가림 규칙(`security.mask.mask`)을 한 번 더 거친다. 기록을 쓰지 못해도 본래 요청·오류는 그대로다.
   · 오류는 기존 `CONTENT_INVALID`·`FILE_WRITE_FAILED`·`DISK_FULL` 의 고정 문장이고 경로·파일 이름·글은 오류·`repr` 에 없다. 네트워크·하위 프로세스·표준 출력 0.
 """
 from __future__ import annotations
 
 import errno
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -29,7 +32,7 @@ from pathlib import Path
 
 from ..content import image_request as ir
 from ..errors import AppError
-from ..security import scan
+from ..security import mask, scan
 from . import own_posts
 from .context import write_json
 
@@ -41,6 +44,10 @@ REQUEST_FILE = "request.json"
 RESULT_FILE = "result.json"
 KST = timezone(timedelta(hours=9))
 MAX_SCAN_FOLDERS = 200
+FAILURE_FILE = "image-request-failures.json"                 # 사용자 데이터 폴더 아래 — 실패 기록(단계·종류·시각뿐)
+FAILURE_SCHEMA = 1
+MAX_FAILURES = 20                                            # 기록 파일에 남기는 실패 수(최신 먼저)
+KIND_OF_CODE = {"CONTENT_INVALID": ir.KIND_CONTENT_INVALID, "FILE_WRITE_FAILED": ir.KIND_FILE_WRITE_FAILED, "DISK_FULL": ir.KIND_DISK_FULL, "CONTENT_NOT_FOUND": ir.KIND_NOT_FOUND}
 
 _R_ROOT = ir._R_DIR
 _R_SECRET = "키처럼 보이는 글이 들어 있어 요청을 보내지 않았어요. 그 부분을 고친 뒤 다시 해 주세요"
@@ -66,9 +73,10 @@ CAUSE_TEXT = {
 
 @dataclass(frozen=True)
 class Reply:
-    """결과를 읽어 본 답 — 상태(`queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`)와 요청 dict(모르면 None). 경로·파일 이름은 없다."""
+    """결과를 읽어 본 답 — 상태(`queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`)와 요청 dict(모르면 None), 실패했으면 그 기록(`failure` — `at`·`stage`·`kind` 뿐). 경로·파일 이름은 없다."""
     state: str
     request: object = None
+    failure: object = None
 
 
 @dataclass(frozen=True)
@@ -287,7 +295,7 @@ def choose_root(ctx, path):
     text = str(path or "").strip()
     diagnosis = diagnose_root_path(text) if text else RootDiagnosis(False, text, CAUSE_INVALID_PATH, CAUSE_TEXT[CAUSE_INVALID_PATH])
     if not diagnosis.ok:
-        raise _root_failure(_with_suggestions(ctx, diagnosis))
+        raise _fail(ctx, _root_failure(_with_suggestions(ctx, diagnosis)), ir.STAGE_PATH, ir.KIND_PATH_UNUSABLE)
     ctx.settings.save_image_request_dir(text)
     return text
 
@@ -304,6 +312,90 @@ def new_request_id(ctx):
     """`rq-<YYYYMMDD-HHMMSS>-<무작위 4자리 16진>` — 한국 시각과 무작위 꼬리로 번호를 만든다."""
     stamp = _now(ctx).astimezone(KST).strftime("%Y%m%d-%H%M%S")
     return f"rq-{stamp}-{secrets.token_hex(2)}"
+
+
+# ---- 실패 기록 --------------------------------------------------------------------------------------------------------------------------
+def failure_path(ctx):
+    """실패 기록 파일 위치 — `<사용자 데이터 폴더>/image-request-failures.json`. 요청 폴더(쓸 수 없는 곳일 수 있다)와 따로 둔다."""
+    return Path(ctx.workspace.root) / FAILURE_FILE
+
+
+def _clean_token(value, allowed, fallback):
+    """닫힌 목록의 값만 남긴다 — 다른 값은 고정 대체값이고 남는 글은 가림 규칙을 한 번 더 거친다(비밀값이 어떤 길로도 기록에 들어오지 않는다)."""
+    text = value if isinstance(value, str) and value in allowed else fallback
+    return mask.mask(text)
+
+
+def _failures_from(raw):
+    """읽은 JSON → 기록 목록(최신 먼저, 모양이 틀린 항목은 건너뜀)."""
+    if not isinstance(raw, dict) or raw.get("schema") != FAILURE_SCHEMA or not isinstance(raw.get("failures"), list):
+        return []
+    found = []
+    for item in raw["failures"][:MAX_FAILURES]:
+        if not isinstance(item, dict):
+            continue
+        record = ir.failure_record(item.get("stage"), item.get("kind"), item.get("at"))
+        if record is None:
+            continue
+        request_id = item.get("request_id", "")
+        record["request_id"] = request_id if ir.is_request_id(request_id) else ""
+        found.append(record)
+    return found
+
+
+def read_failures(ctx):
+    """기록한 실패 목록(최신 먼저, 최대 `MAX_FAILURES`) — 항목은 `at`·`stage`·`kind`·`request_id` 뿐이다(비밀값·글·경로 없음). 없거나 깨진 파일이면 빈 tuple, 읽기만 한다."""
+    path = failure_path(ctx)
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return ()
+    if not _file_ok(info) or info.st_size > 64 * 1024:
+        return ()
+    data = _read_bytes(path, info, 64 * 1024)
+    if data is None:
+        return ()
+    try:
+        raw = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return ()
+    return tuple(_failures_from(raw))
+
+
+def record_failure(ctx, *, stage, kind, request_id="", once=False):
+    """실패 하나를 기록한다 → 기록 dict(`at`·`stage`·`kind`·`request_id` 뿐 — 비밀값·오류 문장·글·경로는 없다) 또는 None(기록을 쓰지 못했다 — 본래 일을 막지 않는다).
+    단계·종류는 `content/image_request` 의 닫힌 목록의 값만 남기고 모르는 값은 고정 대체값(`other`·`unexpected`)으로 바꾼다. `at` 은 지금 한국 시각(초까지)이다.
+    `once=True` — 같은 요청의 같은 단계·종류가 이미 맨 앞에 있으면 또 적지 않는다(5초마다 되풀이되는 상태 확인이 기록을 불리지 않게).
+    기록을 만들다·읽다·쓰다 무엇이 걸려도 None 만 돌려준다(부른 쪽의 본래 오류를 바꾸지 않는다)."""
+    try:
+        record = ir.failure_record(_clean_token(stage, ir.FAILURE_STAGES, ir.STAGE_OTHER), _clean_token(kind, ir.FAILURE_KINDS, ir.KIND_UNEXPECTED), _kst_iso(ctx))
+        if record is None:
+            return None
+        key = request_id if ir.is_request_id(request_id) else ""
+        entry = {"at": record["at"], "stage": record["stage"], "kind": record["kind"], "request_id": key}
+        failures = list(read_failures(ctx))
+        if once and failures and (failures[0]["stage"], failures[0]["kind"], failures[0]["request_id"]) == (entry["stage"], entry["kind"], entry["request_id"]):
+            return failures[0]
+        write_json(failure_path(ctx), {"schema": FAILURE_SCHEMA, "failures": [entry, *failures[:MAX_FAILURES - 1]]}, unique_temp=True)
+    except (AppError, OSError, ValueError, TypeError):
+        return None
+    return entry
+
+
+def _fail(ctx, error, stage, kind, request_id="", once=False):
+    """서비스 오류에 실패 기록을 달아 돌려준다 — `error.image_failure` 가 그 기록이다(어댑터가 화면에 보일 실패 원인을 읽는 곳). 기록을 못 써도 본래 오류는 그대로 낸다."""
+    record = record_failure(ctx, stage=stage, kind=kind, request_id=request_id, once=once)
+    if record is not None:
+        error.image_failure = record
+    return error
+
+
+def _kind_of(error, stage):
+    """서비스 오류 → 닫힌 오류 종류. 경로 검증 단계의 `CONTENT_INVALID` 는 '요청 폴더를 쓸 수 없음'이다."""
+    code = str(getattr(error, "code", "") or "")
+    if code == "CONTENT_INVALID" and stage == ir.STAGE_PATH:
+        return ir.KIND_PATH_UNUSABLE
+    return KIND_OF_CODE.get(code, ir.KIND_UNEXPECTED)
 
 
 # ---- 요청 쓰기 --------------------------------------------------------------------------------------------------------------------------------
@@ -326,31 +418,35 @@ def create_request(ctx, spec):
     """요청 하나를 만들어 `<루트>/<request_id>/request.json` 에 원자적으로 쓴다 → 정규화한 요청 dict.
 
     `spec` 은 화면이 정한 값(`draft_id`·`title`·`summary`·`headings`·`selected_headings`·`style`·`tone`·`blog`·`post_type`·`keywords`)이다.
-    키·토큰 모양이 있거나 루트가 링크·파일이면 폴더를 만들지 않고 거절한다. 새 요청은 늘 새 `request_id`(새 폴더)라 앞의 요청·결과를 덮지 않는다."""
+    키·토큰 모양이 있거나 루트가 링크·파일이면 폴더를 만들지 않고 거절한다. 새 요청은 늘 새 `request_id`(새 폴더)라 앞의 요청·결과를 덮지 않는다.
+    실패하면 실패 단계(`경로 검증`·`요청 내용 검사`·`요청 저장`)와 오류 종류를 기록하고 그 기록을 오류에 달아 낸다."""
     if not isinstance(spec, dict):
-        raise _refuse(_R_FORM)
-    root = root_of(ctx)
+        raise _fail(ctx, _refuse(_R_FORM), ir.STAGE_REQUEST, ir.KIND_CONTENT_INVALID)
+    try:
+        root = root_of(ctx)
+    except AppError as error:
+        raise _fail(ctx, error, ir.STAGE_PATH, _kind_of(error, ir.STAGE_PATH)) from None
     try:
         request = ir.build_request(request_id=new_request_id(ctx), draft_id=spec.get("draft_id", ""), title=spec.get("title", ""), summary=spec.get("summary", ""),
                                    headings=spec.get("headings", ()), selected_headings=spec.get("selected_headings", ()), style_preset=spec.get("style_preset", ir.DEFAULT_PRESET),
                                    tone=spec.get("tone", ir.DEFAULT_TONE), blog=spec.get("blog", ""), post_type=spec.get("post_type", ""), keywords=spec.get("keywords", ()),
                                    requested_at=_kst_iso(ctx))
-    except AppError:
-        raise
+    except AppError as error:
+        raise _fail(ctx, error, ir.STAGE_REQUEST, _kind_of(error, ir.STAGE_REQUEST)) from None
     reason = _secret_reason(request)
     if reason is not None:
-        raise _refuse(reason)
+        raise _fail(ctx, _refuse(reason), ir.STAGE_REQUEST, ir.KIND_CONTENT_INVALID)
     info = _lstat(root)
     if info is not None and not _dir_ok(info):
-        raise _root_failure(_with_suggestions(ctx, RootDiagnosis(False, str(root), CAUSE_NOT_DIRECTORY, CAUSE_TEXT[CAUSE_NOT_DIRECTORY])))
+        raise _fail(ctx, _root_failure(_with_suggestions(ctx, RootDiagnosis(False, str(root), CAUSE_NOT_DIRECTORY, CAUSE_TEXT[CAUSE_NOT_DIRECTORY]))), ir.STAGE_SAVE, ir.KIND_PATH_UNUSABLE)
     try:
         root.mkdir(parents=True, exist_ok=True)                     # 루트·요청 폴더 만들기(허용: 이 함수의 mkdir 하나뿐)
     except OSError as error:
         reason = _os_error_reason(error)
         if reason == "disk_full":
-            raise AppError("DISK_FULL", {"경로": WHERE}, detail="이미지 요청 폴더를 만들지 못했다") from None
+            raise _fail(ctx, AppError("DISK_FULL", {"경로": WHERE}, detail="이미지 요청 폴더를 만들지 못했다"), ir.STAGE_SAVE, ir.KIND_DISK_FULL) from None
         cause = CAUSE_TEXT.get(reason, CAUSE_TEXT[CAUSE_CREATE_FAILED])
-        raise _root_failure(_with_suggestions(ctx, RootDiagnosis(False, str(root), reason, cause))) from None
+        raise _fail(ctx, _root_failure(_with_suggestions(ctx, RootDiagnosis(False, str(root), reason, cause))), ir.STAGE_SAVE, ir.KIND_PATH_UNUSABLE) from None
     folder = None
     for _attempt in range(5):
         request = dict(request, request_id=new_request_id(ctx))
@@ -362,13 +458,13 @@ def create_request(ctx, spec):
         except OSError as error:
             reason = _os_error_reason(error)
             if reason == "disk_full":
-                raise AppError("DISK_FULL", {"경로": WHERE}, detail="이미지 요청 폴더를 만들지 못했다") from None
+                raise _fail(ctx, AppError("DISK_FULL", {"경로": WHERE}, detail="이미지 요청 폴더를 만들지 못했다"), ir.STAGE_SAVE, ir.KIND_DISK_FULL) from None
             cause = CAUSE_TEXT.get(reason, CAUSE_TEXT[CAUSE_CREATE_FAILED])
-            raise _root_failure(_with_suggestions(ctx, RootDiagnosis(False, str(root), reason, cause))) from None
+            raise _fail(ctx, _root_failure(_with_suggestions(ctx, RootDiagnosis(False, str(root), reason, cause))), ir.STAGE_SAVE, ir.KIND_PATH_UNUSABLE) from None
         folder = candidate
         break
     if folder is None:
-        raise AppError("FILE_WRITE_FAILED", {"경로": WHERE}, detail="이미지 요청 폴더 이름을 정하지 못했다")
+        raise _fail(ctx, AppError("FILE_WRITE_FAILED", {"경로": WHERE}, detail="이미지 요청 폴더 이름을 정하지 못했다"), ir.STAGE_SAVE, ir.KIND_FILE_WRITE_FAILED)
     written = None
     try:
         write_json(folder / REQUEST_FILE, request, unique_temp=True)
@@ -377,8 +473,24 @@ def create_request(ctx, spec):
         error.__traceback__ = None
     if written is not None:
         code = "DISK_FULL" if written == "DISK_FULL" else "FILE_WRITE_FAILED"
-        raise AppError(code, {"경로": WHERE}, detail="이미지 요청 파일을 쓰지 못했다")
+        kind = ir.KIND_DISK_FULL if code == "DISK_FULL" else ir.KIND_FILE_WRITE_FAILED
+        raise _fail(ctx, AppError(code, {"경로": WHERE}, detail="이미지 요청 파일을 쓰지 못했다"), ir.STAGE_SAVE, kind)
     return request
+
+
+def retry_request(ctx, request):
+    """같은 초안·같은 값으로 새 이미지 요청을 보낸다 → 새 요청 dict(새 `request_id` = 새 폴더, 앞 요청 폴더는 그대로 남는다).
+    `request` 는 앞서 보낸(또는 불러온) 요청 dict다 — 모양이 틀리면 `CONTENT_INVALID`, 실패 단계·종류는 `create_request` 와 같다."""
+    if not isinstance(request, dict):
+        raise _fail(ctx, _refuse(_R_FORM), ir.STAGE_REQUEST, ir.KIND_CONTENT_INVALID)
+    try:
+        ir.validate_request(request)
+    except AppError as error:
+        raise _fail(ctx, error, ir.STAGE_REQUEST, _kind_of(error, ir.STAGE_REQUEST)) from None
+    chosen = [item["heading"] for item in request["slots"] if item["slot"] != ir.THUMB_SLOT and item["heading"]]
+    spec = {"draft_id": request["draft_id"], "title": request["title"], "summary": request["summary"], "headings": tuple(request["headings"]), "selected_headings": tuple(chosen),
+            "style_preset": request["style_preset"], "tone": request["tone"], "blog": request["blog"], "post_type": request["post_type"], "keywords": tuple(request["keywords"])}
+    return create_request(ctx, spec)
 
 
 # ---- 결과 읽기·검증 ----------------------------------------------------------------------------------------------------------------------------
@@ -417,54 +529,71 @@ def _read_result_file(folder, request_id, request):
 
 
 def check(ctx, request_id, request, now=None):
-    """요청 하나의 지금 상태 → `Reply(state, request)`. 상태는 `queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`.
+    """요청 하나의 지금 상태 → `Reply(state, request, failure)`. 상태는 `queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`.
 
-    결과 파일이 없거나 아직 `queued`/`in_progress` 면 10분(D-1206) 기준으로 시간 초과를 판정하고, 모양이 틀린 결과·잘못된 요청 번호는 `invalid` 다(파일은 건드리지 않는다)."""
+    결과 파일이 없거나 아직 `queued`/`in_progress` 면 10분(D-1206) 기준으로 시간 초과를 판정하고, 모양이 틀린 결과·잘못된 요청 번호는 `invalid` 다(파일은 건드리지 않는다).
+    `failed`(크루가 만들지 못함)·`timeout`(응답 대기)·`invalid`(결과 읽기)면 그 실패를 기록하고 `Reply.failure` 로 돌려준다(같은 요청의 같은 상태는 한 번만 기록)."""
     if not ir.is_request_id(request_id) or not isinstance(request, dict) or request.get("request_id") != request_id:
-        return Reply("invalid", None)
+        return Reply("invalid", None, record_failure(ctx, stage=ir.STAGE_REQUEST, kind=ir.KIND_CONTENT_INVALID, once=True))
     try:
         ir.validate_request(request)
     except AppError:
-        return Reply("invalid", None)
-    root = root_of(ctx)
+        return Reply("invalid", None, record_failure(ctx, stage=ir.STAGE_REQUEST, kind=ir.KIND_CONTENT_INVALID, request_id=request_id, once=True))
+    try:
+        root = root_of(ctx)
+    except AppError as error:
+        raise _fail(ctx, error, ir.STAGE_PATH, _kind_of(error, ir.STAGE_PATH), request_id=request_id) from None
     folder, problem = _folder_of(root, request_id)
     if problem == "invalid":
-        return Reply("invalid", request)
+        return Reply("invalid", request, record_failure(ctx, stage=ir.STAGE_RESULT, kind=ir.KIND_RESULT_INVALID, request_id=request_id, once=True))
     if problem == "none":
         result = None
     else:
         result, state = _read_result_file(folder, request_id, request)
         if state == "invalid":
-            return Reply("invalid", request)
+            return Reply("invalid", request, record_failure(ctx, stage=ir.STAGE_RESULT, kind=ir.KIND_RESULT_INVALID, request_id=request_id, once=True))
     moment = now if now is not None else _now(ctx)
     try:
         state = ir.state_of(request, result, moment)
     except AppError:
-        return Reply("invalid", request)
-    return Reply(state, request)
+        return Reply("invalid", request, record_failure(ctx, stage=ir.STAGE_RESULT, kind=ir.KIND_RESULT_INVALID, request_id=request_id, once=True))
+    failure = None
+    if state == "timeout":
+        failure = record_failure(ctx, stage=ir.STAGE_WAIT, kind=ir.KIND_TIMEOUT, request_id=request_id, once=True)
+    elif state == "failed":
+        failure = record_failure(ctx, stage=ir.STAGE_GENERATE, kind=ir.KIND_CREW_FAILED, request_id=request_id, once=True)
+    return Reply(state, request, failure)
 
 
 def verified_files(ctx, request_id, request, now=None):
     """완료된 결과의 그림 파일들을 **다시 검증**해 `(파일 정보 dict, …)` 로 돌려준다 — 항목은 `path`(절대 경로)·`slot`·`heading`·`alt`.
 
     결과가 없거나 완료가 아니면 `CONTENT_INVALID`. 파일마다 상대 경로 모양·`images` 폴더 안 보통 파일(링크·클라우드 아님)·20MB 이하·바이트 수 일치·SHA-256 일치를 본다.
-    하나라도 걸리면 아무것도 돌려주지 않고 `받은 이미지 파일을 확인할 수 없어 넣지 않았어요` 로 거절한다."""
+    하나라도 걸리면 아무것도 돌려주지 않고 `받은 이미지 파일을 확인할 수 없어 넣지 않았어요` 로 거절한다. 거절하면 실패 단계(`결과 읽기`)와 오류 종류(결과 모양이 틀림·받은 그림이 결과와 다름)를 기록하고 오류에 단다."""
+    key = request_id if ir.is_request_id(request_id) else ""
+
+    def refuse(kind):
+        return _fail(ctx, _refuse(_R_RESULT), ir.STAGE_RESULT, kind, request_id=key)
+
     if not ir.is_request_id(request_id) or not isinstance(request, dict):
-        raise _refuse(_R_RESULT)
+        raise refuse(ir.KIND_RESULT_INVALID)
     try:
         ir.validate_request(request)
     except AppError:
-        raise _refuse(_R_RESULT) from None
-    root = root_of(ctx)
+        raise refuse(ir.KIND_RESULT_INVALID) from None
+    try:
+        root = root_of(ctx)
+    except AppError as error:
+        raise _fail(ctx, error, ir.STAGE_PATH, _kind_of(error, ir.STAGE_PATH), request_id=key) from None
     folder, problem = _folder_of(root, request_id)
     if problem != "ok":
-        raise _refuse(_R_RESULT)
+        raise refuse(ir.KIND_RESULT_INVALID)
     result, state = _read_result_file(folder, request_id, request)
     if state != "ok" or result["status"] != "completed":
-        raise _refuse(_R_RESULT)
+        raise refuse(ir.KIND_RESULT_INVALID)
     images = folder / IMAGES_DIR
     if not _dir_ok(_lstat(images)):
-        raise _refuse(_R_RESULT)
+        raise refuse(ir.KIND_RESULT_INVALID)
     by_slot = {item["slot"]: item for item in result["files"]}
     order = {slot: index for index, slot in enumerate(ir.slot_names(request))}
     found = []
@@ -472,21 +601,21 @@ def verified_files(ctx, request_id, request, now=None):
         raw = by_slot[slot]
         relative = raw["path"]
         if ir.FILE_PATH.fullmatch(relative) is None or not relative.startswith(IMAGES_DIR + "/"):
-            raise _refuse(_R_RESULT)
+            raise refuse(ir.KIND_RESULT_INVALID)
         name = relative[len(IMAGES_DIR) + 1:]
         if "/" in name or "\\" in name or name in (".", ".."):
-            raise _refuse(_R_RESULT)
+            raise refuse(ir.KIND_RESULT_INVALID)
         path = images / name
         info = _lstat(path)
         if not _file_ok(info) or info.st_size > ir.MAX_FILE_BYTES or info.st_size != raw["bytes"]:
-            raise _refuse(_R_RESULT)
+            raise refuse(ir.KIND_FILE_MISMATCH)
         data = _read_bytes(path, info, raw["bytes"])
         if data is None or len(data) != raw["bytes"] or hashlib.sha256(data).hexdigest() != raw["sha256"]:
-            raise _refuse(_R_RESULT)
+            raise refuse(ir.KIND_FILE_MISMATCH)
         chosen = next(item for item in request["slots"] if item["slot"] == slot)
         found.append({"path": str(path), "slot": slot, "heading": chosen["heading"], "alt": raw["alt"], "aspect_ratio": chosen["aspect_ratio"], "target_size": chosen["target_size"]})
     if len(found) != len(ir.slot_names(request)):
-        raise _refuse(_R_RESULT)
+        raise refuse(ir.KIND_RESULT_INVALID)
     return tuple(found)
 
 
@@ -509,7 +638,10 @@ def find_latest_for_draft(ctx, draft_id):
     """저장한 초안 번호와 같은 `draft_id` 를 가진 가장 새 요청(요청 dict) 또는 None. 루트 한 단계 폴더만, 최대 200개, 링크 폴더는 건너뛴다."""
     if not isinstance(draft_id, str) or not draft_id or not ir.is_draft_id(draft_id):
         return None
-    root = root_of(ctx)
+    try:
+        root = root_of(ctx)
+    except AppError as error:
+        raise _fail(ctx, error, ir.STAGE_PATH, _kind_of(error, ir.STAGE_PATH)) from None
     if not _dir_ok(_lstat(root)):
         return None
     names = []
@@ -528,4 +660,5 @@ def find_latest_for_draft(ctx, draft_id):
     return None
 
 
-__all__ = ["Reply", "RootDiagnosis", "check", "choose_root", "create_request", "default_root", "diagnose_root", "diagnose_root_path", "find_latest_for_draft", "new_request_id", "root_of", "suggest_roots", "verified_files"]
+__all__ = ["FAILURE_FILE", "MAX_FAILURES", "Reply", "RootDiagnosis", "check", "choose_root", "create_request", "default_root", "diagnose_root", "diagnose_root_path", "failure_path", "find_latest_for_draft", "new_request_id", "read_failures", "record_failure",
+           "retry_request", "root_of", "suggest_roots", "verified_files"]

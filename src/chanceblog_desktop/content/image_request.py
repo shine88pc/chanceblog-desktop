@@ -17,6 +17,8 @@
     상태를 바꾸지는 않는다 — 화면이 '다시 요청할 수 있어요' 를 보일 뿐이다.
   · 경로 — 요청 루트는 절대 경로만(인터넷 주소·네트워크 위치·`..`·260자 초과·제어 문자 거절) `directory_problem` 이 본다.
     그림 파일 경로는 결과에 상대 경로로만 적히고(`FILE_PATH`), 실제 파일 검증(링크 아님·크기·해시)은 `service/image_request.py` 가 한다.
+  · 실패 기록(`FAILURE_STAGES`·`FAILURE_KINDS`) — 이미지 요청·생성이 실패하면 **실패 단계**(경로 검증·요청 내용 검사·요청 저장·응답 대기·결과 읽기·이미지 생성)와 **오류 종류**·시각만 남긴다.
+    문장·경로·요청 글이나 비밀값은 기록에도 화면에도 넣지 않는다(닫힌 목록의 낱말과 시각뿐). `failure_text` 가 화면에 보일 한 줄로 만든다.
 """
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ import os
 import posixpath
 import re
 import unicodedata
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from ..errors import AppError
 from .profiles import clean_line
@@ -61,6 +63,35 @@ LABEL_SECTION = "소제목 그림"
 STATUSES = ("queued", "in_progress", "completed", "failed")
 SYNC_STATUSES = ("queued", "in_progress")                      # 아직 끝나지 않아 더 기다리는 상태
 TIMEOUT_SECONDS = 10 * 60                                     # 크루가 켜져 있으면 보통 1~2분 안에 끝난다 — 크루가 꺼져 있을 때 30분을 기다리는 대신 10분에 멈추고 '크루가 켜져 있는지 확인해 주세요'를 안내한다(D-1206)
+
+# ---- 실패 기록 — 실패 단계·오류 종류·시각뿐이다(문장·경로·요청 글·비밀값 없음, 결정 D-1218) ----
+STAGE_PATH = "path_check"                                      # 경로 검증 — 요청 폴더·경로 확인
+STAGE_REQUEST = "request_check"                               # 요청 내용 검사 — 요청 값·비밀값 모양 확인
+STAGE_SAVE = "request_save"                                   # 요청 저장 — 폴더 만들기·요청 파일 쓰기
+STAGE_WAIT = "response_wait"                                  # 응답 대기 — 10분 안에 응답이 없다
+STAGE_RESULT = "result_read"                                  # 결과 읽기 — 결과 파일·그림 파일 확인
+STAGE_GENERATE = "image_generate"                             # 이미지 생성 — 크루가 만들지 못했다
+STAGE_OTHER = "other"                                         # 모르는 단계(고정 대체값 — 적어도 기록은 남긴다)
+FAILURE_STAGES = (STAGE_PATH, STAGE_REQUEST, STAGE_SAVE, STAGE_WAIT, STAGE_RESULT, STAGE_GENERATE, STAGE_OTHER)
+STAGE_LABELS = {STAGE_PATH: "경로 검증", STAGE_REQUEST: "요청 내용 검사", STAGE_SAVE: "요청 저장", STAGE_WAIT: "응답 대기", STAGE_RESULT: "결과 읽기", STAGE_GENERATE: "이미지 생성", STAGE_OTHER: "기타"}
+
+KIND_PATH_UNUSABLE = "path_unusable"                          # 요청 폴더를 쓸 수 없음
+KIND_CONTENT_INVALID = "content_invalid"                      # 내용이 올바르지 않음
+KIND_FILE_WRITE_FAILED = "file_write_failed"                  # 파일을 쓰지 못함
+KIND_DISK_FULL = "disk_full"                                  # 저장 공간이 부족함
+KIND_NOT_FOUND = "not_found"                                  # 파일을 찾지 못함
+KIND_TIMEOUT = "timeout"                                      # 응답 시간 초과
+KIND_CREW_FAILED = "crew_failed"                              # 크루가 만들지 못함
+KIND_RESULT_INVALID = "result_invalid"                        # 받은 결과가 올바르지 않음
+KIND_FILE_MISMATCH = "file_mismatch"                          # 받은 그림이 결과와 다름
+KIND_UNEXPECTED = "unexpected"                                # 그 밖의 오류(모르는 오류 코드)
+FAILURE_KINDS = (KIND_PATH_UNUSABLE, KIND_CONTENT_INVALID, KIND_FILE_WRITE_FAILED, KIND_DISK_FULL, KIND_NOT_FOUND, KIND_TIMEOUT, KIND_CREW_FAILED, KIND_RESULT_INVALID, KIND_FILE_MISMATCH, KIND_UNEXPECTED)
+KIND_LABELS = {KIND_PATH_UNUSABLE: "요청 폴더를 쓸 수 없음", KIND_CONTENT_INVALID: "내용이 올바르지 않음", KIND_FILE_WRITE_FAILED: "파일 쓰기 실패", KIND_DISK_FULL: "저장 공간 부족",
+               KIND_NOT_FOUND: "파일을 찾지 못함", KIND_TIMEOUT: "응답 시간 초과", KIND_CREW_FAILED: "크루가 만들지 못함", KIND_RESULT_INVALID: "받은 결과가 올바르지 않음", KIND_FILE_MISMATCH: "받은 그림이 결과와 다름",
+               KIND_UNEXPECTED: "알 수 없는 오류"}
+FAILURE_TEXT = "실패 단계: {stage} · 오류 종류: {kind} · 시각: {at}"
+KST = timezone(timedelta(hours=9))
+MAX_FAILURE_AT = 40
 
 MAX_REQUEST_ID = 40
 MAX_TITLE = 80
@@ -478,7 +509,44 @@ def state_of(request, result, now):
     return status
 
 
-__all__ = ["DEFAULT_PRESET", "DEFAULT_TONE", "FILE_KEYS", "FILE_PATH", "GUIDELINES_VERSION", "LABEL_SECTION", "LABEL_THUMB", "MAX_ALT", "MAX_BLOG", "MAX_COUNT", "MAX_DIMENSION", "MAX_ERROR", "MAX_FILE_BYTES", "MAX_HEADING", "MAX_HEADINGS", "MAX_KEYWORD",
-           "MAX_KEYWORDS", "MAX_LABEL", "MAX_POST_TYPE", "MAX_REQUEST_BYTES", "MAX_RESULT_BYTES", "MAX_SECTIONS", "MAX_SUMMARY", "MAX_TITLE", "MIN_COUNT", "NEGATIVE_RULES", "LEGACY_STYLES", "NO_TEXT", "PRESETS", "PRESET_DIAGRAM", "PRESET_EDITORIAL", "PRESET_LEGACY_STYLE", "PRESET_MINIMAL", "PRESET_NATURAL", "REQUESTER", "REQUEST_KEYS", "RESULT_KEYS", "RESULT_SCHEMA",
-           "SECTION_ASPECT", "SECTION_SLOTS", "SECTION_TARGET", "SHA256", "SLOT_FORMAT", "SLOT_KEYS", "STATUSES", "SYNC_STATUSES", "THUMB_ASPECT", "THUMB_SLOT", "THUMB_TARGET", "TIMEOUT_SECONDS", "TONES", "build_request", "build_slots", "directory_problem", "is_korean_alt", "is_request_id", "parse_time",
-           "request_from_text", "result_from_text", "slot_format", "slot_names", "state_of", "target_dimensions", "time_problem", "validate_request", "validate_result"]
+# ---- 실패 기록(순수 규칙) ----------------------------------------------------------------------------------------------------------
+def failure_record(stage, kind, at):
+    """실패 기록 하나 → `{"stage", "kind", "at"}` 또는 None(시각이 틀렸다). 단계·종류는 닫힌 목록의 값만 남기고 모르는 값은 고정 대체값(`other`·`unexpected`)으로 바꾼다.
+    글·경로·오류 메시지·비밀값이 들어올 자리는 없다 — 시각은 시간대가 있는 ISO 8601(`2027-01-02T23:58:12+09:00`)만 받는다."""
+    stage = stage if isinstance(stage, str) and stage in STAGE_LABELS else STAGE_OTHER
+    kind = kind if isinstance(kind, str) and kind in KIND_LABELS else KIND_UNEXPECTED
+    if time_problem(at) is not None:
+        return None
+    return {"stage": stage, "kind": kind, "at": at}
+
+
+def failure_time(at):
+    """실패 시각 → 한국 시각 글(`2027-01-02 23:58:12`). 읽을 수 없으면 빈 글."""
+    if not isinstance(at, str) or len(at) > MAX_FAILURE_AT:
+        return ""
+    try:
+        moment = datetime.fromisoformat(at)
+    except ValueError:
+        return ""
+    if moment.tzinfo is None or moment.utcoffset() is None:
+        return ""
+    return moment.astimezone(KST).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def failure_text(record):
+    """실패 기록 → 화면에 보일 한 줄(`실패 단계: 요청 저장 · 오류 종류: 파일 쓰기 실패 · 시각: 2027-01-02 23:58:12`). 모양이 틀리면 빈 글."""
+    if not isinstance(record, dict):
+        return ""
+    stage, kind = record.get("stage"), record.get("kind")
+    when = failure_time(record.get("at"))
+    if stage not in STAGE_LABELS or kind not in KIND_LABELS or not when:
+        return ""
+    return FAILURE_TEXT.format(stage=STAGE_LABELS[stage], kind=KIND_LABELS[kind], at=when)
+
+
+__all__ = ["DEFAULT_PRESET", "DEFAULT_TONE", "FAILURE_KINDS", "FAILURE_STAGES", "FAILURE_TEXT", "FILE_KEYS", "FILE_PATH", "GUIDELINES_VERSION", "KIND_CONTENT_INVALID", "KIND_CREW_FAILED", "KIND_DISK_FULL", "KIND_FILE_MISMATCH",
+           "KIND_FILE_WRITE_FAILED", "KIND_LABELS", "KIND_NOT_FOUND", "KIND_PATH_UNUSABLE", "KIND_RESULT_INVALID", "KIND_TIMEOUT", "KIND_UNEXPECTED", "LABEL_SECTION", "LABEL_THUMB", "MAX_ALT", "MAX_BLOG", "MAX_COUNT", "MAX_DIMENSION", "MAX_ERROR",
+           "MAX_FILE_BYTES", "MAX_HEADING", "MAX_HEADINGS", "MAX_KEYWORD", "MAX_KEYWORDS", "MAX_LABEL", "MAX_POST_TYPE", "MAX_REQUEST_BYTES", "MAX_RESULT_BYTES", "MAX_SECTIONS", "MAX_SUMMARY", "MAX_TITLE", "MIN_COUNT", "NEGATIVE_RULES", "LEGACY_STYLES", "NO_TEXT", "PRESETS", "PRESET_DIAGRAM",
+           "PRESET_EDITORIAL", "PRESET_LEGACY_STYLE", "PRESET_MINIMAL", "PRESET_NATURAL", "REQUESTER", "REQUEST_KEYS", "RESULT_KEYS", "RESULT_SCHEMA", "SECTION_ASPECT", "SECTION_SLOTS", "SECTION_TARGET", "SHA256", "SLOT_FORMAT", "SLOT_KEYS", "STAGE_GENERATE",
+           "STAGE_LABELS", "STAGE_OTHER", "STAGE_PATH", "STAGE_REQUEST", "STAGE_RESULT", "STAGE_SAVE", "STAGE_WAIT", "STATUSES", "SYNC_STATUSES", "THUMB_ASPECT", "THUMB_SLOT", "THUMB_TARGET", "TIMEOUT_SECONDS", "TONES", "build_request", "build_slots", "directory_problem", "failure_record", "failure_text",
+           "failure_time", "is_korean_alt", "is_request_id", "parse_time", "request_from_text", "result_from_text", "slot_format", "slot_names", "state_of", "target_dimensions", "time_problem", "validate_request", "validate_result"]

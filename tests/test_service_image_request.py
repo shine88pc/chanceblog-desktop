@@ -401,5 +401,186 @@ class RestoreTest(Base):
         self.assertEqual(svc.check(self.ctx, found["request_id"], found).state, "completed")
 
 
+# ---- 실패 기록·재시도(결정 D-1218) ----------------------------------------------------------------------------------------------------------
+class FailureRecordTest(Base):
+    def records(self):
+        return svc.read_failures(self.ctx)
+
+    def raw(self):
+        return json.loads(svc.failure_path(self.ctx).read_text(encoding="utf-8"))
+
+    def caught(self, call, *args, **kwargs):
+        with self.assertRaises(AppError) as caught:
+            call(*args, **kwargs)
+        return caught.exception
+
+    def test_a_path_failure_records_the_path_check_stage_kind_and_kst_time(self):
+        bad = "E:\\work\\chanceblog-images"
+        self.ctx.settings.save_image_request_dir(bad)
+        error = self.caught(svc.create_request, self.ctx, spec())
+        expected = {"at": "2026-11-02T10:30:12+09:00", "stage": "path_check", "kind": "path_unusable", "request_id": ""}
+        self.assertEqual(error.image_failure, expected)
+        self.assertEqual(self.records(), (expected,))
+        self.assertEqual(self.raw()["schema"], svc.FAILURE_SCHEMA)
+        self.assertEqual(ir.failure_text(error.image_failure), "실패 단계: 경로 검증 · 오류 종류: 요청 폴더를 쓸 수 없음 · 시각: 2026-11-02 10:30:12")
+        text = svc.failure_path(self.ctx).read_text(encoding="utf-8")
+        self.assertNotIn("E:", text, "경로는 기록에 없다")
+        self.assertNotIn("work", text)
+
+    def test_request_content_and_secret_failures_record_the_request_check_stage_without_the_text(self):
+        error = self.caught(self.create, title="")
+        self.assertEqual((error.image_failure["stage"], error.image_failure["kind"]), ("request_check", "content_invalid"))
+        key = "AI" + "za" + "A" * 35
+        error = self.caught(self.create, title="비밀 점검", keywords=(key,))
+        self.assertEqual(error.code, "CONTENT_INVALID")
+        self.assertEqual((error.image_failure["stage"], error.image_failure["kind"]), ("request_check", "content_invalid"))
+        text = svc.failure_path(self.ctx).read_text(encoding="utf-8")
+        self.assertNotIn(key, text, "비밀값 모양은 기록에 없다")
+        self.assertNotIn("비밀 점검", text, "요청 글도 기록에 없다")
+        self.assertEqual([item["kind"] for item in self.records()], ["content_invalid", "content_invalid"])
+
+    def test_a_request_save_failure_records_the_request_save_stage_and_error_kind(self):
+        real = svc.write_json
+
+        def boom(path, data, **kwargs):
+            if Path(path).name == svc.REQUEST_FILE:
+                raise AppError("FILE_WRITE_FAILED", {"경로": str(path)}, detail="denied")
+            return real(path, data, **kwargs)
+
+        with mock.patch.object(svc, "write_json", side_effect=boom):
+            error = self.caught(self.create)
+        self.assertEqual((error.image_failure["stage"], error.image_failure["kind"]), ("request_save", "file_write_failed"))
+        def full(path, data, **kwargs):
+            if Path(path).name == svc.REQUEST_FILE:
+                raise AppError("DISK_FULL", {"경로": str(path)}, detail="full")
+            return real(path, data, **kwargs)
+        with mock.patch.object(svc, "write_json", side_effect=full):
+            error = self.caught(self.create)
+        self.assertEqual((error.image_failure["stage"], error.image_failure["kind"]), ("request_save", "disk_full"))
+        self.assertEqual([item["kind"] for item in self.records()], ["disk_full", "file_write_failed"], "최신이 먼저")
+
+    def test_timeout_crew_failure_and_unreadable_result_record_their_stage_and_kind_once(self):
+        request = self.create()
+        rid = request["request_id"]
+        self.assertIsNone(svc.check(self.ctx, rid, request).failure, "대기 중에는 실패가 없다")
+        self.clock.advance(minutes=11)
+        reply = svc.check(self.ctx, rid, request)
+        self.assertEqual(reply.state, "timeout")
+        self.assertEqual((reply.failure["stage"], reply.failure["kind"], reply.failure["at"]), ("response_wait", "timeout", "2026-11-02T10:41:12+09:00"))
+        self.clock.advance(seconds=5)
+        again = svc.check(self.ctx, rid, request)
+        self.assertEqual(again.failure, reply.failure, "같은 요청의 같은 상태는 한 번만 기록한다")
+        self.assertEqual(len(self.records()), 1)
+        self.write_result(request, result_of(request, "failed"))
+        reply = svc.check(self.ctx, rid, request)
+        self.assertEqual(reply.state, "failed")
+        self.assertEqual((reply.failure["stage"], reply.failure["kind"]), ("image_generate", "crew_failed"))
+        self.write_result(request, dict(result_of(request, "queued"), extra=1))
+        reply = svc.check(self.ctx, rid, request)
+        self.assertEqual(reply.state, "invalid")
+        self.assertEqual((reply.failure["stage"], reply.failure["kind"]), ("result_read", "result_invalid"))
+        self.assertEqual([item["kind"] for item in self.records()], ["result_invalid", "crew_failed", "timeout"])
+
+    def test_import_verification_failure_records_the_result_read_stage_and_its_kind(self):
+        request = self.create()
+        files = completed_files(request, self.folder(request))
+        self.write_result(request, result_of(request, "completed", files=files))
+        (self.folder(request) / "images" / "01-thumb.png").write_bytes(b"tampered")
+        error = self.caught(svc.verified_files, self.ctx, request["request_id"], request)
+        self.assertEqual((error.image_failure["stage"], error.image_failure["kind"], error.image_failure["request_id"]), ("result_read", "file_mismatch", request["request_id"]))
+        (self.folder(request) / "result.json").unlink()
+        error = self.caught(svc.verified_files, self.ctx, request["request_id"], request)
+        self.assertEqual((error.image_failure["stage"], error.image_failure["kind"]), ("result_read", "result_invalid"))
+        text = svc.failure_path(self.ctx).read_text(encoding="utf-8")
+        self.assertNotIn("tampered", text)
+        self.assertNotIn(str(self.root), text, "요청 폴더 경로는 기록에 없다")
+
+    def test_nothing_secret_is_recorded_even_from_the_crew_error_and_unknown_tokens_become_fixed_values(self):
+        request = self.create()
+        key = "AI" + "za" + "B" * 35
+        self.write_result(request, dict(result_of(request, "failed"), error=f"quota exceeded while using {key}"))
+        reply = svc.check(self.ctx, request["request_id"], request)
+        self.assertEqual(reply.state, "failed")
+        text = svc.failure_path(self.ctx).read_text(encoding="utf-8")
+        self.assertNotIn(key, text, "크루 결과의 오류 글은 기록하지 않는다")
+        self.assertNotIn("quota", text)
+        self.assertEqual(sorted(reply.failure), ["at", "kind", "request_id", "stage"], "기록은 시각·단계·종류·요청 번호뿐이다")
+        record = svc.record_failure(self.ctx, stage=f"stage {key}", kind=f"Bearer {key}", request_id="../../etc/passwd")
+        self.assertEqual((record["stage"], record["kind"], record["request_id"]), ("other", "unexpected", ""), "닫힌 목록 밖의 값은 고정 대체값")
+        text = svc.failure_path(self.ctx).read_text(encoding="utf-8")
+        self.assertNotIn(key, text)
+        self.assertNotIn("passwd", text)
+        self.assertEqual(len(self.records()), 2)
+
+    def test_the_record_file_keeps_the_newest_twenty_and_a_broken_file_reads_as_empty(self):
+        for _ in range(25):
+            self.clock.advance(seconds=1)
+            svc.record_failure(self.ctx, stage="request_save", kind="file_write_failed")
+        records = self.records()
+        self.assertEqual(len(records), svc.MAX_FAILURES)
+        self.assertEqual(records[0]["at"], "2026-11-02T10:30:37+09:00")
+        self.assertTrue(all(item["stage"] == "request_save" for item in records))
+        svc.failure_path(self.ctx).write_text("{broken", encoding="utf-8")
+        self.assertEqual(self.records(), (), "깨진 기록 파일은 없는 것으로 본다")
+        self.assertIsNotNone(svc.record_failure(self.ctx, stage="request_save", kind="file_write_failed"), "깨진 파일 위에 새 기록을 쓴다")
+        self.assertEqual(len(self.records()), 1)
+
+    def test_a_record_that_cannot_be_written_never_hides_the_original_error(self):
+        bad = "E:\\work\\chanceblog-images"
+        self.ctx.settings.save_image_request_dir(bad)
+        with mock.patch.object(svc, "write_json", side_effect=AppError("FILE_WRITE_FAILED", {"경로": "x"}, detail="denied")):
+            error = self.caught(svc.create_request, self.ctx, spec())
+        self.assertEqual(error.code, "CONTENT_INVALID")
+        self.assertIn("없는 드라이브(E:)", error.slots["항목"], "본래 오류와 문장이 그대로다")
+        self.assertIsNone(getattr(error, "image_failure", None), "기록을 못 쓰면 달지 않는다")
+        self.assertEqual(self.records(), ())
+
+    def test_restore_and_root_switch_failures_record_the_path_check_stage(self):
+        request = self.create()
+        self.ctx.settings.save_image_request_dir("E:\\work\\chanceblog-images")
+        error = self.caught(svc.verified_files, self.ctx, request["request_id"], request)
+        self.assertEqual((error.image_failure["stage"], error.image_failure["kind"], error.image_failure["request_id"]), ("path_check", "path_unusable", request["request_id"]))
+        error = self.caught(svc.find_latest_for_draft, self.ctx, DRAFT_A)
+        self.assertEqual((error.image_failure["stage"], error.image_failure["kind"]), ("path_check", "path_unusable"))
+        error = self.caught(svc.choose_root, self.ctx, "E:\\work\\chanceblog-images")
+        self.assertEqual((error.image_failure["stage"], error.image_failure["kind"]), ("path_check", "path_unusable"))
+        self.assertEqual(len(self.records()), 3)
+        self.assertEqual(self.ctx.settings.image_request_dir(), "E:\\work\\chanceblog-images", "실패만으로 설정을 바꾸지 않는다")
+
+
+class RetryTest(Base):
+    def caught(self, call, *args, **kwargs):
+        with self.assertRaises(AppError) as caught:
+            call(*args, **kwargs)
+        return caught.exception
+
+    def test_retry_sends_the_same_draft_and_values_to_a_new_folder_and_keeps_the_old_request(self):
+        first = self.create(draft_id=DRAFT_A, selected_headings=("접수와 대기 순서",))
+        self.clock.advance(seconds=30)
+        second = svc.retry_request(self.ctx, first)
+        self.assertNotEqual(second["request_id"], first["request_id"], "재시도는 새 요청 번호 = 새 폴더")
+        self.assertEqual(sorted(item.name for item in self.root.iterdir()), sorted([first["request_id"], second["request_id"]]))
+        for key in ("draft_id", "title", "summary", "headings", "slots", "style", "style_preset", "no_text", "guidelines_version", "tone", "blog", "post_type", "keywords"):
+            self.assertEqual(second[key], first[key], key)
+        self.assertEqual(second["draft_id"], DRAFT_A, "같은 초안으로 보낸다")
+        self.assertEqual(second["requested_at"], "2026-11-02T10:30:42+09:00")
+        self.assertEqual(json.loads((self.root / first["request_id"] / "request.json").read_text(encoding="utf-8")), first, "앞 요청 폴더는 그대로 남는다")
+        self.assertEqual(json.loads((self.root / second["request_id"] / "request.json").read_text(encoding="utf-8")), second)
+
+    def test_retry_with_a_bad_previous_request_is_refused_and_recorded(self):
+        before = list(self.root.iterdir()) if self.root.exists() else []
+        error = self.caught(svc.retry_request, self.ctx, {"request_id": "rq-20261102-103012-aaaa"})
+        self.assertEqual(error.code, "CONTENT_INVALID")
+        self.assertEqual((error.image_failure["stage"], error.image_failure["kind"]), ("request_check", "content_invalid"))
+        self.assertEqual(list(self.root.iterdir()) if self.root.exists() else [], before, "거절하면 아무것도 만들지 않는다")
+        self.assertEqual(len(svc.read_failures(self.ctx)), 1)
+
+    def test_retry_when_the_folder_is_unusable_records_the_path_check_stage(self):
+        first = self.create()
+        self.ctx.settings.save_image_request_dir("E:\\work\\chanceblog-images")
+        error = self.caught(svc.retry_request, self.ctx, first)
+        self.assertEqual((error.image_failure["stage"], error.image_failure["kind"]), ("path_check", "path_unusable"))
+
+
 if __name__ == "__main__":
     unittest.main()

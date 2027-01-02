@@ -48,7 +48,7 @@ IDS = ("aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd", "eeeeeeee")
 INVISIBLE = chr(0x200B) * 3 + chr(0x2060) + chr(0xFEFF)
 SAYS = {"title_empty": "제목을 적어 주세요", "title_long": "제목은 80자까지만", "title_chars": "제어 문자를 쓸 수 없어요", "full": "50개까지만 보관할 수 있어요", "id": "참고 글 번호가 올바르지 않아요",
         "broken": "보관된 글 파일이 올바르지 않아 열지 않았어요", "long": "글이 너무 길어요. 100,000자 이하만 읽어요", "empty": "읽을 글이 없어요", "form": "글자를 저장할 수 없는 모양이에요",
-        "folder": "참고 글 보관함 폴더가 올바르지 않아요"}
+        "folder": "참고 글 보관함 폴더가 올바르지 않아요", "photo": "사진 수는 0 이상의 정수여야 해요"}
 
 
 def snapshot(root):
@@ -1485,6 +1485,100 @@ class SourceRulesTest(unittest.TestCase):
                     data = path.read_bytes()
                     self.assertNotIn(UNIQ_BODY.encode("utf-8"), data, path.name)
                     self.assertNotIn(UNIQ_TITLE.encode("utf-8"), data, path.name)
+
+
+# ---- 사진 수 칸(`photo_count`, 선택 칸 — 결정 D-1218 후속) ----------------------------------------------------------------------------------
+class PhotoCountTest(RefCase):
+    def test_photo_count_is_saved_as_a_seventh_field_and_read_back(self):
+        import json
+        added = ref.add_reference(self.ctx, title="사진 많은 글", body="본문입니다.\n둘째 줄이에요.", photo_count=12)
+        self.assertEqual(added.photo_count, 12)
+        path = self.folder / f"ref-{added.ref_id}.json"
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(set(raw), {"schema", "id", "title", "body", "created_at", "updated_at", "photo_count"})
+        self.assertEqual(raw["photo_count"], 12)
+        again = ss.make_ctx(self.tmp, clock=ss.Clock(), repo="")              # 앱을 다시 열어도 남는다
+        self.assertEqual(ref.open_reference(again, added.ref_id).photo_count, 12)
+        self.assertEqual(ref.open_reference(self.ctx, added.ref_id), added)
+        self.assertEqual(ref.list_references(self.ctx).entries[0].ref_id, added.ref_id)
+        zero = ref.add_reference(self.ctx, title="사진 없는 글", body="글만 있어요.", photo_count=0)
+        self.assertEqual(ref.open_reference(self.ctx, zero.ref_id).photo_count, 0, "0 은 '모름'과 다르다 — 칸을 쓴다")
+        self.assertEqual(json.loads((self.folder / f"ref-{zero.ref_id}.json").read_text(encoding="utf-8"))["photo_count"], 0)
+
+    def test_a_reference_without_photo_count_keeps_the_six_field_file_and_reads_none(self):
+        import json
+        added = ref.add_reference(self.ctx, title="사진 수 모름", body="본문입니다.")
+        self.assertIsNone(added.photo_count)
+        raw = json.loads((self.folder / f"ref-{added.ref_id}.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(raw), {"schema", "id", "title", "body", "created_at", "updated_at"}, "모르면 칸을 쓰지 않는다 — 구버전 파일과 같은 모양")
+        self.assertIsNone(ref.open_reference(self.ctx, added.ref_id).photo_count)
+
+    def test_old_six_field_files_and_new_files_with_null_read_as_none_without_error(self):
+        self.put_valid("oldfile1")                                                                # 구버전 파일 — photo_count 칸이 없다
+        self.put_valid("nullfile", photo_count=None)                                                # 새 파일 — 칸이 있지만 None
+        self.put_valid("counted1", photo_count=9)
+        listing = ref.list_references(self.ctx)
+        self.assertEqual((len(listing.entries), listing.skipped), (3, 0), "칸 없는 구버전 파일을 오류 없이 읽는다")
+        self.assertIsNone(ref.open_reference(self.ctx, "oldfile1").photo_count)
+        self.assertIsNone(ref.open_reference(self.ctx, "nullfile").photo_count)
+        self.assertEqual(ref.open_reference(self.ctx, "counted1").photo_count, 9)
+
+    def test_bad_photo_count_in_a_file_makes_it_broken_and_skipped(self):
+        for index, bad in enumerate((-1, True, False, "3", 1.5, [3])):
+            ref_id = f"badcnt0{index}"
+            self.put_valid(ref_id, photo_count=bad)
+            self.assertEqual(ref.list_references(self.ctx).skipped, index + 1, (bad, "모양이 틀린 사진 수는 깨진 파일로 건너뛴다"))
+            self.refused(lambda key=ref_id: ref.open_reference(self.ctx, key), key="broken")
+        self.put_valid("extracnt", photo_count=3, note="모르는 칸")                                   # 칸이 하나 더 있으면 여전히 깨진 파일이다
+        self.assertEqual(ref.list_references(self.ctx).skipped, 7)
+
+    def test_adding_with_a_bad_photo_count_is_refused_and_writes_nothing(self):
+        before = snapshot(self.tmp)
+        for bad in (-1, True, False, "3", 2.0, [1]):
+            self.refused(lambda value=bad: ref.add_reference(self.ctx, title="제목", body="본문", photo_count=value), key="photo")
+        self.assertEqual(snapshot(self.tmp), before, "거절하면 파일도 폴더도 만들지 않는다")
+        self.assertFalse(self.folder.exists())
+
+    def test_update_keeps_photo_count_when_not_given_changes_when_given_and_clears_with_none(self):
+        import json
+        added = ref.add_reference(self.ctx, title="처음", body="처음 글", photo_count=5)
+        path = self.folder / f"ref-{added.ref_id}.json"
+        self.clock.advance(minutes=3)
+        kept = ref.update_reference(self.ctx, added.ref_id, title="고친 제목", body="고친 글")
+        self.assertEqual((kept.title, kept.photo_count), ("고친 제목", 5), "사진 수를 안 넘기면 열려 있던 값이 남는다")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["photo_count"], 5)
+        self.clock.advance(minutes=3)
+        changed = ref.update_reference(self.ctx, added.ref_id, title="고친 제목", body="고친 글", photo_count=8)
+        self.assertEqual(changed.photo_count, 8)
+        self.assertEqual(ref.open_reference(self.ctx, added.ref_id).photo_count, 8)
+        self.clock.advance(minutes=3)
+        cleared = ref.update_reference(self.ctx, added.ref_id, title="고친 제목", body="고친 글", photo_count=None)
+        self.assertIsNone(cleared.photo_count)
+        self.assertEqual(set(json.loads(path.read_text(encoding="utf-8"))), {"schema", "id", "title", "body", "created_at", "updated_at"}, "None 으로 지우면 칸도 사라진다")
+        self.clock.advance(minutes=3)
+        before = (path.read_bytes(), path.stat().st_mtime_ns)
+        with mock.patch.object(ref, "write_json", side_effect=AssertionError("쓰면 안 된다")):
+            same = ref.update_reference(self.ctx, added.ref_id, title="고친 제목", body="고친 글", photo_count=None)
+        self.assertEqual(same, cleared)
+        self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), before, "바뀐 것이 없으면 쓰지 않는다")
+
+    def test_update_with_a_bad_photo_count_is_refused_and_keeps_the_old_file(self):
+        added = ref.add_reference(self.ctx, title="제목", body="본문", photo_count=4)
+        path = self.folder / f"ref-{added.ref_id}.json"
+        before = path.read_bytes()
+        for bad in (-1, True, "4", 1.5):
+            self.refused(lambda value=bad: ref.update_reference(self.ctx, added.ref_id, title="다른 제목", body="다른 본문", photo_count=value), key="photo")
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(ref.open_reference(self.ctx, added.ref_id).photo_count, 4)
+
+    def test_add_from_file_accepts_photo_count(self):
+        source = self.tmp / "참고글.txt"
+        source.write_text("파일에서 온 글이에요.", encoding="utf-8")
+        added = ref.add_from_file(self.ctx, str(source), photo_count=6)
+        self.assertEqual(added.reference.photo_count, 6)
+        self.assertEqual(ref.open_reference(self.ctx, added.reference.ref_id).photo_count, 6)
+        plain = ref.add_from_file(self.ctx, str(source))
+        self.assertIsNone(plain.reference.photo_count)
 
 
 if __name__ == "__main__":
