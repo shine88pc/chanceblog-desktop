@@ -1,0 +1,105 @@
+{
+  "note": "레퍼런스 3편에서 규칙으로 뽑은 숫자 프로필(원문 없음) — 실측 스냅샷, 결정 D-1216",
+  "profile": {
+    "texts": 3,
+    "has_greeting": false,
+    "has_intro_preview": false,
+    "lines": 249,
+    "line_chars_no_space": 3019,
+    "line_chars_spaced": 3801,
+    "median_line_no_space": 12,
+    "median_line_spaced": 15,
+    "short_lines": 244,
+    "long_lines": 0,
+    "period_lines": 0,
+    "endings": [
+      [
+        "어요",
+        18
+      ],
+      [
+        "습니다",
+        15
+      ],
+      [
+        "더라구요",
+        7
+      ],
+      [
+        "거든요",
+        5
+      ],
+      [
+        "니다",
+        4
+      ]
+    ],
+    "reactions": [
+      [
+        "ㅋㅋ",
+        18
+      ],
+      [
+        "ㅎㅎ",
+        6
+      ],
+      [
+        ":)",
+        4
+      ],
+      [
+        ">_<",
+        2
+      ],
+      [
+        "ㅠㅠ",
+        2
+      ],
+      [
+        "히히",
+        1
+      ]
+    ],
+    "parentheses": 2,
+    "questions": 3,
+    "exclaims": 19,
+    "uses_headings": false,
+    "uses_bullets": false,
+    "chars_min": 890,
+    "chars_max": 1829,
+    "chars_per_photo_min": 99,
+    "chars_per_photo_max": 152,
+    "photos_min": 9,
+    "photos_max": 13,
+    "photo_paragraph_split": true,
+    "banned_phrases": [
+      "소개해 볼게요",
+      "소개해 드릴게요",
+      "소개해드릴게요",
+      "소개해 드려요",
+      "한 번 살펴보세요",
+      "살펴보세요",
+      "둘러보세요",
+      "고민 중이라면",
+      "고민 중이시라면",
+      "고민이라면",
+      "추천드려요",
+      "추천해 드려요",
+      "추천드립니다",
+      "함께 챙길 수 있는",
+      "함께 챙길 수 있어요",
+      "함께 챙겨요",
+      "놓치지 마세요",
+      "도움이 되셨으면",
+      "많은 도움이 되었길",
+      "정리해 봤어요",
+      "알아보았어요",
+      "알아볼게요",
+      "참고하세요",
+      "체크해 보세요",
+      "기대해 주세요",
+      "만족하실 거예요",
+      "후회 없으실 거예요"
+    ]
+  }
+}

@@ -143,6 +143,7 @@ class DraftsController:
         self.photos_trash = False                            # 이 초안에 되돌릴 사본이 남아 있다(확인 024 — 지운 뒤 되살린 초안)
         self.trash_asked = False                             # 사진 정보 사본 비우기 확인창을 보였다
         self.preview_pending = None                          # 도는 미리보기 문서 저장 작업 하나 `{"request": PreviewRequest}`(D-1215)
+        self.style_profile = None                            # 레퍼런스 문체 프로필(`StyleProfile`) 또는 None — 있으면 초안 문체 점검을 보여 준다(D-1216)
 
     # ---- 읽기(파일·폴더를 만들지 않는다) ----
     @property
@@ -221,6 +222,7 @@ class DraftsController:
             return False
         again = self.result is not None
         self.result = result
+        self.style_profile = getattr(result, "style_profile", None)                 # 레퍼런스 문체 프로필 — 있으면 초안 문체 점검을 보여 준다(D-1216)
         self.title, self.body = result.body.selected_title, result.body.body_text
         self.ai_marks, self.ai_trail = rules.NO_AI_MARKS, []                       # 새 초안은 새 기준이다 — AI 가 이전 초안에서 바꾼 글자의 기억은 쓸 데가 없다
         self.blog, self.post_type = result.blog, request.post_type
@@ -636,7 +638,14 @@ class DraftsController:
             if after is not None:                                                    # 확인창에서 `저장` 을 골라 나가려는데 사진 정보만 못 저장했다 — 이어서 나가면 고친 사진 정보가 사라지므로 글 저장 실패와 같은 경고창이 먼저다
                 self.save_problem = DraftFailure(message, code=PHOTO_SAVE_CODE, kind="other")
                 return "photos_failed", after
+        self._note_style_after_save()                                                # 저장은 그대로 두고 문체 점검이 남았으면 알림 끝에 보완할 곳 수만 덧붙인다(비차단, D-1216)
         return "saved", pending.get("after")
+
+    def _note_style_after_save(self):
+        """저장·미리보기가 끝난 알림이 성공(`ok`)인데 문체 점검에 보완할 곳이 남았으면 그 수만 끝에 덧붙인다 — 저장·미리보기를 막지 않는다(D-1216)."""
+        style = self.style_check_vm()
+        if self.notice is not None and self.notice[0] == "ok" and style is not None and style["count"]:
+            self.notice = ("ok", self.notice[1] + T["drf_style_saved_suffix"].format(n=style["count"]))
 
     def apply_save_failed(self, failure):
         """저장하지 못했다 → `(종류, 이어서 하려던 일)`. 저장한 글·저장 상태는 그대로이고 복사·편집은 막지 않는다. 키·토큰 모양(`keyshape`)은 위치·종류 안내를 `save_problem` 에 두어 화면이 알림창으로 보이게 하고
@@ -730,6 +739,7 @@ class DraftsController:
         self.target = (DraftTarget(result.candidate_id, rules.shown(opened.topic, 80), result.blog, _blog_label(result.blog, names, empty=""), False, bool(result.sample))
                        if opened.candidate == "found" else None)
         self.result = result
+        self.style_profile = getattr(result, "style_profile", None)                 # 레퍼런스 문체 프로필 — 있으면 초안 문체 점검을 보여 준다(D-1216)
         self.title, self.body = opened.title, opened.body
         self.blog, self.post_type = result.blog, opened.post_type_choice
         self.fields = {name: value for name, value in dict(result.options or {}).items() if name in dict(rules.OPTION_FIELDS) and isinstance(value, str)}
@@ -957,6 +967,7 @@ class DraftsController:
         if skipped:
             text += " " + T["drf_preview_doc_skipped"].format(numbers=", ".join(str(number) for number in skipped))
         self.notice = ("ok", text)
+        self._note_style_after_save()                                                # 미리보기 저장은 그대로 두고 문체 점검의 보완할 곳 수만 덧붙인다(비차단, D-1216)
         return "saved"
 
     def apply_preview_failed(self, failure):
@@ -2231,6 +2242,14 @@ class DraftsController:
         body = self.draft_body()
         return dstatus.completeness(self.title, self.body, tuple(body.tags) if body is not None else (), self.photos.manifest)
 
+    def style_check_vm(self):
+        """레퍼런스 문체 점검 — 프로필이 있고 초안이 있을 때만. 사진 수는 지금 붙인 사진 수(없으면 None — 사진 관련 경고는 사진 수를 알 때만).
+        저장·미리보기를 막지 않는 참고 정보이고, 프로필이 없으면 None 이다(점검 줄 자체가 없다)."""
+        if self.result is None or self.state != "normal" or self.style_profile is None:
+            return None
+        count = self.photos.count
+        return dstatus.style_check(self.body, self.style_profile, photo_count=count if count else None)
+
     def title_picks(self):
         """제목 후보 셋의 줄 — 지금 제목 칸의 글과 같은 후보가 선택으로 보인다(글을 칠 때마다 이것만 다시 만들어 보인다)."""
         body = self.draft_body()
@@ -2347,7 +2366,7 @@ class DraftsController:
         edited = self.title_edited() or self.body_edited()
         changed = rules.changed_chars(body.selected_title, body.titles, self.title, body.body_text, self.body, self.ai_marks) if body is not None and edited else 0
         status = {"count_text": T["drf_count"].format(n=count[0], m=count[1]), "edit_text": T["drf_edit_some"].format(n=changed) if edited else T["drf_edit_none"], "edited": edited,
-                  "completeness": self.completeness_vm()}
+                  "completeness": self.completeness_vm(), "style_check": self.style_check_vm()}
         if self.can_save:
             saved = self._save_vm()
             status["save_text"], status["save_a11y"], status["save_tone"] = saved["text"], saved["a11y"], saved["tone"]
@@ -2361,6 +2380,7 @@ class DraftsController:
             "context": {"candidate": T["drf_ctx_candidate"].format(title=rules.shown(self.target.title, 80)) if self.target is not None and self.target.title else "",
                         "made": T["drf_ctx_made"].format(blog=_blog_label(result.blog, names), post_type=result.post_type), "a11y": T["drf_ctx_a11y"]},
             "completeness": self.completeness_vm(),
+            "style_check": self.style_check_vm(),
             "options": self._options(),
             "reference": self._reference(),
             "title_box": {"label": T["drf_title_label"], "value": self.title, "a11y": T["drf_title_input_a11y"], "picks_title": T["drf_title_picks"], "picks": title_pick, "edited": self.title_edited(),

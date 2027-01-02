@@ -238,4 +238,11 @@ DRAFT_T = {
     "drf_preview_doc_fail": "미리보기 문서를 저장하지 못했어요. 다시 시도해 주세요.",
     "drf_preview_doc_pick_title": "미리보기 문서를 저장할 폴더 고르기",
     "drf_preview_doc_cancelled": "미리보기 문서 저장을 그만뒀어요.",
+    # 레퍼런스 문체 점검 — 초안을 레퍼런스 문체 프로필과 견주어 경고와 보완 항목 1~3줄을 보여 준다(저장·미리보기를 막지 않는다, 결정 D-1216)
+    "drf_style_title": "레퍼런스 문체 점검",
+    "drf_style_ok": "레퍼런스 문체 점검: 좋아요 — 레퍼런스 문체와 잘 맞아요",
+    "drf_style_todo": "레퍼런스 문체 점검: 보완할 곳 {n}가지 — 경고와 보완 항목을 참고해 보세요",
+    "drf_style_warn_label": "경고", "drf_style_advice_label": "보완 항목", "drf_style_none": "없음",
+    "drf_style_a11y": "레퍼런스 문체 점검 결과 — {text} 경고: {warnings} 보완 항목: {advice}",
+    "drf_style_saved_suffix": " · 문체 점검: 보완할 곳 {n}가지",
 }

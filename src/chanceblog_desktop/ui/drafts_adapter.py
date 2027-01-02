@@ -81,20 +81,24 @@ class ServiceDraftsProvider(DraftsProvider):
 
     def make_draft(self, request, progress, cancelled):
         """초안을 만든다 — 읽기뿐이다(보관함·설정·채널 프로필 파일을 만들지도 올리지도 바꾸지도 않는다). 서비스 함수 하나(`make_body_for_engine`)를 부른다.
-        고른 말투 프로필(보완 카드에서 고르고 `assist_prefs.json` 에 저장된 번호)이 있으면 그 숫자를 규칙 초안에도 반영한다(D-1173 — 없는 번호면 만들지 않는다)."""
+        고른 말투 프로필(보완 카드에서 고르고 `assist_prefs.json` 에 저장된 번호)이 있으면 그 숫자를 규칙 초안에도 반영한다(D-1173 — 없는 번호면 만들지 않는다).
+        레퍼런스 문체 프로필(등록 참고 글 2~3편에서 규칙으로 뽑음, D-1216)도 읽기만 해 함께 돌려준다 — 있으면 초안 문체 점검을 보여 준다."""
         from ..service import assist_prefs, draft_engine
+        from ..service import style_profiles
         ctx = self._context()
         try:
             options = build_options(request.options or {})
             tone_id = assist_prefs.read(assist_prefs.prefs_path(ctx.workspace)).tone_profile
             made = draft_engine.make_body_for_engine(ctx, request.candidate_id, blog=request.blog, post_type=request.post_type, options=options, photos=request.photos,
                                                      tone_profile_id=tone_id or None)
+            style = style_profiles.profile_for_draft(ctx)
         except AppError as error:
             raise failure_of(error) from None
         if cancelled():
             raise JobCancelled()
         names = tuple((key, shown(name, 30)) for key, name in made.blog_names)
-        return DraftResult(made.candidate_id, made.body, made.blog, made.post_type, dict(request.options or {}), names, made.blog_url, made.rejected, made.profile_found, made.channel_found, False, made.address)
+        return DraftResult(made.candidate_id, made.body, made.blog, made.post_type, dict(request.options or {}), names, made.blog_url, made.rejected, made.profile_found, made.channel_found, False, made.address,
+                           style_profile=style)
 
     # ---- 저장한 초안 — 사용자가 눌렀을 때만 불린다. 서비스 오류는 종류별 쉬운 문장으로만 알린다(`save_failure` — 세부·경로·글은 화면에 나가지 않는다) ----
     def save_draft(self, request, progress, cancelled):
@@ -149,10 +153,12 @@ class ServiceDraftsProvider(DraftsProvider):
             raise save_failure(error) from None
         if cancelled():
             raise JobCancelled()
+        from ..service import style_profiles                                    # 레퍼런스 문체 프로필(읽기뿐 — 없으면 None, D-1216)
+        style = style_profiles.profile_for_draft(ctx)
         draft, context = opened.draft, opened.context
         photos, photos_state, trash = self._load_photos(ctx, draft_id)
         result = restored_result(draft, names=tuple((key, shown(name, 30)) for key, name in context.blog_names), blog_url=context.blog_url, address=context.address, profile_found=context.profile_found,
-                                 channel_found=context.channel_found)
+                                 channel_found=context.channel_found, style_profile=style)
         return OpenedResult(result, draft.draft_id, draft.revision, draft.updated_at, opened.candidate, opened.context_problem, draft.topic, draft.title, draft.body, draft.post_type_choice, photos, photos_state, trash)
 
     @staticmethod
