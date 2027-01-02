@@ -211,7 +211,8 @@ class NoWayToTurnItOnTest(unittest.TestCase):
     def test_the_environment_variables_the_service_reads_are_only_the_two_locations(self):
         text = (SRC / "service" / "context.py").read_text(encoding="utf-8")
         # `CHANCEBLOG_IMAGES_DIR`·`CHANCEBLOG_PHOTO_DRAFTS_DIR`·`CREW_SHORTS_DIR` 는 크루 이미지 요청·사진 글감 요청·쇼츠 요청 폴더 자리(결정 D-1199·D-1200·D-1201)를 가리키는 자리값뿐이다 — 밖으로 내보내기·발행 같은 스위치가 아니다(네트워크·외부 쓰기 0)
-        self.assertEqual(sorted(set(re.findall(r'ENV_[A-Z_]+ = "([A-Z_]+)"', text))), ["CHANCEBLOG_DESKTOP_DATA", "CHANCEBLOG_IMAGES_DIR", "CHANCEBLOG_LOCAL_REPO", "CHANCEBLOG_PHOTO_DRAFTS_DIR", "CREW_SHORTS_DIR"])
+        # `CHANCEBLOG_TELEGRAM_BOT_USERNAME` 은 기대 텔레그램 봇 사용자 이름(공개 이름)이다 — 설정된 경우에만 발송 전 봇 이름을 확인하고, 무엇을 여는 스위치가 아니다(2027-01-03 밤샘 00:52)
+        self.assertEqual(sorted(set(re.findall(r'ENV_[A-Z_]+ = "([A-Z_]+)"', text))), ["CHANCEBLOG_DESKTOP_DATA", "CHANCEBLOG_IMAGES_DIR", "CHANCEBLOG_LOCAL_REPO", "CHANCEBLOG_PHOTO_DRAFTS_DIR", "CHANCEBLOG_TELEGRAM_BOT_USERNAME", "CREW_SHORTS_DIR"])
 
     def test_no_code_in_src_registers_an_adapter(self):
         """NET 설계서 E4(D-733) — 옛 단언 '`register` 호출 0' 은 '호출은 새 파일 `service/wiring.py` 한 곳뿐이고 모두 스위치를 읽는 함수의 `if` 안에 있으며 `registered_kinds()` 는 켜진 스위치에 해당하는 종류와 정확히 같다' 로 바뀌었다.

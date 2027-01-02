@@ -13,7 +13,11 @@
   · **채널 어댑터 계약** — 어댑터는 `fn(ctx, PublishRequest) -> ChannelResult` 이고, 결과의 대상·가족·방식은 요청과 같아야 한다.
     방식을 부풀린 결과(예: `draft_only` 대상에 `publish`)는 계약 위반으로 `CONTENT_INVALID` 다(성공으로 세지 않는다).
   · **한 채널의 실패가 다음 채널을 막지 않는다** — `AppError` 는 그 채널의 실패 결과(코드·문구)로 남기고 다음 대상을 이어 간다.
-    다른 예외(코드 버그)는 숨기지 않고 그대로 올린다. 다시 보내기·재시도는 하지 않는다.
+    다른 예외(코드 버그)는 숨기지 않고 그대로 올린다.
+  · **중복 발행 방지 키(2027-01-03 밤샘 00:52, 안건 4)** — 발행 이력 원장(`publish_ledger.py`, 데이터 폴더의 `publish/publish_ledger.json`)에 `글 번호 + 채널` 조합의 결과를 남긴다.
+    이미 성공한 채널은 다시 실행해도 보내지 않고 상태 `SKIPPED_ALREADY_PUBLISHED` 로 건너뛰며, 실패한 채널만 다시 시도한다.
+    성공 기록이 있는 채널을 일부러 다시 보내려면 `force is True` 를 이름 붙은 인자로 넘겨야 한다(기본은 중복 방지 — 다른 참 같은 값은 무시한다).
+    실패는 원장에 오류 코드·시각·한 줄 안내로 남기되 성공 키(`status: published`)로 적지 않는다. 원장이 깨졌거나 모양이 틀리면 아무것도 보내지 않고 `SETTINGS_INVALID` 로 멈춘다.
   · 결과에는 본문·복사용 글·비밀 값을 넣지 않는다 — 상태·주소·한 줄 안내·오류 코드뿐이다.
 """
 from __future__ import annotations
@@ -22,6 +26,7 @@ from dataclasses import dataclass, field
 
 from ..content import status as st
 from ..errors import AppError
+from . import publish_ledger as ledger_rules
 from .projects import require_confirmation
 
 TARGETS = ("github_pages", "blogger_en", "blogger_ko", "naver_a", "naver_b")
@@ -29,6 +34,8 @@ CHANNEL_FAMILY = {"github_pages": "github", "blogger_en": "blogger", "blogger_ko
 CHANNEL_MODE = {"github_pages": "branch_only", "blogger_en": "draft_only", "blogger_ko": "draft_only", "naver_a": "draft_only", "naver_b": "draft_only"}
 CHANNEL_LABEL = {"github_pages": "GitHub Pages", "blogger_en": "Blogger(영문)", "blogger_ko": "Blogger(한글)", "naver_a": "네이버 A", "naver_b": "네이버 B"}
 MAX_DRAFT_ID = 100
+STATUS_SKIPPED = "SKIPPED_ALREADY_PUBLISHED"              # 이미 성공한 채널 — 다시 보내지 않았다
+SKIPPED_MESSAGE = "이미 성공한 채널이라 다시 보내지 않았어요."
 
 
 @dataclass(frozen=True)
@@ -52,9 +59,14 @@ class ChannelResult:
     message: str = ""
     error_code: str = ""
 
+    @property
+    def skipped(self):
+        """이미 성공한 채널이라 건너뛰었나 — 성공 키가 있으면 그 채널은 보내지 않는다."""
+        return self.ok is True and self.status == STATUS_SKIPPED
+
     def to_dict(self):
         return {"target": self.target, "family": self.family, "mode": self.mode, "ok": self.ok, "status": self.status, "link": self.link,
-                "message": self.message, "error_code": self.error_code}
+                "message": self.message, "error_code": self.error_code, "skipped": self.skipped}
 
 
 @dataclass(frozen=True)
@@ -68,28 +80,37 @@ class PipelineReport:
         return bool(self.results) and all(item.ok for item in self.results)
 
     @property
+    def skipped(self):
+        """이미 성공한 채널이라 건너뛴 결과 수 — 성공·실패와 따로 센다."""
+        return sum(1 for item in self.results if item.skipped)
+
+    @property
     def succeeded(self):
-        return sum(1 for item in self.results if item.ok)
+        return sum(1 for item in self.results if item.ok and not item.skipped)
 
     @property
     def failed(self):
         return sum(1 for item in self.results if not item.ok)
 
     def to_dict(self):
-        return {"draft_id": self.draft_id, "ok": self.ok, "succeeded": self.succeeded, "failed": self.failed, "results": [item.to_dict() for item in self.results]}
+        return {"draft_id": self.draft_id, "ok": self.ok, "succeeded": self.succeeded, "failed": self.failed, "skipped": self.skipped,
+                "results": [item.to_dict() for item in self.results]}
 
     @property
     def summary_text(self):
         """사람이 읽는 요약 한 덩어리 — 본문·복사용 글·비밀 값은 없다."""
         lines = []
         for item in self.results:
-            head = f"{CHANNEL_LABEL.get(item.target, item.target)} — {'성공' if item.ok else '실패'} · 상태 {item.status or '알 수 없음'}"
+            if item.skipped:
+                head = f"{CHANNEL_LABEL.get(item.target, item.target)} — 건너뜀 · 상태 {item.status}"
+            else:
+                head = f"{CHANNEL_LABEL.get(item.target, item.target)} — {'성공' if item.ok else '실패'} · 상태 {item.status or '알 수 없음'}"
             if not item.ok and item.error_code:
                 head += f" ({item.error_code})"
             if item.message:
                 head += f" · {item.message}"
             lines.append(head)
-        lines.append(f"성공 {self.succeeded}개 · 실패 {self.failed}개")
+        lines.append(f"성공 {self.succeeded}개 · 실패 {self.failed}개" + (f" · 건너뜀 {self.skipped}개" if self.skipped else ""))
         return "\n".join(lines)
 
 
@@ -154,28 +175,44 @@ def _contract_ok(request, result):
             and (result.ok is False or bool(result.status.strip())))
 
 
-def run_pipeline(ctx, draft_id, targets, *, confirmed=False, adapters=None, naver_transport=None):
+def run_pipeline(ctx, draft_id, targets, *, confirmed=False, adapters=None, naver_transport=None, force=False):
     """승인해 둔 글 하나를 여러 채널로 보낸다 → `PipelineReport`. 확인이 없으면 아무것도 하지 않는다.
-    `adapters` 는 시험용 가짜 어댑터 자리다(대상 → `fn(ctx, PublishRequest) -> ChannelResult`)."""
+    `adapters` 는 시험용 가짜 어댑터 자리다(대상 → `fn(ctx, PublishRequest) -> ChannelResult`).
+    발행 이력 원장(`publish_ledger.py`)을 먼저 읽어 **이미 성공한 `글 번호 + 채널` 은 건너뛰고**(`SKIPPED_ALREADY_PUBLISHED`), 실패했거나 처음 보는 채널만 보낸다.
+    이름 붙은 인자 `force` 가 정확히 `True` 일 때만 성공한 채널도 다시 보낸다(기본 `False` — 중복 방지). 성공·실패는 채널 하나마다 원장에 바로 적는다."""
     require_confirmation(confirmed, "자동 발행 파이프라인 실행 — 채널마다 초안·새 가지만 만들고 공개 발행은 하지 않아요")
     if not isinstance(draft_id, str) or not draft_id.strip() or len(draft_id.strip()) > MAX_DRAFT_ID:
         raise AppError("CONTENT_INVALID", {"항목": "글 번호"})
     ordered = _targets(targets)
     custom = _custom_adapters(adapters)
     draft = draft_id.strip()
+    ledger = ledger_rules.PublishLedger(ledger_rules.ledger_path(ctx))
+    data = ledger.load()                                        # 깨진 원장이면 아무것도 보내기 전에 SETTINGS_INVALID 로 멈춘다
     results = []
     for target in ordered:
         request = PublishRequest(draft, target, CHANNEL_FAMILY[target], CHANNEL_MODE[target])
+        published = ledger.published(data, draft, target)
+        if published is not None and force is not True:       # 성공 키 — 같은 글·같은 채널은 다시 보내지 않는다
+            results.append(ChannelResult(target, request.family, request.mode, True, STATUS_SKIPPED, published.get("link", ""), SKIPPED_MESSAGE))
+            continue
         adapter = custom.get(target)
         try:
             result = adapter(ctx, request) if adapter is not None else _default_adapter(ctx, request, naver_transport)
         except AppError as error:
-            results.append(_failed(request, error))
+            failed = _failed(request, error)
+            ledger.record_failure(data, draft, target, failed.error_code, failed.message, ctx.stamp())       # 실패 이력 — 성공 키가 아니다
+            ledger.save(data)
+            results.append(failed)
             continue
         if not _contract_ok(request, result):
             raise AppError("CONTENT_INVALID", {"항목": "발행 채널 어댑터 결과"}, detail=f"{target} 어댑터가 계약과 다른 결과를 냈다")
+        if result.ok:
+            ledger.record_success(data, draft, target, result.status, result.link, ctx.stamp())
+        else:
+            ledger.record_failure(data, draft, target, result.error_code, result.message, ctx.stamp())
+        ledger.save(data)
         results.append(result)
     return PipelineReport(draft, tuple(results))
 
 
-__all__ = ["CHANNEL_FAMILY", "CHANNEL_LABEL", "CHANNEL_MODE", "ChannelResult", "MAX_DRAFT_ID", "PipelineReport", "PublishRequest", "TARGETS", "run_pipeline"]
+__all__ = ["CHANNEL_FAMILY", "CHANNEL_LABEL", "CHANNEL_MODE", "ChannelResult", "MAX_DRAFT_ID", "PipelineReport", "PublishRequest", "SKIPPED_MESSAGE", "STATUS_SKIPPED", "TARGETS", "run_pipeline"]

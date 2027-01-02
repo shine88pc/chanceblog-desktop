@@ -19,8 +19,8 @@ from .. import capabilities
 from ..errors import AppError
 from ..security.mask import mask
 from ..telegram import core, nlp
-from . import connections, external
-from .context import write_json
+from . import connections, external, telegram_identity
+from .context import expected_telegram_bot, write_json
 
 PURPOSE = "telegram"
 FILE_NAME = "telegram.json"
@@ -166,11 +166,15 @@ def _token(ctx, keystore=None):
 
 
 def make_bot(ctx, *, net=None, keystore=None):
-    """Bot API 어댑터 — 관문이 첫 문장이다. `net` 을 주지 않으면 꽂힌 어댑터 공장을 쓴다(꺼진 빌드는 꽂힌 것이 없다)."""
+    """Bot API 어댑터 — 관문이 첫 문장이다. `net` 을 주지 않으면 꽂힌 어댑터 공장을 쓴다(꺼진 빌드는 꽂힌 것이 없다).
+    기대 봇 이름(`CHANCEBLOG_TELEGRAM_BOT_USERNAME`)이 설정돼 있으면 **보내기 전에** `getMe` 로 봇 이름을 확인한다 — 다르면 `TELEGRAM_NOT_CONNECTED` 로 막고 아무것도 보내지 않는다(같은 봇 값은 지문으로 기억해 다시 부르지 않는다 — `telegram_identity.py`)."""
     capabilities.require_net("telegram", "텔레그램 연결")
     from ..telegram.client import BotApi
     client = net if net is not None else external.telegram_adapter()
-    return BotApi(client, _token(ctx, keystore))
+    value = _token(ctx, keystore)
+    bot = BotApi(client, value)
+    telegram_identity.verify(bot, value, expected_telegram_bot(ctx.env))        # 설정된 경우에만 getMe 한 번(발송 전 확인)
+    return bot
 
 
 def _send_actions(bot, actions):

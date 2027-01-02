@@ -364,7 +364,7 @@ class FactTableTest(Base):
             self.assertEqual(window.state.page, page)
             shown = self.sidebar_version(window)
             self.assertTrue(shown.isVisible(), page)
-            self.assertEqual(shown.text(), VERSION.text, page)
+            self.assertEqual(shown.text(), f"{VERSION.text} · 커밋 {VERSION.commit}", page)          # 2027-01-03: 묶음 커밋이 있으면 사이드바에 버전과 커밋을 함께 보인다
             if page != "settings":
                 self.assertEqual([b for b in window.screen_widget.findChildren(QAbstractButton) if b.accessibleName() == text.T["diag_copy"]], [], page)
 
@@ -374,11 +374,11 @@ class FactTableTest(Base):
         ui_offscreen.wait_until(self.app, lambda: home.state.list_state != "loading", 10)
         self.settle()
         self.assertEqual(home.state.list_state, "error")
-        self.assertEqual((self.sidebar_version(home).isVisible(), self.sidebar_version(home).text()), (True, VERSION.text))
+        self.assertEqual((self.sidebar_version(home).isVisible(), self.sidebar_version(home).text()), (True, f"{VERSION.text} · 커밋 {VERSION.commit}"))
         self.assertEqual([b for b in home.screen_widget.findChildren(QAbstractButton) if b.accessibleName() == text.T["diag_copy"]], [])
         settings = self.make(Flaky(failures=1))
         self.assertEqual(settings.state.conn_state, "error")
-        self.assertEqual((self.sidebar_version(settings).isVisible(), self.sidebar_version(settings).text()), (True, VERSION.text))
+        self.assertEqual((self.sidebar_version(settings).isVisible(), self.sidebar_version(settings).text()), (True, f"{VERSION.text} · 커밋 {VERSION.commit}"))
 
     def test_the_sidebar_version_stays_inside_the_window_even_at_the_smallest_size(self):
         """'늘 보인다' 가 보이는 상태만이 아니라 창 안에 그려진다는 뜻이다 — 가장 작은 창(900×560)에서도 사이드바 아래의 버전 글이 창 밖으로 잘려 나가지 않는다."""

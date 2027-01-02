@@ -60,15 +60,26 @@ def _outcome(status):
 
 def _telegram(fields, net):
     from ..telegram.client import BotApi
+    from . import telegram_identity
+    from .context import expected_telegram_bot
     capabilities.require_net("telegram", "텔레그램 연결 시험")
     client = net if net is not None else external.telegram_adapter()
+    value = _values(fields).get("bot_token", "")
     try:
-        BotApi(client, _values(fields).get("bot_token", "")).get_me()
+        me = BotApi(client, value).get_me()
     except AppError as error:
         status = str((error.slots or {}).get("상태", ""))
         # 200 인데 ok 가 아닌 답·모양 오류는 성공이 아니다 — 상태만으로 ok 로 적지 않는다
         outcome = _outcome(int(status)) if status.isdigit() and int(status) != 200 else "error"
         return connections.ProviderResult(outcome)
+    # 기대 봇 이름이 설정된 경우에만 키 카드의 연결 시험이 그 봇인지 확인한다(목표 4 감사 후속 — 2027-01-03 밤샘 00:52). 이름이 다르면 성공으로 보지 않는다
+    on, expected = telegram_identity.configured(expected_telegram_bot())
+    if on:
+        if not expected:
+            return connections.ProviderResult("error", detail="설정한 기대 봇 이름의 모양이 올바르지 않다")
+        if not telegram_identity.check_me(me, expected):
+            return connections.ProviderResult("error", detail="봇 이름이 설정한 기대 이름과 다르다")
+        telegram_identity.remember(value, expected, me)               # 확인한 봇 값은 지문으로 기억 — 곧바로 보낼 때 다시 부르지 않는다
     return connections.ProviderResult("ok")
 
 

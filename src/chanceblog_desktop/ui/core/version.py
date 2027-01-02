@@ -29,6 +29,7 @@ INFO_READ_LIMIT = 4 * 1024 * 1024                           # 정보 파일은 �
 OPEN_SWITCHES_MAX = 12                                      # 정보 파일의 `open_switches` 이름은 열두 개 이하 — 더 많으면 칸이 틀린 것으로 보고 무시한다
 _OPEN_SWITCH_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,39}")      # 스위치 이름 하나의 모양(영문 대문자·숫자·밑줄) — 파일 안의 글을 그대로 믿지 않는다
 _COMMIT = re.compile(r"[0-9a-f]{40}")
+_SHORT_COMMIT = re.compile(r"[0-9a-f]{7}")             # 화면에 보이는 커밋 앞 7자리 — 모양이 다르면 보이지 않는다
 _NUMBER = re.compile(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z][0-9A-Za-z.+-]{0,30})?")      # 0.0.0 · 0.1.0-beta · 1.0.0+3 (공백·줄바꿈·글 없음)
 
 
@@ -121,6 +122,19 @@ def read_version(path=None, *, reader=None):
     info_text = _read_info_text(target.with_name(PACKAGE_INFO_NAME), reader)
     commit, notice = parse_package_info(info_text, number)
     return VersionInfo(f"v{number}", SOURCE_FILE, commit, notice, parse_open_switches(info_text, number))
+
+
+def version_label(info=None):
+    """화면에 한 줄로 보일 글 — `v1.4.5` 또는 `v1.4.5 · 커밋 ad363cf`(묶음의 `PACKAGE_INFO.json` 에서 커밋 7자리를 읽었을 때만).
+    빌드 정보(커밋)가 없으면 버전 글만 보인다(개발 화면은 `개발 버전`) — 정보가 없는 것을 지어내지 않는다.
+    사이드바 아래·설정 '정보' 묶음이 같은 규칙 하나를 쓴다(2027-01-03 밤샘 00:52 — 1.4.5 와 이전 로컬 시험 판본 1.4.6 의 혼선 뒤 기준 버전과 커밋을 함께 보인다)."""
+    if info is None:
+        return T["dev_version"]
+    shown = info.text if isinstance(info.text, str) and info.text else T["dev_version"]
+    commit = getattr(info, "commit", "")
+    if isinstance(commit, str) and _SHORT_COMMIT.fullmatch(commit):
+        return f"{shown} · {COMMIT_LABEL} {commit}"
+    return shown
 
 
 def is_release(environ=None, frozen=None):

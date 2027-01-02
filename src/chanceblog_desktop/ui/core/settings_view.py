@@ -21,7 +21,7 @@ from . import gauges as G
 from .open_state import read_open_state
 from .services import CONN_PROBLEMS, CONN_STATUSES, GROUP_ORDER, PURPOSE_GROUPS
 from .text import T, display_text
-from .version import COMMIT_LABEL
+from .version import version_label
 
 STATUS_TONE = {"not_connected": "muted", "needs_check": "warning", "connected": "ok", "auth_error": "danger", "rate_limited": "warning"}
 READY_TONE = {"prep": "muted", "ok": "info", "nokey": "muted", "legacy": "muted"}
@@ -244,10 +244,7 @@ def info_vm(data, opened, loaded_at, version, open_state=None):
     버전은 앱이 이미 읽어 둔 값(`VersionInfo`)을 받는다 — 이 순수 규칙이 파일을 읽지 않는다. 못 받았으면 개발 화면과 같은 `개발 버전`. 읽기만 한다(키·항목 이름·값은 어디에도 없다)."""
     title = T["conn_group_info"]
     state = T["conn_group_open"] if opened else T["conn_group_closed"]
-    shown = version.text if version is not None else T["dev_version"]
-    shown_version = {"label": T["info_version"], "text": shown}
-    if version is not None and version.commit:                                   # 묶음(PACKAGE_INFO.json 이 있을 때)에서만 — 개발 화면의 두 칸은 그대로다
-        shown_version["text"] = f"{shown} · {COMMIT_LABEL} {version.commit}"
+    shown_version = {"label": T["info_version"], "text": version_label(version)}       # 버전 + (묶음 정보에 커밋이 있을 때만) 커밋 7자리 — 사이드바와 같은 규칙이다
     if version is not None and version.notice:
         shown_version["notice"] = version.notice
     switches = open_state if open_state is not None else read_open_state()                  # 부를 때마다 읽는다(캐시 없음) — 닫힌 판은 '없음' 한 줄

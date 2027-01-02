@@ -297,6 +297,17 @@ class VersionTest(unittest.TestCase):
     def test_the_dev_label_text(self):
         self.assertEqual(text.T["dev_version"], "개발 버전")
 
+    def test_the_display_label_adds_the_short_commit_only_when_the_bundle_has_one(self):
+        """화면·정보 창의 한 줄 — 묶음(PACKAGE_INFO.json)의 커밋 7자리가 있으면 `v1.4.5 · 커밋 ad363cf`, 없으면 버전 글만(어떤 값도 지어내지 않는다)."""
+        self.assertEqual(version.version_label(version.VersionInfo("v1.4.5", "file", "ad363cf")), "v1.4.5 · 커밋 ad363cf")
+        self.assertEqual(version.version_label(version.VersionInfo("v1.4.5", "file")), "v1.4.5", "빌드 정보(커밋)가 없으면 버전만")
+        self.assertEqual(version.version_label(version.VersionInfo("개발 버전", "dev")), "개발 버전")
+        self.assertEqual(version.version_label(None), "개발 버전")
+        for bad in ("abcdef", "abcdegf", "ABCDEF0", "abcdef01", "", None, 123, "abcdef0 ", "v1.4.5"):
+            with self.subTest(commit=bad):
+                self.assertEqual(version.version_label(version.VersionInfo("v1.4.5", "file", bad)), "v1.4.5", "모양이 다른 커밋은 보여 주지 않는다")
+        self.assertEqual(version.version_label(version.VersionInfo("", "file", "ad363cf")), f"{text.T['dev_version']} · 커밋 ad363cf")
+
     def test_release_is_a_frozen_bundle_or_the_environment_variable_exactly_1(self):
         self.assertFalse(version.is_release({}, False))
         self.assertTrue(version.is_release({}, True))
