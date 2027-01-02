@@ -31,7 +31,7 @@ def write_png(path, width, height, rgb=(198, 214, 226)):
 
 
 OPS = {"create": ("start_image_request", "apply_image_request_result", "apply_image_request_error"), "check": ("start_image_request_check", "apply_image_request_result", "apply_image_request_error"),
-       "import": ("start_image_request_import", "apply_image_request_result", "apply_image_request_error")}
+       "import": ("start_image_request_import", "apply_image_request_result", "apply_image_request_error"), "retry": ("start_image_request_retry", "apply_image_request_result", "apply_image_request_error")}
 
 
 def image_op(controller, op):
@@ -144,6 +144,62 @@ class AdapterFlowTest(unittest.TestCase):
         self.assertEqual(controller.photos_card()["request"]["state"], "invalid")
         self.assertEqual(controller.notice[1], T["pho_crew_unverified"])
         self.assertNotIn(str(self.shots), str(controller.notice) + str(controller.photos_card()))
+        card = controller.photos_card()["request"]
+        self.assertEqual(card["state"], "invalid")
+        self.assertIn("실패 단계: 결과 읽기", card["cause"], "가져오기 실패도 단계·종류·시각을 카드에 보인다")
+        self.assertIn("오류 종류: 받은 그림이 결과와 다름", card["cause"])
+        self.assertIn("시각: ", card["cause"])
+        self.assertEqual((card["retry"]["visible"], card["retry"]["enabled"]), (True, True))
+        records = svc.read_failures(self.setup.ctx)
+        self.assertEqual(sorted(records[0]), ["at", "kind", "request_id", "stage"])
+        self.assertEqual((records[0]["stage"], records[0]["kind"]), ("result_read", "file_mismatch"))
+        text = svc.failure_path(self.setup.ctx).read_text(encoding="utf-8")
+        self.assertNotIn("tampered", text, "받은 파일 내용은 기록에 없다")
+        self.assertNotIn(str(self.shots), text, "요청 폴더 경로는 기록에 없다")
+        self.assertNotIn(request["request_id"], str(card), "요청 번호는 화면에 나가지 않는다")
+
+    def test_a_path_failure_shows_stage_kind_time_and_direct_retry_after_switching_the_folder_creates_a_new_request(self):
+        bad = "E:\\work\\chanceblog-images"
+        self.setup.ctx.settings.save_image_request_dir(bad)
+        usable = Path(self.setup.world.tmp) / "usable-shots"
+        self.made()
+        controller = self.controller
+        controller.image_request_dialog()
+        controller.image_request_toggle_heading(0)
+        with mock.patch.object(svc, "suggest_roots", return_value=(str(usable),)):
+            self.assertEqual(image_op(controller, "create"), ("started", "failed"))
+        card = controller.photos_card()["request"]
+        self.assertEqual(card["state"], "idle")
+        self.assertIn("실패 단계: 경로 검증", card["cause"])
+        self.assertIn("오류 종류: 요청 폴더를 쓸 수 없음", card["cause"])
+        self.assertIn("시각: ", card["cause"])
+        self.assertEqual((card["retry"]["visible"], card["retry"]["enabled"]), (True, True))
+        self.assertNotIn(bad, card["cause"], "실패 원인 줄에 경로는 없다")
+        records = svc.read_failures(self.setup.ctx)
+        self.assertEqual((records[0]["stage"], records[0]["kind"], records[0]["request_id"]), ("path_check", "path_unusable", ""))
+        self.assertEqual(self.setup.ctx.settings.image_request_dir(), bad, "실패만으로 설정을 바꾸지 않는다")
+
+        results = {}
+        status, job = controller.start_image_request_switch(on_done=lambda result, _p: results.setdefault("ok", result))
+        if job is not None:
+            job.join(30)
+        self.assertEqual((status, controller.apply_image_request_result(results["ok"])), ("started", "done"))
+        self.assertEqual(image_op(controller, "retry"), ("started", "poll"), "확인 창 없이 바로 다시 시도")
+        folders = [item for item in usable.iterdir() if item.is_dir()]
+        self.assertEqual(len(folders), 1)
+        made = json.loads((folders[0] / "request.json").read_text(encoding="utf-8"))
+        self.assertEqual((made["count"], made["draft_id"]), (2, ""), "앞서 고른 값 그대로(대표 + 소제목 1장) 다시 보낸다")
+        card = controller.photos_card()["request"]
+        self.assertEqual((card["state"], card["cause"], card["retry"]["visible"]), ("queued", "", False))
+
+        # 실패한 요청을 다시 보낼 때도 같은 규칙 — 앞 요청은 남고 새 폴더가 생긴다
+        controller.image_request.apply_state("failed", {"stage": "image_generate", "kind": "crew_failed", "at": "2026-11-02T10:31:00+09:00"})
+        self.assertEqual(image_op(controller, "retry"), ("started", "poll"))
+        folders = sorted(item.name for item in usable.iterdir() if item.is_dir())
+        self.assertEqual(len(folders), 2, "앞 요청 폴더는 그대로 남는다")
+        self.assertNotEqual(folders[0], folders[1])
+        self.assertEqual(controller.photos_card()["request"]["state"], "queued")
+        self.assertEqual(svc.read_failures(self.setup.ctx)[0]["kind"], "path_unusable")
 
 
 if __name__ == "__main__":

@@ -3,7 +3,9 @@
 
 규칙(모두 fail closed — 의심스러우면 쓰지도 읽지도 않고 고정 문장으로 거절한다):
   · **위치** — `ctx.workspace.root`(= `Workspace.resolve` 가 정한 사용자 데이터 폴더, 새 경로 계산을 만들지 않았다) 아래 `references/ref-<번호>.json`. 글 하나 = 파일 하나(UTF-8, BOM 없음, 내용은
-    `schema`·`id`·`title`·`body`·`created_at`·`updated_at` 여섯 칸뿐). 읽기만 하는 길(목록·열기)은 폴더가 없으면 빈 목록이고 아무것도 만들지 않는다.
+    `schema`·`id`·`title`·`body`·`created_at`·`updated_at` 여섯 칸에, 사진 수를 알면 선택 칸 `photo_count`(0 이상의 정수)를 더한다 — 사진 수를 모르면(None) 칸을 쓰지 않는다). 읽기만 하는 길(목록·열기)은 폴더가 없으면 빈 목록이고 아무것도 만들지 않는다.
+  · **사진 수(`photo_count`, 선택 칸)** — 등록·고치기에서 정수 0 이상 또는 None(모름)만 받는다. 칸이 없는 구버전 파일(여섯 칸)은 오류 없이 `None`(모름)으로 읽는다.
+    고치기에서 사진 수를 넘기지 않으면 열려 있던 글의 값을 그대로 지키고, `photo_count=None` 을 넘기면 지운다. 문체 프로필(`service/style_profiles.py`)이 이 값을 `extract_style_profile(texts, photo_counts=…)` 에 넘긴다.
   · **번호는 앱이 만든다** — 영문 소문자·숫자 8자(`new_id`, 운영체제의 무작위 값). **사용자가 준 글자는 어떤 경우에도 파일 이름이나 경로가 되지 않는다.** 열기·고치기·지우기가 받은 번호도 `[a-z0-9]{8}` 모양일 때만
     쓰고 아니면 파일을 만지지 않고 거절한다(`../`·경로 구분자·빈 글·긴 글·글자 아닌 값 모두). 파일 이름에서 번호를 읽는 것은 정확한 이름 모양(`ref-` + 번호 + `.json`)일 때뿐이고 그 밖의 파일은 없는 것으로 본다.
   · **한도** — 보관 개수 최대 `MAX_REFERENCES`(50, 모양이 맞는 파일은 깨진 것도 센다), 제목 1–80자(앞뒤 공백은 걷고, 공백이나 눈에 안 보이는 글자뿐이거나 줄 바꿈 같은 제어 문자가 있으면 거절),
@@ -58,6 +60,9 @@ DEFAULT_TITLE = "가져온 글"                              # 파일 이름에�
 ID_TRIES = 50                                            # 번호가 겹칠 때 다시 만드는 횟수
 
 _KEYS = frozenset({"schema", "id", "title", "body", "created_at", "updated_at"})
+_PHOTO_KEY = "photo_count"                               # 선택 칸 — 사진 수를 아는 글에만 쓴다(모르면 칸이 없다 = 구버전 파일과 같은 모양)
+_KEYS_WITH_PHOTO = _KEYS | {_PHOTO_KEY}
+_KEEP = object()                                         # 고치기에서 `photo_count` 를 넘기지 않았다 — 열려 있던 글의 값을 지킨다
 _ID = re.compile(r"[a-z0-9]{8}")
 _NAME = re.compile(r"ref-([a-z0-9]{8})\.json")
 _TEMP = re.compile(r"ref-([a-z0-9]{8})\.json\.(?:\d+-[0-9a-f]{8}\.)?tmp")     # 쓰다 프로세스가 죽어 남을 수 있는 임시 파일 — 옛 고정 이름(`.json.tmp`)과 쓸 때마다 다른 이름(`.json.<pid>-<무작위>.tmp`)
@@ -79,18 +84,20 @@ _R_FOLDER = "참고 글 보관함 폴더가 올바르지 않아요. 바로 가�
 _R_FOLDER_READ = "참고 글 보관함 폴더를 읽을 수 없어요"
 _R_BROKEN = "보관된 글 파일이 올바르지 않아 열지 않았어요"
 _R_NO_ID = "새 글 번호를 만들지 못했어요. 잠시 뒤 다시 해 주세요"
+_R_PHOTO = "사진 수는 0 이상의 정수여야 해요"
 _R_SECRET = "그 부분을 지운 뒤 다시 올려 주세요 — 앱은 글을 자동으로 지우거나 바꾸지 않아요"          # 앞에 위치와 유형(`scan.describe` — 칸·줄·종류뿐 글 내용 없음)이 붙는다
 _NOT_FOUND = "참고 글"
 
 
 @dataclass(frozen=True)
 class Reference:
-    """보관한 글 하나 — 번호·제목·본문·만든 때·고친 때(`2026-11-15T13:00:00Z` 꼴의 UTC). 불변이고 제목과 본문은 `repr` 에 나오지 않는다."""
+    """보관한 글 하나 — 번호·제목·본문·만든 때·고친 때(`2026-11-15T13:00:00Z` 꼴의 UTC), 사진 수(`photo_count`, 모르면 None). 불변이고 제목과 본문은 `repr` 에 나오지 않는다."""
     ref_id: str
     title: str = field(repr=False)
     body: str = field(repr=False)
     created_at: str
     updated_at: str
+    photo_count: object = None                 # 사진 수(0 이상의 정수) 또는 None(모름 — 구버전 파일·사진 수 없는 글)
 
     @property
     def chars(self):
@@ -190,6 +197,16 @@ def _scan(folder):
 
 
 # ---- 검사 -----------------------------------------------------------------------------------------------------------------------------
+def photo_count_ok(value):
+    """사진 수 칸의 모양 — None(모름) 또는 0 이상의 정수(참/거짓·소수·글은 거절)."""
+    return value is None or (type(value) is int and value >= 0)
+
+
+def _photo_reason(photo_count):
+    """사진 수 칸의 거절 사유 또는 None."""
+    return None if photo_count_ok(photo_count) else _R_PHOTO
+
+
 def _encodable(text):
     """UTF-8 로 저장할 수 있는 글인가(짝 없는 대리 문자가 없다) — 저장 길이 글이 든 예외로 터지지 않게 미리 본다."""
     try:
@@ -242,8 +259,9 @@ def _check(title, body):
 
 
 def _from_raw(raw, ref_id):
-    """읽은 JSON → `Reference` 또는 None(칸이 틀렸다 — 깨진 파일). 칸 이름이 정확히 여섯 개여야 하고 `id` 는 파일 이름의 번호와 같아야 한다."""
-    if not isinstance(raw, dict) or set(raw) != _KEYS or type(raw["schema"]) is not int or raw["schema"] != SCHEMA or raw["id"] != ref_id:
+    """읽은 JSON → `Reference` 또는 None(칸이 틀렸다 — 깨진 파일). 칸 이름은 여섯 개(구버전 파일) 또는 사진 수 칸을 더한 일곱 개여야 하고 `id` 는 파일 이름의 번호와 같아야 한다.
+    사진 수 칸이 없는 파일은 `photo_count=None`(모름)으로 읽는다. 칸이 있으면 None 또는 0 이상의 정수여야 한다."""
+    if not isinstance(raw, dict) or set(raw) not in (_KEYS, _KEYS_WITH_PHOTO) or type(raw["schema"]) is not int or raw["schema"] != SCHEMA or raw["id"] != ref_id:
         return None
     title, body, created, updated = raw["title"], raw["body"], raw["created_at"], raw["updated_at"]
     if not all(isinstance(value, str) for value in (title, body, created, updated)):
@@ -252,7 +270,10 @@ def _from_raw(raw, ref_id):
         return None
     if _STAMP.fullmatch(created) is None or _STAMP.fullmatch(updated) is None:
         return None
-    return Reference(ref_id, title, normalize_body(body), created, updated)        # 읽을 때도 같은 통일을 거친다(파일은 저장할 때만 바뀐다) — 손으로 만든 CRLF 파일도 목록의 글자 수와 편집 칸이 같다
+    photo_count = raw.get(_PHOTO_KEY)
+    if not photo_count_ok(photo_count):
+        return None
+    return Reference(ref_id, title, normalize_body(body), created, updated, photo_count)        # 읽을 때도 같은 통일을 거친다(파일은 저장할 때만 바뀐다) — 손으로 만든 CRLF 파일도 목록의 글자 수와 편집 칸이 같다
 
 
 def _read_file(path, ref_id):
@@ -277,6 +298,8 @@ def _save(ctx, ref):
     """보관 파일 하나를 원자적으로 쓴다(`context.write_json` — 임시 파일 → 디스크에 내려보냄 → 이름 바꾸기) → 성공이면 None, 실패면 **아직 내지 않은** 오류 객체(경로 없는 고정 이름의 `FILE_WRITE_FAILED`·`DISK_FULL`).
     오류를 내는 일은 부른 쪽이 글을 비운 뒤에 한다 — 이 틀과 부른 틀의 호출 흔적이 글을 붙들지 않게."""
     data = {"schema": SCHEMA, "id": ref.ref_id, "title": ref.title, "body": ref.body, "created_at": ref.created_at, "updated_at": ref.updated_at}
+    if ref.photo_count is not None:
+        data[_PHOTO_KEY] = ref.photo_count                     # 사진 수를 아는 글에만 칸을 더한다 — 모르면 구버전 파일과 같은 여섯 칸이다(옛 앱도 읽는다)
     failure = None
     try:
         write_json(_file_of(ctx, ref.ref_id), data, unique_temp=True)       # 임시 파일 이름이 쓸 때마다 달라 두 프로세스가 같은 글을 동시에 고쳐도 서로 깨뜨리지 않는다
@@ -307,9 +330,11 @@ def _free_id(ctx, taken):
 
 
 # ---- 공개 함수 --------------------------------------------------------------------------------------------------------------------------
-def _add(ctx, title, body):
+def _add(ctx, title, body, photo_count=None):
     """검사 → 번호 정하기 → 저장 → `(Reference, None)` 또는 `(None, 아직 내지 않은 오류 객체)`. 오류를 내는 일(과 그 전에 글을 비우는 일)은 부른 쪽이 한다 — 이 틀이 돌아온 뒤에는 호출 흔적에 남지 않는다."""
     title, body, reason = _check(title, body)
+    if reason is None:
+        reason = _photo_reason(photo_count)
     if reason is not None:
         return None, _refuse(reason)
     taken, problem = _scan(folder_path(ctx))
@@ -321,14 +346,15 @@ def _add(ctx, title, body):
     if ref_id is None:
         return None, _refuse(_R_NO_ID)
     stamp = ctx.stamp()
-    ref = Reference(ref_id, title, body, stamp, stamp)
+    ref = Reference(ref_id, title, body, stamp, stamp, photo_count)
     problem = _save(ctx, ref)
     return (None, problem) if problem is not None else (ref, None)
 
 
-def add_reference(ctx, *, title, body):
-    """붙여 넣은 글을 보관한다 → `Reference`. 제목·본문이 한도(제목 1–80자·본문 1–100,000자)를 넘거나 보관함이 가득 차 있으면 아무것도 쓰지 않고 `CONTENT_INVALID`(고정 문장). 새 번호·만든 때는 이 함수가 정한다."""
-    found, problem = _add(ctx, title, body)
+def add_reference(ctx, *, title, body, photo_count=None):
+    """붙여 넣은 글을 보관한다 → `Reference`. 제목·본문이 한도(제목 1–80자·본문 1–100,000자)를 넘거나 보관함이 가득 차 있으면 아무것도 쓰지 않고 `CONTENT_INVALID`(고정 문장).
+    `photo_count` 는 사진 수(0 이상의 정수) 또는 None(모름) — 주면 파일의 `photo_count` 칸에 함께 보관한다. 새 번호·만든 때는 이 함수가 정한다."""
+    found, problem = _add(ctx, title, body, photo_count)
     if problem is not None:
         title = body = None
         raise problem
@@ -341,9 +367,9 @@ def _title_from_path(path):
     return stem if _title_reason(stem) is None else DEFAULT_TITLE
 
 
-def add_from_file(ctx, path, *, title=None):
+def add_from_file(ctx, path, *, title=None, photo_count=None):
     """운영자가 고른 txt·md 파일 하나를 보관한다 → `FileAdded`(보관한 글 + 읽은 글자표 이름). 읽기 규칙은 `own_posts.read_own_files` 그대로(경로·크기·링크·글자표·빈 글 — 거절 문장도 같고 경로·파일 이름은 없다).
-    `title` 을 주지 않으면(또는 공백뿐이면) 파일 이름에서 만든다."""
+    `title` 을 주지 않으면(또는 공백뿐이면) 파일 이름에서 만든다. `photo_count` 는 사진 수(0 이상의 정수) 또는 None(모름)이다."""
     reason = None
     items = None
     try:
@@ -356,7 +382,7 @@ def add_from_file(ctx, path, *, title=None):
         raise _refuse(reason)
     chosen = title.strip() if isinstance(title, str) and title.strip() else _title_from_path(path)
     item, items = items[0], None
-    found, problem = _add(ctx, chosen, item.text)
+    found, problem = _add(ctx, chosen, item.text, photo_count)
     if problem is not None:
         path = title = chosen = item = None
         raise problem
@@ -396,8 +422,8 @@ def open_reference(ctx, ref_id):
     return ref
 
 
-def _change(ctx, ref_id, title, body):
-    """고치기의 일 → `(Reference, None)` 또는 `(None, 아직 내지 않은 오류 객체)`(`_add` 와 같은 까닭)."""
+def _change(ctx, ref_id, title, body, photo_count=_KEEP):
+    """고치기의 일 → `(Reference, None)` 또는 `(None, 아직 내지 않은 오류 객체)`(`_add` 와 같은 까닭). `photo_count` 를 넘기지 않으면(`_KEEP`) 열려 있던 글의 값을 지킨다."""
     title, body, reason = _check(title, body)
     if reason is not None:
         return None, _refuse(reason)
@@ -409,20 +435,25 @@ def _change(ctx, ref_id, title, body):
         return None, _not_found()
     if old is None:
         return None, _refuse(_R_BROKEN)
-    if old.title == title and old.body == body:
+    chosen = old.photo_count if photo_count is _KEEP else photo_count
+    reason = _photo_reason(chosen)
+    if reason is not None:
+        return None, _refuse(reason)
+    if old.title == title and old.body == body and old.photo_count == chosen:
         return old, None                                   # 바뀐 것이 없다 — 쓰지 않는다
-    ref = Reference(ref_id, title, body, old.created_at, ctx.stamp())
+    ref = Reference(ref_id, title, body, old.created_at, ctx.stamp(), chosen)
     problem = _save(ctx, ref)
     return (None, problem) if problem is not None else (ref, None)
 
 
-def update_reference(ctx, ref_id, *, title, body):
+def update_reference(ctx, ref_id, *, title, body, photo_count=_KEEP):
     """보관한 글의 제목·본문을 덮어쓴다(원자적) → 고친 `Reference`(만든 때는 그대로, 고친 때만 바뀐다). 바뀐 것이 없으면 아무것도 쓰지 않고 있던 글을 돌려준다.
+    `photo_count` 를 넘기지 않으면 열려 있던 글의 사진 수를 그대로 지키고, `None` 을 넘기면 지우며, 0 이상의 정수를 넘기면 그 값으로 바꾼다.
     한도를 넘으면 아무것도 쓰지 않는다(옛 글이 그대로). 없는 글은 `CONTENT_NOT_FOUND`, 깨진 파일은 덮어쓰지 않고 `CONTENT_INVALID`."""
     if not is_id(ref_id):
         ref_id = title = body = None
         raise _refuse(_R_ID)
-    found, problem = _change(ctx, ref_id, title, body)
+    found, problem = _change(ctx, ref_id, title, body, photo_count)
     if problem is not None:
         title = body = None
         raise problem
@@ -462,4 +493,4 @@ def delete_reference(ctx, ref_id, *, confirmed):
         raise AppError("FILE_WRITE_FAILED", {"경로": _WHERE}, detail="참고 글 파일을 지우지 못했다")
 
 
-__all__ = ["Entry", "FileAdded", "Listing", "Reference", "add_from_file", "add_reference", "delete_reference", "folder_path", "is_id", "list_references", "new_id", "normalize_body", "open_reference", "update_reference"]
+__all__ = ["Entry", "FileAdded", "Listing", "Reference", "add_from_file", "add_reference", "delete_reference", "folder_path", "is_id", "list_references", "new_id", "normalize_body", "open_reference", "photo_count_ok", "update_reference"]

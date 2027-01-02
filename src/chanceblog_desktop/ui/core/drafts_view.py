@@ -84,6 +84,7 @@ class DraftsController:
         self.photos = PhotoBoard()                           # 사진 정리(사진 연동 2단계, D-499) — 사진 목록은 이 화면의 메모리에 있고 초안을 저장할 때 사진 정보 파일로 함께 저장되며(3단계 `start_save`·`apply_opened`) 새 초안·떠남·저장한 초안 열기에서 비워진다
         self.image_request = ImageRequestBoard()             # 크루에 이미지 요청(2단계 초안 작성) — 로컬 요청 폴더로 맡기고 받은 그림을 사진 정리에 넣는다(네트워크 호출 없음)
         self.image_pending = None                            # 도는 크루 이미지 요청 작업 하나 `{"op": create|check|import|restore, …}`
+        self.image_spec = None                               # 마지막으로 보낸 이미지 요청 값(`ImageRequestSpec`) — 같은 초안을 확인 창 없이 바로 다시 보낼 때(`start_image_request_retry`) 쓴다
         self.photo_draft = PhotoDraftBoard()                 # 사진으로 글감 만들기(① 주제·레퍼런스) — 로컬 요청 폴더로 맡기고 받은 초안·사진을 ② 초안 작성과 사진 정리에 넣는다(네트워크 호출 없음)
         self.photo_draft_pending = None                      # 도는 사진 글감 요청 작업 하나 `{"op": create|check|import|restore|cancel, …}`
         self.shorts = ShortsBoard()                          # 쇼츠로 보내기(② 초안 작성) — 로컬 요청 폴더로 제목·본문·확인한 사진을 보낸다(네트워크 호출 없음)
@@ -131,6 +132,7 @@ class DraftsController:
         if not (keep_active and self.image_request.active):
             self.image_request.clear()                       # 크루 이미지 요청 상태·확인 창 고르기도 비운다(받은 그림은 사진 목록에 남는다) — 진행 중인 요청은 지우지 않는다
             self.image_pending = None
+            self.image_spec = None                            # 다른 초안에서는 앞 초안의 값으로 바로 다시 보낼 수 없다
         if not (keep_active and self.photo_draft.active):
             self.photo_draft.clear()                         # 사진으로 글감 만들기 상태·확인 창 고르기도 비운다 — 진행 중인 요청은 지우지 않는다
             self.photo_draft_pending = None
@@ -834,7 +836,7 @@ class DraftsController:
             card["unsaved"] = T["pho_card_lost_broken" if self.photos_state == "broken" else "pho_card_lost_unreadable"]
         current = self._photos_to_place() if self.result is not None else None
         card["remake"] = T["pho_card_remake"] if current is not None and current != self.made_photos else ""          # 만든 뒤 확정한 사진·자리·글이 바뀌었다 — 본문은 몰래 고치지 않는다
-        card["request"] = self.image_request.card(allow=self._image_allow())      # 크루에 이미지 요청 — 상태 한 줄·단추·꺼진 까닭
+        card["request"] = self.image_request.card(allow=self._image_allow(), retry_ready=self.image_retry_ready())      # 크루에 이미지 요청 — 상태 한 줄·실패 원인·단추·꺼진 까닭
         if card["trash"] is not None:
             savable = self.photos_savable()
             card["trash"] = dict(card["trash"], restore_enabled=self.photos.count == 0 and not self.store_busy and savable, clear_enabled=not self.store_busy)
@@ -1058,12 +1060,46 @@ class DraftsController:
         if spec is None:
             return "unavailable", None
         provider = self.provider
+        self.image_spec = spec                              # 같은 초안의 같은 값으로 바로 다시 보낼 수 있게 기억한다
         self.image_pending = {"op": "create", "draft_id": spec.draft_id}
         job = self.runner.start(IMAGE_REQUEST_KEY, lambda progress, cancelled: provider.create_image_request(spec, progress, cancelled),
                                 on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
         if job is None:
             self.image_pending = None
             return "busy", None
+        self.image_request.close_ask()
+        return "started", job
+
+    def image_retry_ready(self):
+        """지금 같은 초안에서 바로 다시 보낼 수 있는가 — 보낸 적(또는 되살린) 요청 값이 있고, 새 요청을 보낼 수 있는 상태다."""
+        if self.result is None or self.state != "normal" or self.busy or self.locked:
+            return False
+        if self.image_request.active or self.runner.running(IMAGE_REQUEST_KEY):
+            return False
+        return isinstance(self.image_request.request, dict) or self.image_spec is not None
+
+    def start_image_request_retry(self, on_progress=None, on_done=None, on_error=None, on_cancel=None):
+        """`바로 다시 시도` — 확인 창 없이 같은 초안의 같은 값(그림 스타일·소제목·글 내용)으로 새 이미지 요청을 보낸다 → `(상태, 작업)`: `unavailable`·`busy`·`started`.
+        보낸 요청이 있으면 그 요청을 그대로 다시 보내고(서버가 새 요청 번호 = 새 폴더를 만든다), 보내다 실패해 요청이 없으면 기억해 둔 값으로 새 요청을 만든다."""
+        if self.result is None or self.state != "normal":
+            return "unavailable", None
+        if self.image_request.active or self.runner.running(IMAGE_REQUEST_KEY):
+            return "busy", None
+        request, spec = self.image_request.request, self.image_spec
+        provider = self.provider
+        if isinstance(request, dict):
+            draft_id = request.get("draft_id", "")
+            job = self.runner.start(IMAGE_REQUEST_KEY, lambda progress, cancelled: provider.retry_image_request(request, progress, cancelled),
+                                    on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        elif spec is not None:
+            draft_id = getattr(spec, "draft_id", "") or ""
+            job = self.runner.start(IMAGE_REQUEST_KEY, lambda progress, cancelled: provider.create_image_request(spec, progress, cancelled),
+                                    on_progress=on_progress, on_done=on_done, on_error=on_error, on_cancel=on_cancel)
+        else:
+            return "unavailable", None
+        if job is None:
+            return "busy", None
+        self.image_pending = {"op": "create", "draft_id": draft_id}
         self.image_request.close_ask()
         return "started", job
 
@@ -1151,7 +1187,7 @@ class DraftsController:
             if getattr(result, "request_id", "") != self.image_request.request_id:
                 return "left"
             state = str(getattr(result, "state", "invalid"))
-            if self.image_request.apply_state(state) != "ok":
+            if self.image_request.apply_state(state, getattr(result, "failure", None)) != "ok":
                 return "left"
             if state == "completed":
                 return "import"
@@ -1176,7 +1212,7 @@ class DraftsController:
                 return "done"
             self.image_request.remember(request)
             state = str(getattr(result, "state", "queued"))
-            if self.image_request.apply_state(state) != "ok":
+            if self.image_request.apply_state(state, getattr(result, "failure", None)) != "ok":
                 return "done"
             if state == "completed":
                 return "import"
@@ -1215,6 +1251,9 @@ class DraftsController:
             self.image_request.apply_state("invalid")
             if suggestion:
                 self.image_request.offer_root_fix(suggestion, message)
+        cause = getattr(failure, "cause", None)
+        if cause:
+            self.image_request.note_failure(cause)             # 실패 단계·오류 종류·시각만 남긴 기록(비밀값·글·경로 없다)
         self.notice = ("error", message)
         return "failed"
 

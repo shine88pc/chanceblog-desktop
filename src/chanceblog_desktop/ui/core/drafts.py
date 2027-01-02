@@ -27,13 +27,14 @@ class DraftFailure(JobFailure):
     """초안 만들기의 실패 — 쉬운 문장(`user_message`)과 진단용 코드, 그리고 화면이 다르게 다룰 종류: `stopped` 자동 초안 중지 후보 · `channel` 네이버가 아닌 채널 · `notfound` 후보가 보관함에 없다 · `option` 선택 입력의 한 칸이 틀렸다(`field` 가 그 칸) ·
     `invalid` 후보의 글을 초안에 쓸 수 없다 · `io`·`newer`·`corrupt` 읽기 오류 · `other`."""
 
-    def __init__(self, user_message, code="", *, kind="other", field="", retryable=True, reason="", advice="", suggestion=""):
+    def __init__(self, user_message, code="", *, kind="other", field="", retryable=True, reason="", advice="", suggestion="", cause=None):
         super().__init__(user_message, code, retryable)
         self.kind = kind if kind in KINDS_OF_FAILURE else "other"
         self.field = field if isinstance(field, str) else ""
         self.reason = reason if isinstance(reason, str) else ""                       # 저장 한도 실패의 이유 한 구절(서비스가 정한 고정 문장)
         self.advice = advice if isinstance(advice, str) else ""                       # 비밀 모양을 찾았을 때의 안내(위치·종류와 고치는 법 — 찾은 글은 없다)
         self.suggestion = suggestion if isinstance(suggestion, str) else ""           # 이미지 요청 폴더를 쓸 수 없을 때 사용자가 누를 수 있는 대체 폴더(설정은 아직 그대로다)
+        self.cause = dict(cause) if isinstance(cause, dict) else {}                   # 크루 이미지 요청 실패의 기록(`stage`·`kind`·`at` — 닫힌 목록의 값과 시각뿐, 비밀값·글·경로 없다) 또는 빈 dict
 
 
 def option_failure(error):
@@ -217,9 +218,10 @@ class ImageRequestStarted:
 
 @dataclass(frozen=True)
 class ImageRequestCheck:
-    """요청 하나를 지금 보니 어떤 상태인가 — `queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`."""
+    """요청 하나를 지금 보니 어떤 상태인가 — `queued`·`in_progress`·`completed`·`failed`·`timeout`·`invalid`, 실패했으면 그 기록(`failure` — `stage`·`kind`·`at`)."""
     request_id: str
     state: str = "queued"
+    failure: object = None
 
 
 @dataclass(frozen=True)
@@ -241,9 +243,10 @@ class ImageImport:
 
 @dataclass(frozen=True)
 class RestoredImageRequest:
-    """저장한 초안을 다시 열어 찾은 가장 새 크루 이미지 요청 — 요청 내용(검증된 것)과 지금 상태."""
+    """저장한 초안을 다시 열어 찾은 가장 새 크루 이미지 요청 — 요청 내용(검증된 것)과 지금 상태, 실패했으면 그 기록(`failure`)."""
     request: object
     state: str = "queued"
+    failure: object = None
 
 
 @dataclass(frozen=True)
@@ -483,6 +486,10 @@ class DraftsProvider:
         """완료된 결과의 그림 파일을 다시 검증해 돌려준다 → `ImageImport`(검증에 걸리면 실패)."""
         raise NotImplementedError
 
+    def retry_image_request(self, request, progress, cancelled):
+        """같은 초안·같은 값(앞서 보낸 요청)으로 새 이미지 요청을 쓴다 → `ImageRequestStarted`(새 요청 번호 = 새 폴더)."""
+        raise NotImplementedError
+
     def restore_image_request(self, draft_id, progress, cancelled):
         """저장한 초안 번호로 가장 새 요청을 찾는다 → `RestoredImageRequest` 또는 None."""
         raise NotImplementedError
@@ -578,6 +585,7 @@ class FakeDraftsProvider(DraftsProvider):
         self.save_fail, self.save_calls, self.saved, self.ticks = save_fail, [], dict(saved or {}), 0
         self.photo_files, self.photo_trash, self.photo_fail = {}, {}, None                  # 사진 정보(메모리에서만) — 초안 번호 → `PhotoManifest`. `photo_fail` 이 있으면 사진 정보 저장만 그 이유로 실패한다
         self.image_requests, self.image_states, self.image_files = [], {}, {}                  # 크루 이미지 요청(메모리에서만) — 보낸 요청들·요청 번호별 상태·요청 번호별 도착 파일
+        self.image_failures = {}                                                             # 요청 번호별 실패 기록(`stage`·`kind`·`at`) — 상태 확인이 돌려준다
         self.switched_roots = []                                                             # `이 폴더로 바꾸기` 로 고른 대체 폴더들(메모리에서만)
         self.photo_drafts, self.photo_states, self.photo_imports = [], {}, {}                  # 사진 → 글감(메모리에서만) — 보낸 요청들·요청 번호별 상태·요청 번호별 도착 결과
         self.shorts_requests, self.shorts_states = [], {}                                  # 쇼츠로 보내기(메모리에서만) — 보낸 요청들·요청 번호별 상태
@@ -760,7 +768,23 @@ class FakeDraftsProvider(DraftsProvider):
 
     def check_image_request(self, request_id, request, progress, cancelled):
         _pause(self.delay, cancelled)
-        return ImageRequestCheck(request_id, self.image_states.get(request_id, "queued"))
+        return ImageRequestCheck(request_id, self.image_states.get(request_id, "queued"), self.image_failures.get(request_id))
+
+    def retry_image_request(self, request, progress, cancelled):
+        """같은 초안·같은 값으로 새 요청(새 번호) — 서비스 `retry_request` 와 같은 규칙으로 앞 요청 dict 의 값을 옮긴다."""
+        from ...content import image_request as ir
+        _pause(self.delay, cancelled)
+        seq = len(self.image_requests) + 1
+        moment = f"{SAMPLE_DAY}T{9 + self.ticks // 60:02d}:{self.ticks % 60:02d}:00+09:00"
+        self.ticks += 1
+        chosen = [item["heading"] for item in request.get("slots", ()) if item.get("slot") != ir.THUMB_SLOT and item.get("heading")]
+        made = ir.build_request(request_id=f"rq-20261105-09{seq % 100:02d}00-{seq:04x}", draft_id=request.get("draft_id", ""), title=request.get("title", ""), summary=request.get("summary", ""),
+                                headings=tuple(request.get("headings", ())), selected_headings=tuple(chosen), style_preset=request.get("style_preset", ir.DEFAULT_PRESET),
+                                tone=request.get("tone", ir.DEFAULT_TONE), blog=request.get("blog", ""), post_type=request.get("post_type", ""),
+                                keywords=tuple(request.get("keywords", ())), requested_at=moment)
+        self.image_requests.append(made)
+        self.image_states[made["request_id"]] = "queued"
+        return ImageRequestStarted(made["request_id"], made, moment)
 
     def import_image_request(self, request_id, request, progress, cancelled):
         _pause(self.delay, cancelled)

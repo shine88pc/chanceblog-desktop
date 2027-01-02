@@ -231,6 +231,33 @@ class StyleProfileServiceTest(unittest.TestCase):
         self.assertIsNotNone(profile.chars_per_photo_min)
         self.assertIsNotNone(profile.photo_paragraph_split)
 
+    def test_stored_reference_photo_counts_flow_into_the_profile_numbers(self):
+        """참고 글을 보관할 때 사진 수를 함께 주면(보관 파일의 `photo_count` 칸) 실제 사진 수로 사진 1장당 글자 수·문단 구분 기준이 계산된다."""
+        from chanceblog_desktop.content import style_profile as sp
+        third = references.add_reference(self.ctx, title="참고 글 셈", body="셋째 글 첫 줄입니다\n셋째 글 둘째 줄이에요 ㅎㅎ\n셋째 글 셋째 줄이에요", photo_count=3)
+        self.assertEqual(references.open_reference(self.ctx, third.ref_id).photo_count, 3)
+        profile = style_profiles.extract_from_references(self.ctx)
+        expected = sp.extract_style_profile([self.first.body, self.second.body, third.body], photo_counts=[None, None, 3])
+        self.assertEqual(profile, expected, "사진 수가 있는 글만 그 수로 계산하고 나머지 글은 건너뛴다")
+        self.assertEqual((profile.photos_min, profile.photos_max), (3, 3))
+        self.assertEqual((profile.chars_per_photo_min, profile.chars_per_photo_max), (expected.chars_per_photo_min, expected.chars_per_photo_max))
+        self.assertIsNotNone(profile.chars_per_photo_min, "사진 수를 모르는 글만 있으면 사진 관련 칸은 None 이다")
+        self.assertIsNotNone(profile.photo_paragraph_split)
+
+    def test_two_references_with_photo_counts_give_photo_numbers_and_split_judgement(self):
+        from chanceblog_desktop.content import style_profile as sp
+        references.update_reference(self.ctx, self.first.ref_id, title=self.first.title, body=self.first.body, photo_count=4)
+        references.update_reference(self.ctx, self.second.ref_id, title=self.second.title, body=self.second.body, photo_count=2)
+        profile = style_profiles.extract_from_references(self.ctx)
+        expected = sp.extract_style_profile([self.first.body, self.second.body], photo_counts=[4, 2])
+        self.assertEqual(profile, expected)
+        self.assertEqual((profile.photos_min, profile.photos_max), (2, 4), "보관 파일에서 읽은 사진 수가 그대로 프로필에 온다")
+        self.assertEqual(profile.chars_per_photo_min, round(len(sp._prepare(self.first.body).strip()) / 4))
+        self.assertEqual(profile.chars_per_photo_max, round(len(sp._prepare(self.second.body).strip()) / 2))
+        self.assertFalse(profile.photo_paragraph_split, "줄이 사진 수의 두 배에 못 미치면 문단 구분이 없다고 본다")
+        lines_of = lambda text: len([line for line in text.split("\n") if line.strip()])
+        self.assertIs(profile.photo_paragraph_split, all(lines_of(text) >= 2 * count for text, count in ((self.first.body, 4), (self.second.body, 2))))
+
     def test_quality_safety_nets_show_in_the_view(self):
         vm = draft_status.style_check("AA 건전지 네 개가 필요하고\n건전지 네 개 같이 넣어요\n타요 컴퓨터 고민 중이면", real_profile())
         self.assertEqual((vm["state"], vm["tone"]), ("todo", "orange"))

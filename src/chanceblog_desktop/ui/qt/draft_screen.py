@@ -47,6 +47,7 @@ class DraftsUi:
         self.photos_request_note = self.photos_request_status = self.photos_request_button = None      # 크루에 이미지 요청(2단계) — 사진 카드 안의 안내·상태 한 줄·단추
         self.photos_request_dismiss = None                                                                # 시간이 지난 이미지 요청 상태를 치우는 `닫기`(D-1206)
         self.photos_request_fix = self.photos_request_fix_note = None                                     # 요청 폴더를 쓸 수 없을 때 대체 폴더 안내·`이 폴더로 바꾸기`
+        self.photos_request_cause = self.photos_request_retry = None                                      # 실패 원인 한 줄(단계·종류·시각)·`바로 다시 시도`(D-1218)
         self.shorts_status = self.shorts_why = self.shorts_button = None                       # 쇼츠로 보내기 — 오른쪽 카드의 상태 한 줄·꺼진 까닭·단추
         self.video_open_button = self.video_dismiss_button = None                                          # 쇼츠로 보내기 — `완성 영상 열기`·`닫기`(D-1206)
         self.accordions = {}
@@ -488,9 +489,19 @@ def _photos_card(shell, vm, ui):
     ui.photos_request_status.setAccessibleName(request["a11y"])
     ui.photos_request_status.setVisible(bool(request["text"]))
     inner.addWidget(ui.photos_request_status)
+    ui.photos_request_cause = UI.label(request.get("cause", ""), "caption", wrap=True)
+    ui.photos_request_cause.set_tone("orange")
+    ui.photos_request_cause.setVisible(bool(request.get("cause")))
+    inner.addWidget(ui.photos_request_cause)
     ui.photos_request_button = UI.Button("secondary", request["button"], size="sm", accessible=request["button_a11y"], focus_key="drf-photos-request")
     ui.photos_request_button.clicked.connect(shell.drf_image_request_open)
     inner.addWidget(ui.photos_request_button, 0, Qt.AlignLeft)
+    retry = request.get("retry") or {}
+    ui.photos_request_retry = UI.Button("secondary", retry.get("text", ""), size="sm", accessible=retry.get("a11y", ""), focus_key="drf-photos-request-retry")
+    ui.photos_request_retry.setVisible(bool(retry.get("visible")))
+    ui.photos_request_retry.setEnabled(bool(retry.get("enabled")))
+    ui.photos_request_retry.clicked.connect(shell.drf_image_request_retry)
+    inner.addWidget(ui.photos_request_retry, 0, Qt.AlignLeft)
     dismiss = request.get("dismiss") or {}
     ui.photos_request_dismiss = UI.Button("ghost", dismiss.get("text", ""), size="sm", accessible=dismiss.get("a11y", ""), focus_key="drf-photos-request-dismiss")
     ui.photos_request_dismiss.clicked.connect(shell.drf_image_request_dismiss)
@@ -521,6 +532,17 @@ def _apply_request(ui, request):
     button.setText(request["button"])
     button.setAccessibleName(request["button_a11y"])
     button.setEnabled(request["enabled"])
+    if getattr(ui, "photos_request_cause", None) is not None:
+        cause = request.get("cause", "")
+        ui.photos_request_cause.set_text(cause)
+        ui.photos_request_cause.setAccessibleName(request.get("cause_a11y", ""))
+        ui.photos_request_cause.setVisible(bool(cause))
+    retry = request.get("retry") or {}
+    if getattr(ui, "photos_request_retry", None) is not None:
+        ui.photos_request_retry.setText(retry.get("text", ""))
+        ui.photos_request_retry.setAccessibleName(retry.get("a11y", ""))
+        ui.photos_request_retry.setEnabled(bool(retry.get("enabled")))
+        ui.photos_request_retry.setVisible(bool(retry.get("visible")))
     dismiss = request.get("dismiss") or {}
     if getattr(ui, "photos_request_dismiss", None) is not None:
         ui.photos_request_dismiss.setText(dismiss.get("text", ""))

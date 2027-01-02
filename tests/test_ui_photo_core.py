@@ -1245,6 +1245,7 @@ class SourceRulesTest(unittest.TestCase):
         "service/preview_doc.py": "초안 미리보기 문서 저장(결정 D-1215) — 사진 정보의 사진 파일을 읽기만 해 `data:` 주소로 HTML 한 파일에 담는다(원본은 그대로)",
         "content/style_profile.py": "레퍼런스 문체 프로필·초안 문체 점검(결정 D-1216) — 사진 수(정수)만 받아 사진 1장당 글자 수와 사진 자리 문단 분리를 숫자로 견준다(사진 목록·파일은 모른다)",
         "service/style_profiles.py": "레퍼런스 문체 프로필 보관(결정 D-1216 후속 D-1217) — 참고 글에 사진 수(`photo_count`)가 있으면 그 정수만 넘기고, 보관 구조에 사진 수 칸이 없으면 None 으로 둔다(사진 목록·파일은 모른다)",
+        "service/references.py": "참고 글 보관함(결정 D-1218 후속) — 보관 파일의 선택 칸 `photo_count`(사진 수, 정수 0 이상 또는 None)를 저장·보존한다(사진 목록·사진 파일은 모른다 — 숫자 하나뿐이다)",
     }
 
     def test_only_the_listed_source_files_mention_photos_so_saving_making_exporting_and_backup_are_untouched(self):

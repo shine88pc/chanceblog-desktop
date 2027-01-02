@@ -43,7 +43,7 @@ def _reference_ids(ctx, reference_ids=None):
 
 
 def _photo_count(ref):
-    """참고 글에 사진 수가 들어 있으면 그 값, 없으면(지금 보관 구조에는 사진 수 칸이 없다) None."""
+    """참고 글의 사진 수 — 보관 구조(`service/references.py` 의 `Reference.photo_count`, 정수 0 이상)에 사진 수가 있으면 그 값, 없으면(구버전 파일·사진 수 없는 글) None."""
     count = getattr(ref, "photo_count", None)
     if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
         return count
@@ -52,8 +52,8 @@ def _photo_count(ref):
 
 def extract_from_references(ctx, reference_ids=None):
     """등록된 참고 글 2~3편에서 문체 프로필을 뽑는다(읽기만 — 저장하지 않는다) → `StyleProfile` 또는 None(글이 2편 미만).
-    참고 글에 사진 수(`photo_count`)가 있으면 `extract_style_profile(texts, photo_counts=…)` 로 그대로 넘기고,
-    보관 구조에 사진 수가 없는 지금은 모두 None 으로 넘겨 사진 관련 칸을 미확인(None)으로 둔다.
+    참고 글에 사진 수(`photo_count` — 보관 파일의 선택 칸, 정수 0 이상 또는 None)가 있으면 `extract_style_profile(texts, photo_counts=…)` 로 그대로 넘겨
+    사진 1장당 글자 수와 사진 자리 문단 구획 기준을 실제 사진 수로 계산한다. 사진 수가 없는 글(구버전 파일·모름)은 None 으로 넘어가 그 글만 사진 관련 계산에서 빠진다(모두 없으면 사진 관련 칸은 None — 미확인).
     참고 글 보관함을 읽지 못하면 None(보조 기능이라 초안 흐름을 막지 않는다)."""
     try:
         ids = _reference_ids(ctx, reference_ids)
